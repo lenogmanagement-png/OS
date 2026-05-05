@@ -3,13 +3,17 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Contract Financial Summary (CFS) Operating System API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: contracts
+    description: Contract management
+  - name: dashboard
+    description: Dashboard summary data
 paths:
   /healthz:
     get:
@@ -24,6 +28,213 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /contracts:
+    get:
+      operationId: listContracts
+      tags: [contracts]
+      summary: List all contracts
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+          required: false
+        - in: query
+          name: type
+          schema:
+            type: string
+          required: false
+        - in: query
+          name: search
+          schema:
+            type: string
+          required: false
+      responses:
+        "200":
+          description: List of contracts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Contract"
+    post:
+      operationId: createContract
+      tags: [contracts]
+      summary: Create a new contract
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateContractBody"
+      responses:
+        "201":
+          description: Created contract
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contract"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /contracts/{id}:
+    get:
+      operationId: getContract
+      tags: [contracts]
+      summary: Get a single contract
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Contract
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contract"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      operationId: updateContract
+      tags: [contracts]
+      summary: Update a contract
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateContractBody"
+      responses:
+        "200":
+          description: Updated contract
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contract"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteContract
+      tags: [contracts]
+      summary: Delete a contract
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Get overall financial summary KPIs
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+
+  /dashboard/by-status:
+    get:
+      operationId: getContractsByStatus
+      tags: [dashboard]
+      summary: Get contract counts and values grouped by status
+      responses:
+        "200":
+          description: Contracts grouped by status
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StatusGroup"
+
+  /dashboard/by-type:
+    get:
+      operationId: getContractsByType
+      tags: [dashboard]
+      summary: Get contract counts and values grouped by type
+      responses:
+        "200":
+          description: Contracts grouped by type
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TypeGroup"
+
+  /dashboard/variance-trend:
+    get:
+      operationId: getVarianceTrend
+      tags: [dashboard]
+      summary: Get monthly variance trend (budget vs actual)
+      responses:
+        "200":
+          description: Variance trend data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/VarianceTrendPoint"
+
+  /dashboard/top-contracts:
+    get:
+      operationId: getTopContracts
+      tags: [dashboard]
+      summary: Get top contracts by contract value
+      responses:
+        "200":
+          description: Top contracts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TopContract"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +245,297 @@ components:
       required:
         - status
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+
+    Contract:
+      type: object
+      properties:
+        id:
+          type: integer
+        contractNumber:
+          type: string
+        contractName:
+          type: string
+        clientVendor:
+          type: string
+        contractType:
+          type: string
+          description: "revenue | cost | internal"
+        status:
+          type: string
+          description: "active | pending | completed | cancelled | on_hold"
+        startDate:
+          type: ["string", "null"]
+        endDate:
+          type: ["string", "null"]
+        contractValue:
+          type: number
+          description: Total contract value
+        budgetAmount:
+          type: number
+        actualSpend:
+          type: number
+        committedSpend:
+          type: number
+        forecastedSpend:
+          type: number
+        variance:
+          type: number
+          description: Budget minus actual spend (positive = under budget)
+        variancePercent:
+          type: number
+        currency:
+          type: string
+        department:
+          type: ["string", "null"]
+        projectCode:
+          type: ["string", "null"]
+        description:
+          type: ["string", "null"]
+        notes:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+      required:
+        - id
+        - contractNumber
+        - contractName
+        - clientVendor
+        - contractType
+        - status
+        - contractValue
+        - budgetAmount
+        - actualSpend
+        - committedSpend
+        - forecastedSpend
+        - variance
+        - variancePercent
+        - currency
+        - createdAt
+        - updatedAt
+
+    CreateContractBody:
+      type: object
+      properties:
+        contractNumber:
+          type: string
+        contractName:
+          type: string
+        clientVendor:
+          type: string
+        contractType:
+          type: string
+        status:
+          type: string
+        startDate:
+          type: ["string", "null"]
+        endDate:
+          type: ["string", "null"]
+        contractValue:
+          type: number
+        budgetAmount:
+          type: number
+        actualSpend:
+          type: number
+        committedSpend:
+          type: number
+        forecastedSpend:
+          type: number
+        currency:
+          type: string
+        department:
+          type: ["string", "null"]
+        projectCode:
+          type: ["string", "null"]
+        description:
+          type: ["string", "null"]
+        notes:
+          type: ["string", "null"]
+      required:
+        - contractNumber
+        - contractName
+        - clientVendor
+        - contractType
+        - status
+        - contractValue
+        - budgetAmount
+        - actualSpend
+        - committedSpend
+        - forecastedSpend
+        - currency
+
+    UpdateContractBody:
+      type: object
+      properties:
+        contractNumber:
+          type: string
+        contractName:
+          type: string
+        clientVendor:
+          type: string
+        contractType:
+          type: string
+        status:
+          type: string
+        startDate:
+          type: ["string", "null"]
+        endDate:
+          type: ["string", "null"]
+        contractValue:
+          type: number
+        budgetAmount:
+          type: number
+        actualSpend:
+          type: number
+        committedSpend:
+          type: number
+        forecastedSpend:
+          type: number
+        currency:
+          type: string
+        department:
+          type: ["string", "null"]
+        projectCode:
+          type: ["string", "null"]
+        description:
+          type: ["string", "null"]
+        notes:
+          type: ["string", "null"]
+
+    DashboardSummary:
+      type: object
+      properties:
+        totalContracts:
+          type: integer
+        totalContractValue:
+          type: number
+        totalBudget:
+          type: number
+        totalActualSpend:
+          type: number
+        totalCommittedSpend:
+          type: number
+        totalForecastedSpend:
+          type: number
+        totalVariance:
+          type: number
+        overallVariancePercent:
+          type: number
+        activeContracts:
+          type: integer
+        completedContracts:
+          type: integer
+        overdueContracts:
+          type: integer
+        contractsOverBudget:
+          type: integer
+      required:
+        - totalContracts
+        - totalContractValue
+        - totalBudget
+        - totalActualSpend
+        - totalCommittedSpend
+        - totalForecastedSpend
+        - totalVariance
+        - overallVariancePercent
+        - activeContracts
+        - completedContracts
+        - overdueContracts
+        - contractsOverBudget
+
+    StatusGroup:
+      type: object
+      properties:
+        status:
+          type: string
+        count:
+          type: integer
+        totalValue:
+          type: number
+        totalBudget:
+          type: number
+        totalActual:
+          type: number
+      required:
+        - status
+        - count
+        - totalValue
+        - totalBudget
+        - totalActual
+
+    TypeGroup:
+      type: object
+      properties:
+        contractType:
+          type: string
+        count:
+          type: integer
+        totalValue:
+          type: number
+        totalBudget:
+          type: number
+        totalActual:
+          type: number
+      required:
+        - contractType
+        - count
+        - totalValue
+        - totalBudget
+        - totalActual
+
+    VarianceTrendPoint:
+      type: object
+      properties:
+        month:
+          type: string
+        budget:
+          type: number
+        actual:
+          type: number
+        variance:
+          type: number
+      required:
+        - month
+        - budget
+        - actual
+        - variance
+
+    TopContract:
+      type: object
+      properties:
+        id:
+          type: integer
+        contractName:
+          type: string
+        clientVendor:
+          type: string
+        contractValue:
+          type: number
+        budgetAmount:
+          type: number
+        actualSpend:
+          type: number
+        variance:
+          type: number
+        variancePercent:
+          type: number
+        status:
+          type: string
+      required:
+        - id
+        - contractName
+        - clientVendor
+        - contractValue
+        - budgetAmount
+        - actualSpend
+        - variance
+        - variancePercent
+        - status
