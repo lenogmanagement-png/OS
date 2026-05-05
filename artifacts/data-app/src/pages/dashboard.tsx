@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, useQuery } from "@tanstack/react-query";
 import {
   useGetDashboardSummary,
   useGetByPaymentStatus,
@@ -16,6 +16,8 @@ import {
   LineChart, Line, PieChart, Pie, Cell, Legend, CartesianGrid,
 } from "recharts";
 import { CommonControls } from "@/components/common-controls";
+import { useState } from "react";
+import { useLocation } from "wouter";
 
 const MYR = (n: number | null | undefined) =>
   n == null ? "—" : "MYR " + n.toLocaleString("en-MY", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
@@ -23,6 +25,47 @@ const MYR = (n: number | null | undefined) =>
 const PCT = (n: number | null | undefined) => n == null ? "—" : n.toFixed(1) + "%";
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899"];
+
+type PendingClaim = {
+  id: number;
+  quotationNo: string | null;
+  description: string | null;
+  section: string | null;
+  requester: string | null;
+  dateEnd: string | null;
+  daysOverdue: number;
+  urgency: "critical" | "high" | "medium" | "low";
+  srfSubmission: string | null;
+  paymentStatus: string;
+  invoiceAmount: number;
+};
+
+const URGENCY_META: Record<string, { label: string; rowBg: string; badge: string; dot: string }> = {
+  critical: {
+    label: "Critical (60+ days)",
+    rowBg: "bg-red-50 hover:bg-red-100 border-l-4 border-l-red-500",
+    badge: "bg-red-100 text-red-700 border border-red-200",
+    dot: "bg-red-500",
+  },
+  high: {
+    label: "High (30–59 days)",
+    rowBg: "bg-orange-50 hover:bg-orange-100 border-l-4 border-l-orange-400",
+    badge: "bg-orange-100 text-orange-700 border border-orange-200",
+    dot: "bg-orange-400",
+  },
+  medium: {
+    label: "Medium (14–29 days)",
+    rowBg: "bg-yellow-50 hover:bg-yellow-100 border-l-4 border-l-yellow-400",
+    badge: "bg-yellow-100 text-yellow-700 border border-yellow-200",
+    dot: "bg-yellow-400",
+  },
+  low: {
+    label: "Low (0–13 days)",
+    rowBg: "bg-blue-50 hover:bg-blue-100 border-l-4 border-l-blue-400",
+    badge: "bg-blue-100 text-blue-700 border border-blue-200",
+    dot: "bg-blue-400",
+  },
+};
 
 function KpiCard({ label, value, sub, color }: { label: string; value: string; sub?: string; color?: string }) {
   return (
@@ -49,6 +92,142 @@ const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?:
   );
 };
 
+function PendingClaimsPanel() {
+  const [, navigate] = useLocation();
+  const [collapsed, setCollapsed] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+
+  const { data, isLoading } = useQuery<PendingClaim[]>({
+    queryKey: ["dashboard", "pending-claims"],
+    queryFn: async () => {
+      const res = await fetch("/api/dashboard/pending-claims");
+      if (!res.ok) throw new Error("Failed to load pending claims");
+      return res.json();
+    },
+  });
+
+  if (isLoading || !data) return null;
+  if (data.length === 0) return (
+    <div className="flex items-center gap-2 px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-sm text-emerald-700">
+      <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+      All claims are up to date — no overdue payments.
+    </div>
+  );
+
+  const criticalCount = data.filter(d => d.urgency === "critical").length;
+  const highCount = data.filter(d => d.urgency === "high").length;
+  const displayList = showAll ? data : data.slice(0, 10);
+
+  return (
+    <div className="border border-red-200 rounded-lg overflow-hidden shadow-sm">
+      {/* Header bar */}
+      <div
+        className="flex items-center justify-between px-4 py-3 bg-red-50 border-b border-red-200 cursor-pointer select-none"
+        onClick={() => setCollapsed(c => !c)}
+      >
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+            <span className="font-semibold text-sm text-red-800">Pending Claims</span>
+          </div>
+          <span className="text-xs font-medium bg-red-500 text-white px-2 py-0.5 rounded-full">{data.length}</span>
+          {criticalCount > 0 && (
+            <span className="text-xs font-medium text-red-700 bg-red-100 border border-red-200 px-2 py-0.5 rounded-full">
+              {criticalCount} critical
+            </span>
+          )}
+          {highCount > 0 && (
+            <span className="text-xs font-medium text-orange-700 bg-orange-100 border border-orange-200 px-2 py-0.5 rounded-full">
+              {highCount} high
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-red-600">
+            Jobs ended without payment • sorted by most overdue
+          </span>
+          <svg className={`w-4 h-4 text-red-500 transition-transform ${collapsed ? "" : "rotate-180"}`}
+            fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+          </svg>
+        </div>
+      </div>
+
+      {!collapsed && (
+        <div className="bg-white">
+          {/* Legend */}
+          <div className="flex items-center gap-4 px-4 py-2 border-b border-gray-100 text-xs text-muted-foreground">
+            {Object.entries(URGENCY_META).map(([k, v]) => (
+              <span key={k} className="flex items-center gap-1.5">
+                <span className={`w-2 h-2 rounded-full ${v.dot}`} />
+                {v.label}
+              </span>
+            ))}
+          </div>
+
+          {/* Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-gray-100 bg-gray-50 text-[11px] text-muted-foreground uppercase tracking-wide">
+                  <th className="text-left px-4 py-2 font-medium">Quotation No</th>
+                  <th className="text-left px-4 py-2 font-medium">Description</th>
+                  <th className="text-left px-4 py-2 font-medium">Section</th>
+                  <th className="text-left px-4 py-2 font-medium">Requester</th>
+                  <th className="text-left px-4 py-2 font-medium">Date End</th>
+                  <th className="text-right px-4 py-2 font-medium">Days Overdue</th>
+                  <th className="text-left px-4 py-2 font-medium">SRF Status</th>
+                  <th className="text-left px-4 py-2 font-medium">Payment</th>
+                  <th className="text-right px-4 py-2 font-medium">Invoice Amt</th>
+                </tr>
+              </thead>
+              <tbody>
+                {displayList.map(item => {
+                  const meta = URGENCY_META[item.urgency];
+                  return (
+                    <tr
+                      key={item.id}
+                      className={`${meta.rowBg} cursor-pointer transition-colors`}
+                      onClick={() => navigate(`/contracts/${item.id}`)}
+                    >
+                      <td className="px-4 py-2 font-mono font-medium text-blue-700">{item.quotationNo ?? "—"}</td>
+                      <td className="px-4 py-2 max-w-[240px] truncate text-foreground">{item.description ?? "—"}</td>
+                      <td className="px-4 py-2 text-muted-foreground">{item.section ?? "—"}</td>
+                      <td className="px-4 py-2 text-muted-foreground">{item.requester ?? "—"}</td>
+                      <td className="px-4 py-2 text-muted-foreground tabular-nums">{item.dateEnd ?? "—"}</td>
+                      <td className="px-4 py-2 text-right">
+                        <span className={`inline-block px-2 py-0.5 rounded-full font-bold tabular-nums ${meta.badge}`}>
+                          {item.daysOverdue}d
+                        </span>
+                      </td>
+                      <td className="px-4 py-2 text-muted-foreground">{item.srfSubmission ?? "Not started"}</td>
+                      <td className="px-4 py-2 text-muted-foreground">{item.paymentStatus}</td>
+                      <td className="px-4 py-2 text-right font-medium tabular-nums">
+                        {item.invoiceAmount > 0 ? MYR(item.invoiceAmount) : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {data.length > 10 && (
+            <div className="px-4 py-2 border-t border-gray-100 text-center">
+              <button
+                className="text-xs text-blue-600 hover:underline"
+                onClick={e => { e.stopPropagation(); setShowAll(s => !s); }}
+              >
+                {showAll ? "Show less" : `Show all ${data.length} pending claims`}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const qc = useQueryClient();
 
@@ -66,6 +245,7 @@ export default function Dashboard() {
     qc.invalidateQueries({ queryKey: getGetBySrfStatusQueryKey() });
     qc.invalidateQueries({ queryKey: getGetBySectionQueryKey() });
     qc.invalidateQueries({ queryKey: getGetMonthlyTrendQueryKey() });
+    qc.invalidateQueries({ queryKey: ["dashboard", "pending-claims"] });
   }
 
   const s = summary.data;
@@ -80,6 +260,9 @@ export default function Dashboard() {
         </div>
         <CommonControls loading={isLoading} onRefresh={refresh} lastRefreshedDate={summary.dataUpdatedAt} />
       </div>
+
+      {/* Pending Claims Notification */}
+      <PendingClaimsPanel />
 
       {/* Commercial KPIs */}
       <div>
@@ -135,7 +318,6 @@ export default function Dashboard() {
 
       {/* Payment Status + SRF Status */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Payment Status Donut */}
         <div className="bg-card border border-border rounded-lg p-4">
           <h3 className="font-semibold text-sm mb-4">Payment Status Breakdown</h3>
           {byPayment.data && byPayment.data.length > 0 ? (
@@ -162,7 +344,6 @@ export default function Dashboard() {
           ) : <p className="text-muted-foreground text-xs py-8 text-center">No data</p>}
         </div>
 
-        {/* SRF Submission Status */}
         <div className="bg-card border border-border rounded-lg p-4">
           <h3 className="font-semibold text-sm mb-4">SRF Submission Status</h3>
           {bySrf.data && bySrf.data.length > 0 ? (

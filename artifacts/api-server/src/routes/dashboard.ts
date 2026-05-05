@@ -173,4 +173,45 @@ router.get("/dashboard/monthly-trend", async (req, res): Promise<void> => {
   );
 });
 
+router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
+  const rows = await db.select().from(contractsTable);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const pending = rows
+    .filter(r => {
+      if (!r.dateEnd) return false;
+      const end = new Date(r.dateEnd);
+      if (isNaN(end.getTime())) return false;
+      const paid = (r.paymentStatus || "").toLowerCase().trim() === "paid";
+      return end < today && !paid;
+    })
+    .map(r => {
+      const end = new Date(r.dateEnd!);
+      const daysOverdue = Math.floor((today.getTime() - end.getTime()) / (1000 * 60 * 60 * 24));
+      let urgency: "critical" | "high" | "medium" | "low";
+      if (daysOverdue >= 60) urgency = "critical";
+      else if (daysOverdue >= 30) urgency = "high";
+      else if (daysOverdue >= 14) urgency = "medium";
+      else urgency = "low";
+      const { invoiceAmount } = computeProfit(r);
+      return {
+        id: r.id,
+        quotationNo: r.quotationNo,
+        description: r.description,
+        section: r.section,
+        requester: r.requester,
+        dateEnd: r.dateEnd,
+        daysOverdue,
+        urgency,
+        srfSubmission: r.srfSubmission,
+        paymentStatus: r.paymentStatus || "Pending",
+        invoiceAmount,
+      };
+    })
+    .sort((a, b) => b.daysOverdue - a.daysOverdue);
+
+  res.json(pending);
+});
+
 export default router;

@@ -49,6 +49,8 @@ function computeFields(row: typeof contractsTable.$inferSelect) {
     totalCost,
     profit,
     margin,
+    createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
+    updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt,
   };
 }
 
