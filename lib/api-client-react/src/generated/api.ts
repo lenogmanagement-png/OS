@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Api
  * Contract Financial Summary (CFS) Operating System API
- * OpenAPI spec version: 0.1.0
+ * OpenAPI spec version: 0.2.0
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
@@ -18,16 +18,15 @@ import type {
 
 import type {
   Contract,
-  CreateContractBody,
+  ContractBody,
   DashboardSummary,
   ErrorResponse,
   HealthStatus,
   ListContractsParams,
-  StatusGroup,
-  TopContract,
-  TypeGroup,
-  UpdateContractBody,
-  VarianceTrendPoint,
+  MonthlyTrendPoint,
+  PaymentStatusGroup,
+  SectionGroup,
+  SrfStatusGroup,
 } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
@@ -40,7 +39,6 @@ type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 /**
- * Returns server health status
  * @summary Health check
  */
 export const getHealthCheckUrl = () => {
@@ -116,7 +114,7 @@ export function useHealthCheck<
 }
 
 /**
- * @summary List all contracts
+ * @summary List all SRF records
  */
 export const getListContractsUrl = (params?: ListContractsParams) => {
   const normalizedParams = new URLSearchParams();
@@ -183,7 +181,7 @@ export type ListContractsQueryResult = NonNullable<
 export type ListContractsQueryError = ErrorType<unknown>;
 
 /**
- * @summary List all contracts
+ * @summary List all SRF records
  */
 
 export function useListContracts<
@@ -210,21 +208,21 @@ export function useListContracts<
 }
 
 /**
- * @summary Create a new contract
+ * @summary Create a new SRF record
  */
 export const getCreateContractUrl = () => {
   return `/api/contracts`;
 };
 
 export const createContract = async (
-  createContractBody: CreateContractBody,
+  contractBody: ContractBody,
   options?: RequestInit,
 ): Promise<Contract> => {
   return customFetch<Contract>(getCreateContractUrl(), {
     ...options,
     method: "POST",
     headers: { "Content-Type": "application/json", ...options?.headers },
-    body: JSON.stringify(createContractBody),
+    body: JSON.stringify(contractBody),
   });
 };
 
@@ -235,14 +233,14 @@ export const getCreateContractMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof createContract>>,
     TError,
-    { data: BodyType<CreateContractBody> },
+    { data: BodyType<ContractBody> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof createContract>>,
   TError,
-  { data: BodyType<CreateContractBody> },
+  { data: BodyType<ContractBody> },
   TContext
 > => {
   const mutationKey = ["createContract"];
@@ -256,7 +254,7 @@ export const getCreateContractMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createContract>>,
-    { data: BodyType<CreateContractBody> }
+    { data: BodyType<ContractBody> }
   > = (props) => {
     const { data } = props ?? {};
 
@@ -269,11 +267,11 @@ export const getCreateContractMutationOptions = <
 export type CreateContractMutationResult = NonNullable<
   Awaited<ReturnType<typeof createContract>>
 >;
-export type CreateContractMutationBody = BodyType<CreateContractBody>;
+export type CreateContractMutationBody = BodyType<ContractBody>;
 export type CreateContractMutationError = ErrorType<ErrorResponse>;
 
 /**
- * @summary Create a new contract
+ * @summary Create a new SRF record
  */
 export const useCreateContract = <
   TError = ErrorType<ErrorResponse>,
@@ -282,21 +280,21 @@ export const useCreateContract = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof createContract>>,
     TError,
-    { data: BodyType<CreateContractBody> },
+    { data: BodyType<ContractBody> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof createContract>>,
   TError,
-  { data: BodyType<CreateContractBody> },
+  { data: BodyType<ContractBody> },
   TContext
 > => {
   return useMutation(getCreateContractMutationOptions(options));
 };
 
 /**
- * @summary Get a single contract
+ * @summary Get a single SRF record
  */
 export const getGetContractUrl = (id: number) => {
   return `/api/contracts/${id}`;
@@ -356,7 +354,7 @@ export type GetContractQueryResult = NonNullable<
 export type GetContractQueryError = ErrorType<ErrorResponse>;
 
 /**
- * @summary Get a single contract
+ * @summary Get a single SRF record
  */
 
 export function useGetContract<
@@ -383,7 +381,7 @@ export function useGetContract<
 }
 
 /**
- * @summary Update a contract
+ * @summary Update a SRF record
  */
 export const getUpdateContractUrl = (id: number) => {
   return `/api/contracts/${id}`;
@@ -391,14 +389,14 @@ export const getUpdateContractUrl = (id: number) => {
 
 export const updateContract = async (
   id: number,
-  updateContractBody: UpdateContractBody,
+  contractBody: ContractBody,
   options?: RequestInit,
 ): Promise<Contract> => {
   return customFetch<Contract>(getUpdateContractUrl(id), {
     ...options,
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...options?.headers },
-    body: JSON.stringify(updateContractBody),
+    body: JSON.stringify(contractBody),
   });
 };
 
@@ -409,14 +407,14 @@ export const getUpdateContractMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof updateContract>>,
     TError,
-    { id: number; data: BodyType<UpdateContractBody> },
+    { id: number; data: BodyType<ContractBody> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateContract>>,
   TError,
-  { id: number; data: BodyType<UpdateContractBody> },
+  { id: number; data: BodyType<ContractBody> },
   TContext
 > => {
   const mutationKey = ["updateContract"];
@@ -430,7 +428,7 @@ export const getUpdateContractMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateContract>>,
-    { id: number; data: BodyType<UpdateContractBody> }
+    { id: number; data: BodyType<ContractBody> }
   > = (props) => {
     const { id, data } = props ?? {};
 
@@ -443,11 +441,11 @@ export const getUpdateContractMutationOptions = <
 export type UpdateContractMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateContract>>
 >;
-export type UpdateContractMutationBody = BodyType<UpdateContractBody>;
+export type UpdateContractMutationBody = BodyType<ContractBody>;
 export type UpdateContractMutationError = ErrorType<ErrorResponse>;
 
 /**
- * @summary Update a contract
+ * @summary Update a SRF record
  */
 export const useUpdateContract = <
   TError = ErrorType<ErrorResponse>,
@@ -456,21 +454,21 @@ export const useUpdateContract = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof updateContract>>,
     TError,
-    { id: number; data: BodyType<UpdateContractBody> },
+    { id: number; data: BodyType<ContractBody> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof updateContract>>,
   TError,
-  { id: number; data: BodyType<UpdateContractBody> },
+  { id: number; data: BodyType<ContractBody> },
   TContext
 > => {
   return useMutation(getUpdateContractMutationOptions(options));
 };
 
 /**
- * @summary Delete a contract
+ * @summary Delete a SRF record
  */
 export const getDeleteContractUrl = (id: number) => {
   return `/api/contracts/${id}`;
@@ -531,7 +529,7 @@ export type DeleteContractMutationResult = NonNullable<
 export type DeleteContractMutationError = ErrorType<ErrorResponse>;
 
 /**
- * @summary Delete a contract
+ * @summary Delete a SRF record
  */
 export const useDeleteContract = <
   TError = ErrorType<ErrorResponse>,
@@ -554,7 +552,7 @@ export const useDeleteContract = <
 };
 
 /**
- * @summary Get overall financial summary KPIs
+ * @summary Get overall KPI summary
  */
 export const getGetDashboardSummaryUrl = () => {
   return `/api/dashboard/summary`;
@@ -605,7 +603,7 @@ export type GetDashboardSummaryQueryResult = NonNullable<
 export type GetDashboardSummaryQueryError = ErrorType<unknown>;
 
 /**
- * @summary Get overall financial summary KPIs
+ * @summary Get overall KPI summary
  */
 
 export function useGetDashboardSummary<
@@ -629,31 +627,31 @@ export function useGetDashboardSummary<
 }
 
 /**
- * @summary Get contract counts and values grouped by status
+ * @summary Breakdown by payment status
  */
-export const getGetContractsByStatusUrl = () => {
-  return `/api/dashboard/by-status`;
+export const getGetByPaymentStatusUrl = () => {
+  return `/api/dashboard/by-payment-status`;
 };
 
-export const getContractsByStatus = async (
+export const getByPaymentStatus = async (
   options?: RequestInit,
-): Promise<StatusGroup[]> => {
-  return customFetch<StatusGroup[]>(getGetContractsByStatusUrl(), {
+): Promise<PaymentStatusGroup[]> => {
+  return customFetch<PaymentStatusGroup[]>(getGetByPaymentStatusUrl(), {
     ...options,
     method: "GET",
   });
 };
 
-export const getGetContractsByStatusQueryKey = () => {
-  return [`/api/dashboard/by-status`] as const;
+export const getGetByPaymentStatusQueryKey = () => {
+  return [`/api/dashboard/by-payment-status`] as const;
 };
 
-export const getGetContractsByStatusQueryOptions = <
-  TData = Awaited<ReturnType<typeof getContractsByStatus>>,
+export const getGetByPaymentStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof getByPaymentStatus>>,
   TError = ErrorType<unknown>,
 >(options?: {
   query?: UseQueryOptions<
-    Awaited<ReturnType<typeof getContractsByStatus>>,
+    Awaited<ReturnType<typeof getByPaymentStatus>>,
     TError,
     TData
   >;
@@ -661,40 +659,40 @@ export const getGetContractsByStatusQueryOptions = <
 }) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getGetContractsByStatusQueryKey();
+  const queryKey = queryOptions?.queryKey ?? getGetByPaymentStatusQueryKey();
 
   const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof getContractsByStatus>>
-  > = ({ signal }) => getContractsByStatus({ signal, ...requestOptions });
+    Awaited<ReturnType<typeof getByPaymentStatus>>
+  > = ({ signal }) => getByPaymentStatus({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof getContractsByStatus>>,
+    Awaited<ReturnType<typeof getByPaymentStatus>>,
     TError,
     TData
   > & { queryKey: QueryKey };
 };
 
-export type GetContractsByStatusQueryResult = NonNullable<
-  Awaited<ReturnType<typeof getContractsByStatus>>
+export type GetByPaymentStatusQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getByPaymentStatus>>
 >;
-export type GetContractsByStatusQueryError = ErrorType<unknown>;
+export type GetByPaymentStatusQueryError = ErrorType<unknown>;
 
 /**
- * @summary Get contract counts and values grouped by status
+ * @summary Breakdown by payment status
  */
 
-export function useGetContractsByStatus<
-  TData = Awaited<ReturnType<typeof getContractsByStatus>>,
+export function useGetByPaymentStatus<
+  TData = Awaited<ReturnType<typeof getByPaymentStatus>>,
   TError = ErrorType<unknown>,
 >(options?: {
   query?: UseQueryOptions<
-    Awaited<ReturnType<typeof getContractsByStatus>>,
+    Awaited<ReturnType<typeof getByPaymentStatus>>,
     TError,
     TData
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getGetContractsByStatusQueryOptions(options);
+  const queryOptions = getGetByPaymentStatusQueryOptions(options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;
@@ -704,31 +702,31 @@ export function useGetContractsByStatus<
 }
 
 /**
- * @summary Get contract counts and values grouped by type
+ * @summary Breakdown by SRF submission status
  */
-export const getGetContractsByTypeUrl = () => {
-  return `/api/dashboard/by-type`;
+export const getGetBySrfStatusUrl = () => {
+  return `/api/dashboard/by-srf-status`;
 };
 
-export const getContractsByType = async (
+export const getBySrfStatus = async (
   options?: RequestInit,
-): Promise<TypeGroup[]> => {
-  return customFetch<TypeGroup[]>(getGetContractsByTypeUrl(), {
+): Promise<SrfStatusGroup[]> => {
+  return customFetch<SrfStatusGroup[]>(getGetBySrfStatusUrl(), {
     ...options,
     method: "GET",
   });
 };
 
-export const getGetContractsByTypeQueryKey = () => {
-  return [`/api/dashboard/by-type`] as const;
+export const getGetBySrfStatusQueryKey = () => {
+  return [`/api/dashboard/by-srf-status`] as const;
 };
 
-export const getGetContractsByTypeQueryOptions = <
-  TData = Awaited<ReturnType<typeof getContractsByType>>,
+export const getGetBySrfStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBySrfStatus>>,
   TError = ErrorType<unknown>,
 >(options?: {
   query?: UseQueryOptions<
-    Awaited<ReturnType<typeof getContractsByType>>,
+    Awaited<ReturnType<typeof getBySrfStatus>>,
     TError,
     TData
   >;
@@ -736,190 +734,190 @@ export const getGetContractsByTypeQueryOptions = <
 }) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getGetContractsByTypeQueryKey();
+  const queryKey = queryOptions?.queryKey ?? getGetBySrfStatusQueryKey();
 
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof getContractsByType>>
-  > = ({ signal }) => getContractsByType({ signal, ...requestOptions });
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof getContractsByType>>,
-    TError,
-    TData
-  > & { queryKey: QueryKey };
-};
-
-export type GetContractsByTypeQueryResult = NonNullable<
-  Awaited<ReturnType<typeof getContractsByType>>
->;
-export type GetContractsByTypeQueryError = ErrorType<unknown>;
-
-/**
- * @summary Get contract counts and values grouped by type
- */
-
-export function useGetContractsByType<
-  TData = Awaited<ReturnType<typeof getContractsByType>>,
-  TError = ErrorType<unknown>,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof getContractsByType>>,
-    TError,
-    TData
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getGetContractsByTypeQueryOptions(options);
-
-  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
-    queryKey: QueryKey;
-  };
-
-  return { ...query, queryKey: queryOptions.queryKey };
-}
-
-/**
- * @summary Get monthly variance trend (budget vs actual)
- */
-export const getGetVarianceTrendUrl = () => {
-  return `/api/dashboard/variance-trend`;
-};
-
-export const getVarianceTrend = async (
-  options?: RequestInit,
-): Promise<VarianceTrendPoint[]> => {
-  return customFetch<VarianceTrendPoint[]>(getGetVarianceTrendUrl(), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getGetVarianceTrendQueryKey = () => {
-  return [`/api/dashboard/variance-trend`] as const;
-};
-
-export const getGetVarianceTrendQueryOptions = <
-  TData = Awaited<ReturnType<typeof getVarianceTrend>>,
-  TError = ErrorType<unknown>,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof getVarianceTrend>>,
-    TError,
-    TData
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getGetVarianceTrendQueryKey();
-
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof getVarianceTrend>>
-  > = ({ signal }) => getVarianceTrend({ signal, ...requestOptions });
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof getVarianceTrend>>,
-    TError,
-    TData
-  > & { queryKey: QueryKey };
-};
-
-export type GetVarianceTrendQueryResult = NonNullable<
-  Awaited<ReturnType<typeof getVarianceTrend>>
->;
-export type GetVarianceTrendQueryError = ErrorType<unknown>;
-
-/**
- * @summary Get monthly variance trend (budget vs actual)
- */
-
-export function useGetVarianceTrend<
-  TData = Awaited<ReturnType<typeof getVarianceTrend>>,
-  TError = ErrorType<unknown>,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof getVarianceTrend>>,
-    TError,
-    TData
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getGetVarianceTrendQueryOptions(options);
-
-  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
-    queryKey: QueryKey;
-  };
-
-  return { ...query, queryKey: queryOptions.queryKey };
-}
-
-/**
- * @summary Get top contracts by contract value
- */
-export const getGetTopContractsUrl = () => {
-  return `/api/dashboard/top-contracts`;
-};
-
-export const getTopContracts = async (
-  options?: RequestInit,
-): Promise<TopContract[]> => {
-  return customFetch<TopContract[]>(getGetTopContractsUrl(), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getGetTopContractsQueryKey = () => {
-  return [`/api/dashboard/top-contracts`] as const;
-};
-
-export const getGetTopContractsQueryOptions = <
-  TData = Awaited<ReturnType<typeof getTopContracts>>,
-  TError = ErrorType<unknown>,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof getTopContracts>>,
-    TError,
-    TData
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getGetTopContractsQueryKey();
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getTopContracts>>> = ({
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getBySrfStatus>>> = ({
     signal,
-  }) => getTopContracts({ signal, ...requestOptions });
+  }) => getBySrfStatus({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof getTopContracts>>,
+    Awaited<ReturnType<typeof getBySrfStatus>>,
     TError,
     TData
   > & { queryKey: QueryKey };
 };
 
-export type GetTopContractsQueryResult = NonNullable<
-  Awaited<ReturnType<typeof getTopContracts>>
+export type GetBySrfStatusQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBySrfStatus>>
 >;
-export type GetTopContractsQueryError = ErrorType<unknown>;
+export type GetBySrfStatusQueryError = ErrorType<unknown>;
 
 /**
- * @summary Get top contracts by contract value
+ * @summary Breakdown by SRF submission status
  */
 
-export function useGetTopContracts<
-  TData = Awaited<ReturnType<typeof getTopContracts>>,
+export function useGetBySrfStatus<
+  TData = Awaited<ReturnType<typeof getBySrfStatus>>,
   TError = ErrorType<unknown>,
 >(options?: {
   query?: UseQueryOptions<
-    Awaited<ReturnType<typeof getTopContracts>>,
+    Awaited<ReturnType<typeof getBySrfStatus>>,
     TError,
     TData
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getGetTopContractsQueryOptions(options);
+  const queryOptions = getGetBySrfStatusQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Breakdown by section / department
+ */
+export const getGetBySectionUrl = () => {
+  return `/api/dashboard/by-section`;
+};
+
+export const getBySection = async (
+  options?: RequestInit,
+): Promise<SectionGroup[]> => {
+  return customFetch<SectionGroup[]>(getGetBySectionUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetBySectionQueryKey = () => {
+  return [`/api/dashboard/by-section`] as const;
+};
+
+export const getGetBySectionQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBySection>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getBySection>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetBySectionQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getBySection>>> = ({
+    signal,
+  }) => getBySection({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBySection>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetBySectionQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBySection>>
+>;
+export type GetBySectionQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Breakdown by section / department
+ */
+
+export function useGetBySection<
+  TData = Awaited<ReturnType<typeof getBySection>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getBySection>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetBySectionQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Monthly quotation value and invoice trend
+ */
+export const getGetMonthlyTrendUrl = () => {
+  return `/api/dashboard/monthly-trend`;
+};
+
+export const getMonthlyTrend = async (
+  options?: RequestInit,
+): Promise<MonthlyTrendPoint[]> => {
+  return customFetch<MonthlyTrendPoint[]>(getGetMonthlyTrendUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetMonthlyTrendQueryKey = () => {
+  return [`/api/dashboard/monthly-trend`] as const;
+};
+
+export const getGetMonthlyTrendQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMonthlyTrend>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getMonthlyTrend>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetMonthlyTrendQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getMonthlyTrend>>> = ({
+    signal,
+  }) => getMonthlyTrend({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMonthlyTrend>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetMonthlyTrendQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMonthlyTrend>>
+>;
+export type GetMonthlyTrendQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Monthly quotation value and invoice trend
+ */
+
+export function useGetMonthlyTrend<
+  TData = Awaited<ReturnType<typeof getMonthlyTrend>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getMonthlyTrend>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetMonthlyTrendQueryOptions(options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

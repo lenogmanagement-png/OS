@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
-  version: 0.1.0
+  version: 0.2.0
   description: Contract Financial Summary (CFS) Operating System API
 servers:
   - url: /api
@@ -11,7 +11,7 @@ tags:
   - name: health
     description: Health operations
   - name: contracts
-    description: Contract management
+    description: SRF / contract record management
   - name: dashboard
     description: Dashboard summary data
 paths:
@@ -20,7 +20,6 @@ paths:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -33,15 +32,20 @@ paths:
     get:
       operationId: listContracts
       tags: [contracts]
-      summary: List all contracts
+      summary: List all SRF records
       parameters:
         - in: query
-          name: status
+          name: paymentStatus
           schema:
             type: string
           required: false
         - in: query
           name: type
+          schema:
+            type: string
+          required: false
+        - in: query
+          name: section
           schema:
             type: string
           required: false
@@ -52,7 +56,7 @@ paths:
           required: false
       responses:
         "200":
-          description: List of contracts
+          description: List of SRF records
           content:
             application/json:
               schema:
@@ -62,16 +66,16 @@ paths:
     post:
       operationId: createContract
       tags: [contracts]
-      summary: Create a new contract
+      summary: Create a new SRF record
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateContractBody"
+              $ref: "#/components/schemas/ContractBody"
       responses:
         "201":
-          description: Created contract
+          description: Created record
           content:
             application/json:
               schema:
@@ -87,7 +91,7 @@ paths:
     get:
       operationId: getContract
       tags: [contracts]
-      summary: Get a single contract
+      summary: Get a single SRF record
       parameters:
         - in: path
           name: id
@@ -96,7 +100,7 @@ paths:
             type: integer
       responses:
         "200":
-          description: Contract
+          description: SRF record
           content:
             application/json:
               schema:
@@ -110,7 +114,7 @@ paths:
     patch:
       operationId: updateContract
       tags: [contracts]
-      summary: Update a contract
+      summary: Update a SRF record
       parameters:
         - in: path
           name: id
@@ -122,20 +126,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateContractBody"
+              $ref: "#/components/schemas/ContractBody"
       responses:
         "200":
-          description: Updated contract
+          description: Updated record
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Contract"
-        "400":
-          description: Invalid input
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Not found
           content:
@@ -145,7 +143,7 @@ paths:
     delete:
       operationId: deleteContract
       tags: [contracts]
-      summary: Delete a contract
+      summary: Delete a SRF record
       parameters:
         - in: path
           name: id
@@ -166,7 +164,7 @@ paths:
     get:
       operationId: getDashboardSummary
       tags: [dashboard]
-      summary: Get overall financial summary KPIs
+      summary: Get overall KPI summary
       responses:
         "200":
           description: Dashboard summary
@@ -175,65 +173,65 @@ paths:
               schema:
                 $ref: "#/components/schemas/DashboardSummary"
 
-  /dashboard/by-status:
+  /dashboard/by-payment-status:
     get:
-      operationId: getContractsByStatus
+      operationId: getByPaymentStatus
       tags: [dashboard]
-      summary: Get contract counts and values grouped by status
+      summary: Breakdown by payment status
       responses:
         "200":
-          description: Contracts grouped by status
+          description: Payment status breakdown
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/StatusGroup"
+                  $ref: "#/components/schemas/PaymentStatusGroup"
 
-  /dashboard/by-type:
+  /dashboard/by-srf-status:
     get:
-      operationId: getContractsByType
+      operationId: getBySrfStatus
       tags: [dashboard]
-      summary: Get contract counts and values grouped by type
+      summary: Breakdown by SRF submission status
       responses:
         "200":
-          description: Contracts grouped by type
+          description: SRF submission breakdown
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/TypeGroup"
+                  $ref: "#/components/schemas/SrfStatusGroup"
 
-  /dashboard/variance-trend:
+  /dashboard/by-section:
     get:
-      operationId: getVarianceTrend
+      operationId: getBySection
       tags: [dashboard]
-      summary: Get monthly variance trend (budget vs actual)
+      summary: Breakdown by section / department
       responses:
         "200":
-          description: Variance trend data
+          description: Section breakdown
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/VarianceTrendPoint"
+                  $ref: "#/components/schemas/SectionGroup"
 
-  /dashboard/top-contracts:
+  /dashboard/monthly-trend:
     get:
-      operationId: getTopContracts
+      operationId: getMonthlyTrend
       tags: [dashboard]
-      summary: Get top contracts by contract value
+      summary: Monthly quotation value and invoice trend
       responses:
         "200":
-          description: Top contracts
+          description: Monthly trend
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/TopContract"
+                  $ref: "#/components/schemas/MonthlyTrendPoint"
 
 components:
   schemas:
@@ -242,63 +240,91 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
     ErrorResponse:
       type: object
       properties:
         error:
           type: string
-      required:
-        - error
+      required: [error]
 
     Contract:
       type: object
       properties:
         id:
           type: integer
-        contractNumber:
-          type: string
-        contractName:
-          type: string
-        clientVendor:
-          type: string
-        contractType:
-          type: string
-          description: "revenue | cost | internal"
-        status:
-          type: string
-          description: "active | pending | completed | cancelled | on_hold"
-        startDate:
+        plant:
           type: ["string", "null"]
-        endDate:
+        ctrNumber:
           type: ["string", "null"]
-        contractValue:
-          type: number
-          description: Total contract value
-        budgetAmount:
-          type: number
-        actualSpend:
-          type: number
-        committedSpend:
-          type: number
-        forecastedSpend:
-          type: number
-        variance:
-          type: number
-          description: Budget minus actual spend (positive = under budget)
-        variancePercent:
-          type: number
-        currency:
+        requester:
+          type: ["string", "null"]
+        quotationNo:
           type: string
-        department:
+        quotationValue:
+          type: ["number", "null"]
+        quotationDate:
           type: ["string", "null"]
-        projectCode:
+        poNo:
+          type: ["string", "null"]
+        initialPoValue:
+          type: ["number", "null"]
+        poValue:
+          type: ["number", "null"]
+        poDate:
+          type: ["string", "null"]
+        srfReference:
+          type: ["string", "null"]
+        srfDate:
+          type: ["string", "null"]
+        type:
+          type: ["string", "null"]
+        jobType:
+          type: ["string", "null"]
+        section:
           type: ["string", "null"]
         description:
           type: ["string", "null"]
-        notes:
+        dateStart:
+          type: ["string", "null"]
+        dateEnd:
+          type: ["string", "null"]
+        jobCompleted:
+          type: ["string", "null"]
+        tsFromWorker:
+          type: ["string", "null"]
+        mcsDocStatus:
+          type: ["string", "null"]
+        cwcApproval:
+          type: ["string", "null"]
+        srfSubmission:
+          type: ["string", "null"]
+        invoiceNo:
+          type: ["string", "null"]
+        invoiceDate:
+          type: ["string", "null"]
+        scSubmissionDate:
+          type: ["string", "null"]
+        invoiceAmount:
+          type: ["number", "null"]
+        cost:
+          type: ["number", "null"]
+        miscCost:
+          type: ["number", "null"]
+        totalCost:
+          type: ["number", "null"]
+        profit:
+          type: ["number", "null"]
+        margin:
+          type: ["number", "null"]
+        erpDate:
+          type: ["string", "null"]
+        paymentStatus:
+          type: ["string", "null"]
+        expectedPayment:
+          type: ["string", "null"]
+        remark:
           type: ["string", "null"]
         createdAt:
           type: string
@@ -306,236 +332,176 @@ components:
           type: string
       required:
         - id
-        - contractNumber
-        - contractName
-        - clientVendor
-        - contractType
-        - status
-        - contractValue
-        - budgetAmount
-        - actualSpend
-        - committedSpend
-        - forecastedSpend
-        - variance
-        - variancePercent
-        - currency
+        - quotationNo
         - createdAt
         - updatedAt
 
-    CreateContractBody:
+    ContractBody:
       type: object
       properties:
-        contractNumber:
-          type: string
-        contractName:
-          type: string
-        clientVendor:
-          type: string
-        contractType:
-          type: string
-        status:
-          type: string
-        startDate:
+        plant:
           type: ["string", "null"]
-        endDate:
+        ctrNumber:
           type: ["string", "null"]
-        contractValue:
-          type: number
-        budgetAmount:
-          type: number
-        actualSpend:
-          type: number
-        committedSpend:
-          type: number
-        forecastedSpend:
-          type: number
-        currency:
+        requester:
+          type: ["string", "null"]
+        quotationNo:
           type: string
-        department:
+        quotationValue:
+          type: ["number", "null"]
+        quotationDate:
           type: ["string", "null"]
-        projectCode:
+        poNo:
+          type: ["string", "null"]
+        initialPoValue:
+          type: ["number", "null"]
+        poValue:
+          type: ["number", "null"]
+        poDate:
+          type: ["string", "null"]
+        srfReference:
+          type: ["string", "null"]
+        srfDate:
+          type: ["string", "null"]
+        type:
+          type: ["string", "null"]
+        jobType:
+          type: ["string", "null"]
+        section:
           type: ["string", "null"]
         description:
           type: ["string", "null"]
-        notes:
+        dateStart:
+          type: ["string", "null"]
+        dateEnd:
+          type: ["string", "null"]
+        jobCompleted:
+          type: ["string", "null"]
+        tsFromWorker:
+          type: ["string", "null"]
+        mcsDocStatus:
+          type: ["string", "null"]
+        cwcApproval:
+          type: ["string", "null"]
+        srfSubmission:
+          type: ["string", "null"]
+        invoiceNo:
+          type: ["string", "null"]
+        invoiceDate:
+          type: ["string", "null"]
+        scSubmissionDate:
+          type: ["string", "null"]
+        invoiceAmount:
+          type: ["number", "null"]
+        cost:
+          type: ["number", "null"]
+        miscCost:
+          type: ["number", "null"]
+        erpDate:
+          type: ["string", "null"]
+        paymentStatus:
+          type: ["string", "null"]
+        expectedPayment:
+          type: ["string", "null"]
+        remark:
           type: ["string", "null"]
       required:
-        - contractNumber
-        - contractName
-        - clientVendor
-        - contractType
-        - status
-        - contractValue
-        - budgetAmount
-        - actualSpend
-        - committedSpend
-        - forecastedSpend
-        - currency
-
-    UpdateContractBody:
-      type: object
-      properties:
-        contractNumber:
-          type: string
-        contractName:
-          type: string
-        clientVendor:
-          type: string
-        contractType:
-          type: string
-        status:
-          type: string
-        startDate:
-          type: ["string", "null"]
-        endDate:
-          type: ["string", "null"]
-        contractValue:
-          type: number
-        budgetAmount:
-          type: number
-        actualSpend:
-          type: number
-        committedSpend:
-          type: number
-        forecastedSpend:
-          type: number
-        currency:
-          type: string
-        department:
-          type: ["string", "null"]
-        projectCode:
-          type: ["string", "null"]
-        description:
-          type: ["string", "null"]
-        notes:
-          type: ["string", "null"]
+        - quotationNo
 
     DashboardSummary:
       type: object
       properties:
-        totalContracts:
+        totalRecords:
           type: integer
-        totalContractValue:
+        totalQuotationValue:
           type: number
-        totalBudget:
+        totalPoValue:
           type: number
-        totalActualSpend:
+        totalInvoiced:
           type: number
-        totalCommittedSpend:
+        totalCost:
           type: number
-        totalForecastedSpend:
+        totalProfit:
           type: number
-        totalVariance:
+        avgMarginPercent:
           type: number
-        overallVariancePercent:
-          type: number
-        activeContracts:
+        paidCount:
           type: integer
-        completedContracts:
+        paidAmount:
+          type: number
+        pendingPaymentCount:
           type: integer
-        overdueContracts:
+        pendingPaymentAmount:
+          type: number
+        completedSrfCount:
           type: integer
-        contractsOverBudget:
+        pendingSrfCount:
           type: integer
       required:
-        - totalContracts
-        - totalContractValue
-        - totalBudget
-        - totalActualSpend
-        - totalCommittedSpend
-        - totalForecastedSpend
-        - totalVariance
-        - overallVariancePercent
-        - activeContracts
-        - completedContracts
-        - overdueContracts
-        - contractsOverBudget
+        - totalRecords
+        - totalQuotationValue
+        - totalPoValue
+        - totalInvoiced
+        - totalCost
+        - totalProfit
+        - avgMarginPercent
+        - paidCount
+        - paidAmount
+        - pendingPaymentCount
+        - pendingPaymentAmount
+        - completedSrfCount
+        - pendingSrfCount
 
-    StatusGroup:
+    PaymentStatusGroup:
       type: object
       properties:
-        status:
+        paymentStatus:
           type: string
         count:
           type: integer
-        totalValue:
+        totalInvoiced:
           type: number
-        totalBudget:
+        totalProfit:
           type: number
-        totalActual:
-          type: number
-      required:
-        - status
-        - count
-        - totalValue
-        - totalBudget
-        - totalActual
+      required: [paymentStatus, count, totalInvoiced, totalProfit]
 
-    TypeGroup:
+    SrfStatusGroup:
       type: object
       properties:
-        contractType:
+        srfSubmission:
           type: string
         count:
           type: integer
-        totalValue:
+        totalInvoiced:
           type: number
-        totalBudget:
-          type: number
-        totalActual:
-          type: number
-      required:
-        - contractType
-        - count
-        - totalValue
-        - totalBudget
-        - totalActual
+      required: [srfSubmission, count, totalInvoiced]
 
-    VarianceTrendPoint:
+    SectionGroup:
+      type: object
+      properties:
+        section:
+          type: string
+        count:
+          type: integer
+        totalQuotationValue:
+          type: number
+        totalInvoiced:
+          type: number
+        totalProfit:
+          type: number
+        avgMargin:
+          type: number
+      required: [section, count, totalQuotationValue, totalInvoiced, totalProfit, avgMargin]
+
+    MonthlyTrendPoint:
       type: object
       properties:
         month:
           type: string
-        budget:
+        quotationValue:
           type: number
-        actual:
+        invoiced:
           type: number
-        variance:
+        profit:
           type: number
-      required:
-        - month
-        - budget
-        - actual
-        - variance
-
-    TopContract:
-      type: object
-      properties:
-        id:
-          type: integer
-        contractName:
-          type: string
-        clientVendor:
-          type: string
-        contractValue:
-          type: number
-        budgetAmount:
-          type: number
-        actualSpend:
-          type: number
-        variance:
-          type: number
-        variancePercent:
-          type: number
-        status:
-          type: string
-      required:
-        - id
-        - contractName
-        - clientVendor
-        - contractValue
-        - budgetAmount
-        - actualSpend
-        - variance
-        - variancePercent
-        - status
+      required: [month, quotationValue, invoiced, profit]

@@ -1,316 +1,220 @@
-import { useState, useMemo } from "react";
-import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useGetDashboardSummary,
-  useGetContractsByStatus,
-  useGetContractsByType,
-  useGetVarianceTrend,
-  useGetTopContracts,
+  useGetByPaymentStatus,
+  useGetBySrfStatus,
+  useGetBySection,
+  useGetMonthlyTrend,
   getGetDashboardSummaryQueryKey,
-  getGetContractsByStatusQueryKey,
-  getGetContractsByTypeQueryKey,
-  getGetVarianceTrendQueryKey,
-  getGetTopContractsQueryKey,
+  getGetByPaymentStatusQueryKey,
+  getGetBySrfStatusQueryKey,
+  getGetBySectionQueryKey,
+  getGetMonthlyTrendQueryKey,
 } from "@workspace/api-client-react";
-import { CSVLink } from "react-csv";
 import {
-  AreaChart, Area, BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
-  XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer, ComposedChart,
+  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
+  LineChart, Line, PieChart, Pie, Cell, Legend, CartesianGrid,
 } from "recharts";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { CommonControls } from "@/components/common-controls";
-import { CHART_COLORS, CHART_COLOR_LIST, formatCurrency, formatPercent, formatCompact, formatDate } from "@/lib/format";
-import { ArrowUpIcon, ArrowDownIcon, Download, ArrowUp, ArrowDown } from "lucide-react";
 
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
+const MYR = (n: number | null | undefined) =>
+  n == null ? "—" : "MYR " + n.toLocaleString("en-MY", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 
-const DATA_SOURCES = ["CFS DB"];
+const PCT = (n: number | null | undefined) => n == null ? "—" : n.toFixed(1) + "%";
 
-function KPICard({ title, value, subtext, trend, loading }: { title: string, value: string, subtext?: string, trend?: "up" | "down" | "neutral", loading?: boolean }) {
+const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899"];
+
+function KpiCard({ label, value, sub, color }: { label: string; value: string; sub?: string; color?: string }) {
   return (
-    <Card>
-      <CardContent className="p-6">
-        {loading ? (
-          <>
-            <Skeleton className="h-4 w-24 mb-2" />
-            <Skeleton className="h-8 w-32" />
-          </>
-        ) : (
-          <>
-            <p className="text-sm text-muted-foreground">{title}</p>
-            <p className="text-2xl font-bold mt-1" style={{ color: CHART_COLORS.blue }}>{value}</p>
-            {subtext && (
-              <div className="flex items-center gap-1 mt-1">
-                {trend === "up" && <ArrowUpIcon className="w-3 h-3 text-green-600" />}
-                {trend === "down" && <ArrowDownIcon className="w-3 h-3 text-red-600" />}
-                <span className={`text-sm ${trend === 'up' ? 'text-green-600' : trend === 'down' ? 'text-red-600' : 'text-muted-foreground'}`}>{subtext}</span>
-              </div>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function CustomTooltip({ active, payload, label }: any) {
-  if (!active || !payload || payload.length === 0) return null;
-  return (
-    <div style={{ backgroundColor: "#fff", borderRadius: "6px", padding: "10px 14px", border: "1px solid #e0e0e0", color: "#1a1a1a", fontSize: "13px" }}>
-      <div style={{ marginBottom: "6px", fontWeight: 500, display: "flex", alignItems: "center", gap: "6px" }}>{label}</div>
-      {payload.map((entry: any, index: number) => (
-        <div key={index} style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "3px" }}>
-          {entry.color && entry.color !== "#ffffff" && (
-            <span style={{ display: "inline-block", width: "10px", height: "10px", borderRadius: "2px", backgroundColor: entry.color, flexShrink: 0 }} />
-          )}
-          <span style={{ color: "#444" }}>{entry.name}</span>
-          <span style={{ marginLeft: "auto", fontWeight: 600 }}>
-            {typeof entry.value === "number" ? formatCurrency(entry.value) : entry.value}
-          </span>
-        </div>
-      ))}
+    <div className="bg-card border border-border rounded-lg p-4 flex flex-col gap-1">
+      <span className="text-xs text-muted-foreground font-medium uppercase tracking-wide">{label}</span>
+      <span className={`text-xl font-bold ${color ?? "text-foreground"}`}>{value}</span>
+      {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
     </div>
   );
 }
 
-function CustomLegend({ payload }: any) {
-  if (!payload || payload.length === 0) return null;
+type TooltipPayloadItem = { name: string; value: number; fill?: string; color?: string };
+const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: TooltipPayloadItem[]; label?: string }) => {
+  if (!active || !payload?.length) return null;
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "8px 16px", fontSize: "13px", marginTop: "8px" }}>
-      {payload.map((entry: any, index: number) => (
-        <div key={index} style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <span style={{ display: "inline-block", width: "10px", height: "10px", borderRadius: "2px", backgroundColor: entry.color, flexShrink: 0 }} />
-          <span>{entry.value}</span>
-        </div>
+    <div className="bg-popover border border-border rounded-md shadow-md p-2 text-xs">
+      {label && <p className="font-semibold mb-1">{label}</p>}
+      {payload.map((p, i) => (
+        <p key={i} style={{ color: p.fill ?? p.color ?? "#888" }}>
+          {p.name}: {typeof p.value === "number" && p.value > 1000 ? MYR(p.value) : p.value}
+        </p>
       ))}
     </div>
   );
-}
+};
 
 export default function Dashboard() {
-  const queryClient = useQueryClient();
-  const summaryQuery = useGetDashboardSummary();
-  const statusQuery = useGetContractsByStatus();
-  const typeQuery = useGetContractsByType();
-  const trendQuery = useGetVarianceTrend();
-  const topQuery = useGetTopContracts();
+  const qc = useQueryClient();
 
-  const loading = summaryQuery.isLoading || statusQuery.isLoading || typeQuery.isLoading || trendQuery.isLoading || topQuery.isLoading
-    || summaryQuery.isFetching || statusQuery.isFetching || typeQuery.isFetching || trendQuery.isFetching || topQuery.isFetching;
+  const summary   = useGetDashboardSummary({ query: { queryKey: getGetDashboardSummaryQueryKey() } });
+  const byPayment = useGetByPaymentStatus({ query: { queryKey: getGetByPaymentStatusQueryKey() } });
+  const bySrf     = useGetBySrfStatus({ query: { queryKey: getGetBySrfStatusQueryKey() } });
+  const bySection = useGetBySection({ query: { queryKey: getGetBySectionQueryKey() } });
+  const trend     = useGetMonthlyTrend({ query: { queryKey: getGetMonthlyTrendQueryKey() } });
 
-  const handleRefresh = () => {
-    queryClient.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
-    queryClient.invalidateQueries({ queryKey: getGetContractsByStatusQueryKey() });
-    queryClient.invalidateQueries({ queryKey: getGetContractsByTypeQueryKey() });
-    queryClient.invalidateQueries({ queryKey: getGetVarianceTrendQueryKey() });
-    queryClient.invalidateQueries({ queryKey: getGetTopContractsQueryKey() });
-  };
+  const isLoading = summary.isLoading || byPayment.isLoading || bySrf.isLoading || bySection.isLoading || trend.isLoading;
 
-  const isDark = document.documentElement.classList.contains("dark");
-  const gridColor = isDark ? "rgba(255,255,255,0.08)" : "#e5e5e5";
-  const tickColor = isDark ? "#98999C" : "#71717a";
+  function refresh() {
+    qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
+    qc.invalidateQueries({ queryKey: getGetByPaymentStatusQueryKey() });
+    qc.invalidateQueries({ queryKey: getGetBySrfStatusQueryKey() });
+    qc.invalidateQueries({ queryKey: getGetBySectionQueryKey() });
+    qc.invalidateQueries({ queryKey: getGetMonthlyTrendQueryKey() });
+  }
 
-  const summary = summaryQuery.data;
+  const s = summary.data;
 
   return (
-    <div className="min-h-screen bg-background px-5 py-4 pt-[32px] pb-[32px] pl-[24px] pr-[24px]">
-      <div className="max-w-[1400px] mx-auto">
-        <div className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <div className="pt-2">
-            <h1 className="font-bold text-[32px] tracking-tight">Financial Summary</h1>
-            <p className="text-muted-foreground mt-1.5 text-[14px]">Contract Operating System Overview</p>
-            {DATA_SOURCES.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                <span className="text-[12px] text-muted-foreground shrink-0">Data Sources:</span>
-                {DATA_SOURCES.map((source) => (
-                  <span
-                    key={source}
-                    className="text-[12px] font-bold rounded px-2 py-0.5 truncate print:!bg-[rgb(229,231,235)] print:!text-[rgb(75,85,99)]"
-                    title={source}
-                    style={{
-                      maxWidth: "20ch",
-                      backgroundColor: isDark ? "rgba(255,255,255,0.1)" : "rgb(229, 231, 235)",
-                      color: isDark ? "#c8c9cc" : "rgb(75, 85, 99)",
-                    }}
-                  >
-                    {source}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-          <CommonControls loading={loading} onRefresh={handleRefresh} lastRefreshedDate={summaryQuery.dataUpdatedAt} />
+    <div className="p-6 space-y-6 max-w-[1400px] mx-auto">
+      {/* Header */}
+      <div className="flex items-start justify-between flex-wrap gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Financial Summary</h1>
+          <p className="text-muted-foreground text-sm mt-0.5">CFS Operating System — Plant 1 MTCE</p>
         </div>
+        <CommonControls loading={isLoading} onRefresh={refresh} lastRefreshedDate={summary.dataUpdatedAt} />
+      </div>
 
-        {/* KPIs */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-          <KPICard title="Total Contracts" value={summary ? summary.totalContracts.toLocaleString() : "--"} subtext={summary ? `${summary.activeContracts} active` : undefined} loading={loading} />
-          <KPICard title="Total Contract Value" value={summary ? formatCurrency(summary.totalContractValue) : "--"} loading={loading} />
-          <KPICard title="Budget vs Actual" value={summary ? `${formatCurrency(summary.totalBudget)} / ${formatCurrency(summary.totalActualSpend)}` : "--"} loading={loading} />
-          <KPICard 
-            title="Overall Variance" 
-            value={summary ? formatPercent(summary.overallVariancePercent) : "--"} 
-            trend={summary ? (summary.overallVariancePercent >= 0 ? "up" : "down") : "neutral"}
-            subtext={summary ? formatCurrency(summary.totalVariance) : undefined}
-            loading={loading} 
+      {/* Commercial KPIs */}
+      <div>
+        <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-widest mb-2">Commercial</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <KpiCard label="Total SRFs" value={String(s?.totalRecords ?? "—")} color="text-blue-600" />
+          <KpiCard label="Total Quotation" value={s ? MYR(s.totalQuotationValue) : "—"} />
+          <KpiCard label="Total PO Value" value={s ? MYR(s.totalPoValue) : "—"} />
+          <KpiCard label="Total Invoiced" value={s ? MYR(s.totalInvoiced) : "—"} />
+          <KpiCard label="Total Cost" value={s ? MYR(s.totalCost) : "—"} />
+        </div>
+      </div>
+
+      {/* Profit + Payment KPIs */}
+      <div>
+        <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-widest mb-2">Profit & Payment</p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <KpiCard
+            label="Total Profit"
+            value={s ? MYR(s.totalProfit) : "—"}
+            color={s ? (s.totalProfit >= 0 ? "text-emerald-600" : "text-red-500") : undefined}
+          />
+          <KpiCard
+            label="Avg Margin %"
+            value={s ? PCT(s.avgMarginPercent) : "—"}
+            color={s ? (s.avgMarginPercent >= 0 ? "text-emerald-600" : "text-red-500") : undefined}
+          />
+          <KpiCard
+            label="Paid"
+            value={s ? `${s.paidCount} records` : "—"}
+            sub={s ? MYR(s.paidAmount) : undefined}
+            color="text-emerald-600"
+          />
+          <KpiCard
+            label="Pending Payment"
+            value={s ? `${s.pendingPaymentCount} records` : "—"}
+            sub={s ? MYR(s.pendingPaymentAmount) : undefined}
+            color="text-amber-500"
           />
         </div>
+      </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-          <Card>
-            <CardHeader className="px-4 pt-4 pb-2 flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-base">Variance Trend</CardTitle>
-              {!loading && trendQuery.data && trendQuery.data.length > 0 && (
-                <CSVLink data={trendQuery.data} filename="variance-trend.csv" className="print:hidden flex items-center justify-center w-[26px] h-[26px] rounded-[6px] transition-colors hover:opacity-80" style={{ backgroundColor: isDark ? "rgba(255,255,255,0.1)" : "#F0F1F2", color: isDark ? "#c8c9cc" : "#4b5563" }}>
-                  <Download className="w-3.5 h-3.5" />
-                </CSVLink>
-              )}
-            </CardHeader>
-            <CardContent>
-              {loading ? <Skeleton className="w-full h-[300px]" /> : trendQuery.data && trendQuery.data.length > 0 ? (
-                <ResponsiveContainer width="100%" height={300} debounce={0}>
-                  <ComposedChart data={trendQuery.data}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
-                    <XAxis dataKey="month" tick={{ fontSize: 12, fill: tickColor }} stroke={tickColor} />
-                    <YAxis tickFormatter={formatCompact} tick={{ fontSize: 12, fill: tickColor }} stroke={tickColor} />
-                    <RechartsTooltip content={<CustomTooltip />} isAnimationActive={false} cursor={{ fill: 'rgba(0,0,0,0.05)', stroke: 'none' }} />
-                    <Legend content={<CustomLegend />} />
-                    <Bar dataKey="variance" name="Variance" fill={CHART_COLORS.purple} fillOpacity={0.8} activeBar={{ fillOpacity: 1 }} radius={[2, 2, 0, 0]} isAnimationActive={false} />
-                    <Line type="monotone" dataKey="budget" name="Budget" stroke={CHART_COLORS.blue} strokeWidth={2} dot={false} isAnimationActive={false} />
-                    <Line type="monotone" dataKey="actual" name="Actual" stroke={CHART_COLORS.pink} strokeWidth={2} dot={false} isAnimationActive={false} />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="w-full h-[300px] flex items-center justify-center text-muted-foreground">No data available</div>
-              )}
-            </CardContent>
-          </Card>
+      {/* Claim Progress KPIs */}
+      <div>
+        <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-widest mb-2">Claim Progress</p>
+        <div className="grid grid-cols-2 gap-3">
+          <KpiCard label="SRF Completed" value={s ? String(s.completedSrfCount) : "—"} color="text-emerald-600"
+            sub={s ? `${s.totalRecords ? ((s.completedSrfCount / s.totalRecords) * 100).toFixed(0) : 0}% of total` : undefined} />
+          <KpiCard label="SRF Pending" value={s ? String(s.pendingSrfCount) : "—"} color="text-amber-500"
+            sub={s ? `${s.totalRecords ? ((s.pendingSrfCount / s.totalRecords) * 100).toFixed(0) : 0}% of total` : undefined} />
+        </div>
+      </div>
 
-          <Card>
-            <CardHeader className="px-4 pt-4 pb-2 flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-base">Budget vs Actual by Status</CardTitle>
-              {!loading && statusQuery.data && statusQuery.data.length > 0 && (
-                <CSVLink data={statusQuery.data} filename="budget-vs-actual-by-status.csv" className="print:hidden flex items-center justify-center w-[26px] h-[26px] rounded-[6px] transition-colors hover:opacity-80" style={{ backgroundColor: isDark ? "rgba(255,255,255,0.1)" : "#F0F1F2", color: isDark ? "#c8c9cc" : "#4b5563" }}>
-                  <Download className="w-3.5 h-3.5" />
-                </CSVLink>
-              )}
-            </CardHeader>
-            <CardContent>
-              {loading ? <Skeleton className="w-full h-[300px]" /> : statusQuery.data && statusQuery.data.length > 0 ? (
-                <ResponsiveContainer width="100%" height={300} debounce={0}>
-                  <BarChart data={statusQuery.data}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
-                    <XAxis dataKey="status" tick={{ fontSize: 12, fill: tickColor }} stroke={tickColor} />
-                    <YAxis tickFormatter={formatCompact} tick={{ fontSize: 12, fill: tickColor }} stroke={tickColor} />
-                    <RechartsTooltip content={<CustomTooltip />} isAnimationActive={false} cursor={false} />
-                    <Legend content={<CustomLegend />} />
-                    <Bar dataKey="totalBudget" name="Budget" fill={CHART_COLORS.blue} fillOpacity={0.8} isAnimationActive={false} radius={[2, 2, 0, 0]} />
-                    <Bar dataKey="totalActual" name="Actual" fill={CHART_COLORS.purple} fillOpacity={0.8} isAnimationActive={false} radius={[2, 2, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="w-full h-[300px] flex items-center justify-center text-muted-foreground">No data available</div>
-              )}
-            </CardContent>
-          </Card>
+      {/* Payment Status + SRF Status */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Payment Status Donut */}
+        <div className="bg-card border border-border rounded-lg p-4">
+          <h3 className="font-semibold text-sm mb-4">Payment Status Breakdown</h3>
+          {byPayment.data && byPayment.data.length > 0 ? (
+            <div className="flex gap-4 items-center">
+              <ResponsiveContainer width="50%" height={180}>
+                <PieChart>
+                  <Pie data={byPayment.data} dataKey="count" nameKey="paymentStatus"
+                    cx="50%" cy="50%" innerRadius={48} outerRadius={76} paddingAngle={2}>
+                    {byPayment.data.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
+                  </Pie>
+                  <Tooltip content={<CustomTooltip />} />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="flex flex-col gap-2.5 text-xs flex-1">
+                {byPayment.data.map((d, i) => (
+                  <div key={d.paymentStatus} className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: COLORS[i % COLORS.length] }} />
+                    <span className="text-muted-foreground truncate flex-1">{d.paymentStatus}</span>
+                    <span className="font-bold">{d.count}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : <p className="text-muted-foreground text-xs py-8 text-center">No data</p>}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
-          <Card className="lg:col-span-1">
-            <CardHeader className="px-4 pt-4 pb-2 flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-base">Contract Types</CardTitle>
-              {!loading && typeQuery.data && typeQuery.data.length > 0 && (
-                <CSVLink data={typeQuery.data} filename="contract-types.csv" className="print:hidden flex items-center justify-center w-[26px] h-[26px] rounded-[6px] transition-colors hover:opacity-80" style={{ backgroundColor: isDark ? "rgba(255,255,255,0.1)" : "#F0F1F2", color: isDark ? "#c8c9cc" : "#4b5563" }}>
-                  <Download className="w-3.5 h-3.5" />
-                </CSVLink>
-              )}
-            </CardHeader>
-            <CardContent>
-              {loading ? <Skeleton className="w-full h-[300px]" /> : typeQuery.data && typeQuery.data.length > 0 ? (
-                <ResponsiveContainer width="100%" height={300} debounce={0}>
-                  <PieChart>
-                    <Pie data={typeQuery.data} dataKey="count" nameKey="contractType" cx="50%" cy="50%" outerRadius={100} innerRadius={60} cornerRadius={2} paddingAngle={2} isAnimationActive={false} stroke="none">
-                      {typeQuery.data.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={CHART_COLOR_LIST[index % CHART_COLOR_LIST.length]} />
-                      ))}
-                    </Pie>
-                    <RechartsTooltip content={<CustomTooltip />} isAnimationActive={false} />
-                    <Legend content={<CustomLegend />} />
-                  </PieChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="w-full h-[300px] flex items-center justify-center text-muted-foreground">No data available</div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="lg:col-span-2">
-            <CardHeader className="px-4 pt-4 pb-2">
-              <CardTitle className="text-base flex justify-between items-center">
-                Top Contracts by Value
-                <Link href="/contracts" className="text-sm text-primary hover:underline font-normal">View all</Link>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
-                <div className="space-y-2">
-                  <Skeleton className="h-10 w-full" />
-                  {[...Array(5)].map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}
-                </div>
-              ) : topQuery.data && topQuery.data.length > 0 ? (
-                <div className="rounded-md border border-border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Contract</TableHead>
-                        <TableHead>Vendor/Client</TableHead>
-                        <TableHead className="text-right">Value</TableHead>
-                        <TableHead className="text-right">Budget / Actual</TableHead>
-                        <TableHead className="text-right">Variance</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {topQuery.data.map((contract) => {
-                        const vPct = contract.variancePercent;
-                        const isPos = vPct >= 0;
-                        return (
-                          <TableRow key={contract.id}>
-                            <TableCell className="font-medium">
-                              <Link href={`/contracts/${contract.id}`} className="hover:underline">{contract.contractName}</Link>
-                            </TableCell>
-                            <TableCell>{contract.clientVendor}</TableCell>
-                            <TableCell className="text-right">{formatCurrency(contract.contractValue)}</TableCell>
-                            <TableCell className="text-right text-muted-foreground text-xs">
-                              {formatCompact(contract.budgetAmount)} / {formatCompact(contract.actualSpend)}
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <div className={`inline-flex items-center gap-1 ${isPos ? 'text-green-600' : 'text-red-600'}`}>
-                                {isPos ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />}
-                                {formatPercent(Math.abs(vPct))}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-              ) : (
-                <div className="w-full h-[250px] flex items-center justify-center text-muted-foreground">No top contracts found.</div>
-              )}
-            </CardContent>
-          </Card>
+        {/* SRF Submission Status */}
+        <div className="bg-card border border-border rounded-lg p-4">
+          <h3 className="font-semibold text-sm mb-4">SRF Submission Status</h3>
+          {bySrf.data && bySrf.data.length > 0 ? (
+            <ResponsiveContainer width="100%" height={180}>
+              <BarChart data={bySrf.data} layout="vertical" margin={{ left: 4, right: 20, top: 4, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(0,0,0,0.06)" />
+                <XAxis type="number" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+                <YAxis type="category" dataKey="srfSubmission" tick={{ fontSize: 10 }} width={130} tickLine={false} axisLine={false} />
+                <Tooltip content={<CustomTooltip />} />
+                <Bar dataKey="count" name="Count" fill="#3b82f6" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : <p className="text-muted-foreground text-xs py-8 text-center">No data</p>}
         </div>
+      </div>
+
+      {/* Section Performance */}
+      <div className="bg-card border border-border rounded-lg p-4">
+        <h3 className="font-semibold text-sm mb-4">Performance by Section</h3>
+        {bySection.data && bySection.data.length > 0 ? (
+          <ResponsiveContainer width="100%" height={240}>
+            <BarChart data={bySection.data} margin={{ left: 8, right: 8, top: 4, bottom: 40 }}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(0,0,0,0.06)" />
+              <XAxis dataKey="section" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} angle={-30} textAnchor="end" interval={0} />
+              <YAxis tickFormatter={(v: number) => `${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+              <Tooltip content={<CustomTooltip />} />
+              <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8 }} />
+              <Bar dataKey="totalQuotationValue" name="Quotation" fill="#3b82f6" radius={[4,4,0,0]} />
+              <Bar dataKey="totalInvoiced" name="Invoiced" fill="#10b981" radius={[4,4,0,0]} />
+              <Bar dataKey="totalProfit" name="Profit" fill="#f59e0b" radius={[4,4,0,0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        ) : <p className="text-muted-foreground text-xs py-8 text-center">No data</p>}
+      </div>
+
+      {/* Monthly Trend */}
+      <div className="bg-card border border-border rounded-lg p-4">
+        <h3 className="font-semibold text-sm mb-4">Monthly Trend — Quotation / Invoiced / Profit (MYR)</h3>
+        {trend.data && trend.data.length > 0 ? (
+          <ResponsiveContainer width="100%" height={220}>
+            <LineChart data={trend.data} margin={{ left: 8, right: 8, top: 4, bottom: 4 }}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(0,0,0,0.06)" />
+              <XAxis dataKey="month" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+              <YAxis tickFormatter={(v: number) => `${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+              <Tooltip content={<CustomTooltip />} />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Line type="monotone" dataKey="quotationValue" name="Quotation" stroke="#3b82f6" strokeWidth={2} dot={false} />
+              <Line type="monotone" dataKey="invoiced" name="Invoiced" stroke="#10b981" strokeWidth={2} dot={false} />
+              <Line type="monotone" dataKey="profit" name="Profit" stroke="#f59e0b" strokeWidth={2} dot={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        ) : <p className="text-muted-foreground text-xs py-8 text-center">No data</p>}
       </div>
     </div>
   );

@@ -1,137 +1,175 @@
 import { Router, type IRouter } from "express";
-import { sql } from "drizzle-orm";
 import { db, contractsTable } from "@workspace/db";
 
 const router: IRouter = Router();
 
 function toNum(v: unknown): number {
-  return Number(v ?? 0);
+  if (v === null || v === undefined || v === "") return 0;
+  return Number(v) || 0;
+}
+
+function computeProfit(row: typeof contractsTable.$inferSelect) {
+  const cost = toNum(row.cost);
+  const miscCost = toNum(row.miscCost);
+  const totalCost = cost > 0 ? cost * (1 + miscCost) : 0;
+  const invoiceAmount = toNum(row.invoiceAmount);
+  const profit = invoiceAmount > 0 && totalCost > 0 ? invoiceAmount - totalCost : 0;
+  const margin = invoiceAmount > 0 && profit !== 0 ? profit / invoiceAmount : 0;
+  return { totalCost, invoiceAmount, profit, margin };
 }
 
 router.get("/dashboard/summary", async (req, res): Promise<void> => {
   const rows = await db.select().from(contractsTable);
 
-  const totalContracts = rows.length;
-  const totalContractValue = rows.reduce((s, r) => s + toNum(r.contractValue), 0);
-  const totalBudget = rows.reduce((s, r) => s + toNum(r.budgetAmount), 0);
-  const totalActualSpend = rows.reduce((s, r) => s + toNum(r.actualSpend), 0);
-  const totalCommittedSpend = rows.reduce((s, r) => s + toNum(r.committedSpend), 0);
-  const totalForecastedSpend = rows.reduce((s, r) => s + toNum(r.forecastedSpend), 0);
-  const totalVariance = totalBudget - totalActualSpend;
-  const overallVariancePercent = totalBudget !== 0 ? (totalVariance / totalBudget) * 100 : 0;
+  let totalQuotationValue = 0;
+  let totalPoValue = 0;
+  let totalInvoiced = 0;
+  let totalCostSum = 0;
+  let totalProfitSum = 0;
+  let marginSum = 0;
+  let marginCount = 0;
+  let paidCount = 0;
+  let paidAmount = 0;
+  let pendingPaymentCount = 0;
+  let pendingPaymentAmount = 0;
+  let completedSrfCount = 0;
+  let pendingSrfCount = 0;
 
-  const today = new Date().toISOString().split("T")[0];
-  const activeContracts = rows.filter((r) => r.status === "active").length;
-  const completedContracts = rows.filter((r) => r.status === "completed").length;
-  const overdueContracts = rows.filter(
-    (r) => r.endDate && r.endDate < today && r.status === "active"
-  ).length;
-  const contractsOverBudget = rows.filter(
-    (r) => toNum(r.actualSpend) > toNum(r.budgetAmount)
-  ).length;
+  for (const r of rows) {
+    totalQuotationValue += toNum(r.quotationValue);
+    totalPoValue += toNum(r.poValue);
+    const { totalCost, invoiceAmount, profit, margin } = computeProfit(r);
+    totalInvoiced += invoiceAmount;
+    totalCostSum += totalCost;
+    totalProfitSum += profit;
+    if (invoiceAmount > 0) { marginSum += margin; marginCount++; }
+
+    const ps = (r.paymentStatus || "").toLowerCase().trim();
+    if (ps === "paid") { paidCount++; paidAmount += invoiceAmount; }
+    else { pendingPaymentCount++; pendingPaymentAmount += toNum(r.invoiceAmount); }
+
+    const srf = (r.srfSubmission || "").toLowerCase().trim();
+    if (srf === "completed") completedSrfCount++;
+    else pendingSrfCount++;
+  }
 
   res.json({
-    totalContracts,
-    totalContractValue,
-    totalBudget,
-    totalActualSpend,
-    totalCommittedSpend,
-    totalForecastedSpend,
-    totalVariance,
-    overallVariancePercent,
-    activeContracts,
-    completedContracts,
-    overdueContracts,
-    contractsOverBudget,
+    totalRecords: rows.length,
+    totalQuotationValue: +totalQuotationValue.toFixed(2),
+    totalPoValue: +totalPoValue.toFixed(2),
+    totalInvoiced: +totalInvoiced.toFixed(2),
+    totalCost: +totalCostSum.toFixed(2),
+    totalProfit: +totalProfitSum.toFixed(2),
+    avgMarginPercent: marginCount > 0 ? +((marginSum / marginCount) * 100).toFixed(2) : 0,
+    paidCount,
+    paidAmount: +paidAmount.toFixed(2),
+    pendingPaymentCount,
+    pendingPaymentAmount: +pendingPaymentAmount.toFixed(2),
+    completedSrfCount,
+    pendingSrfCount,
   });
 });
 
-router.get("/dashboard/by-status", async (req, res): Promise<void> => {
+router.get("/dashboard/by-payment-status", async (req, res): Promise<void> => {
   const rows = await db.select().from(contractsTable);
+  const groups: Record<string, { count: number; totalInvoiced: number; totalProfit: number }> = {};
 
-  const grouped: Record<string, { count: number; totalValue: number; totalBudget: number; totalActual: number }> = {};
   for (const r of rows) {
-    const s = r.status;
-    if (!grouped[s]) grouped[s] = { count: 0, totalValue: 0, totalBudget: 0, totalActual: 0 };
-    grouped[s].count++;
-    grouped[s].totalValue += toNum(r.contractValue);
-    grouped[s].totalBudget += toNum(r.budgetAmount);
-    grouped[s].totalActual += toNum(r.actualSpend);
+    const key = r.paymentStatus?.trim() || "Pending";
+    if (!groups[key]) groups[key] = { count: 0, totalInvoiced: 0, totalProfit: 0 };
+    const { invoiceAmount, profit } = computeProfit(r);
+    groups[key].count++;
+    groups[key].totalInvoiced += invoiceAmount;
+    groups[key].totalProfit += profit;
   }
 
   res.json(
-    Object.entries(grouped).map(([status, data]) => ({ status, ...data }))
+    Object.entries(groups)
+      .map(([paymentStatus, d]) => ({
+        paymentStatus,
+        count: d.count,
+        totalInvoiced: +d.totalInvoiced.toFixed(2),
+        totalProfit: +d.totalProfit.toFixed(2),
+      }))
+      .sort((a, b) => b.count - a.count)
   );
 });
 
-router.get("/dashboard/by-type", async (req, res): Promise<void> => {
+router.get("/dashboard/by-srf-status", async (req, res): Promise<void> => {
   const rows = await db.select().from(contractsTable);
+  const groups: Record<string, { count: number; totalInvoiced: number }> = {};
 
-  const grouped: Record<string, { count: number; totalValue: number; totalBudget: number; totalActual: number }> = {};
   for (const r of rows) {
-    const t = r.contractType;
-    if (!grouped[t]) grouped[t] = { count: 0, totalValue: 0, totalBudget: 0, totalActual: 0 };
-    grouped[t].count++;
-    grouped[t].totalValue += toNum(r.contractValue);
-    grouped[t].totalBudget += toNum(r.budgetAmount);
-    grouped[t].totalActual += toNum(r.actualSpend);
+    const key = r.srfSubmission?.trim() || "Not Started";
+    if (!groups[key]) groups[key] = { count: 0, totalInvoiced: 0 };
+    groups[key].count++;
+    groups[key].totalInvoiced += toNum(r.invoiceAmount);
   }
 
   res.json(
-    Object.entries(grouped).map(([contractType, data]) => ({ contractType, ...data }))
+    Object.entries(groups)
+      .map(([srfSubmission, d]) => ({
+        srfSubmission,
+        count: d.count,
+        totalInvoiced: +d.totalInvoiced.toFixed(2),
+      }))
+      .sort((a, b) => b.count - a.count)
   );
 });
 
-router.get("/dashboard/variance-trend", async (req, res): Promise<void> => {
+router.get("/dashboard/by-section", async (req, res): Promise<void> => {
   const rows = await db.select().from(contractsTable);
+  const groups: Record<string, { count: number; totalQV: number; totalInv: number; totalProfit: number; marginSum: number; marginCount: number }> = {};
 
-  // Group by month based on createdAt
-  const monthMap: Record<string, { budget: number; actual: number }> = {};
   for (const r of rows) {
-    const d = new Date(r.createdAt);
-    const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    if (!monthMap[month]) monthMap[month] = { budget: 0, actual: 0 };
-    monthMap[month].budget += toNum(r.budgetAmount);
-    monthMap[month].actual += toNum(r.actualSpend);
+    const key = r.section?.trim() || "Unspecified";
+    if (!groups[key]) groups[key] = { count: 0, totalQV: 0, totalInv: 0, totalProfit: 0, marginSum: 0, marginCount: 0 };
+    const { invoiceAmount, profit, margin } = computeProfit(r);
+    groups[key].count++;
+    groups[key].totalQV += toNum(r.quotationValue);
+    groups[key].totalInv += invoiceAmount;
+    groups[key].totalProfit += profit;
+    if (invoiceAmount > 0) { groups[key].marginSum += margin; groups[key].marginCount++; }
   }
 
-  const trend = Object.entries(monthMap)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([month, { budget, actual }]) => ({
-      month,
-      budget,
-      actual,
-      variance: budget - actual,
-    }));
-
-  res.json(trend);
+  res.json(
+    Object.entries(groups)
+      .map(([section, d]) => ({
+        section,
+        count: d.count,
+        totalQuotationValue: +d.totalQV.toFixed(2),
+        totalInvoiced: +d.totalInv.toFixed(2),
+        totalProfit: +d.totalProfit.toFixed(2),
+        avgMargin: d.marginCount > 0 ? +((d.marginSum / d.marginCount) * 100).toFixed(2) : 0,
+      }))
+      .sort((a, b) => b.totalInvoiced - a.totalInvoiced)
+  );
 });
 
-router.get("/dashboard/top-contracts", async (req, res): Promise<void> => {
-  const rows = await db
-    .select()
-    .from(contractsTable)
-    .orderBy(sql`${contractsTable.contractValue} DESC`)
-    .limit(10);
+router.get("/dashboard/monthly-trend", async (req, res): Promise<void> => {
+  const rows = await db.select().from(contractsTable);
+  const monthMap: Record<string, { quotationValue: number; invoiced: number; profit: number }> = {};
+
+  for (const r of rows) {
+    const dateKey = r.quotationDate || r.dateStart || r.createdAt.toISOString().split("T")[0];
+    if (!dateKey) continue;
+    const month = dateKey.substring(0, 7);
+    if (!monthMap[month]) monthMap[month] = { quotationValue: 0, invoiced: 0, profit: 0 };
+    monthMap[month].quotationValue += toNum(r.quotationValue);
+    const { invoiceAmount, profit } = computeProfit(r);
+    monthMap[month].invoiced += invoiceAmount;
+    monthMap[month].profit += profit;
+  }
 
   res.json(
-    rows.map((r) => {
-      const budget = toNum(r.budgetAmount);
-      const actual = toNum(r.actualSpend);
-      const variance = budget - actual;
-      const variancePercent = budget !== 0 ? (variance / budget) * 100 : 0;
-      return {
-        id: r.id,
-        contractName: r.contractName,
-        clientVendor: r.clientVendor,
-        contractValue: toNum(r.contractValue),
-        budgetAmount: budget,
-        actualSpend: actual,
-        variance,
-        variancePercent,
-        status: r.status,
-      };
-    })
+    Object.entries(monthMap)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, d]) => ({
+        month,
+        quotationValue: +d.quotationValue.toFixed(2),
+        invoiced: +d.invoiced.toFixed(2),
+        profit: +d.profit.toFixed(2),
+      }))
   );
 });
 

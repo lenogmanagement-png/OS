@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Api
  * Contract Financial Summary (CFS) Operating System API
- * OpenAPI spec version: 0.1.0
+ * OpenAPI spec version: 0.2.0
  */
 export interface HealthStatus {
   status: string;
@@ -15,143 +15,197 @@ export interface ErrorResponse {
 
 export interface Contract {
   id: number;
-  contractNumber: string;
-  contractName: string;
-  clientVendor: string;
-  /** revenue | cost | internal */
-  contractType: string;
-  /** active | pending | completed | cancelled | on_hold */
-  status: string;
   /** @nullable */
-  startDate?: string | null;
+  plant?: string | null;
   /** @nullable */
-  endDate?: string | null;
-  /** Total contract value */
-  contractValue: number;
-  budgetAmount: number;
-  actualSpend: number;
-  committedSpend: number;
-  forecastedSpend: number;
-  /** Budget minus actual spend (positive = under budget) */
-  variance: number;
-  variancePercent: number;
-  currency: string;
+  ctrNumber?: string | null;
   /** @nullable */
-  department?: string | null;
+  requester?: string | null;
+  quotationNo: string;
   /** @nullable */
-  projectCode?: string | null;
+  quotationValue?: number | null;
+  /** @nullable */
+  quotationDate?: string | null;
+  /** @nullable */
+  poNo?: string | null;
+  /** @nullable */
+  initialPoValue?: number | null;
+  /** @nullable */
+  poValue?: number | null;
+  /** @nullable */
+  poDate?: string | null;
+  /** @nullable */
+  srfReference?: string | null;
+  /** @nullable */
+  srfDate?: string | null;
+  /** @nullable */
+  type?: string | null;
+  /** @nullable */
+  jobType?: string | null;
+  /** @nullable */
+  section?: string | null;
   /** @nullable */
   description?: string | null;
   /** @nullable */
-  notes?: string | null;
+  dateStart?: string | null;
+  /** @nullable */
+  dateEnd?: string | null;
+  /** @nullable */
+  jobCompleted?: string | null;
+  /** @nullable */
+  tsFromWorker?: string | null;
+  /** @nullable */
+  mcsDocStatus?: string | null;
+  /** @nullable */
+  cwcApproval?: string | null;
+  /** @nullable */
+  srfSubmission?: string | null;
+  /** @nullable */
+  invoiceNo?: string | null;
+  /** @nullable */
+  invoiceDate?: string | null;
+  /** @nullable */
+  scSubmissionDate?: string | null;
+  /** @nullable */
+  invoiceAmount?: number | null;
+  /** @nullable */
+  cost?: number | null;
+  /** @nullable */
+  miscCost?: number | null;
+  /** @nullable */
+  totalCost?: number | null;
+  /** @nullable */
+  profit?: number | null;
+  /** @nullable */
+  margin?: number | null;
+  /** @nullable */
+  erpDate?: string | null;
+  /** @nullable */
+  paymentStatus?: string | null;
+  /** @nullable */
+  expectedPayment?: string | null;
+  /** @nullable */
+  remark?: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface CreateContractBody {
-  contractNumber: string;
-  contractName: string;
-  clientVendor: string;
-  contractType: string;
-  status: string;
+export interface ContractBody {
   /** @nullable */
-  startDate?: string | null;
+  plant?: string | null;
   /** @nullable */
-  endDate?: string | null;
-  contractValue: number;
-  budgetAmount: number;
-  actualSpend: number;
-  committedSpend: number;
-  forecastedSpend: number;
-  currency: string;
+  ctrNumber?: string | null;
   /** @nullable */
-  department?: string | null;
+  requester?: string | null;
+  quotationNo: string;
   /** @nullable */
-  projectCode?: string | null;
+  quotationValue?: number | null;
   /** @nullable */
-  description?: string | null;
+  quotationDate?: string | null;
   /** @nullable */
-  notes?: string | null;
-}
-
-export interface UpdateContractBody {
-  contractNumber?: string;
-  contractName?: string;
-  clientVendor?: string;
-  contractType?: string;
-  status?: string;
+  poNo?: string | null;
   /** @nullable */
-  startDate?: string | null;
+  initialPoValue?: number | null;
   /** @nullable */
-  endDate?: string | null;
-  contractValue?: number;
-  budgetAmount?: number;
-  actualSpend?: number;
-  committedSpend?: number;
-  forecastedSpend?: number;
-  currency?: string;
+  poValue?: number | null;
   /** @nullable */
-  department?: string | null;
+  poDate?: string | null;
   /** @nullable */
-  projectCode?: string | null;
+  srfReference?: string | null;
+  /** @nullable */
+  srfDate?: string | null;
+  /** @nullable */
+  type?: string | null;
+  /** @nullable */
+  jobType?: string | null;
+  /** @nullable */
+  section?: string | null;
   /** @nullable */
   description?: string | null;
   /** @nullable */
-  notes?: string | null;
+  dateStart?: string | null;
+  /** @nullable */
+  dateEnd?: string | null;
+  /** @nullable */
+  jobCompleted?: string | null;
+  /** @nullable */
+  tsFromWorker?: string | null;
+  /** @nullable */
+  mcsDocStatus?: string | null;
+  /** @nullable */
+  cwcApproval?: string | null;
+  /** @nullable */
+  srfSubmission?: string | null;
+  /** @nullable */
+  invoiceNo?: string | null;
+  /** @nullable */
+  invoiceDate?: string | null;
+  /** @nullable */
+  scSubmissionDate?: string | null;
+  /** @nullable */
+  invoiceAmount?: number | null;
+  /** @nullable */
+  cost?: number | null;
+  /** @nullable */
+  miscCost?: number | null;
+  /** @nullable */
+  erpDate?: string | null;
+  /** @nullable */
+  paymentStatus?: string | null;
+  /** @nullable */
+  expectedPayment?: string | null;
+  /** @nullable */
+  remark?: string | null;
 }
 
 export interface DashboardSummary {
-  totalContracts: number;
-  totalContractValue: number;
-  totalBudget: number;
-  totalActualSpend: number;
-  totalCommittedSpend: number;
-  totalForecastedSpend: number;
-  totalVariance: number;
-  overallVariancePercent: number;
-  activeContracts: number;
-  completedContracts: number;
-  overdueContracts: number;
-  contractsOverBudget: number;
+  totalRecords: number;
+  totalQuotationValue: number;
+  totalPoValue: number;
+  totalInvoiced: number;
+  totalCost: number;
+  totalProfit: number;
+  avgMarginPercent: number;
+  paidCount: number;
+  paidAmount: number;
+  pendingPaymentCount: number;
+  pendingPaymentAmount: number;
+  completedSrfCount: number;
+  pendingSrfCount: number;
 }
 
-export interface StatusGroup {
-  status: string;
+export interface PaymentStatusGroup {
+  paymentStatus: string;
   count: number;
-  totalValue: number;
-  totalBudget: number;
-  totalActual: number;
+  totalInvoiced: number;
+  totalProfit: number;
 }
 
-export interface TypeGroup {
-  contractType: string;
+export interface SrfStatusGroup {
+  srfSubmission: string;
   count: number;
-  totalValue: number;
-  totalBudget: number;
-  totalActual: number;
+  totalInvoiced: number;
 }
 
-export interface VarianceTrendPoint {
+export interface SectionGroup {
+  section: string;
+  count: number;
+  totalQuotationValue: number;
+  totalInvoiced: number;
+  totalProfit: number;
+  avgMargin: number;
+}
+
+export interface MonthlyTrendPoint {
   month: string;
-  budget: number;
-  actual: number;
-  variance: number;
-}
-
-export interface TopContract {
-  id: number;
-  contractName: string;
-  clientVendor: string;
-  contractValue: number;
-  budgetAmount: number;
-  actualSpend: number;
-  variance: number;
-  variancePercent: number;
-  status: string;
+  quotationValue: number;
+  invoiced: number;
+  profit: number;
 }
 
 export type ListContractsParams = {
-  status?: string;
+  paymentStatus?: string;
   type?: string;
+  section?: string;
   search?: string;
 };

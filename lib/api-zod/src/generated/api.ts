@@ -3,12 +3,11 @@
  * Do not edit manually.
  * Api
  * Contract Financial Summary (CFS) Operating System API
- * OpenAPI spec version: 0.1.0
+ * OpenAPI spec version: 0.2.0
  */
 import * as zod from "zod";
 
 /**
- * Returns server health status
  * @summary Health check
  */
 export const HealthCheckResponse = zod.object({
@@ -16,69 +15,99 @@ export const HealthCheckResponse = zod.object({
 });
 
 /**
- * @summary List all contracts
+ * @summary List all SRF records
  */
 export const ListContractsQueryParams = zod.object({
-  status: zod.coerce.string().optional(),
+  paymentStatus: zod.coerce.string().optional(),
   type: zod.coerce.string().optional(),
+  section: zod.coerce.string().optional(),
   search: zod.coerce.string().optional(),
 });
 
 export const ListContractsResponseItem = zod.object({
   id: zod.number(),
-  contractNumber: zod.string(),
-  contractName: zod.string(),
-  clientVendor: zod.string(),
-  contractType: zod.string().describe("revenue | cost | internal"),
-  status: zod
-    .string()
-    .describe("active | pending | completed | cancelled | on_hold"),
-  startDate: zod.string().nullish(),
-  endDate: zod.string().nullish(),
-  contractValue: zod.number().describe("Total contract value"),
-  budgetAmount: zod.number(),
-  actualSpend: zod.number(),
-  committedSpend: zod.number(),
-  forecastedSpend: zod.number(),
-  variance: zod
-    .number()
-    .describe("Budget minus actual spend (positive = under budget)"),
-  variancePercent: zod.number(),
-  currency: zod.string(),
-  department: zod.string().nullish(),
-  projectCode: zod.string().nullish(),
+  plant: zod.string().nullish(),
+  ctrNumber: zod.string().nullish(),
+  requester: zod.string().nullish(),
+  quotationNo: zod.string(),
+  quotationValue: zod.number().nullish(),
+  quotationDate: zod.string().nullish(),
+  poNo: zod.string().nullish(),
+  initialPoValue: zod.number().nullish(),
+  poValue: zod.number().nullish(),
+  poDate: zod.string().nullish(),
+  srfReference: zod.string().nullish(),
+  srfDate: zod.string().nullish(),
+  type: zod.string().nullish(),
+  jobType: zod.string().nullish(),
+  section: zod.string().nullish(),
   description: zod.string().nullish(),
-  notes: zod.string().nullish(),
+  dateStart: zod.string().nullish(),
+  dateEnd: zod.string().nullish(),
+  jobCompleted: zod.string().nullish(),
+  tsFromWorker: zod.string().nullish(),
+  mcsDocStatus: zod.string().nullish(),
+  cwcApproval: zod.string().nullish(),
+  srfSubmission: zod.string().nullish(),
+  invoiceNo: zod.string().nullish(),
+  invoiceDate: zod.string().nullish(),
+  scSubmissionDate: zod.string().nullish(),
+  invoiceAmount: zod.number().nullish(),
+  cost: zod.number().nullish(),
+  miscCost: zod.number().nullish(),
+  totalCost: zod.number().nullish(),
+  profit: zod.number().nullish(),
+  margin: zod.number().nullish(),
+  erpDate: zod.string().nullish(),
+  paymentStatus: zod.string().nullish(),
+  expectedPayment: zod.string().nullish(),
+  remark: zod.string().nullish(),
   createdAt: zod.string(),
   updatedAt: zod.string(),
 });
 export const ListContractsResponse = zod.array(ListContractsResponseItem);
 
 /**
- * @summary Create a new contract
+ * @summary Create a new SRF record
  */
 export const CreateContractBody = zod.object({
-  contractNumber: zod.string(),
-  contractName: zod.string(),
-  clientVendor: zod.string(),
-  contractType: zod.string(),
-  status: zod.string(),
-  startDate: zod.string().nullish(),
-  endDate: zod.string().nullish(),
-  contractValue: zod.number(),
-  budgetAmount: zod.number(),
-  actualSpend: zod.number(),
-  committedSpend: zod.number(),
-  forecastedSpend: zod.number(),
-  currency: zod.string(),
-  department: zod.string().nullish(),
-  projectCode: zod.string().nullish(),
+  plant: zod.string().nullish(),
+  ctrNumber: zod.string().nullish(),
+  requester: zod.string().nullish(),
+  quotationNo: zod.string(),
+  quotationValue: zod.number().nullish(),
+  quotationDate: zod.string().nullish(),
+  poNo: zod.string().nullish(),
+  initialPoValue: zod.number().nullish(),
+  poValue: zod.number().nullish(),
+  poDate: zod.string().nullish(),
+  srfReference: zod.string().nullish(),
+  srfDate: zod.string().nullish(),
+  type: zod.string().nullish(),
+  jobType: zod.string().nullish(),
+  section: zod.string().nullish(),
   description: zod.string().nullish(),
-  notes: zod.string().nullish(),
+  dateStart: zod.string().nullish(),
+  dateEnd: zod.string().nullish(),
+  jobCompleted: zod.string().nullish(),
+  tsFromWorker: zod.string().nullish(),
+  mcsDocStatus: zod.string().nullish(),
+  cwcApproval: zod.string().nullish(),
+  srfSubmission: zod.string().nullish(),
+  invoiceNo: zod.string().nullish(),
+  invoiceDate: zod.string().nullish(),
+  scSubmissionDate: zod.string().nullish(),
+  invoiceAmount: zod.number().nullish(),
+  cost: zod.number().nullish(),
+  miscCost: zod.number().nullish(),
+  erpDate: zod.string().nullish(),
+  paymentStatus: zod.string().nullish(),
+  expectedPayment: zod.string().nullish(),
+  remark: zod.string().nullish(),
 });
 
 /**
- * @summary Get a single contract
+ * @summary Get a single SRF record
  */
 export const GetContractParams = zod.object({
   id: zod.coerce.number(),
@@ -86,165 +115,200 @@ export const GetContractParams = zod.object({
 
 export const GetContractResponse = zod.object({
   id: zod.number(),
-  contractNumber: zod.string(),
-  contractName: zod.string(),
-  clientVendor: zod.string(),
-  contractType: zod.string().describe("revenue | cost | internal"),
-  status: zod
-    .string()
-    .describe("active | pending | completed | cancelled | on_hold"),
-  startDate: zod.string().nullish(),
-  endDate: zod.string().nullish(),
-  contractValue: zod.number().describe("Total contract value"),
-  budgetAmount: zod.number(),
-  actualSpend: zod.number(),
-  committedSpend: zod.number(),
-  forecastedSpend: zod.number(),
-  variance: zod
-    .number()
-    .describe("Budget minus actual spend (positive = under budget)"),
-  variancePercent: zod.number(),
-  currency: zod.string(),
-  department: zod.string().nullish(),
-  projectCode: zod.string().nullish(),
+  plant: zod.string().nullish(),
+  ctrNumber: zod.string().nullish(),
+  requester: zod.string().nullish(),
+  quotationNo: zod.string(),
+  quotationValue: zod.number().nullish(),
+  quotationDate: zod.string().nullish(),
+  poNo: zod.string().nullish(),
+  initialPoValue: zod.number().nullish(),
+  poValue: zod.number().nullish(),
+  poDate: zod.string().nullish(),
+  srfReference: zod.string().nullish(),
+  srfDate: zod.string().nullish(),
+  type: zod.string().nullish(),
+  jobType: zod.string().nullish(),
+  section: zod.string().nullish(),
   description: zod.string().nullish(),
-  notes: zod.string().nullish(),
+  dateStart: zod.string().nullish(),
+  dateEnd: zod.string().nullish(),
+  jobCompleted: zod.string().nullish(),
+  tsFromWorker: zod.string().nullish(),
+  mcsDocStatus: zod.string().nullish(),
+  cwcApproval: zod.string().nullish(),
+  srfSubmission: zod.string().nullish(),
+  invoiceNo: zod.string().nullish(),
+  invoiceDate: zod.string().nullish(),
+  scSubmissionDate: zod.string().nullish(),
+  invoiceAmount: zod.number().nullish(),
+  cost: zod.number().nullish(),
+  miscCost: zod.number().nullish(),
+  totalCost: zod.number().nullish(),
+  profit: zod.number().nullish(),
+  margin: zod.number().nullish(),
+  erpDate: zod.string().nullish(),
+  paymentStatus: zod.string().nullish(),
+  expectedPayment: zod.string().nullish(),
+  remark: zod.string().nullish(),
   createdAt: zod.string(),
   updatedAt: zod.string(),
 });
 
 /**
- * @summary Update a contract
+ * @summary Update a SRF record
  */
 export const UpdateContractParams = zod.object({
   id: zod.coerce.number(),
 });
 
 export const UpdateContractBody = zod.object({
-  contractNumber: zod.string().optional(),
-  contractName: zod.string().optional(),
-  clientVendor: zod.string().optional(),
-  contractType: zod.string().optional(),
-  status: zod.string().optional(),
-  startDate: zod.string().nullish(),
-  endDate: zod.string().nullish(),
-  contractValue: zod.number().optional(),
-  budgetAmount: zod.number().optional(),
-  actualSpend: zod.number().optional(),
-  committedSpend: zod.number().optional(),
-  forecastedSpend: zod.number().optional(),
-  currency: zod.string().optional(),
-  department: zod.string().nullish(),
-  projectCode: zod.string().nullish(),
+  plant: zod.string().nullish(),
+  ctrNumber: zod.string().nullish(),
+  requester: zod.string().nullish(),
+  quotationNo: zod.string(),
+  quotationValue: zod.number().nullish(),
+  quotationDate: zod.string().nullish(),
+  poNo: zod.string().nullish(),
+  initialPoValue: zod.number().nullish(),
+  poValue: zod.number().nullish(),
+  poDate: zod.string().nullish(),
+  srfReference: zod.string().nullish(),
+  srfDate: zod.string().nullish(),
+  type: zod.string().nullish(),
+  jobType: zod.string().nullish(),
+  section: zod.string().nullish(),
   description: zod.string().nullish(),
-  notes: zod.string().nullish(),
+  dateStart: zod.string().nullish(),
+  dateEnd: zod.string().nullish(),
+  jobCompleted: zod.string().nullish(),
+  tsFromWorker: zod.string().nullish(),
+  mcsDocStatus: zod.string().nullish(),
+  cwcApproval: zod.string().nullish(),
+  srfSubmission: zod.string().nullish(),
+  invoiceNo: zod.string().nullish(),
+  invoiceDate: zod.string().nullish(),
+  scSubmissionDate: zod.string().nullish(),
+  invoiceAmount: zod.number().nullish(),
+  cost: zod.number().nullish(),
+  miscCost: zod.number().nullish(),
+  erpDate: zod.string().nullish(),
+  paymentStatus: zod.string().nullish(),
+  expectedPayment: zod.string().nullish(),
+  remark: zod.string().nullish(),
 });
 
 export const UpdateContractResponse = zod.object({
   id: zod.number(),
-  contractNumber: zod.string(),
-  contractName: zod.string(),
-  clientVendor: zod.string(),
-  contractType: zod.string().describe("revenue | cost | internal"),
-  status: zod
-    .string()
-    .describe("active | pending | completed | cancelled | on_hold"),
-  startDate: zod.string().nullish(),
-  endDate: zod.string().nullish(),
-  contractValue: zod.number().describe("Total contract value"),
-  budgetAmount: zod.number(),
-  actualSpend: zod.number(),
-  committedSpend: zod.number(),
-  forecastedSpend: zod.number(),
-  variance: zod
-    .number()
-    .describe("Budget minus actual spend (positive = under budget)"),
-  variancePercent: zod.number(),
-  currency: zod.string(),
-  department: zod.string().nullish(),
-  projectCode: zod.string().nullish(),
+  plant: zod.string().nullish(),
+  ctrNumber: zod.string().nullish(),
+  requester: zod.string().nullish(),
+  quotationNo: zod.string(),
+  quotationValue: zod.number().nullish(),
+  quotationDate: zod.string().nullish(),
+  poNo: zod.string().nullish(),
+  initialPoValue: zod.number().nullish(),
+  poValue: zod.number().nullish(),
+  poDate: zod.string().nullish(),
+  srfReference: zod.string().nullish(),
+  srfDate: zod.string().nullish(),
+  type: zod.string().nullish(),
+  jobType: zod.string().nullish(),
+  section: zod.string().nullish(),
   description: zod.string().nullish(),
-  notes: zod.string().nullish(),
+  dateStart: zod.string().nullish(),
+  dateEnd: zod.string().nullish(),
+  jobCompleted: zod.string().nullish(),
+  tsFromWorker: zod.string().nullish(),
+  mcsDocStatus: zod.string().nullish(),
+  cwcApproval: zod.string().nullish(),
+  srfSubmission: zod.string().nullish(),
+  invoiceNo: zod.string().nullish(),
+  invoiceDate: zod.string().nullish(),
+  scSubmissionDate: zod.string().nullish(),
+  invoiceAmount: zod.number().nullish(),
+  cost: zod.number().nullish(),
+  miscCost: zod.number().nullish(),
+  totalCost: zod.number().nullish(),
+  profit: zod.number().nullish(),
+  margin: zod.number().nullish(),
+  erpDate: zod.string().nullish(),
+  paymentStatus: zod.string().nullish(),
+  expectedPayment: zod.string().nullish(),
+  remark: zod.string().nullish(),
   createdAt: zod.string(),
   updatedAt: zod.string(),
 });
 
 /**
- * @summary Delete a contract
+ * @summary Delete a SRF record
  */
 export const DeleteContractParams = zod.object({
   id: zod.coerce.number(),
 });
 
 /**
- * @summary Get overall financial summary KPIs
+ * @summary Get overall KPI summary
  */
 export const GetDashboardSummaryResponse = zod.object({
-  totalContracts: zod.number(),
-  totalContractValue: zod.number(),
-  totalBudget: zod.number(),
-  totalActualSpend: zod.number(),
-  totalCommittedSpend: zod.number(),
-  totalForecastedSpend: zod.number(),
-  totalVariance: zod.number(),
-  overallVariancePercent: zod.number(),
-  activeContracts: zod.number(),
-  completedContracts: zod.number(),
-  overdueContracts: zod.number(),
-  contractsOverBudget: zod.number(),
+  totalRecords: zod.number(),
+  totalQuotationValue: zod.number(),
+  totalPoValue: zod.number(),
+  totalInvoiced: zod.number(),
+  totalCost: zod.number(),
+  totalProfit: zod.number(),
+  avgMarginPercent: zod.number(),
+  paidCount: zod.number(),
+  paidAmount: zod.number(),
+  pendingPaymentCount: zod.number(),
+  pendingPaymentAmount: zod.number(),
+  completedSrfCount: zod.number(),
+  pendingSrfCount: zod.number(),
 });
 
 /**
- * @summary Get contract counts and values grouped by status
+ * @summary Breakdown by payment status
  */
-export const GetContractsByStatusResponseItem = zod.object({
-  status: zod.string(),
+export const GetByPaymentStatusResponseItem = zod.object({
+  paymentStatus: zod.string(),
   count: zod.number(),
-  totalValue: zod.number(),
-  totalBudget: zod.number(),
-  totalActual: zod.number(),
+  totalInvoiced: zod.number(),
+  totalProfit: zod.number(),
 });
-export const GetContractsByStatusResponse = zod.array(
-  GetContractsByStatusResponseItem,
+export const GetByPaymentStatusResponse = zod.array(
+  GetByPaymentStatusResponseItem,
 );
 
 /**
- * @summary Get contract counts and values grouped by type
+ * @summary Breakdown by SRF submission status
  */
-export const GetContractsByTypeResponseItem = zod.object({
-  contractType: zod.string(),
+export const GetBySrfStatusResponseItem = zod.object({
+  srfSubmission: zod.string(),
   count: zod.number(),
-  totalValue: zod.number(),
-  totalBudget: zod.number(),
-  totalActual: zod.number(),
+  totalInvoiced: zod.number(),
 });
-export const GetContractsByTypeResponse = zod.array(
-  GetContractsByTypeResponseItem,
-);
+export const GetBySrfStatusResponse = zod.array(GetBySrfStatusResponseItem);
 
 /**
- * @summary Get monthly variance trend (budget vs actual)
+ * @summary Breakdown by section / department
  */
-export const GetVarianceTrendResponseItem = zod.object({
+export const GetBySectionResponseItem = zod.object({
+  section: zod.string(),
+  count: zod.number(),
+  totalQuotationValue: zod.number(),
+  totalInvoiced: zod.number(),
+  totalProfit: zod.number(),
+  avgMargin: zod.number(),
+});
+export const GetBySectionResponse = zod.array(GetBySectionResponseItem);
+
+/**
+ * @summary Monthly quotation value and invoice trend
+ */
+export const GetMonthlyTrendResponseItem = zod.object({
   month: zod.string(),
-  budget: zod.number(),
-  actual: zod.number(),
-  variance: zod.number(),
+  quotationValue: zod.number(),
+  invoiced: zod.number(),
+  profit: zod.number(),
 });
-export const GetVarianceTrendResponse = zod.array(GetVarianceTrendResponseItem);
-
-/**
- * @summary Get top contracts by contract value
- */
-export const GetTopContractsResponseItem = zod.object({
-  id: zod.number(),
-  contractName: zod.string(),
-  clientVendor: zod.string(),
-  contractValue: zod.number(),
-  budgetAmount: zod.number(),
-  actualSpend: zod.number(),
-  variance: zod.number(),
-  variancePercent: zod.number(),
-  status: zod.string(),
-});
-export const GetTopContractsResponse = zod.array(GetTopContractsResponseItem);
+export const GetMonthlyTrendResponse = zod.array(GetMonthlyTrendResponseItem);
