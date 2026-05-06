@@ -40,6 +40,7 @@ type ContractRow = {
   type?: string | null;
   requester?: string | null;
   srfReference?: string | null;
+  poNo?: string | null;
   invoiceNo?: string | null;
   invoiceAmount?: number | null;
   cost?: number | null;
@@ -161,6 +162,7 @@ export default function ContractsList() {
               </th>
               <th className="text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap">Job Type</th>
               <th className="text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap">SRF Ref</th>
+              <th className="text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap">PO No</th>
               <th className="text-right px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap cursor-pointer hover:text-foreground" onClick={() => toggleSort("invoiceAmount")}>
                 Invoice Amt <SortIcon k="invoiceAmount" />
               </th>
@@ -205,7 +207,16 @@ export default function ContractsList() {
                   <td className="px-3 py-2 text-xs max-w-[220px] truncate text-muted-foreground">{r.description || "—"}</td>
                   <td className="px-3 py-2 text-xs whitespace-nowrap">{r.section || "—"}</td>
                   <td className="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground">{r.jobType || "—"}</td>
-                  <td className="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground">{r.srfReference || "—"}</td>
+                  <td className="px-3 py-2 text-xs whitespace-nowrap">
+                    {r.srfReference
+                      ? <Link href={`/contracts/${r.id}`} className="font-medium text-primary hover:underline">{r.srfReference}</Link>
+                      : <span className="text-muted-foreground">—</span>}
+                  </td>
+                  <td className="px-3 py-2 text-xs whitespace-nowrap">
+                    {r.poNo
+                      ? <Link href={`/contracts/${r.id}`} className="font-medium text-primary hover:underline">{r.poNo}</Link>
+                      : <span className="text-muted-foreground">—</span>}
+                  </td>
                   <td className="px-3 py-2 text-xs text-right font-medium whitespace-nowrap">{MYR(r.invoiceAmount)}</td>
                   <td className="px-3 py-2 text-xs text-right text-muted-foreground whitespace-nowrap">{MYR(r.totalCost)}</td>
                   <td className={`px-3 py-2 text-xs text-right font-medium whitespace-nowrap ${r.profit != null && r.profit >= 0 ? "text-emerald-600" : "text-red-500"}`}>
