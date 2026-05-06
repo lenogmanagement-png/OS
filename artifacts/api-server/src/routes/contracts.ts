@@ -84,6 +84,9 @@ router.get("/contracts", async (req, res): Promise<void> => {
 });
 
 router.post("/contracts", async (req, res): Promise<void> => {
+  if (!req.body.quotationNo) {
+    req.body.quotationNo = `AUTO-${Date.now()}`;
+  }
   const parsed = CreateContractBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });

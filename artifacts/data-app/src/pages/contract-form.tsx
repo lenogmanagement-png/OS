@@ -1,11 +1,14 @@
-import { useEffect, useRef, useMemo, useState } from "react";
+import { useEffect, useRef, useMemo, useState, useCallback } from "react";
 import { useParams, useLocation } from "wouter";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, Save, Trash, Check, ChevronRight } from "lucide-react";
+import {
+  ArrowLeft, Save, Trash, Check, ChevronRight,
+  Upload, X, FileText,
+} from "lucide-react";
 import {
   useGetContract, useCreateContract, useUpdateContract, useDeleteContract,
   getGetContractQueryKey, getListContractsQueryKey, getGetDashboardSummaryQueryKey,
@@ -20,18 +23,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 // ─── Schema ────────────────────────────────────────────────────────────────────
 const schema = z.object({
   plant:            z.string().optional().nullable(),
-  ctrNumber:        z.string().optional().nullable(),
+  ctrNumber:        z.string().min(1, "CTR Number is required"),
   requester:        z.string().optional().nullable(),
-  quotationNo:      z.string().min(1, "Required"),
+  quotationNo:      z.string().optional().nullable(),
   quotationValue:   z.coerce.number().optional().nullable(),
   quotationDate:    z.string().optional().nullable(),
   poNo:             z.string().optional().nullable(),
   initialPoValue:   z.coerce.number().optional().nullable(),
   poValue:          z.coerce.number().optional().nullable(),
   poDate:           z.string().optional().nullable(),
-  srfReference:     z.string().optional().nullable(),
+  srfReference:     z.string().min(1, "SRF Reference is required"),
   srfDate:          z.string().optional().nullable(),
-  type:             z.string().optional().nullable(),
+  type:             z.string().min(1, "Type is required"),
   jobType:          z.string().optional().nullable(),
   section:          z.string().optional().nullable(),
   description:      z.string().optional().nullable(),
@@ -87,8 +90,8 @@ const YES_NO     = ["Yes", "No"];
 // ─── Stage definitions ─────────────────────────────────────────────────────────
 const STAGES = [
   {
-    id: 1, name: "New Request", desc: "Basic info, dates & SRF",
-    isDone: (v: FormValues) => !!(v.description?.trim() && v.section),
+    id: 1, name: "New Request", desc: "CTR No, Type & SRF Reference",
+    isDone: (v: FormValues) => !!(v.ctrNumber?.trim() && v.type?.trim() && v.srfReference?.trim()),
   },
   {
     id: 2, name: "Quotation", desc: "Quotation No & Value",
@@ -134,24 +137,39 @@ function invalidate(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ["dashboard", "pending-claims"] });
 }
 
+async function uploadPendingFiles(contractId: number, files: File[]) {
+  if (files.length === 0) return;
+  const formData = new FormData();
+  files.forEach(f => formData.append("files", f));
+  await fetch(`/api/contracts/${contractId}/attachments`, {
+    method: "POST",
+    body: formData,
+  });
+}
+
 type Control = ReturnType<typeof useForm<FormValues>>["control"];
 type Register = ReturnType<typeof useForm<FormValues>>["register"];
+type Errors   = ReturnType<typeof useForm<FormValues>>["formState"]["errors"];
 
-function F({ label, children, col2 }: { label: string; children: React.ReactNode; col2?: boolean }) {
+function F({ label, children, col2, required }: {
+  label: string; children: React.ReactNode; col2?: boolean; required?: boolean;
+}) {
   return (
     <div className={col2 ? "sm:col-span-2" : ""}>
-      <Label className="text-xs text-muted-foreground mb-1 block">{label}</Label>
+      <Label className="text-xs text-muted-foreground mb-1 block">
+        {label}{required && <span className="text-red-500 ml-0.5">*</span>}
+      </Label>
       {children}
     </div>
   );
 }
 
-function Sel({ label, name, options, control, placeholder }: {
+function Sel({ label, name, options, control, placeholder, required }: {
   label: string; name: keyof FormValues; options: string[];
-  control: Control; placeholder?: string;
+  control: Control; placeholder?: string; required?: boolean;
 }) {
   return (
-    <F label={label}>
+    <F label={label} required={required}>
       <Controller
         name={name}
         control={control}
@@ -164,7 +182,7 @@ function Sel({ label, name, options, control, placeholder }: {
               <SelectValue placeholder={placeholder ?? `Select ${label}`} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__none__">— None —</SelectItem>
+              {!required && <SelectItem value="__none__">— None —</SelectItem>}
               {options.map(o => <SelectItem key={o} value={o}>{o}</SelectItem>)}
             </SelectContent>
           </Select>
@@ -174,12 +192,12 @@ function Sel({ label, name, options, control, placeholder }: {
   );
 }
 
-function Inp({ label, name, register, type = "text", placeholder, col2 }: {
+function Inp({ label, name, register, type = "text", placeholder, col2, required }: {
   label: string; name: keyof FormValues; register: Register;
-  type?: string; placeholder?: string; col2?: boolean;
+  type?: string; placeholder?: string; col2?: boolean; required?: boolean;
 }) {
   return (
-    <F label={label} col2={col2}>
+    <F label={label} col2={col2} required={required}>
       <Input
         className="h-9 text-sm"
         type={type}
@@ -191,23 +209,222 @@ function Inp({ label, name, register, type = "text", placeholder, col2 }: {
   );
 }
 
+// ─── File upload helpers ────────────────────────────────────────────────────────
+function fmtSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+type Attachment = {
+  id: number;
+  originalName: string;
+  mimeType: string | null;
+  fileSize: number | null;
+};
+
+function SrfUploadZone({
+  contractId,
+  pendingFiles,
+  onPendingFilesChange,
+}: {
+  contractId?: number;
+  pendingFiles: File[];
+  onPendingFilesChange: (files: File[]) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [existing, setExisting] = useState<Attachment[]>([]);
+  const [loadingExisting, setLoadingExisting] = useState(false);
+
+  useEffect(() => {
+    if (!contractId) return;
+    setLoadingExisting(true);
+    fetch(`/api/contracts/${contractId}/attachments`)
+      .then(r => r.json())
+      .then(data => setExisting(Array.isArray(data) ? data : []))
+      .catch(() => {})
+      .finally(() => setLoadingExisting(false));
+  }, [contractId]);
+
+  const addFiles = useCallback((newFiles: File[]) => {
+    const unique = newFiles.filter(
+      f => !pendingFiles.some(p => p.name === f.name && p.size === f.size)
+    );
+    if (unique.length > 0) onPendingFilesChange([...pendingFiles, ...unique]);
+  }, [pendingFiles, onPendingFilesChange]);
+
+  useEffect(() => {
+    const handler = (e: ClipboardEvent) => {
+      const files = Array.from(e.clipboardData?.files ?? []);
+      if (files.length > 0) {
+        e.preventDefault();
+        addFiles(files);
+      }
+    };
+    window.addEventListener("paste", handler);
+    return () => window.removeEventListener("paste", handler);
+  }, [addFiles]);
+
+  const onDragOver = (e: React.DragEvent) => { e.preventDefault(); setIsDragging(true); };
+  const onDragLeave = () => setIsDragging(false);
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    addFiles(Array.from(e.dataTransfer.files));
+  };
+
+  const deleteExisting = async (attId: number) => {
+    await fetch(`/api/attachments/${attId}`, { method: "DELETE" });
+    setExisting(prev => prev.filter(a => a.id !== attId));
+  };
+
+  return (
+    <div className="sm:col-span-2 space-y-3 pt-2">
+      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+        SRF Form Attachments
+      </p>
+
+      {/* Drop zone */}
+      <div
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+        onClick={() => inputRef.current?.click()}
+        className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-colors select-none ${
+          isDragging
+            ? "border-primary bg-primary/5"
+            : "border-border hover:border-primary/50 hover:bg-muted/30"
+        }`}
+      >
+        <Upload className="w-6 h-6 mx-auto mb-2 text-muted-foreground" />
+        <p className="text-sm text-muted-foreground">
+          Drag & drop files here, <span className="text-primary font-medium">click to browse</span>, or paste a screenshot
+        </p>
+        <p className="text-[11px] text-muted-foreground mt-1">
+          PDF, images, Word, Excel — up to 20 MB each
+        </p>
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={e => {
+            addFiles(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
+        />
+      </div>
+
+      {/* Pending files — uploaded on Save */}
+      {pendingFiles.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-medium text-amber-600 uppercase tracking-wide">
+            Queued — will upload when you Save
+          </p>
+          {pendingFiles.map((f, i) => (
+            <div
+              key={i}
+              className="flex items-center gap-2.5 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg"
+            >
+              <FileText className="w-4 h-4 text-amber-500 shrink-0" />
+              <span className="text-xs flex-1 min-w-0 truncate">{f.name}</span>
+              <span className="text-[10px] text-muted-foreground shrink-0">{fmtSize(f.size)}</span>
+              <button
+                type="button"
+                onClick={e => { e.stopPropagation(); onPendingFilesChange(pendingFiles.filter((_, j) => j !== i)); }}
+                className="shrink-0 text-muted-foreground hover:text-destructive transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Existing uploaded files */}
+      {contractId && (loadingExisting || existing.length > 0) && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
+            Uploaded Files
+          </p>
+          {loadingExisting ? (
+            <p className="text-xs text-muted-foreground">Loading…</p>
+          ) : (
+            existing.map(a => (
+              <div
+                key={a.id}
+                className="flex items-center gap-2.5 px-3 py-2 bg-muted/30 border border-border rounded-lg"
+              >
+                <FileText className="w-4 h-4 text-primary shrink-0" />
+                <a
+                  href={`/api/attachments/${a.id}/file`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs flex-1 min-w-0 truncate text-primary hover:underline"
+                  onClick={e => e.stopPropagation()}
+                >
+                  {a.originalName}
+                </a>
+                <span className="text-[10px] text-muted-foreground shrink-0">
+                  {a.fileSize ? fmtSize(a.fileSize) : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => deleteExisting(a.id)}
+                  className="shrink-0 text-muted-foreground hover:text-destructive transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Stage content panels ──────────────────────────────────────────────────────
-function Stage1({ register, control }: { register: Register; control: Control }) {
+function Stage1({
+  register, control, errors, contractId, pendingFiles, onPendingFilesChange,
+}: {
+  register: Register;
+  control: Control;
+  errors: Errors;
+  contractId?: number;
+  pendingFiles: File[];
+  onPendingFilesChange: (files: File[]) => void;
+}) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <Inp label="Plant" name="plant" register={register} placeholder="e.g. P1" />
-      <Inp label="CTR Number" name="ctrNumber" register={register} placeholder="e.g. CTR-00017475" />
-      <Inp label="Requester *" name="requester" register={register} placeholder="Requester name" />
-      <Sel label="Section *" name="section" options={SECTIONS} control={control} />
-      <Sel label="Type" name="type" options={TYPES} control={control} />
+      <div>
+        <Inp label="CTR Number" name="ctrNumber" register={register} placeholder="e.g. CTR-00017475" required />
+        {errors.ctrNumber && <p className="text-red-500 text-[11px] mt-1">{errors.ctrNumber.message}</p>}
+      </div>
+      <div>
+        <Sel label="Type" name="type" options={TYPES} control={control} required />
+        {errors.type && <p className="text-red-500 text-[11px] mt-1">{errors.type.message}</p>}
+      </div>
+      <div>
+        <Inp label="SRF Reference" name="srfReference" register={register} placeholder="e.g. P1 02525" required />
+        {errors.srfReference && <p className="text-red-500 text-[11px] mt-1">{errors.srfReference.message}</p>}
+      </div>
+      <Inp label="Requester" name="requester" register={register} placeholder="Requester name" />
+      <Sel label="Section" name="section" options={SECTIONS} control={control} />
       <Sel label="Job Type" name="jobType" options={JOB_TYPES} control={control} />
+      <F label="SRF Date"><Input className="h-9 text-sm" type="date" {...register("srfDate")} /></F>
       <F label="Date Start"><Input className="h-9 text-sm" type="date" {...register("dateStart")} /></F>
       <F label="Date End"><Input className="h-9 text-sm" type="date" {...register("dateEnd")} /></F>
-      <Inp label="SRF Reference" name="srfReference" register={register} placeholder="e.g. P1 02525" />
-      <F label="SRF Date"><Input className="h-9 text-sm" type="date" {...register("srfDate")} /></F>
-      <F label="Description *" col2={true}>
+      <F label="Description" col2={true}>
         <Textarea className="text-sm resize-none" rows={3} {...register("description")} placeholder="Job description…" />
       </F>
+      <SrfUploadZone
+        contractId={contractId}
+        pendingFiles={pendingFiles}
+        onPendingFilesChange={onPendingFilesChange}
+      />
     </div>
   );
 }
@@ -215,7 +432,7 @@ function Stage1({ register, control }: { register: Register; control: Control })
 function Stage2({ register }: { register: Register }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <Inp label="Quotation No *" name="quotationNo" register={register} placeholder="e.g. QT-2404_0173" />
+      <Inp label="Quotation No" name="quotationNo" register={register} placeholder="e.g. QT-2404_0173" />
       <Inp label="Quotation Value (MYR)" name="quotationValue" register={register} type="number" placeholder="0.00" />
       <F label="Quotation Date"><Input className="h-9 text-sm" type="date" {...register("quotationDate")} /></F>
     </div>
@@ -335,7 +552,6 @@ function StageNav({
                 : "hover:bg-muted border border-transparent"
             }`}
           >
-            {/* Stage circle */}
             <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-xs font-bold transition-colors ${
               status === "done"
                 ? "bg-primary text-white"
@@ -345,7 +561,6 @@ function StageNav({
             }`}>
               {status === "done" ? <Check className="w-3.5 h-3.5" /> : s.id}
             </div>
-            {/* Labels */}
             <div className="flex-1 min-w-0">
               <p className={`text-sm font-medium leading-none truncate ${isActive ? "text-primary" : status === "pending" ? "text-muted-foreground" : "text-foreground"}`}>
                 {s.name}
@@ -371,6 +586,7 @@ export default function ContractForm() {
   const id = isNew ? null : parseInt(params.id!);
 
   const [activeStage, setActiveStage] = useState(1);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
   const { data: record, isLoading } = useGetContract(id as number, {
     query: { enabled: !isNew && !!id, queryKey: getGetContractQueryKey(id as number) },
@@ -392,6 +608,7 @@ export default function ContractForm() {
       initializedFor.current = "new";
       reset(EMPTY);
       setActiveStage(1);
+      setPendingFiles([]);
     } else if (record && !isNew && initializedFor.current !== id) {
       initializedFor.current = id;
       const vals: FormValues = {
@@ -412,7 +629,6 @@ export default function ContractForm() {
     }
   }, [record, isNew, id, reset]);
 
-  // Live computed preview for stage 5
   const costVal = watch("cost");
   const miscVal = watch("miscCost");
   const invVal  = watch("invoiceAmount");
@@ -426,7 +642,6 @@ export default function ContractForm() {
     return { totalCost, profit, margin };
   }, [costVal, miscVal, invVal]);
 
-  // Stage completion statuses (watch a subset of fields)
   const vals = watch();
   const stageStatuses = useMemo<("done" | "current" | "pending")[]>(() => {
     const statuses: ("done" | "current" | "pending")[] = [];
@@ -449,12 +664,21 @@ export default function ContractForm() {
   const onSubmit = async (data: FormValues) => {
     try {
       if (isNew) {
-        await createMutation.mutateAsync({ data });
+        const result = await createMutation.mutateAsync({ data }) as { id: number };
+        const newId = result.id;
+        if (pendingFiles.length > 0) {
+          await uploadPendingFiles(newId, pendingFiles);
+          setPendingFiles([]);
+        }
         toast({ title: "Record created" });
         invalidate(qc);
         setLocation("/contracts");
       } else {
         await updateMutation.mutateAsync({ id: id!, data });
+        if (pendingFiles.length > 0) {
+          await uploadPendingFiles(id!, pendingFiles);
+          setPendingFiles([]);
+        }
         toast({ title: "Record saved" });
         invalidate(qc);
         qc.invalidateQueries({ queryKey: getGetContractQueryKey(id!) });
@@ -502,7 +726,7 @@ export default function ContractForm() {
           </button>
           <div>
             <h1 className="text-lg font-bold leading-none">
-              {isNew ? "New SRF Record" : `Editing: ${record?.quotationNo ?? "…"}`}
+              {isNew ? "New SRF Record" : `Editing: ${record?.quotationNo ?? record?.ctrNumber ?? "…"}`}
             </h1>
             <p className="text-xs text-muted-foreground mt-0.5">
               {isNew ? "Fill in the details stage by stage" : "Click any stage to update its fields"}
@@ -530,7 +754,6 @@ export default function ContractForm() {
             <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest px-3 pb-2">Stages</p>
             <StageNav active={activeStage} stageStatuses={stageStatuses} onSelect={setActiveStage} />
 
-            {/* Progress summary */}
             <div className="mt-3 px-3 pt-3 border-t border-border">
               <div className="flex justify-between text-[11px] text-muted-foreground mb-1">
                 <span>Progress</span>
@@ -570,15 +793,17 @@ export default function ContractForm() {
             </div>
 
             {/* Fields */}
-            {activeStage === 1 && <Stage1 register={register} control={control} />}
-            {activeStage === 2 && (
-              <>
-                <Stage2 register={register} />
-                {errors.quotationNo && (
-                  <p className="text-red-500 text-xs mt-2">{errors.quotationNo.message}</p>
-                )}
-              </>
+            {activeStage === 1 && (
+              <Stage1
+                register={register}
+                control={control}
+                errors={errors}
+                contractId={isNew ? undefined : id ?? undefined}
+                pendingFiles={pendingFiles}
+                onPendingFilesChange={setPendingFiles}
+              />
             )}
+            {activeStage === 2 && <Stage2 register={register} />}
             {activeStage === 3 && <Stage3 register={register} />}
             {activeStage === 4 && <Stage4 register={register} control={control} />}
             {activeStage === 5 && <Stage5 register={register} control={control} computed={computed} />}
@@ -586,7 +811,7 @@ export default function ContractForm() {
             {activeStage === 7 && <Stage7 register={register} control={control} />}
             {activeStage === 8 && <Stage8 register={register} control={control} />}
 
-            {/* Stage footer actions */}
+            {/* Stage footer */}
             <div className="flex items-center justify-between mt-6 pt-4 border-t border-border">
               <button
                 type="button"
