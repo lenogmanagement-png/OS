@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { LayoutDashboard, FileText, Settings } from "lucide-react";
+import { LayoutDashboard, FileText } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -21,33 +21,44 @@ export function AppLayout({ children }: { children: ReactNode }) {
   return (
     <SidebarProvider>
       <div className="flex min-h-screen w-full bg-background">
-        <Sidebar className="border-r border-border">
-          <SidebarHeader className="p-4">
-            <div className="flex items-center gap-2">
-              <div className="bg-primary text-primary-foreground p-1.5 rounded-md">
-                <FileText className="w-5 h-5" />
+        <Sidebar className="border-r border-sidebar-border">
+          <SidebarHeader className="px-4 py-5 border-b border-sidebar-border">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+                <FileText className="w-5 h-5 text-white" />
               </div>
-              <span className="font-bold text-lg tracking-tight">CFS OS</span>
+              <div>
+                <div className="font-bold text-base tracking-tight text-white leading-none">CFS OS</div>
+                <div className="text-[11px] text-white/60 mt-0.5 leading-none">Plant 1 MTCE</div>
+              </div>
             </div>
           </SidebarHeader>
-          <SidebarContent>
+          <SidebarContent className="pt-2">
             <SidebarGroup>
-              <SidebarGroupLabel>Menu</SidebarGroupLabel>
+              <SidebarGroupLabel className="text-white/40 text-[10px] uppercase tracking-widest px-4 pb-1">Menu</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
                   <SidebarMenuItem>
-                    <SidebarMenuButton asChild isActive={location === "/"}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={location === "/"}
+                      className="text-white/80 hover:text-white hover:bg-white/10 data-[active=true]:bg-white/15 data-[active=true]:text-white rounded-lg mx-2"
+                    >
                       <Link href="/">
-                        <LayoutDashboard className="w-4 h-4 mr-2" />
+                        <LayoutDashboard className="w-4 h-4" />
                         <span>Dashboard</span>
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                   <SidebarMenuItem>
-                    <SidebarMenuButton asChild isActive={location.startsWith("/contracts")}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={location.startsWith("/contracts")}
+                      className="text-white/80 hover:text-white hover:bg-white/10 data-[active=true]:bg-white/15 data-[active=true]:text-white rounded-lg mx-2"
+                    >
                       <Link href="/contracts">
-                        <FileText className="w-4 h-4 mr-2" />
-                        <span>Contracts</span>
+                        <FileText className="w-4 h-4" />
+                        <span>SRF Records</span>
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -55,14 +66,18 @@ export function AppLayout({ children }: { children: ReactNode }) {
               </SidebarGroupContent>
             </SidebarGroup>
           </SidebarContent>
+
+          <div className="mt-auto px-4 py-4 border-t border-white/10">
+            <p className="text-[10px] text-white/30 text-center">Contract Financial Summary</p>
+          </div>
         </Sidebar>
 
         <div className="flex-1 flex flex-col min-h-screen overflow-hidden">
-          <header className="h-14 border-b border-border flex items-center px-4 lg:hidden">
+          <header className="h-12 border-b border-border flex items-center px-4 lg:hidden bg-background">
             <SidebarTrigger />
-            <span className="ml-4 font-bold">CFS OS</span>
+            <span className="ml-3 font-bold text-sm">CFS OS</span>
           </header>
-          <main className="flex-1 overflow-y-auto">
+          <main className="flex-1 overflow-y-auto bg-background">
             {children}
           </main>
         </div>
