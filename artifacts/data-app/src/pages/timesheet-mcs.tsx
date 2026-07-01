@@ -1,0 +1,705 @@
+import { useState, useRef, useCallback } from "react";
+import { Upload, Loader2, Plus, Trash2, Download, FileSpreadsheet, FileText, Eye, X, CheckCircle, AlertCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useToast } from "@/hooks/use-toast";
+import * as XLSX from "xlsx";
+
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const DAYS_IN_MONTH = (m: number, y: number) => new Date(y, m, 0).getDate();
+
+interface DayData { normal: number | null; ot: number | null; sunPh: number | null; }
+interface WorkerRow {
+  id?: number;
+  workerName: string;
+  position: string;
+  days: Record<number, DayData>;
+}
+
+function emptyWorker(): WorkerRow {
+  return { workerName: "", position: "", days: {} };
+}
+
+function dayKey(d: number, type: "Normal" | "Ot" | "SunPh") {
+  return `day${d}${type}` as const;
+}
+
+function rowToApiBody(w: WorkerRow, month: number, year: number) {
+  const body: Record<string, unknown> = {
+    workerName: w.workerName,
+    position: w.position,
+    month,
+    year,
+  };
+  for (let d = 1; d <= 31; d++) {
+    const day = w.days[d];
+    body[dayKey(d, "Normal")] = day?.normal ?? null;
+    body[dayKey(d, "Ot")] = day?.ot ?? null;
+    body[dayKey(d, "SunPh")] = day?.sunPh ?? null;
+  }
+  return body;
+}
+
+function apiToRow(entry: Record<string, unknown>): WorkerRow {
+  const days: Record<number, DayData> = {};
+  for (let d = 1; d <= 31; d++) {
+    const n = entry[dayKey(d, "Normal")];
+    const o = entry[dayKey(d, "Ot")];
+    const s = entry[dayKey(d, "SunPh")];
+    if (n != null || o != null || s != null) {
+      days[d] = {
+        normal: n != null ? Number(n) : null,
+        ot: o != null ? Number(o) : null,
+        sunPh: s != null ? Number(s) : null,
+      };
+    }
+  }
+  return {
+    id: entry["id"] as number | undefined,
+    workerName: String(entry["workerName"] ?? ""),
+    position: String(entry["position"] ?? ""),
+    days,
+  };
+}
+
+function sumWorker(w: WorkerRow) {
+  let normal = 0, ot = 0, sunPh = 0;
+  for (const d of Object.values(w.days)) {
+    normal += d.normal ?? 0;
+    ot += d.ot ?? 0;
+    sunPh += d.sunPh ?? 0;
+  }
+  return { normal, ot, sunPh, total: normal + ot + sunPh };
+}
+
+export default function TimesheetMCS() {
+  const { toast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [ocrResult, setOcrResult] = useState<null | { workerName: string; position: string; month: number; year: number; days: Record<string, { normal: number | null; ot: number | null; sunPh: number | null }> }>(null);
+
+  const now = new Date();
+  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = useState(now.getFullYear());
+  const [sheetId, setSheetId] = useState<number | null>(null);
+  const [workers, setWorkers] = useState<WorkerRow[]>([emptyWorker()]);
+  const [activeTab, setActiveTab] = useState<"upload" | "mcs">("upload");
+  const [loadingSheet, setLoadingSheet] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+
+  const daysInMonth = DAYS_IN_MONTH(month, year);
+
+  const processFile = useCallback(async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast({ title: "Invalid file", description: "Please upload an image file (JPG, PNG, etc.)", variant: "destructive" });
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("image", file);
+      const res = await fetch("/api/timesheets/ocr", { method: "POST", body: fd });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "OCR failed");
+      const data = json.data;
+      setOcrResult(data);
+      if (data.month) setMonth(data.month);
+      if (data.year) setYear(data.year);
+      toast({ title: "OCR complete", description: `Extracted: ${data.workerName || "Unknown worker"}` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "OCR failed";
+      toast({ title: "OCR failed", description: msg, variant: "destructive" });
+    } finally {
+      setUploading(false);
+    }
+  }, [toast]);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) processFile(file);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) processFile(file);
+  };
+
+  const addOcrToMCS = () => {
+    if (!ocrResult) return;
+    const days: Record<number, DayData> = {};
+    for (const [k, v] of Object.entries(ocrResult.days || {})) {
+      const d = parseInt(k);
+      if (!isNaN(d)) days[d] = { normal: v.normal ?? null, ot: v.ot ?? null, sunPh: v.sunPh ?? null };
+    }
+    const newWorker: WorkerRow = { workerName: ocrResult.workerName || "", position: ocrResult.position || "", days };
+    setWorkers(prev => {
+      const hasEmpty = prev.length === 1 && !prev[0].workerName;
+      if (prev.length >= 6 && !hasEmpty) {
+        toast({ title: "Max 6 workers", description: "Remove a worker first", variant: "destructive" });
+        return prev;
+      }
+      if (hasEmpty) return [newWorker];
+      return [...prev, newWorker];
+    });
+    setOcrResult(null);
+    setPreviewUrl(null);
+    setActiveTab("mcs");
+    toast({ title: "Added to MCS", description: `${ocrResult.workerName} added to the sheet` });
+  };
+
+  const loadSheet = async () => {
+    setLoadingSheet(true);
+    try {
+      const res = await fetch(`/api/mcs?month=${month}&year=${year}`);
+      const sheets = await res.json();
+      let sid = sheetId;
+      if (sheets.length > 0) {
+        sid = sheets[0].id;
+        setSheetId(sid);
+      } else {
+        const cr = await fetch("/api/mcs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ month, year }),
+        });
+        const sh = await cr.json();
+        sid = sh.id;
+        setSheetId(sid);
+      }
+      const er = await fetch(`/api/mcs/${sid}/entries`);
+      const entries: Record<string, unknown>[] = await er.json();
+      if (entries.length > 0) {
+        setWorkers(entries.map(apiToRow));
+      } else {
+        setWorkers([emptyWorker()]);
+      }
+    } catch {
+      toast({ title: "Error", description: "Failed to load MCS sheet", variant: "destructive" });
+    } finally {
+      setLoadingSheet(false);
+    }
+  };
+
+  const saveSheet = async () => {
+    setSaving(true);
+    try {
+      let sid = sheetId;
+      if (!sid) {
+        const res = await fetch("/api/mcs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ month, year }),
+        });
+        const sh = await res.json();
+        sid = sh.id;
+        setSheetId(sid);
+      }
+
+      for (const w of workers) {
+        if (!w.workerName.trim()) continue;
+        const body = rowToApiBody(w, month, year);
+        if (w.id) {
+          await fetch(`/api/mcs/${sid}/entries/${w.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+        } else {
+          const res = await fetch(`/api/mcs/${sid}/entries`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          const created = await res.json();
+          w.id = created.id;
+        }
+      }
+      setWorkers([...workers]);
+      toast({ title: "Saved", description: "MCS saved to database" });
+    } catch {
+      toast({ title: "Error", description: "Failed to save", variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteWorker = async (idx: number) => {
+    const w = workers[idx];
+    if (w.id && sheetId) {
+      await fetch(`/api/mcs/${sheetId}/entries/${w.id}`, { method: "DELETE" });
+    }
+    setWorkers(prev => prev.filter((_, i) => i !== idx));
+  };
+
+  const updateWorkerField = (idx: number, field: "workerName" | "position", val: string) => {
+    setWorkers(prev => prev.map((w, i) => i === idx ? { ...w, [field]: val } : w));
+  };
+
+  const updateDayCell = (workerIdx: number, day: number, type: "normal" | "ot" | "sunPh", val: string) => {
+    setWorkers(prev => prev.map((w, i) => {
+      if (i !== workerIdx) return w;
+      const dayData = { ...(w.days[day] ?? { normal: null, ot: null, sunPh: null }) };
+      dayData[type] = val === "" ? null : Number(val);
+      return { ...w, days: { ...w.days, [day]: dayData } };
+    }));
+  };
+
+  const exportExcel = () => {
+    const wb = XLSX.utils.book_new();
+    const monthName = MONTHS[month - 1];
+    const title = `Manpower Control Sheet — ${monthName} ${year}`;
+
+    const headers = ["No.", "Worker Name", "Position"];
+    for (let d = 1; d <= daysInMonth; d++) headers.push(`${d}\nN`, `${d}\nOT`, `${d}\nS`);
+    headers.push("Total N", "Total OT", "Total S/PH", "Grand Total");
+
+    const rows: (string | number | null)[][] = [
+      [title],
+      [],
+      headers,
+    ];
+
+    workers.forEach((w, i) => {
+      if (!w.workerName.trim()) return;
+      const row: (string | number | null)[] = [i + 1, w.workerName, w.position];
+      for (let d = 1; d <= daysInMonth; d++) {
+        const day = w.days[d];
+        row.push(day?.normal ?? null, day?.ot ?? null, day?.sunPh ?? null);
+      }
+      const sums = sumWorker(w);
+      row.push(sums.normal, sums.ot, sums.sunPh, sums.total);
+      rows.push(row);
+    });
+
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } }];
+    XLSX.utils.book_append_sheet(wb, ws, "MCS");
+    XLSX.writeFile(wb, `MCS_${monthName}_${year}.xlsx`);
+    toast({ title: "Exported", description: `MCS_${monthName}_${year}.xlsx downloaded` });
+  };
+
+  const exportPDF = () => {
+    const monthName = MONTHS[month - 1];
+    const printWin = window.open("", "_blank");
+    if (!printWin) return;
+
+    const dayHeaders = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+    const tableRows = workers.filter(w => w.workerName.trim()).map((w, i) => {
+      const sums = sumWorker(w);
+      const dayCells = dayHeaders.map(d => {
+        const day = w.days[d];
+        return `<td class="day">${day?.normal ?? ""}</td><td class="day ot">${day?.ot ?? ""}</td><td class="day sun">${day?.sunPh ?? ""}</td>`;
+      }).join("");
+      return `<tr>
+        <td>${i + 1}</td>
+        <td>${w.workerName}</td>
+        <td>${w.position}</td>
+        ${dayCells}
+        <td><b>${sums.normal}</b></td>
+        <td><b>${sums.ot}</b></td>
+        <td><b>${sums.sunPh}</b></td>
+        <td><b>${sums.total}</b></td>
+      </tr>`;
+    }).join("");
+
+    const dayHeaderCells = dayHeaders.map(d => `<th colspan="3">${d}</th>`).join("");
+    const subHeaderCells = dayHeaders.map(() => `<th>N</th><th>OT</th><th>S</th>`).join("");
+
+    printWin.document.write(`<!DOCTYPE html><html><head>
+      <title>MCS ${monthName} ${year}</title>
+      <style>
+        body { font-family: Arial, sans-serif; font-size: 9px; margin: 10px; }
+        h2 { font-size: 13px; margin-bottom: 4px; color: #0C7159; }
+        table { border-collapse: collapse; width: 100%; }
+        th, td { border: 1px solid #999; padding: 2px 3px; text-align: center; white-space: nowrap; }
+        th { background: #0C7159; color: white; font-size: 8px; }
+        td:nth-child(1) { width: 22px; }
+        td:nth-child(2), td:nth-child(3) { text-align: left; min-width: 80px; }
+        .day { min-width: 14px; }
+        .ot { background: #fff8e1; }
+        .sun { background: #fce4ec; }
+        tr:nth-child(even) { background: #f5f5f5; }
+        @media print { @page { size: landscape; margin: 8mm; } }
+      </style>
+    </head><body>
+      <h2>Manpower Control Sheet (MCS) — ${monthName} ${year}</h2>
+      <table>
+        <thead>
+          <tr><th rowspan="2">No.</th><th rowspan="2">Worker Name</th><th rowspan="2">Position</th>${dayHeaderCells}<th rowspan="2">Tot N</th><th rowspan="2">Tot OT</th><th rowspan="2">Tot S</th><th rowspan="2">Total</th></tr>
+          <tr>${subHeaderCells}</tr>
+        </thead>
+        <tbody>${tableRows}</tbody>
+      </table>
+      <script>window.onload=()=>{window.print();}<\/script>
+    </body></html>`);
+    printWin.document.close();
+  };
+
+  const years = Array.from({ length: 6 }, (_, i) => now.getFullYear() - 2 + i);
+
+  return (
+    <div className="p-6 max-w-full">
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-foreground">Timesheet OCR & MCS</h1>
+        <p className="text-sm text-muted-foreground mt-1">Upload a handwritten Lenog timesheet — GPT-4o extracts worker data into the Manpower Control Sheet</p>
+      </div>
+
+      {/* Tab bar */}
+      <div className="flex gap-2 mb-6 border-b border-border">
+        {(["upload", "mcs"] as const).map(tab => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`px-5 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${activeTab === tab ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          >
+            {tab === "upload" ? "📷 Upload Timesheet" : "📋 Manpower Control Sheet"}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "upload" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Upload zone */}
+          <div className="space-y-4">
+            <div
+              className={`border-2 border-dashed rounded-xl p-10 text-center cursor-pointer transition-all ${dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/60 hover:bg-muted/40"}`}
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={handleDrop}
+            >
+              <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+              {uploading ? (
+                <div className="flex flex-col items-center gap-3 text-primary">
+                  <Loader2 className="w-10 h-10 animate-spin" />
+                  <p className="font-medium">Reading timesheet with GPT-4o Vision…</p>
+                  <p className="text-xs text-muted-foreground">This takes 5–15 seconds</p>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-3 text-muted-foreground">
+                  <Upload className="w-10 h-10" />
+                  <p className="font-medium text-foreground">Drop timesheet image here</p>
+                  <p className="text-sm">or click to browse — JPG, PNG, HEIC accepted</p>
+                </div>
+              )}
+            </div>
+
+            {previewUrl && (
+              <div className="relative rounded-lg overflow-hidden border border-border">
+                <img src={previewUrl} alt="Timesheet preview" className="w-full object-contain max-h-72" />
+                <button
+                  onClick={() => { setPreviewUrl(null); setOcrResult(null); }}
+                  className="absolute top-2 right-2 bg-black/60 text-white rounded-full p-1 hover:bg-black/80"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* OCR result */}
+          <div>
+            {ocrResult ? (
+              <div className="border border-border rounded-xl p-5 space-y-4">
+                <div className="flex items-center gap-2 text-green-700 font-semibold">
+                  <CheckCircle className="w-5 h-5" />
+                  OCR Result — Review before adding
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label className="text-xs text-muted-foreground">Worker Name</Label>
+                    <p className="font-medium">{ocrResult.workerName || <span className="text-muted-foreground italic">Not detected</span>}</p>
+                  </div>
+                  <div>
+                    <Label className="text-xs text-muted-foreground">Position</Label>
+                    <p className="font-medium">{ocrResult.position || <span className="text-muted-foreground italic">Not detected</span>}</p>
+                  </div>
+                  <div>
+                    <Label className="text-xs text-muted-foreground">Month / Year</Label>
+                    <p className="font-medium">{MONTHS[(ocrResult.month ?? 1) - 1]} {ocrResult.year}</p>
+                  </div>
+                  <div>
+                    <Label className="text-xs text-muted-foreground">Days with data</Label>
+                    <p className="font-medium">{Object.keys(ocrResult.days || {}).length} days</p>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded border border-border">
+                  <table className="text-xs w-full">
+                    <thead>
+                      <tr className="bg-muted">
+                        <th className="px-2 py-1 text-left">Day</th>
+                        <th className="px-2 py-1">Normal</th>
+                        <th className="px-2 py-1">OT</th>
+                        <th className="px-2 py-1">Sun/PH</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Object.entries(ocrResult.days || {})
+                        .sort(([a], [b]) => parseInt(a) - parseInt(b))
+                        .map(([day, vals]) => (
+                          <tr key={day} className="border-t border-border">
+                            <td className="px-2 py-0.5 font-medium">Day {day}</td>
+                            <td className="px-2 py-0.5 text-center">{vals.normal ?? "—"}</td>
+                            <td className="px-2 py-0.5 text-center text-amber-700">{vals.ot ?? "—"}</td>
+                            <td className="px-2 py-0.5 text-center text-rose-700">{vals.sunPh ?? "—"}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="flex gap-2 pt-2">
+                  <Button onClick={addOcrToMCS} className="flex-1 bg-primary text-white hover:bg-primary/90">
+                    <Plus className="w-4 h-4 mr-1" /> Add to MCS
+                  </Button>
+                  <Button variant="outline" onClick={() => { setOcrResult(null); setPreviewUrl(null); }}>
+                    Discard
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="border border-dashed border-border rounded-xl p-8 text-center text-muted-foreground">
+                <Eye className="w-8 h-8 mx-auto mb-3 opacity-30" />
+                <p className="text-sm">OCR result will appear here after upload</p>
+              </div>
+            )}
+
+            <div className="mt-4 rounded-lg bg-muted/50 border border-border p-4 text-xs text-muted-foreground space-y-1">
+              <p className="font-semibold text-foreground">Tips for best results</p>
+              <p>• Ensure the timesheet is flat, well-lit and in focus</p>
+              <p>• Full sheet in frame — include header with worker name</p>
+              <p>• Works with Lenog-style handwritten timesheets</p>
+              <p>• Review extracted data before adding to MCS</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "mcs" && (
+        <div className="space-y-4">
+          {/* MCS Controls */}
+          <div className="flex flex-wrap gap-3 items-end">
+            <div>
+              <Label className="text-xs mb-1 block">Month</Label>
+              <Select value={String(month)} onValueChange={v => setMonth(Number(v))}>
+                <SelectTrigger className="w-36">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {MONTHS.map((m, i) => (
+                    <SelectItem key={i} value={String(i + 1)}>{m}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs mb-1 block">Year</Label>
+              <Select value={String(year)} onValueChange={v => setYear(Number(v))}>
+                <SelectTrigger className="w-28">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {years.map(y => (
+                    <SelectItem key={y} value={String(y)}>{y}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button variant="outline" onClick={loadSheet} disabled={loadingSheet}>
+              {loadingSheet ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : null}
+              Load Sheet
+            </Button>
+            <div className="flex-1" />
+            <Button variant="outline" onClick={exportExcel} className="gap-2">
+              <FileSpreadsheet className="w-4 h-4" /> Export Excel
+            </Button>
+            <Button variant="outline" onClick={exportPDF} className="gap-2">
+              <FileText className="w-4 h-4" /> Export PDF
+            </Button>
+            <Button onClick={saveSheet} disabled={saving} className="bg-primary text-white hover:bg-primary/90 gap-2">
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+              Save MCS
+            </Button>
+          </div>
+
+          {/* Sheet title */}
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold">
+              Manpower Control Sheet — {MONTHS[month - 1]} {year}
+            </h2>
+            {workers.filter(w => w.workerName).length < 6 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (workers.length < 6) setWorkers(prev => [...prev, emptyWorker()]);
+                }}
+                className="gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Worker
+              </Button>
+            )}
+          </div>
+
+          {workers.length === 0 && (
+            <div className="text-center py-16 text-muted-foreground border border-dashed rounded-xl">
+              <AlertCircle className="w-8 h-8 mx-auto mb-2 opacity-30" />
+              <p>No workers yet. Upload a timesheet or click "Add Worker".</p>
+            </div>
+          )}
+
+          {/* MCS Table — horizontal scroll */}
+          {workers.length > 0 && (
+            <div className="overflow-x-auto rounded-xl border border-border">
+              <table className="text-xs border-collapse min-w-full">
+                <thead>
+                  <tr className="bg-[#0C7159] text-white">
+                    <th className="border border-white/20 px-2 py-2 text-left sticky left-0 bg-[#0C7159] z-10 min-w-[30px]">#</th>
+                    <th className="border border-white/20 px-2 py-2 text-left sticky left-[30px] bg-[#0C7159] z-10 min-w-[130px]">Worker Name</th>
+                    <th className="border border-white/20 px-2 py-2 text-left sticky left-[160px] bg-[#0C7159] z-10 min-w-[110px]">Position</th>
+                    {Array.from({ length: daysInMonth }, (_, i) => (
+                      <th key={i + 1} colSpan={3} className="border border-white/20 px-1 py-2 text-center min-w-[54px]">{i + 1}</th>
+                    ))}
+                    <th className="border border-white/20 px-2 py-2 text-center bg-[#094f42] min-w-[42px]">N</th>
+                    <th className="border border-white/20 px-2 py-2 text-center bg-[#094f42] min-w-[42px]">OT</th>
+                    <th className="border border-white/20 px-2 py-2 text-center bg-[#094f42] min-w-[42px]">S</th>
+                    <th className="border border-white/20 px-2 py-2 text-center bg-[#094f42] min-w-[48px]">Total</th>
+                    <th className="border border-white/20 px-1 py-2 min-w-[30px]"></th>
+                  </tr>
+                  <tr className="bg-[#0e8b6e] text-white/80 text-[10px]">
+                    <th className="sticky left-0 bg-[#0e8b6e] z-10"></th>
+                    <th className="sticky left-[30px] bg-[#0e8b6e] z-10"></th>
+                    <th className="sticky left-[160px] bg-[#0e8b6e] z-10"></th>
+                    {Array.from({ length: daysInMonth }, (_, i) => (
+                      <>
+                        <th key={`${i}-n`} className="border border-white/10 px-0.5 py-1 text-center">N</th>
+                        <th key={`${i}-o`} className="border border-white/10 px-0.5 py-1 text-center">OT</th>
+                        <th key={`${i}-s`} className="border border-white/10 px-0.5 py-1 text-center">S</th>
+                      </>
+                    ))}
+                    <th></th><th></th><th></th><th></th><th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {workers.map((w, wi) => {
+                    const sums = sumWorker(w);
+                    return (
+                      <tr key={wi} className={wi % 2 === 0 ? "bg-white" : "bg-slate-50"}>
+                        <td className="border border-border px-2 py-1 text-center font-medium sticky left-0 bg-inherit z-10">{wi + 1}</td>
+                        <td className="border border-border px-1 py-1 sticky left-[30px] bg-inherit z-10">
+                          <Input
+                            value={w.workerName}
+                            onChange={e => updateWorkerField(wi, "workerName", e.target.value)}
+                            className="h-7 text-xs min-w-[120px] border-0 focus-visible:ring-1"
+                            placeholder="Worker name"
+                          />
+                        </td>
+                        <td className="border border-border px-1 py-1 sticky left-[160px] bg-inherit z-10">
+                          <Input
+                            value={w.position}
+                            onChange={e => updateWorkerField(wi, "position", e.target.value)}
+                            className="h-7 text-xs min-w-[100px] border-0 focus-visible:ring-1"
+                            placeholder="Position"
+                          />
+                        </td>
+                        {Array.from({ length: daysInMonth }, (_, di) => {
+                          const d = di + 1;
+                          const day = w.days[d];
+                          return (
+                            <>
+                              <td key={`${wi}-${d}-n`} className="border border-border p-0">
+                                <input
+                                  type="number"
+                                  min="0" max="24" step="0.5"
+                                  value={day?.normal ?? ""}
+                                  onChange={e => updateDayCell(wi, d, "normal", e.target.value)}
+                                  className="w-[18px] text-center text-[10px] bg-transparent outline-none py-1 px-0"
+                                />
+                              </td>
+                              <td key={`${wi}-${d}-o`} className="border border-border p-0 bg-amber-50">
+                                <input
+                                  type="number"
+                                  min="0" max="24" step="0.5"
+                                  value={day?.ot ?? ""}
+                                  onChange={e => updateDayCell(wi, d, "ot", e.target.value)}
+                                  className="w-[18px] text-center text-[10px] bg-transparent outline-none py-1 px-0"
+                                />
+                              </td>
+                              <td key={`${wi}-${d}-s`} className="border border-border p-0 bg-rose-50">
+                                <input
+                                  type="number"
+                                  min="0" max="24" step="0.5"
+                                  value={day?.sunPh ?? ""}
+                                  onChange={e => updateDayCell(wi, d, "sunPh", e.target.value)}
+                                  className="w-[18px] text-center text-[10px] bg-transparent outline-none py-1 px-0"
+                                />
+                              </td>
+                            </>
+                          );
+                        })}
+                        <td className="border border-border px-1 py-1 text-center font-semibold bg-green-50">{sums.normal || ""}</td>
+                        <td className="border border-border px-1 py-1 text-center font-semibold bg-amber-50">{sums.ot || ""}</td>
+                        <td className="border border-border px-1 py-1 text-center font-semibold bg-rose-50">{sums.sunPh || ""}</td>
+                        <td className="border border-border px-1 py-1 text-center font-bold">{sums.total || ""}</td>
+                        <td className="border border-border px-1 py-1 text-center">
+                          <button onClick={() => deleteWorker(wi)} className="text-muted-foreground hover:text-destructive transition-colors">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-[#0C7159]/10 font-semibold">
+                    <td colSpan={3} className="border border-border px-3 py-2 text-xs font-bold sticky left-0 bg-[#0C7159]/10 z-10">TOTALS</td>
+                    {Array.from({ length: daysInMonth }, (_, di) => {
+                      const d = di + 1;
+                      const n = workers.reduce((s, w) => s + (w.days[d]?.normal ?? 0), 0);
+                      const o = workers.reduce((s, w) => s + (w.days[d]?.ot ?? 0), 0);
+                      const sp = workers.reduce((s, w) => s + (w.days[d]?.sunPh ?? 0), 0);
+                      return (
+                        <>
+                          <td key={`tot-${d}-n`} className="border border-border px-0 py-1 text-center text-[10px]">{n || ""}</td>
+                          <td key={`tot-${d}-o`} className="border border-border px-0 py-1 text-center text-[10px] bg-amber-50">{o || ""}</td>
+                          <td key={`tot-${d}-s`} className="border border-border px-0 py-1 text-center text-[10px] bg-rose-50">{sp || ""}</td>
+                        </>
+                      );
+                    })}
+                    {(() => {
+                      const grand = workers.reduce((acc, w) => {
+                        const s = sumWorker(w);
+                        return { n: acc.n + s.normal, o: acc.o + s.ot, s: acc.s + s.sunPh, t: acc.t + s.total };
+                      }, { n: 0, o: 0, s: 0, t: 0 });
+                      return (
+                        <>
+                          <td className="border border-border px-1 py-1 text-center text-xs font-bold bg-green-100">{grand.n || ""}</td>
+                          <td className="border border-border px-1 py-1 text-center text-xs font-bold bg-amber-100">{grand.o || ""}</td>
+                          <td className="border border-border px-1 py-1 text-center text-xs font-bold bg-rose-100">{grand.s || ""}</td>
+                          <td className="border border-border px-1 py-1 text-center text-xs font-bold">{grand.t || ""}</td>
+                          <td className="border border-border"></td>
+                        </>
+                      );
+                    })()}
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+
+          <p className="text-xs text-muted-foreground">N = Normal hours · OT = Overtime · S = Sunday/Public Holiday OT · Max 6 workers per sheet</p>
+        </div>
+      )}
+    </div>
+  );
+}

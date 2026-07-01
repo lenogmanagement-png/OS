@@ -7,6 +7,7 @@ import { AppLayout } from "@/components/layout";
 import Dashboard from "@/pages/dashboard";
 import ContractsList from "@/pages/contracts-list";
 import ContractForm from "@/pages/contract-form";
+import TimesheetMCS from "@/pages/timesheet-mcs";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -24,6 +25,7 @@ function Router() {
         <Route path="/contracts" component={ContractsList} />
         <Route path="/contracts/new" component={ContractForm} />
         <Route path="/contracts/:id" component={ContractForm} />
+        <Route path="/timesheet-mcs" component={TimesheetMCS} />
         <Route component={NotFound} />
       </Switch>
     </AppLayout>

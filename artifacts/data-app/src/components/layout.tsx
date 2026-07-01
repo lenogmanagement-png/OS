@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { LayoutDashboard, FileText } from "lucide-react";
+import { LayoutDashboard, FileText, Clock } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -59,6 +59,18 @@ export function AppLayout({ children }: { children: ReactNode }) {
                       <Link href="/contracts">
                         <FileText className="w-4 h-4" />
                         <span>SRF Records</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={location.startsWith("/timesheet-mcs")}
+                      className="text-white/80 hover:text-white hover:bg-white/10 data-[active=true]:bg-white/15 data-[active=true]:text-white rounded-lg mx-2"
+                    >
+                      <Link href="/timesheet-mcs">
+                        <Clock className="w-4 h-4" />
+                        <span>Timesheet & MCS</span>
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
