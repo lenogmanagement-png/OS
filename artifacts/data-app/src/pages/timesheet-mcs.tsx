@@ -188,9 +188,10 @@ export default function TimesheetMCS() {
   const addOcrToMCS = () => {
     if (!ocrResult) return;
     const days: Record<number, DayData> = {};
-    for (const [k, v] of Object.entries(ocrResult.days || {})) {
-      const d = parseInt(k);
-      if (!isNaN(d)) days[d] = { normal: v.normal ?? null, ot: v.ot ?? null, sunPh: v.sunPh ?? null };
+    const totalDays = new Date(ocrResult.year, ocrResult.month, 0).getDate();
+    for (let d = 1; d <= totalDays; d++) {
+      const v = ocrResult.days?.[String(d)];
+      days[d] = { normal: v?.normal ?? 0, ot: v?.ot ?? 0, sunPh: v?.sunPh ?? 0 };
     }
     const newWorker: WorkerRow = { workerName: ocrResult.workerName || "", position: ocrResult.position || "", days };
     setWorkers(prev => {
@@ -499,13 +500,16 @@ export default function TimesheetMCS() {
                   </div>
                   <div>
                     <Label className="text-xs text-muted-foreground">Days with data</Label>
-                    <p className="font-medium">{Object.keys(ocrResult.days || {}).length} days</p>
+                    <p className="font-medium">
+                      {Object.keys(ocrResult.days || {}).length} worked /&nbsp;
+                      {new Date(ocrResult.year, ocrResult.month, 0).getDate()} total
+                    </p>
                   </div>
                 </div>
 
-                <div className="overflow-x-auto rounded border border-border">
+                <div className="overflow-x-auto rounded border border-border max-h-72">
                   <table className="text-xs w-full">
-                    <thead>
+                    <thead className="sticky top-0 z-10">
                       <tr className="bg-muted">
                         <th className="px-2 py-1 text-left">Day</th>
                         <th className="px-2 py-1">Normal</th>
@@ -514,16 +518,28 @@ export default function TimesheetMCS() {
                       </tr>
                     </thead>
                     <tbody>
-                      {Object.entries(ocrResult.days || {})
-                        .sort(([a], [b]) => parseInt(a) - parseInt(b))
-                        .map(([day, vals]) => (
-                          <tr key={day} className="border-t border-border">
-                            <td className="px-2 py-0.5 font-medium">Day {day}</td>
-                            <td className="px-2 py-0.5 text-center">{vals.normal ?? "—"}</td>
-                            <td className="px-2 py-0.5 text-center text-amber-700">{vals.ot ?? "—"}</td>
-                            <td className="px-2 py-0.5 text-center text-rose-700">{vals.sunPh ?? "—"}</td>
-                          </tr>
-                        ))}
+                      {(() => {
+                        const totalDays = new Date(ocrResult.year, ocrResult.month, 0).getDate();
+                        const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+                        return Array.from({ length: totalDays }, (_, i) => {
+                          const d = i + 1;
+                          const dayName = DAY_NAMES[new Date(ocrResult.year, (ocrResult.month ?? 1) - 1, d).getDay()];
+                          const vals = ocrResult.days?.[String(d)];
+                          const hasData = vals && (vals.normal != null || vals.ot != null || vals.sunPh != null);
+                          const isWeekend = dayName === "Sun" || dayName === "Sat";
+                          return (
+                            <tr key={d} className={`border-t border-border ${isWeekend ? "bg-rose-50/60" : !hasData ? "bg-muted/30" : ""}`}>
+                              <td className="px-2 py-0.5 font-medium whitespace-nowrap">
+                                <span className={`inline-block w-7 text-[10px] font-semibold ${isWeekend ? "text-rose-600" : "text-muted-foreground"}`}>{dayName}</span>
+                                <span>{d}</span>
+                              </td>
+                              <td className="px-2 py-0.5 text-center">{hasData ? (vals?.normal ?? 0) : <span className="text-muted-foreground">0</span>}</td>
+                              <td className="px-2 py-0.5 text-center text-amber-700">{hasData ? (vals?.ot ?? 0) : <span className="text-muted-foreground">0</span>}</td>
+                              <td className="px-2 py-0.5 text-center text-rose-700">{hasData ? (vals?.sunPh ?? 0) : <span className="text-muted-foreground">0</span>}</td>
+                            </tr>
+                          );
+                        });
+                      })()}
                     </tbody>
                   </table>
                 </div>
