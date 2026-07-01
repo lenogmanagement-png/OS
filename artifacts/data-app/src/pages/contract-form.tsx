@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Save, Trash, Check, ChevronRight,
-  Upload, X, FileText, Eye, Printer,
+  Upload, X, FileText, Eye, Printer, ExternalLink,
 } from "lucide-react";
 import {
   useGetContract, useCreateContract, useUpdateContract, useDeleteContract,
@@ -432,15 +432,28 @@ function Stage4({ register, control, up }: { register: Register; control: Contro
   );
 }
 
-function Stage5({ register, control, computed, up }: {
+function Stage5({ register, control, computed, up, contractId }: {
   register: Register; control: Control;
   computed: { totalCost: number | null; profit: number | null; margin: number | null };
   up: UploadProps;
+  contractId?: number;
 }) {
+  const [, navigate] = useLocation();
+
   const fmt = (n: number | null, pct?: boolean) =>
     n == null ? "—" : pct
       ? (n * 100).toFixed(2) + "%"
       : "MYR " + n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const openMCS = () => {
+    const now = new Date();
+    const params = new URLSearchParams({
+      ...(contractId ? { contractId: String(contractId) } : {}),
+      month: String(now.getMonth() + 1),
+      year: String(now.getFullYear()),
+    });
+    navigate(`/timesheet-mcs?${params.toString()}`);
+  };
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -460,6 +473,20 @@ function Stage5({ register, control, computed, up }: {
           </div>
         ))}
       </div>
+
+      {/* MCS quick-link */}
+      {contractId && (
+        <div className="sm:col-span-2 flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
+          <div>
+            <p className="text-sm font-semibold text-primary">Manpower Control Sheet (MCS)</p>
+            <p className="text-xs text-muted-foreground mt-0.5">View, edit or create the monthly MCS for this contract</p>
+          </div>
+          <Button type="button" size="sm" onClick={openMCS} className="gap-1.5 bg-primary text-white hover:bg-primary/90 shrink-0">
+            <ExternalLink className="w-3.5 h-3.5" /> Open MCS
+          </Button>
+        </div>
+      )}
+
       <SrfUploadZone category="technical" uploadLabel="MCS / CWC Documents" {...up} />
     </div>
   );
@@ -764,7 +791,7 @@ export default function ContractForm() {
             {activeStage === 2 && <Stage2 register={register} up={makeUp("quotation")} />}
             {activeStage === 3 && <Stage3 register={register} up={makeUp("po")} />}
             {activeStage === 4 && <Stage4 register={register} control={control} up={makeUp("timesheet")} />}
-            {activeStage === 5 && <Stage5 register={register} control={control} computed={computed} up={makeUp("technical")} />}
+            {activeStage === 5 && <Stage5 register={register} control={control} computed={computed} up={makeUp("technical")} contractId={contractId} />}
             {activeStage === 6 && <Stage6 register={register} up={makeUp("invoice")} />}
             {activeStage === 7 && <Stage7 register={register} control={control} contractId={contractId} />}
             {activeStage === 8 && <Stage8 register={register} control={control} />}

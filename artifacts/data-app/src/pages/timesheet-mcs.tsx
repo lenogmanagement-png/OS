@@ -1,5 +1,6 @@
-import { useState, useRef, useCallback } from "react";
-import { Upload, Loader2, Plus, Trash2, Download, FileSpreadsheet, FileText, Eye, X, CheckCircle, AlertCircle } from "lucide-react";
+import { useState, useRef, useCallback, useEffect, Fragment } from "react";
+import { useSearch, useLocation } from "wouter";
+import { Upload, Loader2, Plus, Trash2, FileSpreadsheet, FileText, Eye, X, CheckCircle, AlertCircle, ArrowLeft, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -76,6 +77,13 @@ function sumWorker(w: WorkerRow) {
 
 export default function TimesheetMCS() {
   const { toast } = useToast();
+  const [, navigate] = useLocation();
+  const search = useSearch();
+  const params = new URLSearchParams(search);
+  const urlContractId = params.get("contractId") ? Number(params.get("contractId")) : null;
+  const urlMonth = params.get("month") ? Number(params.get("month")) : null;
+  const urlYear = params.get("year") ? Number(params.get("year")) : null;
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -83,15 +91,60 @@ export default function TimesheetMCS() {
   const [ocrResult, setOcrResult] = useState<null | { workerName: string; position: string; month: number; year: number; days: Record<string, { normal: number | null; ot: number | null; sunPh: number | null }> }>(null);
 
   const now = new Date();
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [year, setYear] = useState(now.getFullYear());
+  const [month, setMonth] = useState(urlMonth ?? now.getMonth() + 1);
+  const [year, setYear] = useState(urlYear ?? now.getFullYear());
   const [sheetId, setSheetId] = useState<number | null>(null);
   const [workers, setWorkers] = useState<WorkerRow[]>([emptyWorker()]);
   const [activeTab, setActiveTab] = useState<"upload" | "mcs">("upload");
   const [loadingSheet, setLoadingSheet] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [contractLabel, setContractLabel] = useState<string | null>(null);
 
   const daysInMonth = DAYS_IN_MONTH(month, year);
+
+  // Auto-load contract info + MCS sheet when launched from a contract
+  useEffect(() => {
+    if (!urlContractId) return;
+    // Fetch contract to get a display label
+    fetch(`/api/contracts/${urlContractId}`)
+      .then(r => r.json())
+      .then(c => {
+        if (c?.ctrNumber) setContractLabel(`${c.ctrNumber}${c.srfReference ? ` — ${c.srfReference}` : ""}`);
+      })
+      .catch(() => {});
+    // Auto-switch to MCS tab and load the sheet
+    setActiveTab("mcs");
+    autoLoadSheet(urlContractId, urlMonth ?? month, urlYear ?? year);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const autoLoadSheet = async (cid: number, m: number, y: number) => {
+    setLoadingSheet(true);
+    try {
+      const res = await fetch(`/api/mcs?month=${m}&year=${y}&contractId=${cid}`);
+      const sheets = await res.json();
+      let sid: number;
+      if (sheets.length > 0) {
+        sid = sheets[0].id;
+      } else {
+        const cr = await fetch("/api/mcs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ month: m, year: y, contractId: cid }),
+        });
+        const sh = await cr.json();
+        sid = sh.id;
+      }
+      setSheetId(sid);
+      const er = await fetch(`/api/mcs/${sid}/entries`);
+      const entries: Record<string, unknown>[] = await er.json();
+      setWorkers(entries.length > 0 ? entries.map(apiToRow) : [emptyWorker()]);
+    } catch {
+      toast({ title: "Error", description: "Failed to load MCS sheet", variant: "destructive" });
+    } finally {
+      setLoadingSheet(false);
+    }
+  };
 
   const processFile = useCallback(async (file: File) => {
     if (!file.type.startsWith("image/")) {
@@ -158,9 +211,10 @@ export default function TimesheetMCS() {
   const loadSheet = async () => {
     setLoadingSheet(true);
     try {
-      const res = await fetch(`/api/mcs?month=${month}&year=${year}`);
+      const contractFilter = urlContractId ? `&contractId=${urlContractId}` : "";
+      const res = await fetch(`/api/mcs?month=${month}&year=${year}${contractFilter}`);
       const sheets = await res.json();
-      let sid = sheetId;
+      let sid: number;
       if (sheets.length > 0) {
         sid = sheets[0].id;
         setSheetId(sid);
@@ -168,7 +222,7 @@ export default function TimesheetMCS() {
         const cr = await fetch("/api/mcs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ month, year }),
+          body: JSON.stringify({ month, year, ...(urlContractId ? { contractId: urlContractId } : {}) }),
         });
         const sh = await cr.json();
         sid = sh.id;
@@ -176,11 +230,7 @@ export default function TimesheetMCS() {
       }
       const er = await fetch(`/api/mcs/${sid}/entries`);
       const entries: Record<string, unknown>[] = await er.json();
-      if (entries.length > 0) {
-        setWorkers(entries.map(apiToRow));
-      } else {
-        setWorkers([emptyWorker()]);
-      }
+      setWorkers(entries.length > 0 ? entries.map(apiToRow) : [emptyWorker()]);
     } catch {
       toast({ title: "Error", description: "Failed to load MCS sheet", variant: "destructive" });
     } finally {
@@ -196,7 +246,7 @@ export default function TimesheetMCS() {
         const res = await fetch("/api/mcs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ month, year }),
+          body: JSON.stringify({ month, year, ...(urlContractId ? { contractId: urlContractId } : {}) }),
         });
         const sh = await res.json();
         sid = sh.id;
@@ -347,9 +397,29 @@ export default function TimesheetMCS() {
 
   return (
     <div className="p-6 max-w-full">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-foreground">Timesheet OCR & MCS</h1>
-        <p className="text-sm text-muted-foreground mt-1">Upload a handwritten Lenog timesheet — GPT-4o extracts worker data into the Manpower Control Sheet</p>
+      {/* Back to contract button */}
+      {urlContractId && (
+        <button
+          onClick={() => navigate(`/contracts/${urlContractId}`)}
+          className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" /> Back to SRF Record
+        </button>
+      )}
+
+      <div className="mb-5 flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Timesheet OCR & MCS</h1>
+          <p className="text-sm text-muted-foreground mt-1">Upload a handwritten Lenog timesheet — GPT-4o extracts worker data into the Manpower Control Sheet</p>
+        </div>
+
+        {/* Contract context badge */}
+        {contractLabel && (
+          <div className="flex items-center gap-2 bg-primary/10 border border-primary/25 text-primary rounded-lg px-3 py-2 text-sm font-medium shrink-0">
+            <Link2 className="w-4 h-4 shrink-0" />
+            <span>Linked to: {contractLabel}</span>
+          </div>
+        )}
       </div>
 
       {/* Tab bar */}
@@ -581,11 +651,11 @@ export default function TimesheetMCS() {
                     <th className="sticky left-[30px] bg-[#0e8b6e] z-10"></th>
                     <th className="sticky left-[160px] bg-[#0e8b6e] z-10"></th>
                     {Array.from({ length: daysInMonth }, (_, i) => (
-                      <>
-                        <th key={`${i}-n`} className="border border-white/10 px-0.5 py-1 text-center">N</th>
-                        <th key={`${i}-o`} className="border border-white/10 px-0.5 py-1 text-center">OT</th>
-                        <th key={`${i}-s`} className="border border-white/10 px-0.5 py-1 text-center">S</th>
-                      </>
+                      <Fragment key={i}>
+                        <th className="border border-white/10 px-0.5 py-1 text-center">N</th>
+                        <th className="border border-white/10 px-0.5 py-1 text-center">OT</th>
+                        <th className="border border-white/10 px-0.5 py-1 text-center">S</th>
+                      </Fragment>
                     ))}
                     <th></th><th></th><th></th><th></th><th></th>
                   </tr>
@@ -616,8 +686,8 @@ export default function TimesheetMCS() {
                           const d = di + 1;
                           const day = w.days[d];
                           return (
-                            <>
-                              <td key={`${wi}-${d}-n`} className="border border-border p-0">
+                            <Fragment key={d}>
+                              <td className="border border-border p-0">
                                 <input
                                   type="number"
                                   min="0" max="24" step="0.5"
@@ -635,7 +705,7 @@ export default function TimesheetMCS() {
                                   className="w-[18px] text-center text-[10px] bg-transparent outline-none py-1 px-0"
                                 />
                               </td>
-                              <td key={`${wi}-${d}-s`} className="border border-border p-0 bg-rose-50">
+                              <td className="border border-border p-0 bg-rose-50">
                                 <input
                                   type="number"
                                   min="0" max="24" step="0.5"
@@ -644,7 +714,7 @@ export default function TimesheetMCS() {
                                   className="w-[18px] text-center text-[10px] bg-transparent outline-none py-1 px-0"
                                 />
                               </td>
-                            </>
+                            </Fragment>
                           );
                         })}
                         <td className="border border-border px-1 py-1 text-center font-semibold bg-green-50">{sums.normal || ""}</td>
@@ -669,11 +739,11 @@ export default function TimesheetMCS() {
                       const o = workers.reduce((s, w) => s + (w.days[d]?.ot ?? 0), 0);
                       const sp = workers.reduce((s, w) => s + (w.days[d]?.sunPh ?? 0), 0);
                       return (
-                        <>
-                          <td key={`tot-${d}-n`} className="border border-border px-0 py-1 text-center text-[10px]">{n || ""}</td>
-                          <td key={`tot-${d}-o`} className="border border-border px-0 py-1 text-center text-[10px] bg-amber-50">{o || ""}</td>
-                          <td key={`tot-${d}-s`} className="border border-border px-0 py-1 text-center text-[10px] bg-rose-50">{sp || ""}</td>
-                        </>
+                        <Fragment key={d}>
+                          <td className="border border-border px-0 py-1 text-center text-[10px]">{n || ""}</td>
+                          <td className="border border-border px-0 py-1 text-center text-[10px] bg-amber-50">{o || ""}</td>
+                          <td className="border border-border px-0 py-1 text-center text-[10px] bg-rose-50">{sp || ""}</td>
+                        </Fragment>
                       );
                     })}
                     {(() => {
