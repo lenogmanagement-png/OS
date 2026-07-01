@@ -20,28 +20,32 @@ function getOpenAI() {
 }
 
 const OCR_PROMPT = `You are analyzing a handwritten Lenog timesheet image.
-Extract the following data and return ONLY valid JSON (no markdown, no explanation):
+Your task is to extract attendance and hours data for each day row, one row at a time.
+
+Return ONLY valid JSON with no markdown, no explanation, no code fences:
 
 {
   "workerName": "string",
   "position": "string",
   "month": number (1-12),
-  "year": number (e.g. 2024),
+  "year": number (e.g. 2026),
   "days": {
     "1": { "normal": number|null, "ot": number|null, "sunPh": number|null },
-    "2": { "normal": number|null, "ot": number|null, "sunPh": number|null },
-    ...up to 31
+    "2": { "normal": number|null, "ot": number|null, "sunPh": number|null }
   }
 }
 
-Rules:
-- normal = regular working hours
-- ot = overtime hours  
-- sunPh = Sunday/Public Holiday overtime hours
-- Use null for days not worked or not shown
-- Only include days that have data (skip fully empty days)
-- Hours are typically 8 for normal days, variable for OT
-- If a field is not visible or unclear, use null`;
+CRITICAL READING RULES — read each row independently, do NOT carry values between rows:
+1. Each row represents ONE day. The day number is written on the LEFT of the row.
+2. Each row has exactly 3 hour columns in order: NORMAL | OT | SUN/PH (Sunday/Public Holiday OT).
+3. Read the value directly under each column header for that specific row only.
+4. A dash (—), blank, or zero in a column means null for that field.
+5. Do NOT let a value from one row bleed into an adjacent row.
+6. If the normal hours look unusually low (e.g. 6) but there is NO value in the OT column, the normal hours ARE 6 — do not move the value.
+7. Only OT column values belong in "ot". Only Sun/PH column values belong in "sunPh".
+8. If a value is ambiguous, prefer null over guessing.
+9. Only include days that have at least one non-null hour value.
+10. Typical normal hours are 8; OT is variable (1-12); Sun/PH is 4 or 8 usually.`;
 
 router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
   try {
@@ -55,7 +59,7 @@ router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
 
     const response = await openai.chat.completions.create({
       model: "gpt-4o",
-      max_tokens: 2000,
+      max_tokens: 4000,
       messages: [
         {
           role: "user",

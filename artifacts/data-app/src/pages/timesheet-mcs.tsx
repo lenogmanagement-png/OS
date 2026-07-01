@@ -523,15 +523,17 @@ export default function TimesheetMCS() {
                         const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
                         return Array.from({ length: totalDays }, (_, i) => {
                           const d = i + 1;
-                          const dayName = DAY_NAMES[new Date(ocrResult.year, (ocrResult.month ?? 1) - 1, d).getDay()];
+                          const dateObj = new Date(ocrResult.year, (ocrResult.month ?? 1) - 1, d);
+                          const dayName = DAY_NAMES[dateObj.getDay()];
+                          const fullDate = `${d} ${MONTHS[(ocrResult.month ?? 1) - 1]} ${ocrResult.year}`;
                           const vals = ocrResult.days?.[String(d)];
                           const hasData = vals && (vals.normal != null || vals.ot != null || vals.sunPh != null);
                           const isWeekend = dayName === "Sun" || dayName === "Sat";
                           return (
                             <tr key={d} className={`border-t border-border ${isWeekend ? "bg-rose-50/60" : !hasData ? "bg-muted/30" : ""}`}>
                               <td className="px-2 py-0.5 font-medium whitespace-nowrap">
-                                <span className={`inline-block w-7 text-[10px] font-semibold ${isWeekend ? "text-rose-600" : "text-muted-foreground"}`}>{dayName}</span>
-                                <span>{d}</span>
+                                <span className={`inline-block w-8 text-[10px] font-semibold ${isWeekend ? "text-rose-600" : "text-muted-foreground"}`}>{dayName}</span>
+                                <span>{fullDate}</span>
                               </td>
                               <td className="px-2 py-0.5 text-center">{hasData ? (vals?.normal ?? 0) : <span className="text-muted-foreground">0</span>}</td>
                               <td className="px-2 py-0.5 text-center text-amber-700">{hasData ? (vals?.ot ?? 0) : <span className="text-muted-foreground">0</span>}</td>
