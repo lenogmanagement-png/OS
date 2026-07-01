@@ -13,9 +13,10 @@ const upload = multer({
 });
 
 function getOpenAI() {
-  const apiKey = process.env["OPENAI_API_KEY"];
-  if (!apiKey) throw new Error("OPENAI_API_KEY is not set");
-  return new OpenAI({ apiKey });
+  const apiKey = process.env["AI_INTEGRATIONS_OPENAI_API_KEY"];
+  const baseURL = process.env["AI_INTEGRATIONS_OPENAI_BASE_URL"];
+  if (!apiKey || !baseURL) throw new Error("Replit OpenAI integration is not configured");
+  return new OpenAI({ apiKey, baseURL });
 }
 
 const OCR_PROMPT = `You are analyzing a handwritten Lenog timesheet image.
