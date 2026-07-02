@@ -779,11 +779,18 @@ export default function TimesheetMCS() {
                   {workers.map((w, wi) => {
                     const sums = sumWorker(w);
                     const workedDays = Object.entries(w.days).filter(([_, v]) => (v.normal ?? 0) > 0 || (v.ot ?? 0) > 0 || (v.sunPh ?? 0) > 0).length;
-                    const SUB_ROWS = [
-                      { label: "", color: "", field: null as "normal" | "ot" | "sunPh" | null, qty: "" },
-                      { label: "HOURLY NORMAL", color: "", field: "normal" as const, qty: "1" },
-                      { label: "OT NORMAL", color: "bg-amber-50", field: "ot" as const, qty: "1" },
-                      { label: "OT SUN/PH", color: "bg-rose-50", field: "sunPh" as const, qty: "1" },
+                    const SUB_ROWS: {
+                      label: string;
+                      color: string;
+                      field: "normal" | "ot" | "sunPh" | null;
+                      qty: string;
+                      isWorkingDay?: boolean;
+                    }[] = [
+                      { label: "", color: "", field: null, qty: "" },
+                      { label: "Normal Day", color: "", field: null, qty: "1", isWorkingDay: true },
+                      { label: "Hourly Normal", color: "", field: "normal", qty: "1" },
+                      { label: "OT Normal", color: "bg-amber-50/60", field: "ot", qty: "1" },
+                      { label: "OT Sun/PH", color: "bg-rose-50/60", field: "sunPh", qty: "1" },
                     ];
                     return (
                       <Fragment key={wi}>
@@ -791,11 +798,11 @@ export default function TimesheetMCS() {
                           <tr key={ri} className={`${wi % 2 === 0 ? "bg-white" : "bg-slate-50"} ${sub.label ? "border-t border-border" : ""}`}>
                             {/* No */}
                             {ri === 0 && (
-                              <td rowSpan={4} className="border border-border px-1 py-0.5 text-center font-medium sticky left-0 bg-inherit z-10 align-top pt-2">{wi + 1}</td>
+                              <td rowSpan={5} className="border border-border px-1 py-0.5 text-center font-medium sticky left-0 bg-inherit z-10 align-top pt-2">{wi + 1}</td>
                             )}
                             {/* Name */}
                             {ri === 0 && (
-                              <td rowSpan={4} className="border border-border px-1 py-0.5 sticky left-[28px] bg-inherit z-10 align-top pt-2">
+                              <td rowSpan={5} className="border border-border px-1 py-0.5 sticky left-[28px] bg-inherit z-10 align-top pt-2">
                                 <Input
                                   value={w.workerName}
                                   onChange={e => updateWorkerField(wi, "workerName", e.target.value)}
@@ -806,7 +813,7 @@ export default function TimesheetMCS() {
                             )}
                             {/* Position */}
                             {ri === 0 && (
-                              <td rowSpan={4} className="border border-border px-1 py-0.5 sticky left-[138px] bg-inherit z-10 align-top pt-2">
+                              <td rowSpan={5} className="border border-border px-1 py-0.5 sticky left-[138px] bg-inherit z-10 align-top pt-2">
                                 <Input
                                   value={w.position}
                                   onChange={e => updateWorkerField(wi, "position", e.target.value)}
@@ -823,9 +830,14 @@ export default function TimesheetMCS() {
                             {Array.from({ length: daysInMonth }, (_, di) => {
                               const d = di + 1;
                               const day = w.days[d];
+                              const hasAny = (day?.normal ?? 0) > 0 || (day?.ot ?? 0) > 0 || (day?.sunPh ?? 0) > 0;
                               return (
-                                <td key={d} className={`border border-border p-0 ${sub.color} ${sub.field ? "" : "bg-muted/10"}`}>
-                                  {sub.field ? (
+                                <td key={d} className={`border border-border p-0 ${sub.color} ${sub.field ? "" : sub.isWorkingDay ? "" : "bg-muted/10"}`}>
+                                  {sub.isWorkingDay ? (
+                                    <span className={`block text-center py-0.5 ${(day?.workingDay ?? 0) > 0 ? "font-semibold text-green-700" : "text-muted-foreground/20"}`}>
+                                      {(day?.workingDay ?? 0) > 0 ? "1" : "·"}
+                                    </span>
+                                  ) : sub.field ? (
                                     <input
                                       type="number"
                                       min="0" max="24" step="0.5"
@@ -844,13 +856,13 @@ export default function TimesheetMCS() {
                             })}
                             {/* Totals */}
                             <td className={`border border-border px-1 py-0.5 text-center font-semibold ${sub.color}`}>
-                              {ri === 0 ? (workedDays || "") : ri === 1 ? (sums.normal || "") : ri === 2 ? (sums.ot || "") : (sums.sunPh || "")}
+                              {ri === 0 ? (workedDays || "") : ri === 1 ? (sums.workingDays || "") : ri === 2 ? (sums.normal || "") : ri === 3 ? (sums.ot || "") : (sums.sunPh || "")}
                             </td>
                             <td className={`border border-border px-1 py-0.5 text-center font-semibold ${sub.color}`}>
-                              {ri === 2 ? (sums.ot || "") : ""}
+                              {ri === 3 ? (sums.ot || "") : ""}
                             </td>
                             <td className={`border border-border px-1 py-0.5 text-center font-semibold ${sub.color}`}>
-                              {ri === 3 ? (sums.sunPh || "") : ""}
+                              {ri === 4 ? (sums.sunPh || "") : ""}
                             </td>
                             <td className={`border border-border px-1 py-0.5 text-center font-bold ${sub.color}`}>
                               {ri === 0 ? (sums.total || "") : ""}
