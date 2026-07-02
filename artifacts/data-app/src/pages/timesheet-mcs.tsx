@@ -11,7 +11,7 @@ import * as XLSX from "xlsx";
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const DAYS_IN_MONTH = (m: number, y: number) => new Date(y, m, 0).getDate();
 
-interface DayData { normal: number | null; ot: number | null; sunPh: number | null; }
+interface DayData { workingDay: number | null; normal: number | null; ot: number | null; sunPh: number | null; }
 interface WorkerRow {
   id?: number;
   workerName: string;
@@ -21,6 +21,14 @@ interface WorkerRow {
 
 function emptyWorker(): WorkerRow {
   return { workerName: "", position: "", days: {} };
+}
+
+function computeWorkingDay(normal: number | null, dayOfWeek: number): number | null {
+  if (normal == null || normal === 0) return null;
+  if (dayOfWeek === 0) return 0; // Sunday
+  if (dayOfWeek === 6 && normal >= 6) return 1; // Saturday with 6+ hours
+  if (dayOfWeek >= 1 && dayOfWeek <= 5 && normal >= 8) return 1; // Weekday with 8+ hours
+  return null;
 }
 
 function dayKey(d: number, type: "Normal" | "Ot" | "SunPh") {
@@ -50,8 +58,11 @@ function apiToRow(entry: Record<string, unknown>): WorkerRow {
     const o = entry[dayKey(d, "Ot")];
     const s = entry[dayKey(d, "SunPh")];
     if (n != null || o != null || s != null) {
+      const normal = n != null ? Number(n) : null;
+      const dow = new Date(2024, 0, d).getDay(); // dummy date for day-of-week
       days[d] = {
-        normal: n != null ? Number(n) : null,
+        workingDay: computeWorkingDay(normal, dow),
+        normal,
         ot: o != null ? Number(o) : null,
         sunPh: s != null ? Number(s) : null,
       };
@@ -66,13 +77,14 @@ function apiToRow(entry: Record<string, unknown>): WorkerRow {
 }
 
 function sumWorker(w: WorkerRow) {
-  let normal = 0, ot = 0, sunPh = 0;
+  let normal = 0, ot = 0, sunPh = 0, workingDays = 0;
   for (const d of Object.values(w.days)) {
     normal += d.normal ?? 0;
     ot += d.ot ?? 0;
     sunPh += d.sunPh ?? 0;
+    workingDays += d.workingDay ?? 0;
   }
-  return { normal, ot, sunPh, total: normal + ot + sunPh };
+  return { normal, ot, sunPh, workingDays, total: normal + ot + sunPh };
 }
 
 export default function TimesheetMCS() {
@@ -206,7 +218,14 @@ export default function TimesheetMCS() {
     const totalDays = new Date(ocrDraft.year, ocrDraft.month, 0).getDate();
     for (let d = 1; d <= totalDays; d++) {
       const v = ocrDraft.days[d];
-      days[d] = { normal: v?.normal ?? 0, ot: v?.ot ?? 0, sunPh: v?.sunPh ?? 0 };
+      const normal = v?.normal ?? null;
+      const dow = new Date(ocrDraft.year, ocrDraft.month - 1, d).getDay();
+      days[d] = {
+        workingDay: computeWorkingDay(normal, dow),
+        normal,
+        ot: v?.ot ?? null,
+        sunPh: v?.sunPh ?? null,
+      };
     }
     const newWorker: WorkerRow = { workerName: ocrDraft.workerName || "", position: ocrDraft.position || "", days };
     setWorkers(prev => {
@@ -310,11 +329,33 @@ export default function TimesheetMCS() {
     setWorkers(prev => prev.map((w, i) => i === idx ? { ...w, [field]: val } : w));
   };
 
-  const updateDayCell = (workerIdx: number, day: number, type: "normal" | "ot" | "sunPh", val: string) => {
+  const updateDayCell = (workerIdx: number, day: number, type: "normal" | "ot" | "sunPh" | "workingDay", val: string) => {
     setWorkers(prev => prev.map((w, i) => {
       if (i !== workerIdx) return w;
-      const dayData = { ...(w.days[day] ?? { normal: null, ot: null, sunPh: null }) };
-      dayData[type] = val === "" ? null : Number(val);
+      const dayData = { ...(w.days[day] ?? { workingDay: null, normal: null, ot: null, sunPh: null }) };
+      const numVal = val === "" ? null : Number(val);
+      dayData[type] = numVal;
+      const dow = new Date(year, month - 1, day).getDay();
+
+      if (type === "normal" && numVal != null) {
+        // Auto-compute: full day → workingDay=1, normal hidden; partial → keep normal
+        if (dow >= 1 && dow <= 5 && numVal >= 8) {
+          dayData.workingDay = 1;
+          dayData.normal = null;
+        } else if (dow === 6 && numVal >= 6) {
+          dayData.workingDay = 1;
+          dayData.normal = null;
+        } else {
+          dayData.workingDay = null;
+          dayData.normal = numVal;
+        }
+      }
+      if (type === "workingDay" && numVal === 1) {
+        dayData.normal = null; // Full day: don't show hours
+      }
+      if (type === "workingDay" && (numVal === 0 || numVal === null)) {
+        // User cleared working day
+      }
       return { ...w, days: { ...w.days, [day]: dayData } };
     }));
   };
