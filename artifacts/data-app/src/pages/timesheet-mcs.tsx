@@ -698,146 +698,131 @@ export default function TimesheetMCS() {
             </div>
           )}
 
-          {/* MCS Table — horizontal scroll */}
+          {/* MCS Table — 4 rows per worker */}
           {workers.length > 0 && (
             <div className="overflow-x-auto rounded-xl border border-border">
-              <table className="text-xs border-collapse min-w-full">
+              <table className="text-[10px] border-collapse min-w-full">
                 <thead>
+                  {/* Top header: Day # row */}
                   <tr className="bg-[#0C7159] text-white">
-                    <th className="border border-white/20 px-2 py-2 text-left sticky left-0 bg-[#0C7159] z-10 min-w-[30px]">#</th>
-                    <th className="border border-white/20 px-2 py-2 text-left sticky left-[30px] bg-[#0C7159] z-10 min-w-[130px]">Worker Name</th>
-                    <th className="border border-white/20 px-2 py-2 text-left sticky left-[160px] bg-[#0C7159] z-10 min-w-[110px]">Position</th>
+                    <th rowSpan={2} className="border border-white/20 px-1 py-1 text-center sticky left-0 bg-[#0C7159] z-10 w-[28px]">No</th>
+                    <th rowSpan={2} className="border border-white/20 px-2 py-1 text-left sticky left-[28px] bg-[#0C7159] z-10 min-w-[110px]">Name</th>
+                    <th rowSpan={2} className="border border-white/20 px-2 py-1 text-left sticky left-[138px] bg-[#0C7159] z-10 min-w-[80px]">Position</th>
+                    <th className="border border-white/20 px-1 py-1 text-center w-[24px]">Day</th>
+                    <th className="border border-white/20 px-1 py-1 text-center">Qty</th>
                     {Array.from({ length: daysInMonth }, (_, i) => (
-                      <th key={i + 1} colSpan={3} className="border border-white/20 px-1 py-2 text-center min-w-[54px]">{i + 1}</th>
+                      <th key={i} className="border border-white/20 px-0.5 py-1 text-center w-[24px]">{i + 1}</th>
                     ))}
-                    <th className="border border-white/20 px-2 py-2 text-center bg-[#094f42] min-w-[42px]">N</th>
-                    <th className="border border-white/20 px-2 py-2 text-center bg-[#094f42] min-w-[42px]">OT</th>
-                    <th className="border border-white/20 px-2 py-2 text-center bg-[#094f42] min-w-[42px]">S</th>
-                    <th className="border border-white/20 px-2 py-2 text-center bg-[#094f42] min-w-[48px]">Total</th>
-                    <th className="border border-white/20 px-1 py-2 min-w-[30px]"></th>
+                    <th className="border border-white/20 px-1 py-1 text-center bg-[#094f42]">TOTAL Days</th>
+                    <th colSpan={3} className="border border-white/20 px-1 py-1 text-center bg-[#094f42]">TOTAL Hours</th>
                   </tr>
-                  <tr className="bg-[#0e8b6e] text-white/80 text-[10px]">
-                    <th className="sticky left-0 bg-[#0e8b6e] z-10"></th>
-                    <th className="sticky left-[30px] bg-[#0e8b6e] z-10"></th>
-                    <th className="sticky left-[160px] bg-[#0e8b6e] z-10"></th>
-                    {Array.from({ length: daysInMonth }, (_, i) => (
-                      <Fragment key={i}>
-                        <th className="border border-white/10 px-0.5 py-1 text-center">N</th>
-                        <th className="border border-white/10 px-0.5 py-1 text-center">OT</th>
-                        <th className="border border-white/10 px-0.5 py-1 text-center">S</th>
-                      </Fragment>
-                    ))}
-                    <th></th><th></th><th></th><th></th><th></th>
+                  {/* Second header: Day-of-week row */}
+                  <tr className="bg-[#0e8b6e] text-white/90 text-[9px]">
+                    <th className="border border-white/10 px-0.5 py-0.5"></th>
+                    <th className="border border-white/10 px-0.5 py-0.5"></th>
+                    {Array.from({ length: daysInMonth }, (_, i) => {
+                      const d = i + 1;
+                      const dow = ["S","M","T","W","T","F","S"][new Date(year, month - 1, d).getDay()];
+                      const isWeekend = dow === "S";
+                      return (
+                        <th key={d} className={`border border-white/10 px-0.5 py-0.5 text-center ${isWeekend ? "text-amber-300 font-bold" : ""}`}>{dow}</th>
+                      );
+                    })}
+                    <th className="border border-white/10 px-0.5 py-0.5"></th>
+                    <th className="border border-white/10 px-0.5 py-0.5 text-center">OT Normal</th>
+                    <th className="border border-white/10 px-0.5 py-0.5 text-center">OT Sun/PH</th>
+                    <th className="border border-white/10 px-0.5 py-0.5 text-center">Grand Total</th>
                   </tr>
                 </thead>
                 <tbody>
                   {workers.map((w, wi) => {
                     const sums = sumWorker(w);
+                    const workedDays = Object.entries(w.days).filter(([_, v]) => (v.normal ?? 0) > 0 || (v.ot ?? 0) > 0 || (v.sunPh ?? 0) > 0).length;
+                    const SUB_ROWS = [
+                      { label: "", color: "", field: null as "normal" | "ot" | "sunPh" | null, qty: "" },
+                      { label: "HOURLY NORMAL", color: "", field: "normal" as const, qty: "1" },
+                      { label: "OT NORMAL", color: "bg-amber-50", field: "ot" as const, qty: "1" },
+                      { label: "OT SUN/PH", color: "bg-rose-50", field: "sunPh" as const, qty: "1" },
+                    ];
                     return (
-                      <tr key={wi} className={wi % 2 === 0 ? "bg-white" : "bg-slate-50"}>
-                        <td className="border border-border px-2 py-1 text-center font-medium sticky left-0 bg-inherit z-10">{wi + 1}</td>
-                        <td className="border border-border px-1 py-1 sticky left-[30px] bg-inherit z-10">
-                          <Input
-                            value={w.workerName}
-                            onChange={e => updateWorkerField(wi, "workerName", e.target.value)}
-                            className="h-7 text-xs min-w-[120px] border-0 focus-visible:ring-1"
-                            placeholder="Worker name"
-                          />
-                        </td>
-                        <td className="border border-border px-1 py-1 sticky left-[160px] bg-inherit z-10">
-                          <Input
-                            value={w.position}
-                            onChange={e => updateWorkerField(wi, "position", e.target.value)}
-                            className="h-7 text-xs min-w-[100px] border-0 focus-visible:ring-1"
-                            placeholder="Position"
-                          />
-                        </td>
-                        {Array.from({ length: daysInMonth }, (_, di) => {
-                          const d = di + 1;
-                          const day = w.days[d];
-                          return (
-                            <Fragment key={d}>
-                              <td className="border border-border p-0">
-                                <input
-                                  type="number"
-                                  min="0" max="24" step="0.5"
-                                  value={day?.normal ?? ""}
-                                  onChange={e => updateDayCell(wi, d, "normal", e.target.value)}
-                                  className="w-[18px] text-center text-[10px] bg-transparent outline-none py-1 px-0"
+                      <Fragment key={wi}>
+                        {SUB_ROWS.map((sub, ri) => (
+                          <tr key={ri} className={`${wi % 2 === 0 ? "bg-white" : "bg-slate-50"} ${sub.label ? "border-t border-border" : ""}`}>
+                            {/* No */}
+                            {ri === 0 && (
+                              <td rowSpan={4} className="border border-border px-1 py-0.5 text-center font-medium sticky left-0 bg-inherit z-10 align-top pt-2">{wi + 1}</td>
+                            )}
+                            {/* Name */}
+                            {ri === 0 && (
+                              <td rowSpan={4} className="border border-border px-1 py-0.5 sticky left-[28px] bg-inherit z-10 align-top pt-2">
+                                <Input
+                                  value={w.workerName}
+                                  onChange={e => updateWorkerField(wi, "workerName", e.target.value)}
+                                  className="h-6 text-[10px] min-w-[100px] border-0 focus-visible:ring-1 p-0"
+                                  placeholder="Worker name"
                                 />
                               </td>
-                              <td key={`${wi}-${d}-o`} className="border border-border p-0 bg-amber-50">
-                                <input
-                                  type="number"
-                                  min="0" max="24" step="0.5"
-                                  value={day?.ot ?? ""}
-                                  onChange={e => updateDayCell(wi, d, "ot", e.target.value)}
-                                  className="w-[18px] text-center text-[10px] bg-transparent outline-none py-1 px-0"
+                            )}
+                            {/* Position */}
+                            {ri === 0 && (
+                              <td rowSpan={4} className="border border-border px-1 py-0.5 sticky left-[138px] bg-inherit z-10 align-top pt-2">
+                                <Input
+                                  value={w.position}
+                                  onChange={e => updateWorkerField(wi, "position", e.target.value)}
+                                  className="h-6 text-[10px] min-w-[70px] border-0 focus-visible:ring-1 p-0"
+                                  placeholder="Position"
                                 />
                               </td>
-                              <td className="border border-border p-0 bg-rose-50">
-                                <input
-                                  type="number"
-                                  min="0" max="24" step="0.5"
-                                  value={day?.sunPh ?? ""}
-                                  onChange={e => updateDayCell(wi, d, "sunPh", e.target.value)}
-                                  className="w-[18px] text-center text-[10px] bg-transparent outline-none py-1 px-0"
-                                />
-                              </td>
-                            </Fragment>
-                          );
-                        })}
-                        <td className="border border-border px-1 py-1 text-center font-semibold bg-green-50">{sums.normal || ""}</td>
-                        <td className="border border-border px-1 py-1 text-center font-semibold bg-amber-50">{sums.ot || ""}</td>
-                        <td className="border border-border px-1 py-1 text-center font-semibold bg-rose-50">{sums.sunPh || ""}</td>
-                        <td className="border border-border px-1 py-1 text-center font-bold">{sums.total || ""}</td>
-                        <td className="border border-border px-1 py-1 text-center">
-                          <button onClick={() => deleteWorker(wi)} className="text-muted-foreground hover:text-destructive transition-colors">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
+                            )}
+                            {/* Label */}
+                            <td className={`border border-border px-1 py-0.5 font-semibold ${sub.color} whitespace-nowrap`}>{sub.label}</td>
+                            {/* Qty */}
+                            <td className={`border border-border px-1 py-0.5 text-center ${sub.color}`}>{ri === 0 ? "" : "1"}</td>
+                            {/* Day cells */}
+                            {Array.from({ length: daysInMonth }, (_, di) => {
+                              const d = di + 1;
+                              const day = w.days[d];
+                              return (
+                                <td key={d} className={`border border-border p-0 ${sub.color} ${sub.field ? "" : "bg-muted/10"}`}>
+                                  {sub.field ? (
+                                    <input
+                                      type="number"
+                                      min="0" max="24" step="0.5"
+                                      value={day?.[sub.field] ?? ""}
+                                      onChange={e => {
+                                        const f = sub.field;
+                                        if (f) updateDayCell(wi, d, f, e.target.value);
+                                      }}
+                                      className="w-full text-center bg-transparent outline-none py-0.5 px-0 text-[10px]"
+                                    />
+                                  ) : (
+                                    <span className="block text-center text-muted-foreground/20 select-none">·</span>
+                                  )}
+                                </td>
+                              );
+                            })}
+                            {/* Totals */}
+                            <td className={`border border-border px-1 py-0.5 text-center font-semibold ${sub.color}`}>
+                              {ri === 0 ? (workedDays || "") : ri === 1 ? (sums.normal || "") : ri === 2 ? (sums.ot || "") : (sums.sunPh || "")}
+                            </td>
+                            <td className={`border border-border px-1 py-0.5 text-center font-semibold ${sub.color}`}>
+                              {ri === 2 ? (sums.ot || "") : ""}
+                            </td>
+                            <td className={`border border-border px-1 py-0.5 text-center font-semibold ${sub.color}`}>
+                              {ri === 3 ? (sums.sunPh || "") : ""}
+                            </td>
+                            <td className={`border border-border px-1 py-0.5 text-center font-bold ${sub.color}`}>
+                              {ri === 0 ? (sums.total || "") : ""}
+                            </td>
+                          </tr>
+                        ))}
+                      </Fragment>
                     );
                   })}
                 </tbody>
-                <tfoot>
-                  <tr className="bg-[#0C7159]/10 font-semibold">
-                    <td colSpan={3} className="border border-border px-3 py-2 text-xs font-bold sticky left-0 bg-[#0C7159]/10 z-10">TOTALS</td>
-                    {Array.from({ length: daysInMonth }, (_, di) => {
-                      const d = di + 1;
-                      const n = workers.reduce((s, w) => s + (w.days[d]?.normal ?? 0), 0);
-                      const o = workers.reduce((s, w) => s + (w.days[d]?.ot ?? 0), 0);
-                      const sp = workers.reduce((s, w) => s + (w.days[d]?.sunPh ?? 0), 0);
-                      return (
-                        <Fragment key={d}>
-                          <td className="border border-border px-0 py-1 text-center text-[10px]">{n || ""}</td>
-                          <td className="border border-border px-0 py-1 text-center text-[10px] bg-amber-50">{o || ""}</td>
-                          <td className="border border-border px-0 py-1 text-center text-[10px] bg-rose-50">{sp || ""}</td>
-                        </Fragment>
-                      );
-                    })}
-                    {(() => {
-                      const grand = workers.reduce((acc, w) => {
-                        const s = sumWorker(w);
-                        return { n: acc.n + s.normal, o: acc.o + s.ot, s: acc.s + s.sunPh, t: acc.t + s.total };
-                      }, { n: 0, o: 0, s: 0, t: 0 });
-                      return (
-                        <>
-                          <td className="border border-border px-1 py-1 text-center text-xs font-bold bg-green-100">{grand.n || ""}</td>
-                          <td className="border border-border px-1 py-1 text-center text-xs font-bold bg-amber-100">{grand.o || ""}</td>
-                          <td className="border border-border px-1 py-1 text-center text-xs font-bold bg-rose-100">{grand.s || ""}</td>
-                          <td className="border border-border px-1 py-1 text-center text-xs font-bold">{grand.t || ""}</td>
-                          <td className="border border-border"></td>
-                        </>
-                      );
-                    })()}
-                  </tr>
-                </tfoot>
               </table>
             </div>
           )}
-
-          <p className="text-xs text-muted-foreground">N = Normal hours · OT = Overtime · S = Sunday/Public Holiday OT · Max 6 workers per sheet</p>
         </div>
       )}
     </div>

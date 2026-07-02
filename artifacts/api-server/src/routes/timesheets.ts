@@ -41,11 +41,18 @@ CRITICAL READING RULES — read each row independently, do NOT carry values betw
 3. Read the value directly under each column header for that specific row only.
 4. A dash (—), blank, or zero in a column means null for that field.
 5. Do NOT let a value from one row bleed into an adjacent row.
-6. If the normal hours look unusually low (e.g. 6) but there is NO value in the OT column, the normal hours ARE 6 — do not move the value.
-7. Only OT column values belong in "ot". Only Sun/PH column values belong in "sunPh".
-8. If a value is ambiguous, prefer null over guessing.
-9. Only include days that have at least one non-null hour value.
-10. Typical normal hours are 8; OT is variable (1-12); Sun/PH is 4 or 8 usually.`;
+6. Only OT column values belong in "ot". Only Sun/PH column values belong in "sunPh".
+7. If a value is ambiguous, prefer null over guessing.
+8. Only include days that have at least one non-null hour value.
+
+HOUR-SPLITTING RULES — when a timesheet shows ONLY a single total hours value per day (no separate Normal/OT/Sun columns), apply these rules based on the day of week:
+- Monday–Friday (weekday): First 8 hours → "normal", any hours beyond 8 → "ot"
+- Saturday: First 6 hours → "normal", any hours beyond 6 → "ot"
+- Sunday: ALL hours → "sunPh" ("normal" = 0, "ot" = 0)
+- Example: Monday with 10 hours → normal=8, ot=2, sunPh=null
+- Example: Saturday with 10 hours → normal=6, ot=4, sunPh=null
+- Example: Sunday with 8 hours → normal=0, ot=0, sunPh=8
+- If the timesheet ALREADY has separate Normal/OT/Sun columns, read them directly without splitting.`;
 
 router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
   try {
