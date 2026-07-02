@@ -89,6 +89,7 @@ export default function TimesheetMCS() {
   const [saving, setSaving] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [ocrResult, setOcrResult] = useState<null | { workerName: string; position: string; month: number; year: number; days: Record<string, { normal: number | null; ot: number | null; sunPh: number | null }> }>(null);
+  const [ocrDraft, setOcrDraft] = useState<null | { workerName: string; position: string; month: number; year: number; days: Record<number, { normal: number | null; ot: number | null; sunPh: number | null }> }>(null);
 
   const now = new Date();
   const [month, setMonth] = useState(urlMonth ?? now.getMonth() + 1);
@@ -162,6 +163,20 @@ export default function TimesheetMCS() {
       if (!res.ok) throw new Error(json.error || "OCR failed");
       const data = json.data;
       setOcrResult(data);
+      // Build editable draft from OCR result
+      const totalDays = new Date(data.year, data.month, 0).getDate();
+      const draftDays: Record<number, { normal: number | null; ot: number | null; sunPh: number | null }> = {};
+      for (let d = 1; d <= totalDays; d++) {
+        const v = data.days?.[String(d)];
+        draftDays[d] = { normal: v?.normal ?? null, ot: v?.ot ?? null, sunPh: v?.sunPh ?? null };
+      }
+      setOcrDraft({
+        workerName: data.workerName || "",
+        position: data.position || "",
+        month: data.month,
+        year: data.year,
+        days: draftDays,
+      });
       if (data.month) setMonth(data.month);
       if (data.year) setYear(data.year);
       toast({ title: "OCR complete", description: `Extracted: ${data.workerName || "Unknown worker"}` });
@@ -186,14 +201,14 @@ export default function TimesheetMCS() {
   };
 
   const addOcrToMCS = () => {
-    if (!ocrResult) return;
+    if (!ocrDraft) return;
     const days: Record<number, DayData> = {};
-    const totalDays = new Date(ocrResult.year, ocrResult.month, 0).getDate();
+    const totalDays = new Date(ocrDraft.year, ocrDraft.month, 0).getDate();
     for (let d = 1; d <= totalDays; d++) {
-      const v = ocrResult.days?.[String(d)];
+      const v = ocrDraft.days[d];
       days[d] = { normal: v?.normal ?? 0, ot: v?.ot ?? 0, sunPh: v?.sunPh ?? 0 };
     }
-    const newWorker: WorkerRow = { workerName: ocrResult.workerName || "", position: ocrResult.position || "", days };
+    const newWorker: WorkerRow = { workerName: ocrDraft.workerName || "", position: ocrDraft.position || "", days };
     setWorkers(prev => {
       const hasEmpty = prev.length === 1 && !prev[0].workerName;
       if (prev.length >= 6 && !hasEmpty) {
@@ -204,9 +219,10 @@ export default function TimesheetMCS() {
       return [...prev, newWorker];
     });
     setOcrResult(null);
+    setOcrDraft(null);
     setPreviewUrl(null);
     setActiveTab("mcs");
-    toast({ title: "Added to MCS", description: `${ocrResult.workerName} added to the sheet` });
+    toast({ title: "Added to MCS", description: `${ocrDraft.workerName} added to the sheet` });
   };
 
   const loadSheet = async () => {
@@ -478,36 +494,44 @@ export default function TimesheetMCS() {
 
           {/* OCR result */}
           <div>
-            {ocrResult ? (
+            {ocrDraft ? (
               <div className="border border-border rounded-xl p-5 space-y-4">
                 <div className="flex items-center gap-2 text-green-700 font-semibold">
                   <CheckCircle className="w-5 h-5" />
-                  OCR Result — Review before adding
+                  OCR Result — Edit before adding
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <Label className="text-xs text-muted-foreground">Worker Name</Label>
-                    <p className="font-medium">{ocrResult.workerName || <span className="text-muted-foreground italic">Not detected</span>}</p>
+                    <Input
+                      value={ocrDraft.workerName}
+                      onChange={e => setOcrDraft(prev => prev ? { ...prev, workerName: e.target.value } : prev)}
+                      className="h-7 text-sm mt-1"
+                    />
                   </div>
                   <div>
                     <Label className="text-xs text-muted-foreground">Position</Label>
-                    <p className="font-medium">{ocrResult.position || <span className="text-muted-foreground italic">Not detected</span>}</p>
+                    <Input
+                      value={ocrDraft.position}
+                      onChange={e => setOcrDraft(prev => prev ? { ...prev, position: e.target.value } : prev)}
+                      className="h-7 text-sm mt-1"
+                    />
                   </div>
                   <div>
                     <Label className="text-xs text-muted-foreground">Month / Year</Label>
-                    <p className="font-medium">{MONTHS[(ocrResult.month ?? 1) - 1]} {ocrResult.year}</p>
+                    <p className="font-medium mt-1">{MONTHS[(ocrDraft.month ?? 1) - 1]} {ocrDraft.year}</p>
                   </div>
                   <div>
                     <Label className="text-xs text-muted-foreground">Days with data</Label>
-                    <p className="font-medium">
-                      {Object.keys(ocrResult.days || {}).length} worked /&nbsp;
-                      {new Date(ocrResult.year, ocrResult.month, 0).getDate()} total
+                    <p className="font-medium mt-1">
+                      {Object.entries(ocrDraft.days).filter(([_, v]) => v.normal != null || v.ot != null || v.sunPh != null).length} worked /&nbsp;
+                      {new Date(ocrDraft.year, ocrDraft.month, 0).getDate()} total
                     </p>
                   </div>
                 </div>
 
-                <div className="overflow-x-auto rounded border border-border max-h-72">
+                <div className="overflow-x-auto rounded border border-border max-h-80">
                   <table className="text-xs w-full">
                     <thead className="sticky top-0 z-10">
                       <tr className="bg-muted">
@@ -519,25 +543,53 @@ export default function TimesheetMCS() {
                     </thead>
                     <tbody>
                       {(() => {
-                        const totalDays = new Date(ocrResult.year, ocrResult.month, 0).getDate();
+                        const totalDays = new Date(ocrDraft.year, ocrDraft.month, 0).getDate();
                         const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
                         return Array.from({ length: totalDays }, (_, i) => {
                           const d = i + 1;
-                          const dateObj = new Date(ocrResult.year, (ocrResult.month ?? 1) - 1, d);
+                          const dateObj = new Date(ocrDraft.year, (ocrDraft.month ?? 1) - 1, d);
                           const dayName = DAY_NAMES[dateObj.getDay()];
-                          const fullDate = `${d} ${MONTHS[(ocrResult.month ?? 1) - 1]} ${ocrResult.year}`;
-                          const vals = ocrResult.days?.[String(d)];
+                          const fullDate = `${d} ${MONTHS[(ocrDraft.month ?? 1) - 1]} ${ocrDraft.year}`;
+                          const vals = ocrDraft.days[d];
                           const hasData = vals && (vals.normal != null || vals.ot != null || vals.sunPh != null);
                           const isWeekend = dayName === "Sun" || dayName === "Sat";
+                          const updateField = (field: "normal" | "ot" | "sunPh", raw: string) => {
+                            const num = raw === "" ? null : parseFloat(raw);
+                            setOcrDraft(prev => {
+                              if (!prev) return prev;
+                              return { ...prev, days: { ...prev.days, [d]: { ...prev.days[d], [field]: isNaN(num as number) ? null : num } } };
+                            });
+                          };
                           return (
                             <tr key={d} className={`border-t border-border ${isWeekend ? "bg-rose-50/60" : !hasData ? "bg-muted/30" : ""}`}>
                               <td className="px-2 py-0.5 font-medium whitespace-nowrap">
                                 <span className={`inline-block w-8 text-[10px] font-semibold ${isWeekend ? "text-rose-600" : "text-muted-foreground"}`}>{dayName}</span>
                                 <span>{fullDate}</span>
                               </td>
-                              <td className="px-2 py-0.5 text-center">{hasData ? (vals?.normal ?? 0) : <span className="text-muted-foreground">0</span>}</td>
-                              <td className="px-2 py-0.5 text-center text-amber-700">{hasData ? (vals?.ot ?? 0) : <span className="text-muted-foreground">0</span>}</td>
-                              <td className="px-2 py-0.5 text-center text-rose-700">{hasData ? (vals?.sunPh ?? 0) : <span className="text-muted-foreground">0</span>}</td>
+                              <td className="px-1 py-0.5">
+                                <Input
+                                  type="number" min="0" max="24" step="0.5"
+                                  value={vals?.normal ?? ""}
+                                  onChange={e => updateField("normal", e.target.value)}
+                                  className="h-5 w-12 text-center text-xs px-0.5 py-0"
+                                />
+                              </td>
+                              <td className="px-1 py-0.5">
+                                <Input
+                                  type="number" min="0" max="24" step="0.5"
+                                  value={vals?.ot ?? ""}
+                                  onChange={e => updateField("ot", e.target.value)}
+                                  className="h-5 w-12 text-center text-xs px-0.5 py-0"
+                                />
+                              </td>
+                              <td className="px-1 py-0.5">
+                                <Input
+                                  type="number" min="0" max="24" step="0.5"
+                                  value={vals?.sunPh ?? ""}
+                                  onChange={e => updateField("sunPh", e.target.value)}
+                                  className="h-5 w-12 text-center text-xs px-0.5 py-0"
+                                />
+                              </td>
                             </tr>
                           );
                         });
@@ -550,7 +602,7 @@ export default function TimesheetMCS() {
                   <Button onClick={addOcrToMCS} className="flex-1 bg-primary text-white hover:bg-primary/90">
                     <Plus className="w-4 h-4 mr-1" /> Add to MCS
                   </Button>
-                  <Button variant="outline" onClick={() => { setOcrResult(null); setPreviewUrl(null); }}>
+                  <Button variant="outline" onClick={() => { setOcrResult(null); setOcrDraft(null); setPreviewUrl(null); }}>
                     Discard
                   </Button>
                 </div>
