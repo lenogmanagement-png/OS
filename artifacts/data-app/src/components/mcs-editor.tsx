@@ -554,11 +554,6 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
           <div></div>
           <div class="fld"><b>PO No. :</b><span class="u">${meta.poNo || ""}</span></div>
         </div>
-        <div class="row">
-          <div></div>
-          <div></div>
-          <div class="fld"><b>SUBMISSION DATE :</b><span class="u">${meta.submissionDate || ""}</span></div>
-        </div>
       </div>
       <table>
         <colgroup><col style="width:26px"><col style="width:130px"><col style="width:96px"><col style="width:26px">${periodDays.map(() => '<col style="width:15px">').join("")}<col style="width:44px"><col style="width:44px"></colgroup>
@@ -831,11 +826,6 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                     </div>
                     <div className="flex-1" />
                     <div className="flex-1"><MetaField label="PO No." value={meta.poNo} onChange={(v) => setMetaField("poNo", v)} /></div>
-                  </div>
-                  <div className="flex gap-6 items-baseline">
-                    <div className="flex-1" />
-                    <div className="flex-1" />
-                    <div className="flex-1"><MetaField label="SUBMISSION DATE" value={meta.submissionDate} onChange={(v) => setMetaField("submissionDate", v)} /></div>
                   </div>
                 </div>
 
