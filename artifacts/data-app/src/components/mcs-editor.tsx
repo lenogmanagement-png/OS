@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, Fragment } from "react";
+import { useState, useRef, useCallback, useEffect, useMemo, Fragment } from "react";
 import { Upload, Loader2, Plus, Trash2, FileSpreadsheet, FileText, X, CheckCircle, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,20 +6,43 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import * as XLSX from "xlsx";
+import lenogLogo from "@/assets/lenog-logo.png";
+import lenogStamp from "@/assets/contractor-stamp.png";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-const DAYS_IN_MONTH = (m: number, y: number) => new Date(y, m, 0).getDate();
+const MON_ABBR = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const DOW_LETTER = ["S","M","T","W","T","F","S"];
 
 interface DayData { workingDay: number | null; normal: number | null; ot: number | null; sunPh: number | null; }
 interface WorkerRow {
   id?: number;
   workerName: string;
   position: string;
+  qty?: string;
   days: Record<number, DayData>;
 }
 
+const WORKER_SLOTS = 6;
+
 function emptyWorker(): WorkerRow {
-  return { workerName: "", position: "", days: {} };
+  return { workerName: "", position: "", qty: "", days: {} };
+}
+function emptyWorkers(n = WORKER_SLOTS): WorkerRow[] {
+  return Array.from({ length: n }, emptyWorker);
+}
+function padWorkers(list: WorkerRow[], n = WORKER_SLOTS): WorkerRow[] {
+  const out = list.slice();
+  while (out.length < n) out.push(emptyWorker());
+  return out;
+}
+
+// Resolve the calendar date for a 15th->14th billing period day number.
+// Days 15..31 belong to the start month; days 1..14 belong to the next month.
+function periodDateFor(dayNum: number, startMonth: number, startYear: number): Date {
+  if (dayNum >= 15) return new Date(startYear, startMonth - 1, dayNum);
+  const nm = startMonth === 12 ? 1 : startMonth + 1;
+  const ny = startMonth === 12 ? startYear + 1 : startYear;
+  return new Date(ny, nm - 1, dayNum);
 }
 
 function computeWorkingDay(normal: number | null, dayOfWeek: number): number | null {
@@ -41,6 +64,10 @@ function rowToApiBody(w: WorkerRow, month: number, year: number) {
     body[dayKey(d, "Normal")] = day?.normal ?? null;
     body[dayKey(d, "Ot")] = day?.ot ?? null;
     body[dayKey(d, "SunPh")] = day?.sunPh ?? null;
+    // Persist an explicit working-day mark inside the Normal column as a full 8h day
+    if (day && (day.workingDay ?? 0) > 0 && day.normal == null) {
+      body[dayKey(d, "Normal")] = 8;
+    }
   }
   return body;
 }
@@ -53,11 +80,17 @@ function apiToRow(entry: Record<string, unknown>, month: number, year: number): 
     const s = entry[dayKey(d, "SunPh")];
     if (n != null || o != null || s != null) {
       const normal = n != null ? Number(n) : null;
-      const dow = new Date(year, month - 1, d).getDay();
-      days[d] = { workingDay: computeWorkingDay(normal, dow), normal, ot: o != null ? Number(o) : null, sunPh: s != null ? Number(s) : null };
+      const dow = periodDateFor(d, month, year).getDay();
+      const wd = computeWorkingDay(normal, dow);
+      days[d] = {
+        workingDay: wd,
+        normal: wd ? null : normal,
+        ot: o != null ? Number(o) : null,
+        sunPh: s != null ? Number(s) : null,
+      };
     }
   }
-  return { id: entry["id"] as number | undefined, workerName: String(entry["workerName"] ?? ""), position: String(entry["position"] ?? ""), days };
+  return { id: entry["id"] as number | undefined, workerName: String(entry["workerName"] ?? ""), position: String(entry["position"] ?? ""), qty: "", days };
 }
 
 function sumWorker(w: WorkerRow) {
@@ -71,7 +104,41 @@ function sumWorker(w: WorkerRow) {
   return { normal, ot, sunPh, workingDays, total: normal + ot + sunPh };
 }
 
-export default function MCSEditor({ contractId }: { contractId?: number }) {
+async function toDataUrl(url: string): Promise<string> {
+  try {
+    const res = await fetch(url);
+    const blob = await res.blob();
+    return await new Promise((resolve) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(fr.result as string);
+      fr.onerror = () => resolve("");
+      fr.readAsDataURL(blob);
+    });
+  } catch {
+    return "";
+  }
+}
+
+/** Underlined, editable metadata field used across the letterhead. */
+function MetaField({ label, value, onChange, type = "text", boldLabel = true, className = "" }: {
+  label: string; value: string; onChange: (v: string) => void; type?: string; boldLabel?: boolean; className?: string;
+}) {
+  return (
+    <div className={`flex items-baseline gap-1 ${className}`}>
+      <span className={`${boldLabel ? "font-bold" : ""} whitespace-nowrap`}>{label} :</span>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 text-[10px] leading-tight focus:bg-yellow-50"
+      />
+    </div>
+  );
+}
+
+export default function MCSEditor({ contractId, initialMonth, initialYear, defaultTab = "upload" }: {
+  contractId?: number; initialMonth?: number; initialYear?: number; defaultTab?: "upload" | "mcs";
+}) {
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -80,21 +147,80 @@ export default function MCSEditor({ contractId }: { contractId?: number }) {
   const [ocrDraft, setOcrDraft] = useState<null | { workerName: string; position: string; month: number; year: number; days: Record<number, { normal: number | null; ot: number | null; sunPh: number | null }> }>(null);
 
   const now = new Date();
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [year, setYear] = useState(now.getFullYear());
+  const [month, setMonth] = useState(initialMonth ?? now.getMonth() + 1);
+  const [year, setYear] = useState(initialYear ?? now.getFullYear());
   const [sheetId, setSheetId] = useState<number | null>(null);
-  const [workers, setWorkers] = useState<WorkerRow[]>([emptyWorker()]);
-  const [activeTab, setActiveTab] = useState<"upload" | "mcs">("upload");
+  const [workers, setWorkers] = useState<WorkerRow[]>(emptyWorkers());
+  const [activeTab, setActiveTab] = useState<"upload" | "mcs">(defaultTab);
   const [loadingSheet, setLoadingSheet] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
-  const daysInMonth = DAYS_IN_MONTH(month, year);
+  const [meta, setMeta] = useState({
+    ctrNo: "", srfNo: "", poNo: "", project: "", client: "", submissionDate: "",
+    location: "" as "" | "onshore" | "offshore",
+    preparedName: "", preparedPos: "", reviewedName: "", reviewedPos: "", additionalInfo: "",
+  });
+  const setMetaField = (k: keyof typeof meta, v: string) => setMeta((m) => ({ ...m, [k]: v }));
+
   const years = Array.from({ length: 6 }, (_, i) => now.getFullYear() - 2 + i);
+
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const nextYear = month === 12 ? year + 1 : year;
+  const monthLabel = `${MONTHS[month - 1].toUpperCase()} - ${MONTHS[nextMonth - 1].toUpperCase()}`;
+  const yearLabel = nextYear === year ? String(year) : `${year} - ${nextYear}`;
+
+  // Billing period columns: 15th of start month -> 14th of next month.
+  const periodDays = useMemo(() => {
+    const arr: { day: number; label: string; dow: string; isSun: boolean }[] = [];
+    const lastStart = new Date(year, month, 0).getDate();
+    for (let d = 15; d <= lastStart; d++) {
+      const dt = new Date(year, month - 1, d);
+      arr.push({ day: d, label: `${d}-${MON_ABBR[month - 1]}`, dow: DOW_LETTER[dt.getDay()], isSun: dt.getDay() === 0 });
+    }
+    for (let d = 1; d <= 14; d++) {
+      const dt = new Date(nextYear, nextMonth - 1, d);
+      arr.push({ day: d, label: `${d}-${MON_ABBR[nextMonth - 1]}`, dow: DOW_LETTER[dt.getDay()], isSun: dt.getDay() === 0 });
+    }
+    return arr;
+  }, [month, year, nextMonth, nextYear]);
+
+  const grand = useMemo(() => workers.reduce((acc, w) => {
+    const s = sumWorker(w);
+    acc.workingDays += s.workingDays; acc.normal += s.normal; acc.ot += s.ot; acc.sunPh += s.sunPh;
+    return acc;
+  }, { workingDays: 0, normal: 0, ot: 0, sunPh: 0 }), [workers]);
+
+  const totalsRows = [
+    { label: "TOTAL (HOURS)", value: grand.workingDays || 0 },
+    { label: "TOTAL NORMAL WORKING (HOURS)", value: grand.normal || 0 },
+    { label: "TOTAL OT (HOURS)", value: grand.ot || 0 },
+    { label: "TOTAL SUN & PH (HOURS)", value: grand.sunPh || 0 },
+  ];
+
+  // Pre-fill letterhead metadata from the contract.
+  useEffect(() => {
+    if (!contractId) return;
+    let active = true;
+    fetch(`/api/contracts/${contractId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((c: Record<string, unknown> | null) => {
+        if (!active || !c) return;
+        setMeta((m) => ({
+          ...m,
+          ctrNo: (c.ctrNumber as string) || m.ctrNo,
+          srfNo: (c.srfReference as string) || m.srfNo,
+          poNo: (c.poNo as string) || m.poNo,
+          project: (c.description as string) || m.project,
+        }));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [contractId]);
 
   // Reset sheet when month/year changes to avoid saving into wrong sheet
   useEffect(() => {
     setSheetId(null);
-    setWorkers([emptyWorker()]);
+    setWorkers(emptyWorkers());
     if (contractId && activeTab === "mcs") {
       autoLoadSheet(contractId, month, year);
     }
@@ -120,7 +246,7 @@ export default function MCSEditor({ contractId }: { contractId?: number }) {
       setSheetId(sid);
       const er = await fetch(`/api/mcs/${sid}/entries`);
       const entries: Record<string, unknown>[] = await er.json();
-      setWorkers(entries.length > 0 ? entries.map(e => apiToRow(e, m, y)) : [emptyWorker()]);
+      setWorkers(padWorkers(entries.map((e) => apiToRow(e, m, y))));
     } catch {
       toast({ title: "Error", description: "Failed to load MCS sheet", variant: "destructive" });
     } finally {
@@ -180,17 +306,15 @@ export default function MCSEditor({ contractId }: { contractId?: number }) {
       const v = ocrDraft.days[d];
       const normal = v?.normal ?? null;
       const dow = new Date(ocrDraft.year, ocrDraft.month - 1, d).getDay();
-      days[d] = { workingDay: computeWorkingDay(normal, dow), normal, ot: v?.ot ?? null, sunPh: v?.sunPh ?? null };
+      const wd = computeWorkingDay(normal, dow);
+      days[d] = { workingDay: wd, normal: wd ? null : normal, ot: v?.ot ?? null, sunPh: v?.sunPh ?? null };
     }
-    const newWorker: WorkerRow = { workerName: ocrDraft.workerName || "", position: ocrDraft.position || "", days };
-    setWorkers(prev => {
-      const hasEmpty = prev.length === 1 && !prev[0].workerName;
-      if (prev.length >= 6 && !hasEmpty) {
-        toast({ title: "Max 6 workers", description: "Remove a worker first", variant: "destructive" });
-        return prev;
-      }
-      if (hasEmpty) return [newWorker];
-      return [...prev, newWorker];
+    const newWorker: WorkerRow = { workerName: ocrDraft.workerName || "", position: ocrDraft.position || "", qty: "", days };
+    setWorkers((prev) => {
+      const idx = prev.findIndex((w) => !w.workerName.trim());
+      const copy = prev.slice();
+      if (idx === -1) copy.push(newWorker); else copy[idx] = newWorker;
+      return padWorkers(copy);
     });
     setOcrDraft(null);
     setPreviewUrl(null);
@@ -219,7 +343,7 @@ export default function MCSEditor({ contractId }: { contractId?: number }) {
       }
       const er = await fetch(`/api/mcs/${sid}/entries`);
       const entries: Record<string, unknown>[] = await er.json();
-      setWorkers(entries.length > 0 ? entries.map(e => apiToRow(e, month, year)) : [emptyWorker()]);
+      setWorkers(padWorkers(entries.map((e) => apiToRow(e, month, year))));
     } catch {
       toast({ title: "Error", description: "Failed to load MCS sheet", variant: "destructive" });
     } finally {
@@ -265,103 +389,222 @@ export default function MCSEditor({ contractId }: { contractId?: number }) {
     if (w.id && sheetId) {
       await fetch(`/api/mcs/${sheetId}/entries/${w.id}`, { method: "DELETE" });
     }
-    setWorkers(prev => prev.filter((_, i) => i !== idx));
+    setWorkers((prev) => prev.map((row, i) => (i === idx ? emptyWorker() : row)));
   };
 
-  const updateWorkerField = (idx: number, field: "workerName" | "position", val: string) => {
-    setWorkers(prev => prev.map((w, i) => i === idx ? { ...w, [field]: val } : w));
+  const updateWorkerField = (idx: number, field: "workerName" | "position" | "qty", val: string) => {
+    setWorkers((prev) => prev.map((w, i) => (i === idx ? { ...w, [field]: val } : w)));
   };
 
   const updateDayCell = (workerIdx: number, day: number, type: "normal" | "ot" | "sunPh" | "workingDay", val: string) => {
-    setWorkers(prev => prev.map((w, i) => {
+    setWorkers((prev) => prev.map((w, i) => {
       if (i !== workerIdx) return w;
-      const dayData = { ...(w.days[day] ?? { workingDay: null, normal: null, ot: null, sunPh: null }) };
-      const numVal = val === "" ? null : Number(val);
-      dayData[type] = numVal;
-      const dow = new Date(year, month - 1, day).getDay();
-      if (type === "normal" && numVal != null) {
-        if (dow >= 1 && dow <= 5 && numVal >= 8) { dayData.workingDay = 1; dayData.normal = null; }
-        else if (dow === 6 && numVal >= 6) { dayData.workingDay = 1; dayData.normal = null; }
-        else { dayData.workingDay = null; dayData.normal = numVal; }
+      const dd = { ...(w.days[day] ?? { workingDay: null, normal: null, ot: null, sunPh: null }) };
+      const num = val === "" ? null : Number(val);
+      if (num != null && Number.isNaN(num)) return w;
+      const dow = periodDateFor(day, month, year).getDay();
+      if (type === "normal") {
+        if (num != null && dow >= 1 && dow <= 5 && num >= 8) { dd.workingDay = 1; dd.normal = null; }
+        else if (num != null && dow === 6 && num >= 6) { dd.workingDay = 1; dd.normal = null; }
+        else { dd.workingDay = null; dd.normal = num; }
+      } else if (type === "workingDay") {
+        dd.workingDay = num;
+        if (num === 1) dd.normal = null;
+      } else {
+        dd[type] = num;
       }
-      if (type === "workingDay" && numVal === 1) dayData.normal = null;
-      return { ...w, days: { ...w.days, [day]: dayData } };
+      return { ...w, days: { ...w.days, [day]: dd } };
     }));
   };
 
   const exportExcel = () => {
     const wb = XLSX.utils.book_new();
-    const monthName = MONTHS[month - 1];
-    const title = `Manpower Control Sheet — ${monthName} ${year}`;
-    const headers = ["No.", "Worker Name", "Position"];
-    for (let d = 1; d <= daysInMonth; d++) headers.push(`${d}\nN`, `${d}\nOT`, `${d}\nS`);
-    headers.push("Total N", "Total OT", "Total S/PH", "Grand Total");
+    const title = `Daily Manpower Timesheet — ${monthLabel} ${yearLabel}`;
+    const headers = ["No.", "Name", "Position", "QTY"];
+    for (const pd of periodDays) headers.push(`${pd.label}\nD`, `${pd.label}\nHN`, `${pd.label}\nOTN`, `${pd.label}\nOTS`);
+    headers.push("Total Months", "Total OT/hour N", "Total OT/hour OT", "Total OT/hour S");
     const rows: (string | number | null)[][] = [[title], [], headers];
     workers.forEach((w, i) => {
       if (!w.workerName.trim()) return;
-      const row: (string | number | null)[] = [i + 1, w.workerName, w.position];
-      for (let d = 1; d <= daysInMonth; d++) {
-        const day = w.days[d];
-        row.push(day?.normal ?? null, day?.ot ?? null, day?.sunPh ?? null);
+      const s = sumWorker(w);
+      const row: (string | number | null)[] = [i + 1, w.workerName, w.position, w.qty ?? ""];
+      for (const pd of periodDays) {
+        const day = w.days[pd.day];
+        row.push(day?.workingDay ?? null, day?.normal ?? null, day?.ot ?? null, day?.sunPh ?? null);
       }
-      const sums = sumWorker(w);
-      row.push(sums.normal, sums.ot, sums.sunPh, sums.total);
+      row.push(s.workingDays || null, s.normal || null, s.ot || null, s.sunPh || null);
       rows.push(row);
     });
+    rows.push([]);
+    rows.push(["", "", "", "TOTAL (HOURS)", grand.workingDays]);
+    rows.push(["", "", "", "TOTAL NORMAL WORKING (HOURS)", grand.normal]);
+    rows.push(["", "", "", "TOTAL OT (HOURS)", grand.ot]);
+    rows.push(["", "", "", "TOTAL SUN & PH (HOURS)", grand.sunPh]);
     const ws = XLSX.utils.aoa_to_sheet(rows);
     ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } }];
     XLSX.utils.book_append_sheet(wb, ws, "MCS");
-    XLSX.writeFile(wb, `MCS_${monthName}_${year}.xlsx`);
-    toast({ title: "Exported", description: `MCS_${monthName}_${year}.xlsx downloaded` });
+    XLSX.writeFile(wb, `MCS_${MON_ABBR[month - 1]}${MON_ABBR[nextMonth - 1]}_${year}.xlsx`);
+    toast({ title: "Exported", description: "Excel downloaded" });
   };
 
-  const exportPDF = () => {
-    const monthName = MONTHS[month - 1];
+  const exportPDF = async () => {
     const printWin = window.open("", "_blank");
     if (!printWin) return;
-    const dayHeaders = Array.from({ length: daysInMonth }, (_, i) => i + 1);
-    const tableRows = workers.filter(w => w.workerName.trim()).map((w, i) => {
-      const sums = sumWorker(w);
-      const dayCells = dayHeaders.map(d => {
-        const day = w.days[d];
-        return `<td class="day">${day?.normal ?? ""}</td><td class="day ot">${day?.ot ?? ""}</td><td class="day sun">${day?.sunPh ?? ""}</td>`;
+    const [logoData, stampData] = await Promise.all([toDataUrl(lenogLogo), toDataUrl(lenogStamp)]);
+
+    const dowCells = periodDays.map((pd) => `<th class="d${pd.isSun ? " sun" : ""}">${pd.dow}</th>`).join("");
+    const dateCells = periodDays.map((pd) => `<th class="d${pd.isSun ? " sun" : ""}"><span class="vt">${pd.label}</span></th>`).join("");
+
+    const bodyRows = workers.map((w, i) => {
+      const s = sumWorker(w);
+      const subs: { label: string; field: "normal" | "ot" | "sunPh" | null; total: string }[] = [
+        { label: "", field: null, total: "" },
+        { label: "HOURLY NORMAL", field: "normal", total: s.normal ? String(s.normal) : "0" },
+        { label: "OT NORMAL", field: "ot", total: s.ot ? String(s.ot) : "0" },
+        { label: "OT SUN/PH", field: "sunPh", total: s.sunPh ? String(s.sunPh) : "0" },
+      ];
+      return subs.map((sub, ri) => {
+        const isMain = ri === 0;
+        const first = isMain
+          ? `<td rowspan="4" class="c">${i + 1}</td><td rowspan="4" class="nm">${w.workerName || ""}</td><td rowspan="4" class="ps">${w.position || ""}</td>`
+          : "";
+        const qty = isMain ? `<td class="c">${w.qty || ""}</td>` : `<td class="c">1</td>`;
+        const dayCells = periodDays.map((pd) => {
+          const day = w.days[pd.day];
+          let v = "";
+          if (isMain) v = (day?.workingDay ?? 0) > 0 ? "1" : "";
+          else if (sub.field) v = day?.[sub.field] != null ? String(day?.[sub.field]) : "";
+          return `<td class="d${pd.isSun ? " sun" : ""}">${v}</td>`;
+        }).join("");
+        const totMonths = isMain ? `<td class="c b">${s.workingDays || ""}</td>` : `<td class="c gray"></td>`;
+        const totOt = isMain ? `<td class="c gray"></td>` : `<td class="c b">${sub.total}</td>`;
+        return `<tr>${first}${qty}${dayCells}${totMonths}${totOt}</tr>`;
       }).join("");
-      return `<tr><td>${i + 1}</td><td>${w.workerName}</td><td>${w.position}</td>${dayCells}<td><b>${sums.normal}</b></td><td><b>${sums.ot}</b></td><td><b>${sums.sunPh}</b></td><td><b>${sums.total}</b></td></tr>`;
     }).join("");
-    const dayHeaderCells = dayHeaders.map(d => `<th colspan="3">${d}</th>`).join("");
-    const subHeaderCells = dayHeaders.map(() => `<th>N</th><th>OT</th><th>S</th>`).join("");
-    printWin.document.write(`<!DOCTYPE html><html><head><title>MCS ${monthName} ${year}</title><style>
-      body{font-family:Arial,sans-serif;font-size:9px;margin:10px}
-      h2{font-size:13px;margin-bottom:4px;color:#0C7159}
-      table{border-collapse:collapse;width:100%}
-      th,td{border:1px solid #999;padding:2px 3px;text-align:center;white-space:nowrap}
-      th{background:#0C7159;color:white;font-size:8px}
-      td:nth-child(1){width:22px}
-      td:nth-child(2),td:nth-child(3){text-align:left;min-width:80px}
-      .day{min-width:14px}
-      .ot{background:#fff8e1}
-      .sun{background:#fce4ec}
-      tr:nth-child(even){background:#f5f5f5}
-      @media print{@page{size:landscape;margin:8mm}}
+
+    const totalCols = 4 + periodDays.length + 2;
+    const totalsHtml = totalsRows.map((t) =>
+      `<tr><td colspan="${totalCols - 2}" class="pad"></td><td class="tl">${t.label}</td><td class="c b">${t.value}</td></tr>`
+    ).join("");
+
+    const locOn = meta.location === "onshore" ? "X" : "";
+    const locOff = meta.location === "offshore" ? "X" : "";
+
+    printWin.document.write(`<!DOCTYPE html><html><head><title>Daily Manpower Timesheet</title><style>
+      *{box-sizing:border-box}
+      body{font-family:Arial,Helvetica,sans-serif;font-size:9px;color:#000;margin:8px}
+      .lh{display:flex;align-items:flex-start;gap:10px}
+      .lh img{height:42px}
+      .addr{font-weight:bold;font-size:9px;line-height:1.15}
+      .cbar{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:2px;margin-top:2px;font-size:8px}
+      .cbar i{font-style:italic}
+      .meta{display:grid;grid-template-columns:1.5fr 1.1fr 0.9fr;gap:2px 18px;margin:4px 0 6px;font-size:10px}
+      .meta .title{font-weight:bold;font-size:12px;margin-bottom:2px}
+      .fld{display:flex;gap:4px;align-items:baseline}
+      .fld b{white-space:nowrap}
+      .fld .u{flex:1;border-bottom:1px solid #000;min-height:12px;padding:0 2px}
+      .ck{display:inline-block;width:12px;height:12px;border:1px solid #000;text-align:center;line-height:12px;margin:0 2px}
+      table{border-collapse:collapse;width:100%;table-layout:fixed}
+      th,td{border:1px solid #000;font-size:8px;text-align:center;padding:0;height:14px;overflow:hidden}
+      th{font-weight:bold}
+      .nm,.ps{text-align:left;padding:0 3px;font-size:8px}
+      .nm{width:130px}.ps{width:96px}
+      td.c,th.c{width:26px}
+      .d{width:15px}
+      .sun{background:#eee}
+      .gray{background:#c9c9c9}
+      .b{font-weight:bold}
+      .tot{width:44px}
+      .vt{writing-mode:vertical-rl;transform:rotate(180deg);display:inline-block;white-space:nowrap;font-size:7px}
+      thead th.d{height:44px;vertical-align:bottom}
+      .pad{border:none}
+      .tl{text-align:right;font-weight:bold;background:#d9d9d9;white-space:nowrap;padding:0 4px}
+      .foot{display:grid;grid-template-columns:1fr 1fr 1fr;border:1px solid #000;border-top:none;margin-top:0;font-size:9px}
+      .foot > div{border-right:1px solid #000}
+      .foot > div:last-child{border-right:none}
+      .foot .h{border-bottom:1px solid #000;background:#eee;text-align:center;font-weight:bold;padding:2px}
+      .sig{height:70px;position:relative;text-align:center}
+      .sig img{height:60px;margin-top:4px}
+      .foot .ln{padding:2px 4px}
+      .foot .ln .u{display:inline-block;border-bottom:1px solid #000;min-width:120px;min-height:11px}
+      .info-lines div{border-bottom:1px solid #000;height:15px}
+      @media print{@page{size:landscape;margin:6mm}}
     </style></head><body>
-      <h2>Manpower Control Sheet (MCS) — ${monthName} ${year}</h2>
-      <table><thead><tr><th rowspan="2">No.</th><th rowspan="2">Worker Name</th><th rowspan="2">Position</th>${dayHeaderCells}<th rowspan="2">Tot N</th><th rowspan="2">Tot OT</th><th rowspan="2">Tot S</th><th rowspan="2">Total</th></tr><tr>${subHeaderCells}</tr></thead><tbody>${tableRows}</tbody></table>
-      <script>window.onload=()=>{window.print();}<\/script>
+      <div class="lh">
+        ${logoData ? `<img src="${logoData}" alt="Lenog" />` : `<div class="addr">LENOG</div>`}
+        <div class="addr">LOT 31110 (PLOT 8), SIMPANG IKS, JALAN RANCHA-RANCHA LAMA, 87000,<br/>FEDERAL TERRITORY OF LABUAN, MALAYSIA</div>
+      </div>
+      <div class="cbar"><i>[FEDERAL TERRITORY OF LABUAN BRANCH]</i><span>&#9742; +6087-481 268 &nbsp;|&nbsp; +6019-922 0522 / +6019-989 6192 &nbsp;|&nbsp; &#9993; info@lenog.com.my</span></div>
+      <div class="meta">
+        <div>
+          <div class="title">DAILY MANPOWER TIMESHEET</div>
+          <div class="fld"><b>PROJECT :</b><span class="u">${meta.project || ""}</span></div>
+          <div class="fld"><b>DATE :</b> From <span class="u" style="max-width:60px">15th</span> To <span class="u" style="max-width:60px">14th</span></div>
+          <div class="fld"><b>MONTH :</b> <span class="u">${monthLabel}</span> <b>Year :</b> <span class="u" style="max-width:80px">${yearLabel}</span></div>
+        </div>
+        <div>
+          <div class="fld"><b>LOCATION :</b> / Onshore <span class="ck">${locOn}</span> Offshore <span class="ck">${locOff}</span></div>
+          <div class="fld"><b>CLIENT :</b><span class="u">${meta.client || ""}</span></div>
+        </div>
+        <div>
+          <div class="fld"><b>CTR No. :</b><span class="u">${meta.ctrNo || ""}</span></div>
+          <div class="fld"><b>SUBMISSION DATE :</b><span class="u">${meta.submissionDate || ""}</span></div>
+          <div class="fld"><b>SRF No. :</b><span class="u">${meta.srfNo || ""}</span></div>
+          <div class="fld"><b>PO No. :</b><span class="u">${meta.poNo || ""}</span></div>
+        </div>
+      </div>
+      <table>
+        <colgroup><col style="width:26px"><col style="width:130px"><col style="width:96px"><col style="width:26px">${periodDays.map(() => '<col style="width:15px">').join("")}<col style="width:44px"><col style="width:44px"></colgroup>
+        <thead>
+          <tr><th rowspan="2" class="c">No</th><th rowspan="2">Name</th><th rowspan="2">Position</th><th>Day</th>${dowCells}<th rowspan="2" class="tot">TOTAL</th><th rowspan="2" class="tot">TOTAL</th></tr>
+          <tr><th class="c">QTY</th>${dateCells}</tr>
+        </thead>
+        <tbody>
+          ${bodyRows}
+          ${totalsHtml}
+        </tbody>
+      </table>
+      <div class="foot">
+        <div>
+          <div class="h">Prepared By:</div>
+          <div class="sig">${stampData ? `<img src="${stampData}" alt="stamp" />` : ""}</div>
+          <div class="ln">Name : <span class="u">${meta.preparedName || ""}</span></div>
+          <div class="ln">Position : <span class="u">${meta.preparedPos || ""}</span></div>
+        </div>
+        <div>
+          <div class="h">Reviewed &amp; Approved By:</div>
+          <div class="sig"></div>
+          <div class="ln">Name : <span class="u">${meta.reviewedName || ""}</span></div>
+          <div class="ln">Position : <span class="u">${meta.reviewedPos || ""}</span></div>
+        </div>
+        <div>
+          <div class="h">Additional Information</div>
+          <div class="info-lines">${Array.from({ length: 5 }, () => "<div></div>").join("")}</div>
+        </div>
+      </div>
+      <script>window.onload=()=>{setTimeout(()=>window.print(),250);}<\/script>
     </body></html>`);
     printWin.document.close();
   };
+
+  const SUB_ROWS: { label: string; field: "normal" | "ot" | "sunPh" | null }[] = [
+    { label: "", field: null },
+    { label: "HOURLY NORMAL", field: "normal" },
+    { label: "OT NORMAL", field: "ot" },
+    { label: "OT SUN/PH", field: "sunPh" },
+  ];
 
   return (
     <div className="border border-border rounded-xl overflow-hidden bg-white">
       {/* Header with tabs */}
       <div className="flex gap-0 border-b border-border">
-        {(["upload", "mcs"] as const).map(tab => (
+        {(["upload", "mcs"] as const).map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
             className={`flex-1 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${activeTab === tab ? "border-primary text-primary bg-primary/5" : "border-transparent text-muted-foreground hover:text-foreground"}`}
           >
-            {tab === "upload" ? "📷 OCR Upload (Automate)" : "📋 Manual Entry (MCS)"}
+            {tab === "upload" ? "📷 OCR Upload (Automate)" : "📋 Daily Manpower Timesheet"}
           </button>
         ))}
       </div>
@@ -374,7 +617,7 @@ export default function MCSEditor({ contractId }: { contractId?: number }) {
               <div
                 className={`border-2 border-dashed rounded-xl p-10 text-center cursor-pointer transition-all ${dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/60 hover:bg-muted/40"}`}
                 onClick={() => fileInputRef.current?.click()}
-                onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+                onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
                 onDrop={handleDrop}
               >
@@ -415,11 +658,11 @@ export default function MCSEditor({ contractId }: { contractId?: number }) {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <Label className="text-xs text-muted-foreground">Worker Name</Label>
-                      <Input value={ocrDraft.workerName} onChange={e => setOcrDraft(prev => prev ? { ...prev, workerName: e.target.value } : prev)} className="h-7 text-sm mt-1" />
+                      <Input value={ocrDraft.workerName} onChange={(e) => setOcrDraft((prev) => prev ? { ...prev, workerName: e.target.value } : prev)} className="h-7 text-sm mt-1" />
                     </div>
                     <div>
                       <Label className="text-xs text-muted-foreground">Position</Label>
-                      <Input value={ocrDraft.position} onChange={e => setOcrDraft(prev => prev ? { ...prev, position: e.target.value } : prev)} className="h-7 text-sm mt-1" />
+                      <Input value={ocrDraft.position} onChange={(e) => setOcrDraft((prev) => prev ? { ...prev, position: e.target.value } : prev)} className="h-7 text-sm mt-1" />
                     </div>
                     <div>
                       <Label className="text-xs text-muted-foreground">Month / Year</Label>
@@ -449,7 +692,7 @@ export default function MCSEditor({ contractId }: { contractId?: number }) {
                             const isWeekend = dayName === "Sun" || dayName === "Sat";
                             const updateField = (field: "normal" | "ot" | "sunPh", raw: string) => {
                               const num = raw === "" ? null : parseFloat(raw);
-                              setOcrDraft(prev => {
+                              setOcrDraft((prev) => {
                                 if (!prev) return prev;
                                 return { ...prev, days: { ...prev.days, [d]: { ...prev.days[d], [field]: isNaN(num as number) ? null : num } } };
                               });
@@ -460,9 +703,9 @@ export default function MCSEditor({ contractId }: { contractId?: number }) {
                                   <span className={`inline-block w-8 text-[10px] font-semibold ${isWeekend ? "text-rose-600" : "text-muted-foreground"}`}>{dayName}</span>
                                   <span>{fullDate}</span>
                                 </td>
-                                <td className="px-1 py-0.5"><Input type="number" min="0" max="24" step="0.5" value={vals?.normal ?? ""} onChange={e => updateField("normal", e.target.value)} className="h-5 w-12 text-center text-xs px-0.5 py-0" /></td>
-                                <td className="px-1 py-0.5"><Input type="number" min="0" max="24" step="0.5" value={vals?.ot ?? ""} onChange={e => updateField("ot", e.target.value)} className="h-5 w-12 text-center text-xs px-0.5 py-0" /></td>
-                                <td className="px-1 py-0.5"><Input type="number" min="0" max="24" step="0.5" value={vals?.sunPh ?? ""} onChange={e => updateField("sunPh", e.target.value)} className="h-5 w-12 text-center text-xs px-0.5 py-0" /></td>
+                                <td className="px-1 py-0.5"><Input type="number" min="0" max="24" step="0.5" value={vals?.normal ?? ""} onChange={(e) => updateField("normal", e.target.value)} className="h-5 w-12 text-center text-xs px-0.5 py-0" /></td>
+                                <td className="px-1 py-0.5"><Input type="number" min="0" max="24" step="0.5" value={vals?.ot ?? ""} onChange={(e) => updateField("ot", e.target.value)} className="h-5 w-12 text-center text-xs px-0.5 py-0" /></td>
+                                <td className="px-1 py-0.5"><Input type="number" min="0" max="24" step="0.5" value={vals?.sunPh ?? ""} onChange={(e) => updateField("sunPh", e.target.value)} className="h-5 w-12 text-center text-xs px-0.5 py-0" /></td>
                               </tr>
                             );
                           });
@@ -497,8 +740,8 @@ export default function MCSEditor({ contractId }: { contractId?: number }) {
             {/* Controls */}
             <div className="flex flex-wrap gap-3 items-end">
               <div>
-                <Label className="text-xs mb-1 block">Month</Label>
-                <Select value={String(month)} onValueChange={v => setMonth(Number(v))}>
+                <Label className="text-xs mb-1 block">Period start month</Label>
+                <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
                   <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {MONTHS.map((m, i) => (<SelectItem key={i} value={String(i + 1)}>{m}</SelectItem>))}
@@ -507,12 +750,15 @@ export default function MCSEditor({ contractId }: { contractId?: number }) {
               </div>
               <div>
                 <Label className="text-xs mb-1 block">Year</Label>
-                <Select value={String(year)} onValueChange={v => setYear(Number(v))}>
+                <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
                   <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {years.map(y => (<SelectItem key={y} value={String(y)}>{y}</SelectItem>))}
+                    {years.map((y) => (<SelectItem key={y} value={String(y)}>{y}</SelectItem>))}
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="text-xs text-muted-foreground pb-2">
+                Period: <span className="font-semibold text-foreground">15 {MON_ABBR[month - 1]} – 14 {MON_ABBR[nextMonth - 1]} {yearLabel}</span>
               </div>
               <Button variant="outline" onClick={loadSheet} disabled={loadingSheet}>
                 {loadingSheet ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : null} Load Sheet
@@ -525,125 +771,209 @@ export default function MCSEditor({ contractId }: { contractId?: number }) {
               </Button>
             </div>
 
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Manpower Control Sheet — {MONTHS[month - 1]} {year}</h2>
-              {workers.filter(w => w.workerName).length < 6 && (
-                <Button variant="outline" size="sm" onClick={() => { if (workers.length < 6) setWorkers(prev => [...prev, emptyWorker()]); }} className="gap-1">
-                  <Plus className="w-3.5 h-3.5" /> Add Worker
-                </Button>
-              )}
-            </div>
+            {/* The printed template — Daily Manpower Timesheet */}
+            <div className="overflow-x-auto border border-border rounded-lg bg-white">
+              <div className="min-w-[1000px] p-4 text-black [font-family:Arial,Helvetica,sans-serif]">
+                {/* Letterhead */}
+                <div className="flex items-start gap-3">
+                  <img src={lenogLogo} alt="Lenog" className="h-11 w-auto" />
+                  <div className="pt-1 text-[9px] font-bold leading-tight">
+                    <p>LOT 31110 (PLOT 8), SIMPANG IKS, JALAN RANCHA-RANCHA LAMA, 87000,</p>
+                    <p>FEDERAL TERRITORY OF LABUAN, MALAYSIA</p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between border-b-2 border-black pb-1 mt-1 text-[8px]">
+                  <span className="italic">[FEDERAL TERRITORY OF LABUAN BRANCH]</span>
+                  <span>☎ +6087-481 268 &nbsp;|&nbsp; +6019-922 0522 / +6019-989 6192 &nbsp;|&nbsp; ✉ info@lenog.com.my</span>
+                </div>
 
-            {workers.length === 0 && (
-              <div className="text-center py-16 text-muted-foreground border border-dashed rounded-xl">
-                <AlertCircle className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                <p>No workers yet. Upload a timesheet or click "Add Worker".</p>
-              </div>
-            )}
+                {/* Metadata grid */}
+                <div className="grid grid-cols-[1.5fr_1.1fr_0.9fr] gap-x-6 gap-y-1 mt-2 mb-3 text-[10px]">
+                  <div className="space-y-1">
+                    <p className="font-bold text-[12px]">DAILY MANPOWER TIMESHEET</p>
+                    <MetaField label="PROJECT" value={meta.project} onChange={(v) => setMetaField("project", v)} />
+                    <div className="flex items-baseline gap-1">
+                      <span className="font-bold whitespace-nowrap">DATE :</span>
+                      <span>From</span><span className="border-b border-black px-2">15th</span>
+                      <span>To</span><span className="border-b border-black px-2">14th</span>
+                    </div>
+                    <div className="flex items-baseline gap-1">
+                      <span className="font-bold whitespace-nowrap">MONTH :</span>
+                      <span className="border-b border-black px-2 flex-1">{monthLabel}</span>
+                      <span className="font-bold whitespace-nowrap">Year :</span>
+                      <span className="border-b border-black px-2">{yearLabel}</span>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1">
+                      <span className="font-bold whitespace-nowrap">LOCATION :</span>
+                      <span>/</span>
+                      <label className="inline-flex items-center gap-1">Onshore
+                        <input type="checkbox" checked={meta.location === "onshore"} onChange={() => setMetaField("location", meta.location === "onshore" ? "" : "onshore")} className="w-3 h-3 accent-black" />
+                      </label>
+                      <label className="inline-flex items-center gap-1 ml-2">Offshore
+                        <input type="checkbox" checked={meta.location === "offshore"} onChange={() => setMetaField("location", meta.location === "offshore" ? "" : "offshore")} className="w-3 h-3 accent-black" />
+                      </label>
+                    </div>
+                    <MetaField label="CLIENT" value={meta.client} onChange={(v) => setMetaField("client", v)} />
+                  </div>
+                  <div className="space-y-1">
+                    <MetaField label="CTR No." value={meta.ctrNo} onChange={(v) => setMetaField("ctrNo", v)} />
+                    <MetaField label="SUBMISSION DATE" value={meta.submissionDate} onChange={(v) => setMetaField("submissionDate", v)} />
+                    <MetaField label="SRF No." value={meta.srfNo} onChange={(v) => setMetaField("srfNo", v)} />
+                    <MetaField label="PO No." value={meta.poNo} onChange={(v) => setMetaField("poNo", v)} />
+                  </div>
+                </div>
 
-            {/* MCS Table */}
-            {workers.length > 0 && (
-              <div className="overflow-x-auto rounded-xl border border-border">
-                <table className="text-[10px] border-collapse min-w-full">
+                {/* Timesheet table */}
+                <table className="border-collapse w-full text-[9px] text-black" style={{ tableLayout: "fixed" }}>
+                  <colgroup>
+                    <col style={{ width: 26 }} />
+                    <col style={{ width: 130 }} />
+                    <col style={{ width: 96 }} />
+                    <col style={{ width: 26 }} />
+                    {periodDays.map((_, i) => (<col key={i} style={{ width: 16 }} />))}
+                    <col style={{ width: 44 }} />
+                    <col style={{ width: 44 }} />
+                  </colgroup>
                   <thead>
-                    <tr className="bg-[#0C7159] text-white">
-                      <th rowSpan={2} className="border border-white/20 px-1 py-1 text-center sticky left-0 bg-[#0C7159] z-10 w-[28px]">No</th>
-                      <th rowSpan={2} className="border border-white/20 px-2 py-1 text-left sticky left-[28px] bg-[#0C7159] z-10 min-w-[110px]">Name</th>
-                      <th rowSpan={2} className="border border-white/20 px-2 py-1 text-left sticky left-[138px] bg-[#0C7159] z-10 min-w-[80px]">Position</th>
-                      <th className="border border-white/20 px-1 py-1 text-center w-[24px]">Day</th>
-                      <th className="border border-white/20 px-1 py-1 text-center">Qty</th>
-                      {Array.from({ length: daysInMonth }, (_, i) => (
-                        <th key={i} className="border border-white/20 px-0.5 py-1 text-center w-[24px]">{i + 1}</th>
+                    <tr>
+                      <th rowSpan={2} className="border border-black">No</th>
+                      <th rowSpan={2} className="border border-black">Name</th>
+                      <th rowSpan={2} className="border border-black">Position</th>
+                      <th className="border border-black">Day</th>
+                      {periodDays.map((pd, i) => (
+                        <th key={i} className={`border border-black ${pd.isSun ? "bg-gray-200" : ""}`}>{pd.dow}</th>
                       ))}
-                      <th className="border border-white/20 px-1 py-1 text-center bg-[#094f42]">TOTAL Days</th>
-                      <th colSpan={3} className="border border-white/20 px-1 py-1 text-center bg-[#094f42]">TOTAL Hours</th>
+                      <th rowSpan={2} className="border border-black leading-tight">TOTAL<br />Months</th>
+                      <th rowSpan={2} className="border border-black leading-tight">TOTAL<br />OT/hour</th>
                     </tr>
-                    <tr className="bg-[#0e8b6e] text-white/90 text-[9px]">
-                      <th className="border border-white/10 px-0.5 py-0.5"></th>
-                      <th className="border border-white/10 px-0.5 py-0.5"></th>
-                      {Array.from({ length: daysInMonth }, (_, i) => {
-                        const d = i + 1;
-                        const dow = ["S","M","T","W","T","F","S"][new Date(year, month - 1, d).getDay()];
-                        const isWeekend = dow === "S";
-                        return (<th key={d} className={`border border-white/10 px-0.5 py-0.5 text-center ${isWeekend ? "text-amber-300 font-bold" : ""}`}>{dow}</th>);
-                      })}
-                      <th className="border border-white/10 px-0.5 py-0.5"></th>
-                      <th className="border border-white/10 px-0.5 py-0.5 text-center">OT Normal</th>
-                      <th className="border border-white/10 px-0.5 py-0.5 text-center">OT Sun/PH</th>
-                      <th className="border border-white/10 px-0.5 py-0.5 text-center">Grand Total</th>
+                    <tr>
+                      <th className="border border-black">QTY</th>
+                      {periodDays.map((pd, i) => (
+                        <th key={i} className={`border border-black p-0 h-[46px] align-bottom ${pd.isSun ? "bg-gray-200" : ""}`}>
+                          <span className="inline-block [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-[7px] leading-none">{pd.label}</span>
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
                     {workers.map((w, wi) => {
-                      const sums = sumWorker(w);
-                      const workedDays = Object.entries(w.days).filter(([_, v]) => (v.normal ?? 0) > 0 || (v.ot ?? 0) > 0 || (v.sunPh ?? 0) > 0).length;
-                      const SUB_ROWS = [
-                        { label: "", color: "", field: null as "normal" | "ot" | "sunPh" | null, qty: "", isWorkingDay: false },
-                        { label: "Normal Day", color: "", field: null, qty: "1", isWorkingDay: true },
-                        { label: "Hourly Normal", color: "", field: "normal" as const, qty: "1", isWorkingDay: false },
-                        { label: "OT Normal", color: "bg-amber-50/60", field: "ot" as const, qty: "1", isWorkingDay: false },
-                        { label: "OT Sun/PH", color: "bg-rose-50/60", field: "sunPh" as const, qty: "1", isWorkingDay: false },
-                      ];
+                      const s = sumWorker(w);
                       return (
                         <Fragment key={wi}>
-                          {SUB_ROWS.map((sub, ri) => (
-                            <tr key={ri} className={`${wi % 2 === 0 ? "bg-white" : "bg-slate-50"} ${sub.label ? "border-t border-border" : ""}`}>
-                              {ri === 0 && (<td rowSpan={5} className="border border-border px-1 py-0.5 text-center font-medium sticky left-0 bg-inherit z-10 align-top pt-2">{wi + 1}</td>)}
-                              {ri === 0 && (
-                                <td rowSpan={5} className="border border-border px-1 py-0.5 sticky left-[28px] bg-inherit z-10 align-top pt-2">
-                                  <div className="flex items-center gap-1">
-                                    <Input value={w.workerName} onChange={e => updateWorkerField(wi, "workerName", e.target.value)} className="h-6 text-[10px] min-w-[90px] border-0 focus-visible:ring-1 p-0" placeholder="Worker name" />
-                                    <button title="Remove worker" onClick={() => deleteWorker(wi)} className="text-muted-foreground hover:text-destructive"><Trash2 className="w-3 h-3" /></button>
-                                  </div>
-                                </td>
-                              )}
-                              {ri === 0 && (
-                                <td rowSpan={5} className="border border-border px-1 py-0.5 sticky left-[138px] bg-inherit z-10 align-top pt-2">
-                                  <Input value={w.position} onChange={e => updateWorkerField(wi, "position", e.target.value)} className="h-6 text-[10px] min-w-[70px] border-0 focus-visible:ring-1 p-0" placeholder="Position" />
-                                </td>
-                              )}
-                              <td className={`border border-border px-1 py-0.5 font-semibold ${sub.color} whitespace-nowrap`}>{sub.label}</td>
-                              <td className={`border border-border px-1 py-0.5 text-center ${sub.color}`}>{ri === 0 ? "" : "1"}</td>
-                              {Array.from({ length: daysInMonth }, (_, di) => {
-                                const d = di + 1;
-                                const day = w.days[d];
-                                return (
-                                  <td key={d} className={`border border-border p-0 ${sub.color} ${sub.field ? "" : sub.isWorkingDay ? "" : "bg-muted/10"}`}>
-                                    {sub.isWorkingDay ? (
-                                      <span className={`block text-center py-0.5 ${(day?.workingDay ?? 0) > 0 ? "font-semibold text-green-700" : "text-muted-foreground/20"}`}>
-                                        {(day?.workingDay ?? 0) > 0 ? "1" : "·"}
-                                      </span>
-                                    ) : sub.field ? (
-                                      <input type="number" min="0" max="24" step="0.5" value={day?.[sub.field] ?? ""}
-                                        onChange={e => { if (sub.field) updateDayCell(wi, d, sub.field, e.target.value); }}
-                                        className="w-full text-center bg-transparent outline-none py-0.5 px-0 text-[10px]" />
-                                    ) : (
-                                      <span className="block text-center text-muted-foreground/20 select-none">·</span>
-                                    )}
+                          {SUB_ROWS.map((sub, ri) => {
+                            const isMain = ri === 0;
+                            return (
+                              <tr key={ri}>
+                                {isMain && <td rowSpan={4} className="border border-black text-center align-top font-medium">{wi + 1}</td>}
+                                {isMain && (
+                                  <td rowSpan={4} className="border border-black align-top p-0">
+                                    <div className="flex items-start">
+                                      <input
+                                        value={w.workerName}
+                                        onChange={(e) => updateWorkerField(wi, "workerName", e.target.value)}
+                                        placeholder="Name"
+                                        className="flex-1 min-w-0 px-1 py-0.5 bg-transparent outline-none text-[9px] uppercase focus:bg-yellow-50"
+                                      />
+                                      {w.workerName.trim() && (
+                                        <button title="Clear worker" onClick={() => deleteWorker(wi)} className="px-0.5 pt-0.5 text-gray-400 hover:text-red-600"><Trash2 className="w-3 h-3" /></button>
+                                      )}
+                                    </div>
                                   </td>
-                                );
-                              })}
-                              <td className={`border border-border px-1 py-0.5 text-center font-semibold ${sub.color}`}>
-                                {ri === 0 ? (workedDays || "") : ri === 1 ? (sums.workingDays || "") : ri === 2 ? (sums.normal || "") : ri === 3 ? (sums.ot || "") : (sums.sunPh || "")}
-                              </td>
-                              <td className={`border border-border px-1 py-0.5 text-center font-semibold ${sub.color}`}>
-                                {ri === 3 ? (sums.ot || "") : ""}
-                              </td>
-                              <td className={`border border-border px-1 py-0.5 text-center font-semibold ${sub.color}`}>
-                                {ri === 4 ? (sums.sunPh || "") : ""}
-                              </td>
-                              <td className={`border border-border px-1 py-0.5 text-center font-bold ${sub.color}`}>
-                                {ri === 0 ? (sums.total || "") : ""}
-                              </td>
-                            </tr>
-                          ))}
+                                )}
+                                {isMain && (
+                                  <td rowSpan={4} className="border border-black align-top p-0">
+                                    <input
+                                      value={w.position}
+                                      onChange={(e) => updateWorkerField(wi, "position", e.target.value)}
+                                      placeholder="Position"
+                                      className="w-full px-1 py-0.5 bg-transparent outline-none text-[9px] focus:bg-yellow-50"
+                                    />
+                                  </td>
+                                )}
+                                {/* QTY */}
+                                <td className="border border-black p-0 text-center">
+                                  {isMain ? (
+                                    <input
+                                      value={w.qty ?? ""}
+                                      onChange={(e) => updateWorkerField(wi, "qty", e.target.value)}
+                                      className="w-full text-center bg-transparent outline-none text-[9px] px-0 focus:bg-yellow-50"
+                                    />
+                                  ) : (
+                                    <span>1</span>
+                                  )}
+                                </td>
+                                {/* Day cells */}
+                                {periodDays.map((pd, di) => {
+                                  const day = w.days[pd.day];
+                                  const value = isMain ? day?.workingDay : (sub.field ? day?.[sub.field] : null);
+                                  return (
+                                    <td key={di} className={`border border-black p-0 ${pd.isSun ? "bg-gray-100" : ""}`}>
+                                      <input
+                                        value={value ?? ""}
+                                        onChange={(e) => updateDayCell(wi, pd.day, isMain ? "workingDay" : (sub.field as "normal" | "ot" | "sunPh"), e.target.value)}
+                                        className="w-full text-center bg-transparent outline-none text-[9px] px-0 focus:bg-yellow-50"
+                                      />
+                                    </td>
+                                  );
+                                })}
+                                {/* TOTAL Months */}
+                                <td className={`border border-black text-center font-semibold ${isMain ? "" : "bg-gray-300"}`}>
+                                  {isMain ? (s.workingDays || "") : ""}
+                                </td>
+                                {/* TOTAL OT/hour */}
+                                <td className={`border border-black text-center font-semibold ${isMain ? "bg-gray-300" : ""}`}>
+                                  {isMain ? "" : ri === 1 ? (s.normal || 0) : ri === 2 ? (s.ot || 0) : (s.sunPh || 0)}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </Fragment>
                       );
                     })}
+                    {/* Bottom totals */}
+                    {totalsRows.map((t, i) => (
+                      <tr key={`tot-${i}`}>
+                        <td colSpan={4 + periodDays.length} className="border-0" />
+                        <td className="border border-black text-right font-bold bg-gray-300 px-1 whitespace-nowrap text-[8px]">{t.label}</td>
+                        <td className="border border-black text-center font-bold">{t.value}</td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
+
+                {/* Footer: signatures */}
+                <div className="grid grid-cols-3 border border-black border-t-0 text-[9px]">
+                  <div className="border-r border-black">
+                    <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">Prepared By:</div>
+                    <div className="h-[72px] flex items-center justify-center">
+                      <img src={lenogStamp} alt="Company stamp" className="h-16 object-contain" />
+                    </div>
+                    <div className="px-1 pb-1 space-y-1">
+                      <div className="flex items-baseline gap-1"><span>Name :</span><input value={meta.preparedName} onChange={(e) => setMetaField("preparedName", e.target.value)} className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50" /></div>
+                      <div className="flex items-baseline gap-1"><span>Position :</span><input value={meta.preparedPos} onChange={(e) => setMetaField("preparedPos", e.target.value)} className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50" /></div>
+                    </div>
+                  </div>
+                  <div className="border-r border-black">
+                    <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">Reviewed &amp; Approved By:</div>
+                    <div className="h-[72px]" />
+                    <div className="px-1 pb-1 space-y-1">
+                      <div className="flex items-baseline gap-1"><span>Name :</span><input value={meta.reviewedName} onChange={(e) => setMetaField("reviewedName", e.target.value)} className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50" /></div>
+                      <div className="flex items-baseline gap-1"><span>Position :</span><input value={meta.reviewedPos} onChange={(e) => setMetaField("reviewedPos", e.target.value)} className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50" /></div>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">Additional Information</div>
+                    <textarea
+                      value={meta.additionalInfo}
+                      onChange={(e) => setMetaField("additionalInfo", e.target.value)}
+                      className="w-full h-[118px] p-1 bg-transparent outline-none resize-none text-[9px] focus:bg-yellow-50"
+                    />
+                  </div>
+                </div>
               </div>
-            )}
+            </div>
           </div>
         )}
       </div>
