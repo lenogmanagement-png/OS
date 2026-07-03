@@ -135,7 +135,7 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
               <div className="flex items-end gap-2">
                 <span className="whitespace-nowrap">Signature:</span>
                 <span className="border-b border-black flex-1 relative">
-                  <img src={contractorSignature} alt="Signature" className="absolute bottom-0 left-2 h-9 object-contain" />
+                  <img src={contractorSignature} alt="Signature" className="absolute bottom-0 left-2 h-14 object-contain" />
                 </span>
               </div>
               <div className="flex items-end gap-2">
