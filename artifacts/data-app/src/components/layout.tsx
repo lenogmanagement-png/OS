@@ -1,6 +1,6 @@
-import { ReactNode } from "react";
+import { ReactNode, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { LayoutDashboard, FileText, Clock, Users } from "lucide-react";
+import { LayoutDashboard, FileText, Clock, Users, ChevronDown } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -26,8 +26,10 @@ const NAV_ITEMS = [
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
+  const [open, setOpen] = useState(true);
   const isActive = (href: string) =>
     href === "/" ? location === "/" : location.startsWith(href);
+  const isAnyActive = NAV_ITEMS.some(i => isActive(i.href));
 
   return (
     <SidebarProvider>
@@ -46,29 +48,42 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </SidebarHeader>
           <SidebarContent className="pt-2">
             <SidebarGroup>
-              <SidebarGroupLabel className="text-white/40 text-[10px] uppercase tracking-widest px-4 pb-1">Manpower Supply Contract Management</SidebarGroupLabel>
+              <SidebarGroupLabel className="text-white/40 text-[10px] uppercase tracking-widest px-4 pb-1">Menu</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
                   <SidebarMenuItem>
-                    <SidebarMenuSub>
-                      {NAV_ITEMS.map(item => {
-                        const Icon = item.icon;
-                        return (
-                          <SidebarMenuSubItem key={item.href}>
-                            <SidebarMenuSubButton
-                              asChild
-                              isActive={isActive(item.href)}
-                              className="text-white/80 hover:text-white hover:bg-white/10 data-[active=true]:bg-white/15 data-[active=true]:text-white rounded-lg"
-                            >
-                              <Link href={item.href}>
-                                <Icon className="w-4 h-4" />
-                                <span>{item.label}</span>
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        );
-                      })}
-                    </SidebarMenuSub>
+                    <SidebarMenuButton
+                      onClick={() => setOpen(v => !v)}
+                      isActive={isAnyActive}
+                      className="text-white/80 hover:text-white hover:bg-white/10 data-[active=true]:bg-white/15 data-[active=true]:text-white rounded-lg mx-2 justify-between"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Users className="w-4 h-4" />
+                        <span className="font-medium text-[11px]">Manpower Supply Contract Management</span>
+                      </span>
+                      <ChevronDown className={`w-3 h-3 transition-transform ${open ? "rotate-180" : ""}`} />
+                    </SidebarMenuButton>
+                    {open && (
+                      <SidebarMenuSub>
+                        {NAV_ITEMS.map(item => {
+                          const Icon = item.icon;
+                          return (
+                            <SidebarMenuSubItem key={item.href}>
+                              <SidebarMenuSubButton
+                                asChild
+                                isActive={isActive(item.href)}
+                                className="text-white/80 hover:text-white hover:bg-white/10 data-[active=true]:bg-white/15 data-[active=true]:text-white rounded-lg"
+                              >
+                                <Link href={item.href}>
+                                  <Icon className="w-4 h-4" />
+                                  <span>{item.label}</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          );
+                        })}
+                      </SidebarMenuSub>
+                    )}
                   </SidebarMenuItem>
                 </SidebarMenu>
               </SidebarGroupContent>
