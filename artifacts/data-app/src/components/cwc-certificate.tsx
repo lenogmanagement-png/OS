@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
 import petronasLogo from "@/assets/petronas-logo.png";
+import contractorStamp from "@/assets/contractor-stamp.png";
 
 export type CWCContract = {
   srfReference?: string | null;
@@ -124,7 +125,9 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
 
           <div className="mt-5 grid grid-cols-2 gap-8 items-end">
             <div className="flex flex-col items-center">
-              <div className="h-24 w-full"></div>
+              <div className="h-24 w-full flex items-center justify-center">
+                <img src={contractorStamp} alt="Contractor's Stamp" className="h-24 object-contain" />
+              </div>
               <p className="font-bold text-[12px]">CONTRACTOR'S STAMP</p>
             </div>
             <div className="space-y-4">
