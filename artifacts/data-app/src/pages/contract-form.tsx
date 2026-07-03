@@ -7,9 +7,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Save, Trash, Check, ChevronRight,
-  Upload, X, FileText, Eye, Printer, ExternalLink,
+  Upload, X, FileText, Eye, Printer,
 } from "lucide-react";
 import { CWCCertificate, type CWCContract } from "@/components/cwc-certificate";
+import MCSEditor from "@/components/mcs-editor";
 import {
   useGetContract, useCreateContract, useUpdateContract, useDeleteContract,
   getGetContractQueryKey, getListContractsQueryKey, getGetDashboardSummaryQueryKey,
@@ -443,22 +444,10 @@ function Stage5({ register, control, computed, up, contractId }: {
   up: UploadProps;
   contractId?: number;
 }) {
-  const [, navigate] = useLocation();
-
   const fmt = (n: number | null, pct?: boolean) =>
     n == null ? "—" : pct
       ? (n * 100).toFixed(2) + "%"
       : "MYR " + n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-  const openMCS = () => {
-    const now = new Date();
-    const params = new URLSearchParams({
-      ...(contractId ? { contractId: String(contractId) } : {}),
-      month: String(now.getMonth() + 1),
-      year: String(now.getFullYear()),
-    });
-    navigate(`/timesheet-mcs?${params.toString()}`);
-  };
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -479,16 +468,10 @@ function Stage5({ register, control, computed, up, contractId }: {
         ))}
       </div>
 
-      {/* MCS quick-link */}
+      {/* Embedded MCS Editor */}
       {contractId && (
-        <div className="sm:col-span-2 flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
-          <div>
-            <p className="text-sm font-semibold text-primary">Manpower Control Sheet (MCS)</p>
-            <p className="text-xs text-muted-foreground mt-0.5">View, edit or create the monthly MCS for this contract</p>
-          </div>
-          <Button type="button" size="sm" onClick={openMCS} className="gap-1.5 bg-primary text-white hover:bg-primary/90 shrink-0">
-            <ExternalLink className="w-3.5 h-3.5" /> Open MCS
-          </Button>
+        <div className="sm:col-span-2">
+          <MCSEditor contractId={contractId} />
         </div>
       )}
 
@@ -612,7 +595,11 @@ export default function ContractForm() {
   const searchParams = new URLSearchParams(search);
   const parentId = isNew ? searchParams.get("parentId") : null;
 
-  const [activeStage, setActiveStage] = useState(1);
+  const urlStage = searchParams.get("stage");
+  const [activeStage, setActiveStage] = useState<number>(() => {
+    const s = urlStage ? parseInt(urlStage) : NaN;
+    return s >= 1 && s <= 8 ? s : 1;
+  });
   const [pendingByCategory, setPendingByCategory] = useState<Record<string, File[]>>({});
 
   const { data: record, isLoading } = useGetContract(id as number, {
@@ -632,7 +619,8 @@ export default function ContractForm() {
     if (isNew && initializedFor.current !== "new") {
       initializedFor.current = "new";
       reset({ ...EMPTY, parentContractId: parentId ? Number(parentId) : null });
-      setActiveStage(1);
+      const s = urlStage ? parseInt(urlStage) : NaN;
+      setActiveStage(s >= 1 && s <= 8 ? s : 1);
       setPendingByCategory({});
     } else if (record && !isNew && initializedFor.current !== id) {
       initializedFor.current = id;
@@ -656,7 +644,8 @@ export default function ContractForm() {
         expectedPayment: record.expectedPayment ?? "",
       };
       reset(vals);
-      setActiveStage(detectCurrentStage(vals));
+      const s = urlStage ? parseInt(urlStage) : NaN;
+      setActiveStage(s >= 1 && s <= 8 ? s : detectCurrentStage(vals));
     }
   }, [record, isNew, id, reset]);
 
