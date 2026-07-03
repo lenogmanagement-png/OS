@@ -4,6 +4,8 @@ import contractsRouter from "./contracts";
 import dashboardRouter from "./dashboard";
 import attachmentsRouter from "./attachments";
 import timesheetsRouter from "./timesheets";
+import manpowerRouter from "./manpower";
+import sorRouter from "./scheduleOfRates";
 
 const router: IRouter = Router();
 
@@ -12,5 +14,7 @@ router.use(contractsRouter);
 router.use(dashboardRouter);
 router.use(attachmentsRouter);
 router.use(timesheetsRouter);
+router.use(manpowerRouter);
+router.use(sorRouter);
 
 export default router;

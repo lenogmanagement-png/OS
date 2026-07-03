@@ -1,3 +1,5 @@
 export * from "./contracts";
 export * from "./attachments";
 export * from "./timesheets";
+export * from "./manpower";
+export * from "./scheduleOfRates";

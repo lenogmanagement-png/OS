@@ -260,6 +260,206 @@ paths:
                 items:
                   $ref: "#/components/schemas/MonthlyTrendPoint"
 
+  /contracts/{id}/manpower:
+    get:
+      operationId: getManpowerByContract
+      tags: [manpower]
+      summary: List active manpower under a contract
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of manpower records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Manpower"
+    post:
+      operationId: createManpower
+      tags: [manpower]
+      summary: Add a manpower record under a contract
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManpowerBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Manpower"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /manpower/{id}:
+    patch:
+      operationId: updateManpower
+      tags: [manpower]
+      summary: Update a manpower record
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManpowerBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Manpower"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteManpower
+      tags: [manpower]
+      summary: Delete a manpower record
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /contracts/{id}/sor:
+    get:
+      operationId: getSorByContract
+      tags: [schedule-of-rates]
+      summary: List Schedule of Rates under a contract
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of SoR entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ScheduleOfRate"
+    post:
+      operationId: createSor
+      tags: [schedule-of-rates]
+      summary: Add a Schedule of Rates entry under a contract
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScheduleOfRateBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduleOfRate"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /sor/{id}:
+    patch:
+      operationId: updateSor
+      tags: [schedule-of-rates]
+      summary: Update a Schedule of Rates entry
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScheduleOfRateBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduleOfRate"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteSor
+      tags: [schedule-of-rates]
+      summary: Delete a Schedule of Rates entry
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -536,3 +736,61 @@ components:
         profit:
           type: number
       required: [month, quotationValue, invoiced, profit]
+
+    Manpower:
+      type: object
+      properties:
+        id: { type: integer }
+        contractId: { type: integer }
+        position: { type: string }
+        reportingSection: { type: string, nullable: true }
+        reportingDepartment: { type: string, nullable: true }
+        contractDuration: { type: string, nullable: true }
+        contractItem: { type: string, nullable: true }
+        contractItemRate: { type: number, nullable: true }
+        salary: { type: number, nullable: true }
+        basicCosting: { type: number, nullable: true }
+        profitMargin: { type: number, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required: [id, contractId, position, createdAt, updatedAt]
+
+    ManpowerBody:
+      type: object
+      properties:
+        position: { type: string }
+        reportingSection: { type: string, nullable: true }
+        reportingDepartment: { type: string, nullable: true }
+        contractDuration: { type: string, nullable: true }
+        contractItem: { type: string, nullable: true }
+        contractItemRate: { type: number, nullable: true }
+        salary: { type: number, nullable: true }
+        basicCosting: { type: number, nullable: true }
+        profitMargin: { type: number, nullable: true }
+      required: [position]
+
+    ScheduleOfRate:
+      type: object
+      properties:
+        id: { type: integer }
+        contractId: { type: integer }
+        itemDescription: { type: string }
+        hourlyNormal: { type: number, nullable: true }
+        dailyNormal: { type: number, nullable: true }
+        monthlyRate: { type: number, nullable: true }
+        otHourlyNormal: { type: number, nullable: true }
+        otHourlySunday: { type: number, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required: [id, contractId, itemDescription, createdAt, updatedAt]
+
+    ScheduleOfRateBody:
+      type: object
+      properties:
+        itemDescription: { type: string }
+        hourlyNormal: { type: number, nullable: true }
+        dailyNormal: { type: number, nullable: true }
+        monthlyRate: { type: number, nullable: true }
+        otHourlyNormal: { type: number, nullable: true }
+        otHourlySunday: { type: number, nullable: true }
+      required: [itemDescription]

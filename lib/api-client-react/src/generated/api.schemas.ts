@@ -207,6 +207,56 @@ export interface MonthlyTrendPoint {
   profit: number;
 }
 
+export interface Manpower {
+  id: number;
+  contractId: number;
+  position: string;
+  reportingSection?: string | null;
+  reportingDepartment?: string | null;
+  contractDuration?: string | null;
+  contractItem?: string | null;
+  contractItemRate?: number | null;
+  salary?: number | null;
+  basicCosting?: number | null;
+  profitMargin?: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ManpowerBody {
+  position: string;
+  reportingSection?: string | null;
+  reportingDepartment?: string | null;
+  contractDuration?: string | null;
+  contractItem?: string | null;
+  contractItemRate?: number | null;
+  salary?: number | null;
+  basicCosting?: number | null;
+  profitMargin?: number | null;
+}
+
+export interface ScheduleOfRate {
+  id: number;
+  contractId: number;
+  itemDescription: string;
+  hourlyNormal?: number | null;
+  dailyNormal?: number | null;
+  monthlyRate?: number | null;
+  otHourlyNormal?: number | null;
+  otHourlySunday?: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScheduleOfRateBody {
+  itemDescription: string;
+  hourlyNormal?: number | null;
+  dailyNormal?: number | null;
+  monthlyRate?: number | null;
+  otHourlyNormal?: number | null;
+  otHourlySunday?: number | null;
+}
+
 export type ListContractsParams = {
   paymentStatus?: string;
   type?: string;

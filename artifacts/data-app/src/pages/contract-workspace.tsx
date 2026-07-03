@@ -1,24 +1,38 @@
 import { useState } from "react";
 import { useParams, Link } from "wouter";
-import { useGetContract, useGetContractChildren, getGetContractQueryKey, getGetContractChildrenQueryKey } from "@workspace/api-client-react";
 import {
-  ArrowLeft, FileText, FolderOpen, ClipboardList, Plus
+  useGetContract, useGetContractChildren,
+  getGetContractQueryKey, getGetContractChildrenQueryKey,
+  useGetManpowerByContract, useCreateManpower, useUpdateManpower, useDeleteManpower,
+  useGetSorByContract, useCreateSor, useUpdateSor, useDeleteSor,
+} from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft, FileText, FolderOpen, ClipboardList, Plus,
+  Users, ListChecks, Trash2, Pencil, X, Check
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useToast } from "@/hooks/use-toast";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
   { id: "contract-records", label: "Contract Records", icon: FileText },
+  { id: "manpower", label: "Active Manpower", icon: Users },
+  { id: "sor", label: "Schedule of Rate", icon: ListChecks },
   { id: "docs", label: "Document Preparation", icon: FolderOpen },
 ] as const;
-
 type TabId = typeof TABS[number]["id"];
 
 const MYR = (n: number | null | undefined) =>
-  n == null ? "—" : "MYR " + n.toLocaleString("en-MY", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+  n == null ? "—" : "RM " + n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const RMINT = (n: number | null | undefined) =>
+  n == null ? "—" : n.toLocaleString("en-MY", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 
 const PAYMENT_COLORS: Record<string, string> = {
   Paid: "bg-emerald-100 text-emerald-800 border-emerald-200",
@@ -26,7 +40,6 @@ const PAYMENT_COLORS: Record<string, string> = {
   Payment: "bg-purple-100 text-purple-800 border-purple-200",
   Pending: "bg-amber-100 text-amber-800 border-amber-200",
 };
-
 const SRF_COLORS: Record<string, string> = {
   Completed: "bg-emerald-100 text-emerald-800 border-emerald-200",
   "Pending Invoice": "bg-amber-100 text-amber-800 border-amber-200",
@@ -60,9 +73,15 @@ export default function ContractWorkspace() {
   const { data: contract, isLoading } = useGetContract(id as number, {
     query: { enabled: !!id, queryKey: getGetContractQueryKey(id as number) },
   });
-
   const children = useGetContractChildren(id as number, {
     query: { enabled: !!id, queryKey: getGetContractChildrenQueryKey(id as number) },
+  });
+
+  const { data: manpower, isLoading: mpLoading } = useGetManpowerByContract(id as number, {
+    query: { enabled: !!id, queryKey: ["manpower", id] },
+  });
+  const { data: sor, isLoading: sorLoading } = useGetSorByContract(id as number, {
+    query: { enabled: !!id, queryKey: ["sor", id] },
   });
 
   if (isLoading) {
@@ -74,7 +93,6 @@ export default function ContractWorkspace() {
       </div>
     );
   }
-
   if (!contract) {
     return (
       <div className="p-6 max-w-[1200px] mx-auto">
@@ -129,7 +147,7 @@ export default function ContractWorkspace() {
 
       {/* Tabs */}
       <Tabs value={tab} onValueChange={v => setTab(v as TabId)}>
-        <TabsList className="h-9">
+        <TabsList className="h-9 flex-wrap gap-y-1">
           {TABS.map(t => {
             const Icon = t.icon;
             return (
@@ -141,7 +159,7 @@ export default function ContractWorkspace() {
           })}
         </TabsList>
 
-        {/* Overview Tab */}
+        {/* Overview */}
         <TabsContent value="overview" className="mt-4 space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="bg-white border rounded-lg p-4">
@@ -164,7 +182,6 @@ export default function ContractWorkspace() {
               </p>
             </div>
           </div>
-
           <div className="bg-white border rounded-lg overflow-hidden">
             <div className="bg-muted/30 px-4 py-2.5 border-b">
               <h3 className="text-sm font-semibold">Contract Details</h3>
@@ -186,7 +203,7 @@ export default function ContractWorkspace() {
           </div>
         </TabsContent>
 
-        {/* Contract Records Tab (Child SRF Records) */}
+        {/* Contract Records */}
         <TabsContent value="contract-records" className="mt-4">
           <div className="bg-white border rounded-lg overflow-hidden">
             <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
@@ -201,7 +218,6 @@ export default function ContractWorkspace() {
                 </Button>
               </Link>
             </div>
-
             {children.isLoading ? (
               <div className="p-6 space-y-3">
                 {Array.from({ length: 6 }).map((_, i) => (
@@ -232,7 +248,7 @@ export default function ContractWorkspace() {
                     </tr>
                   </thead>
                   <tbody>
-                    {children.data.map(r => (
+                    {children.data.map((r: any) => (
                       <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors">
                         <td className="px-3 py-2 whitespace-nowrap">
                           <Link href={`/contracts/${r.id}`} className="font-medium text-primary hover:underline">
@@ -265,7 +281,17 @@ export default function ContractWorkspace() {
           </div>
         </TabsContent>
 
-        {/* Document Preparation Tab */}
+        {/* Active Manpower Tab */}
+        <TabsContent value="manpower" className="mt-4">
+          <ManpowerTable contractId={id as number} data={manpower ?? []} isLoading={mpLoading} />
+        </TabsContent>
+
+        {/* Schedule of Rate Tab */}
+        <TabsContent value="sor" className="mt-4">
+          <SorTable contractId={id as number} data={sor ?? []} isLoading={sorLoading} />
+        </TabsContent>
+
+        {/* Document Preparation */}
         <TabsContent value="docs" className="mt-4">
           <div className="bg-white border rounded-lg overflow-hidden">
             <div className="px-4 py-2.5 border-b bg-muted/30">
@@ -293,6 +319,486 @@ function Detail({ label, value }: { label: string; value: string | null | undefi
     <div>
       <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">{label}</p>
       <p className="text-sm mt-0.5">{value || "—"}</p>
+    </div>
+  );
+}
+
+/* ───────── Manpower Table ───────── */
+function ManpowerTable({ contractId, data, isLoading }: { contractId: number; data: any[]; isLoading: boolean }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [adding, setAdding] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+
+  const createM = useCreateManpower();
+  const updateM = useUpdateManpower();
+  const deleteM = useDeleteManpower();
+
+  const emptyRow = {
+    position: "", reportingSection: "", reportingDepartment: "", contractDuration: "",
+    contractItem: "", contractItemRate: "", salary: "", basicCosting: "", profitMargin: "",
+  };
+  const [form, setForm] = useState<Record<string, string>>(emptyRow);
+  const [editForm, setEditForm] = useState<Record<string, string>>(emptyRow);
+
+  const handleAdd = async () => {
+    if (!form.position.trim()) { toast({ title: "Position is required", variant: "destructive" }); return; }
+    try {
+      const body: any = {
+        position: form.position,
+        reportingSection: form.reportingSection || null,
+        reportingDepartment: form.reportingDepartment || null,
+        contractDuration: form.contractDuration || null,
+        contractItem: form.contractItem || null,
+        contractItemRate: form.contractItemRate ? Number(form.contractItemRate) : null,
+        salary: form.salary ? Number(form.salary) : null,
+        basicCosting: form.basicCosting ? Number(form.basicCosting) : null,
+        profitMargin: form.profitMargin ? Number(form.profitMargin) : null,
+      };
+      await createM.mutateAsync({ id: contractId, data: body });
+      qc.invalidateQueries({ queryKey: ["manpower", contractId] });
+      setForm(emptyRow);
+      setAdding(false);
+      toast({ title: "Manpower added" });
+    } catch {
+      toast({ title: "Failed to add manpower", variant: "destructive" });
+    }
+  };
+
+  const startEdit = (row: any) => {
+    setEditingId(row.id);
+    setEditForm({
+      position: row.position || "",
+      reportingSection: row.reportingSection || "",
+      reportingDepartment: row.reportingDepartment || "",
+      contractDuration: row.contractDuration || "",
+      contractItem: row.contractItem || "",
+      contractItemRate: row.contractItemRate != null ? String(row.contractItemRate) : "",
+      salary: row.salary != null ? String(row.salary) : "",
+      basicCosting: row.basicCosting != null ? String(row.basicCosting) : "",
+      profitMargin: row.profitMargin != null ? String(row.profitMargin) : "",
+    });
+  };
+
+  const handleUpdate = async (id: number) => {
+    try {
+      const body: any = {
+        position: editForm.position,
+        reportingSection: editForm.reportingSection || null,
+        reportingDepartment: editForm.reportingDepartment || null,
+        contractDuration: editForm.contractDuration || null,
+        contractItem: editForm.contractItem || null,
+        contractItemRate: editForm.contractItemRate ? Number(editForm.contractItemRate) : null,
+        salary: editForm.salary ? Number(editForm.salary) : null,
+        basicCosting: editForm.basicCosting ? Number(editForm.basicCosting) : null,
+        profitMargin: editForm.profitMargin ? Number(editForm.profitMargin) : null,
+      };
+      await updateM.mutateAsync({ id, data: body });
+      qc.invalidateQueries({ queryKey: ["manpower", contractId] });
+      setEditingId(null);
+      toast({ title: "Manpower updated" });
+    } catch {
+      toast({ title: "Update failed", variant: "destructive" });
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    if (!confirm("Delete this manpower record?")) return;
+    try {
+      await deleteM.mutateAsync({ id });
+      qc.invalidateQueries({ queryKey: ["manpower", contractId] });
+      toast({ title: "Manpower deleted" });
+    } catch {
+      toast({ title: "Delete failed", variant: "destructive" });
+    }
+  };
+
+  const formInput = (key: string, placeholder: string, formState: Record<string, string>, setFormState: React.Dispatch<React.SetStateAction<Record<string, string>>>, type = "text") => (
+    <Input
+      type={type}
+      value={formState[key]}
+      onChange={e => setFormState(prev => ({ ...prev, [key]: e.target.value }))}
+      placeholder={placeholder}
+      className="h-7 text-xs px-2"
+    />
+  );
+
+  return (
+    <div className="bg-white border rounded-lg overflow-hidden">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
+        <h3 className="text-sm font-semibold">Active Manpower List</h3>
+        {!adding && (
+          <Button size="sm" className="gap-1.5 h-7 text-xs" onClick={() => setAdding(true)}>
+            <Plus className="w-3.5 h-3.5" /> Add Manpower
+          </Button>
+        )}
+      </div>
+
+      {adding && (
+        <div className="p-3 border-b bg-amber-50/50">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">Position *</Label>
+              {formInput("position", "e.g. Electrical Technician", form, setForm, "text")}
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">Reporting Section</Label>
+              {formInput("reportingSection", "Section", form, setForm)}
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">Department</Label>
+              {formInput("reportingDepartment", "Dept", form, setForm)}
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">Contract Duration</Label>
+              {formInput("contractDuration", "e.g. Jan - Dec 2024", form, setForm)}
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">Contract Item</Label>
+              {formInput("contractItem", "Item", form, setForm)}
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">Item Rate (RM)</Label>
+              {formInput("contractItemRate", "0.00", form, setForm, "number")}
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">Salary (RM)</Label>
+              {formInput("salary", "0.00", form, setForm, "number")}
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">Basic Costing</Label>
+              {formInput("basicCosting", "0.00", form, setForm, "number")}
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">Profit Margin</Label>
+              {formInput("profitMargin", "0.00", form, setForm, "number")}
+            </div>
+            <div className="flex items-end gap-1">
+              <Button size="sm" className="h-7 text-xs" onClick={handleAdd}><Check className="w-3.5 h-3.5" /> Save</Button>
+              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setAdding(false); setForm(emptyRow); }}><X className="w-3.5 h-3.5" /></Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isLoading ? (
+        <div className="p-6 space-y-3">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-12 w-full" />
+          ))}
+        </div>
+      ) : data.length === 0 ? (
+        <div className="p-8 text-center text-muted-foreground text-sm">
+          <Users className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
+          <p>No active manpower assigned to this contract yet.</p>
+          {!adding && (
+            <Button size="sm" variant="ghost" className="text-primary underline text-xs mt-2" onClick={() => setAdding(true)}>
+              Add a manpower record
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b border-border bg-muted/40">
+                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Position</th>
+                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Reporting Section</th>
+                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Department</th>
+                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Duration</th>
+                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Contract Item</th>
+                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">Item Rate</th>
+                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">Salary</th>
+                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">Basic Costing</th>
+                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">Profit Margin</th>
+                <th className="px-3 py-2.5 w-16"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((row: any) => (
+                <tr key={row.id} className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors">
+                  {editingId === row.id ? (
+                    <>
+                      <td className="px-3 py-2">{formInput("position", "", editForm, setEditForm)}</td>
+                      <td className="px-3 py-2">{formInput("reportingSection", "", editForm, setEditForm)}</td>
+                      <td className="px-3 py-2">{formInput("reportingDepartment", "", editForm, setEditForm)}</td>
+                      <td className="px-3 py-2">{formInput("contractDuration", "", editForm, setEditForm)}</td>
+                      <td className="px-3 py-2">{formInput("contractItem", "", editForm, setEditForm)}</td>
+                      <td className="px-3 py-2">{formInput("contractItemRate", "", editForm, setEditForm, "number")}</td>
+                      <td className="px-3 py-2">{formInput("salary", "", editForm, setEditForm, "number")}</td>
+                      <td className="px-3 py-2">{formInput("basicCosting", "", editForm, setEditForm, "number")}</td>
+                      <td className="px-3 py-2">{formInput("profitMargin", "", editForm, setEditForm, "number")}</td>
+                      <td className="px-3 py-2 flex gap-1">
+                        <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleUpdate(row.id)}><Check className="w-3.5 h-3.5 text-emerald-600" /></Button>
+                        <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => setEditingId(null)}><X className="w-3.5 h-3.5 text-red-500" /></Button>
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="px-3 py-2 font-medium">{row.position}</td>
+                      <td className="px-3 py-2">{row.reportingSection || "—"}</td>
+                      <td className="px-3 py-2">{row.reportingDepartment || "—"}</td>
+                      <td className="px-3 py-2">{row.contractDuration || "—"}</td>
+                      <td className="px-3 py-2">{row.contractItem || "—"}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{MYR(row.contractItemRate)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{MYR(row.salary)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{MYR(row.basicCosting)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{MYR(row.profitMargin)}</td>
+                      <td className="px-3 py-2">
+                        <div className="flex gap-1">
+                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => startEdit(row)}><Pencil className="w-3.5 h-3.5" /></Button>
+                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleDelete(row.id)}><Trash2 className="w-3.5 h-3.5 text-red-500" /></Button>
+                        </div>
+                      </td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ───────── Schedule of Rate Table ───────── */
+function SorTable({ contractId, data, isLoading }: { contractId: number; data: any[]; isLoading: boolean }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [adding, setAdding] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+
+  const createS = useCreateSor();
+  const updateS = useUpdateSor();
+  const deleteS = useDeleteSor();
+
+  const emptyRow = { itemDescription: "", hourlyNormal: "", dailyNormal: "", monthlyRate: "", otHourlyNormal: "", otHourlySunday: "" };
+  const [form, setForm] = useState<Record<string, string>>(emptyRow);
+  const [editForm, setEditForm] = useState<Record<string, string>>(emptyRow);
+
+  const handleAdd = async () => {
+    if (!form.itemDescription.trim()) { toast({ title: "Item Description is required", variant: "destructive" }); return; }
+    try {
+      const body: any = {
+        itemDescription: form.itemDescription,
+        hourlyNormal: form.hourlyNormal ? Number(form.hourlyNormal) : null,
+        dailyNormal: form.dailyNormal ? Number(form.dailyNormal) : null,
+        monthlyRate: form.monthlyRate ? Number(form.monthlyRate) : null,
+        otHourlyNormal: form.otHourlyNormal ? Number(form.otHourlyNormal) : null,
+        otHourlySunday: form.otHourlySunday ? Number(form.otHourlySunday) : null,
+      };
+      await createS.mutateAsync({ id: contractId, data: body });
+      qc.invalidateQueries({ queryKey: ["sor", contractId] });
+      setForm(emptyRow);
+      setAdding(false);
+      toast({ title: "Schedule of Rate added" });
+    } catch {
+      toast({ title: "Failed to add SoR", variant: "destructive" });
+    }
+  };
+
+  const startEdit = (row: any) => {
+    setEditingId(row.id);
+    setEditForm({
+      itemDescription: row.itemDescription || "",
+      hourlyNormal: row.hourlyNormal != null ? String(row.hourlyNormal) : "",
+      dailyNormal: row.dailyNormal != null ? String(row.dailyNormal) : "",
+      monthlyRate: row.monthlyRate != null ? String(row.monthlyRate) : "",
+      otHourlyNormal: row.otHourlyNormal != null ? String(row.otHourlyNormal) : "",
+      otHourlySunday: row.otHourlySunday != null ? String(row.otHourlySunday) : "",
+    });
+  };
+
+  const handleUpdate = async (id: number) => {
+    try {
+      const body: any = {
+        itemDescription: editForm.itemDescription,
+        hourlyNormal: editForm.hourlyNormal ? Number(editForm.hourlyNormal) : null,
+        dailyNormal: editForm.dailyNormal ? Number(editForm.dailyNormal) : null,
+        monthlyRate: editForm.monthlyRate ? Number(editForm.monthlyRate) : null,
+        otHourlyNormal: editForm.otHourlyNormal ? Number(editForm.otHourlyNormal) : null,
+        otHourlySunday: editForm.otHourlySunday ? Number(editForm.otHourlySunday) : null,
+      };
+      await updateS.mutateAsync({ id, data: body });
+      qc.invalidateQueries({ queryKey: ["sor", contractId] });
+      setEditingId(null);
+      toast({ title: "SoR updated" });
+    } catch {
+      toast({ title: "Update failed", variant: "destructive" });
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    if (!confirm("Delete this SoR entry?")) return;
+    try {
+      await deleteS.mutateAsync({ id });
+      qc.invalidateQueries({ queryKey: ["sor", contractId] });
+      toast({ title: "SoR deleted" });
+    } catch {
+      toast({ title: "Delete failed", variant: "destructive" });
+    }
+  };
+
+  const formInput = (key: string, placeholder: string, formState: Record<string, string>, setFormState: React.Dispatch<React.SetStateAction<Record<string, string>>>, type = "text") => (
+    <Input
+      type={type}
+      value={formState[key]}
+      onChange={e => setFormState(prev => ({ ...prev, [key]: e.target.value }))}
+      placeholder={placeholder}
+      className="h-7 text-xs px-2"
+    />
+  );
+
+  return (
+    <div className="bg-white border rounded-lg overflow-hidden">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
+        <h3 className="text-sm font-semibold">Schedule of Rate</h3>
+        {!adding && (
+          <Button size="sm" className="gap-1.5 h-7 text-xs" onClick={() => setAdding(true)}>
+            <Plus className="w-3.5 h-3.5" /> Add Rate
+          </Button>
+        )}
+      </div>
+
+      {adding && (
+        <div className="p-3 border-b bg-amber-50/50">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">Item Description *</Label>
+              {formInput("itemDescription", "e.g. Electrical Technician", form, setForm)}
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">Hourly Normal</Label>
+              {formInput("hourlyNormal", "0.00", form, setForm, "number")}
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">Daily Normal</Label>
+              {formInput("dailyNormal", "0.00", form, setForm, "number")}
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">Monthly Rate</Label>
+              {formInput("monthlyRate", "0.00", form, setForm, "number")}
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">OT Hourly Normal</Label>
+              {formInput("otHourlyNormal", "0.00", form, setForm, "number")}
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px]">OT Hourly Sunday/PH</Label>
+              {formInput("otHourlySunday", "0.00", form, setForm, "number")}
+            </div>
+            <div className="flex items-end gap-1 col-span-full">
+              <Button size="sm" className="h-7 text-xs" onClick={handleAdd}><Check className="w-3.5 h-3.5" /> Save</Button>
+              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setAdding(false); setForm(emptyRow); }}><X className="w-3.5 h-3.5" /></Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isLoading ? (
+        <div className="p-6 space-y-3">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-12 w-full" />
+          ))}
+        </div>
+      ) : data.length === 0 ? (
+        <div className="p-8 text-center text-muted-foreground text-sm">
+          <ListChecks className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
+          <p>No Schedule of Rate entries for this contract yet.</p>
+          {!adding && (
+            <Button size="sm" variant="ghost" className="text-primary underline text-xs mt-2" onClick={() => setAdding(true)}>
+              Add a rate entry
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b border-border">
+                <th className="text-left px-3 py-2.5 font-semibold text-white bg-sky-700" rowSpan={2}>
+                  ITEM DESCRIPTION
+                </th>
+                <th colSpan={2} className="text-center px-3 py-1.5 font-semibold text-white bg-teal-700 border-b border-teal-600">
+                  Contract Rate
+                </th>
+                <th colSpan={3} className="text-center px-3 py-1.5 font-semibold text-white bg-sky-600 border-b border-sky-500">
+                  Contract Rate
+                </th>
+              </tr>
+              <tr className="border-b border-border">
+                <th className="text-center px-3 py-2 font-semibold text-white bg-teal-700">
+                  <div className="leading-tight">Hourly Normal</div>
+                  <div className="font-normal opacity-90">Working Days</div>
+                </th>
+                <th className="text-center px-3 py-2 font-semibold text-white bg-teal-700">
+                  <div className="leading-tight">Daily Normal</div>
+                  <div className="font-normal opacity-90">Working Days [A]</div>
+                </th>
+                <th className="text-center px-3 py-2 font-semibold text-white bg-sky-600">
+                  <div className="leading-tight">Month</div>
+                  <div className="font-normal opacity-90">[B]</div>
+                </th>
+                <th className="text-center px-3 py-2 font-semibold text-white bg-sky-600">
+                  <div className="leading-tight">OT Hourly Normal</div>
+                  <div className="font-normal opacity-90">Working Days [C]</div>
+                </th>
+                <th className="text-center px-3 py-2 font-semibold text-white bg-sky-600">
+                  <div className="leading-tight">OT Hourly (Sunday / PH Days)</div>
+                  <div className="font-normal opacity-90">[D]</div>
+                </th>
+                <th className="px-3 py-2 w-16 bg-muted/40"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((row: any) => (
+                <tr key={row.id} className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors">
+                  {editingId === row.id ? (
+                    <>
+                      <td className="px-2 py-2">{formInput("itemDescription", "", editForm, setEditForm)}</td>
+                      <td className="px-2 py-2">{formInput("hourlyNormal", "", editForm, setEditForm, "number")}</td>
+                      <td className="px-2 py-2">{formInput("dailyNormal", "", editForm, setEditForm, "number")}</td>
+                      <td className="px-2 py-2">{formInput("monthlyRate", "", editForm, setEditForm, "number")}</td>
+                      <td className="px-2 py-2">{formInput("otHourlyNormal", "", editForm, setEditForm, "number")}</td>
+                      <td className="px-2 py-2">{formInput("otHourlySunday", "", editForm, setEditForm, "number")}</td>
+                      <td className="px-2 py-2 flex gap-1">
+                        <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleUpdate(row.id)}><Check className="w-3.5 h-3.5 text-emerald-600" /></Button>
+                        <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => setEditingId(null)}><X className="w-3.5 h-3.5 text-red-500" /></Button>
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="px-3 py-2 font-medium bg-sky-50/40">{row.itemDescription}</td>
+                      <td className="px-3 py-2 text-right tabular-nums bg-teal-50/20">
+                        {row.hourlyNormal != null ? <>RM <span className="font-medium">{RMINT(row.hourlyNormal)}</span></> : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums bg-teal-50/20">
+                        {row.dailyNormal != null ? <>RM <span className="font-medium">{RMINT(row.dailyNormal)}</span></> : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums bg-amber-50/20">
+                        {row.monthlyRate != null ? <>RM <span className="font-medium">{RMINT(row.monthlyRate)}</span></> : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums bg-amber-50/20">
+                        {row.otHourlyNormal != null ? <>RM <span className="font-medium">{RMINT(row.otHourlyNormal)}</span></> : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums bg-amber-50/20">
+                        {row.otHourlySunday != null ? <>RM <span className="font-medium">{RMINT(row.otHourlySunday)}</span></> : "—"}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex gap-1">
+                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => startEdit(row)}><Pencil className="w-3.5 h-3.5" /></Button>
+                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleDelete(row.id)}><Trash2 className="w-3.5 h-3.5 text-red-500" /></Button>
+                        </div>
+                      </td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

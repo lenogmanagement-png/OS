@@ -370,3 +370,163 @@ export const GetMonthlyTrendResponseItem = zod.object({
   profit: zod.number(),
 });
 export const GetMonthlyTrendResponse = zod.array(GetMonthlyTrendResponseItem);
+
+/**
+ * @summary List active manpower under a contract
+ */
+export const GetManpowerByContractParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetManpowerByContractResponseItem = zod.object({
+  id: zod.number(),
+  contractId: zod.number(),
+  position: zod.string(),
+  reportingSection: zod.string().nullish(),
+  reportingDepartment: zod.string().nullish(),
+  contractDuration: zod.string().nullish(),
+  contractItem: zod.string().nullish(),
+  contractItemRate: zod.number().nullish(),
+  salary: zod.number().nullish(),
+  basicCosting: zod.number().nullish(),
+  profitMargin: zod.number().nullish(),
+  createdAt: zod.coerce.date(),
+  updatedAt: zod.coerce.date(),
+});
+export const GetManpowerByContractResponse = zod.array(
+  GetManpowerByContractResponseItem,
+);
+
+/**
+ * @summary Add a manpower record under a contract
+ */
+export const CreateManpowerParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const CreateManpowerBody = zod.object({
+  position: zod.string(),
+  reportingSection: zod.string().nullish(),
+  reportingDepartment: zod.string().nullish(),
+  contractDuration: zod.string().nullish(),
+  contractItem: zod.string().nullish(),
+  contractItemRate: zod.number().nullish(),
+  salary: zod.number().nullish(),
+  basicCosting: zod.number().nullish(),
+  profitMargin: zod.number().nullish(),
+});
+
+/**
+ * @summary Update a manpower record
+ */
+export const UpdateManpowerParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UpdateManpowerBody = zod.object({
+  position: zod.string(),
+  reportingSection: zod.string().nullish(),
+  reportingDepartment: zod.string().nullish(),
+  contractDuration: zod.string().nullish(),
+  contractItem: zod.string().nullish(),
+  contractItemRate: zod.number().nullish(),
+  salary: zod.number().nullish(),
+  basicCosting: zod.number().nullish(),
+  profitMargin: zod.number().nullish(),
+});
+
+export const UpdateManpowerResponse = zod.object({
+  id: zod.number(),
+  contractId: zod.number(),
+  position: zod.string(),
+  reportingSection: zod.string().nullish(),
+  reportingDepartment: zod.string().nullish(),
+  contractDuration: zod.string().nullish(),
+  contractItem: zod.string().nullish(),
+  contractItemRate: zod.number().nullish(),
+  salary: zod.number().nullish(),
+  basicCosting: zod.number().nullish(),
+  profitMargin: zod.number().nullish(),
+  createdAt: zod.coerce.date(),
+  updatedAt: zod.coerce.date(),
+});
+
+/**
+ * @summary Delete a manpower record
+ */
+export const DeleteManpowerParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+/**
+ * @summary List Schedule of Rates under a contract
+ */
+export const GetSorByContractParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetSorByContractResponseItem = zod.object({
+  id: zod.number(),
+  contractId: zod.number(),
+  itemDescription: zod.string(),
+  hourlyNormal: zod.number().nullish(),
+  dailyNormal: zod.number().nullish(),
+  monthlyRate: zod.number().nullish(),
+  otHourlyNormal: zod.number().nullish(),
+  otHourlySunday: zod.number().nullish(),
+  createdAt: zod.coerce.date(),
+  updatedAt: zod.coerce.date(),
+});
+export const GetSorByContractResponse = zod.array(GetSorByContractResponseItem);
+
+/**
+ * @summary Add a Schedule of Rates entry under a contract
+ */
+export const CreateSorParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const CreateSorBody = zod.object({
+  itemDescription: zod.string(),
+  hourlyNormal: zod.number().nullish(),
+  dailyNormal: zod.number().nullish(),
+  monthlyRate: zod.number().nullish(),
+  otHourlyNormal: zod.number().nullish(),
+  otHourlySunday: zod.number().nullish(),
+});
+
+/**
+ * @summary Update a Schedule of Rates entry
+ */
+export const UpdateSorParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UpdateSorBody = zod.object({
+  itemDescription: zod.string(),
+  hourlyNormal: zod.number().nullish(),
+  dailyNormal: zod.number().nullish(),
+  monthlyRate: zod.number().nullish(),
+  otHourlyNormal: zod.number().nullish(),
+  otHourlySunday: zod.number().nullish(),
+});
+
+export const UpdateSorResponse = zod.object({
+  id: zod.number(),
+  contractId: zod.number(),
+  itemDescription: zod.string(),
+  hourlyNormal: zod.number().nullish(),
+  dailyNormal: zod.number().nullish(),
+  monthlyRate: zod.number().nullish(),
+  otHourlyNormal: zod.number().nullish(),
+  otHourlySunday: zod.number().nullish(),
+  createdAt: zod.coerce.date(),
+  updatedAt: zod.coerce.date(),
+});
+
+/**
+ * @summary Delete a Schedule of Rates entry
+ */
+export const DeleteSorParams = zod.object({
+  id: zod.coerce.number(),
+});
