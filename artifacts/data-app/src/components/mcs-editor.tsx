@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import * as XLSX from "xlsx";
-import lenogLogo from "@/assets/lenog-logo.png";
+import lenogHeader from "@/assets/lenog-header.jpg";
 import lenogStamp from "@/assets/contractor-stamp.png";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -450,7 +450,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
   const exportPDF = async () => {
     const printWin = window.open("", "_blank");
     if (!printWin) return;
-    const [logoData, stampData] = await Promise.all([toDataUrl(lenogLogo), toDataUrl(lenogStamp)]);
+    const [headerData, stampData] = await Promise.all([toDataUrl(lenogHeader), toDataUrl(lenogStamp)]);
 
     const dowCells = periodDays.map((pd) => `<th class="d${pd.isSun ? " sun" : ""}">${pd.dow}</th>`).join("");
     const dateCells = periodDays.map((pd) => `<th class="d${pd.isSun ? " sun" : ""}"><span class="vt">${pd.label}</span></th>`).join("");
@@ -493,11 +493,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
     printWin.document.write(`<!DOCTYPE html><html><head><title>Daily Manpower Timesheet</title><style>
       *{box-sizing:border-box}
       body{font-family:Arial,Helvetica,sans-serif;font-size:9px;color:#000;margin:8px}
-      .lh{display:flex;align-items:flex-start;gap:10px}
-      .lh img{height:42px}
-      .addr{font-weight:bold;font-size:9px;line-height:1.15}
-      .cbar{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:2px;margin-top:2px;font-size:8px}
-      .cbar i{font-style:italic}
+      .hdr{width:100%;display:block;margin-bottom:4px}
       .meta{display:flex;flex-direction:column;gap:2px;margin:4px 0 6px;font-size:10px}
       .meta .title{font-weight:bold;font-size:12px;margin-bottom:2px}
       .meta .row{display:flex;gap:18px}
@@ -532,11 +528,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
       .info-lines div{border-bottom:1px solid #000;height:15px}
       @media print{@page{size:landscape;margin:6mm}}
     </style></head><body>
-      <div class="lh">
-        ${logoData ? `<img src="${logoData}" alt="Lenog" />` : `<div class="addr">LENOG</div>`}
-        <div class="addr">LOT 31110 (PLOT 8), SIMPANG IKS, JALAN RANCHA-RANCHA LAMA, 87000,<br/>FEDERAL TERRITORY OF LABUAN, MALAYSIA</div>
-      </div>
-      <div class="cbar"><i>[FEDERAL TERRITORY OF LABUAN BRANCH]</i><span>&#9742; +6087-481 268 &nbsp;|&nbsp; +6019-922 0522 / +6019-989 6192 &nbsp;|&nbsp; &#9993; info@lenog.com.my</span></div>
+      ${headerData ? `<img src="${headerData}" class="hdr" alt="Lenog header" />` : ""}
       <div class="meta">
         <div class="title">DAILY MANPOWER TIMESHEET</div>
         <div class="row">
@@ -775,18 +767,8 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
             {/* The printed template — Daily Manpower Timesheet */}
             <div className="overflow-x-auto border border-border rounded-lg bg-white">
               <div className="min-w-[1000px] p-4 text-black [font-family:Arial,Helvetica,sans-serif]">
-                {/* Letterhead */}
-                <div className="flex items-start gap-3">
-                  <img src={lenogLogo} alt="Lenog" className="h-11 w-auto" />
-                  <div className="pt-1 text-[9px] font-bold leading-tight">
-                    <p>LOT 31110 (PLOT 8), SIMPANG IKS, JALAN RANCHA-RANCHA LAMA, 87000,</p>
-                    <p>FEDERAL TERRITORY OF LABUAN, MALAYSIA</p>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between border-b-2 border-black pb-1 mt-1 text-[8px]">
-                  <span className="italic">[FEDERAL TERRITORY OF LABUAN BRANCH]</span>
-                  <span>☎ +6087-481 268 &nbsp;|&nbsp; +6019-922 0522 / +6019-989 6192 &nbsp;|&nbsp; ✉ info@lenog.com.my</span>
-                </div>
+                {/* Header image */}
+                <img src={lenogHeader} alt="Lenog header" className="w-full h-auto" />
 
                 {/* Metadata grid */}
                 <div className="text-[10px] mt-2 mb-3 space-y-1">
