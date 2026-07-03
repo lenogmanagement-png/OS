@@ -737,7 +737,11 @@ export default function ContractForm() {
       {/* Header */}
       <div className="flex items-center justify-between gap-3 mb-5">
         <div className="flex items-center gap-2.5">
-          <button type="button" onClick={() => setLocation(isNew ? "/contracts" : `/contracts/${id}`)} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
+          <button type="button" onClick={() => {
+            const parentId = record?.parentContractId ?? (isNew ? searchParams.get("parentId") : null);
+            if (parentId) setLocation(`/contracts/${parentId}`);
+            else setLocation("/contracts");
+          }} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
