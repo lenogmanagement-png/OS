@@ -498,8 +498,10 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
       .addr{font-weight:bold;font-size:9px;line-height:1.15}
       .cbar{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:2px;margin-top:2px;font-size:8px}
       .cbar i{font-style:italic}
-      .meta{display:grid;grid-template-columns:1.5fr 1.1fr 0.9fr;gap:2px 18px;margin:4px 0 6px;font-size:10px}
+      .meta{display:flex;flex-direction:column;gap:2px;margin:4px 0 6px;font-size:10px}
       .meta .title{font-weight:bold;font-size:12px;margin-bottom:2px}
+      .meta .row{display:flex;gap:18px}
+      .meta .row > div{flex:1}
       .fld{display:flex;gap:4px;align-items:baseline}
       .fld b{white-space:nowrap}
       .fld .u{flex:1;border-bottom:1px solid #000;min-height:12px;padding:0 2px}
@@ -536,21 +538,26 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
       </div>
       <div class="cbar"><i>[FEDERAL TERRITORY OF LABUAN BRANCH]</i><span>&#9742; +6087-481 268 &nbsp;|&nbsp; +6019-922 0522 / +6019-989 6192 &nbsp;|&nbsp; &#9993; info@lenog.com.my</span></div>
       <div class="meta">
-        <div>
-          <div class="title">DAILY MANPOWER TIMESHEET</div>
+        <div class="title">DAILY MANPOWER TIMESHEET</div>
+        <div class="row">
           <div class="fld"><b>PROJECT :</b><span class="u">${meta.project || ""}</span></div>
-          <div class="fld"><b>DATE :</b> From <span class="u" style="max-width:60px">15th</span> To <span class="u" style="max-width:60px">14th</span></div>
-          <div class="fld"><b>MONTH :</b> <span class="u">${monthLabel}</span> <b>Year :</b> <span class="u" style="max-width:80px">${yearLabel}</span></div>
-        </div>
-        <div>
-          <div class="fld"><b>LOCATION :</b> / Onshore <span class="ck">${locOn}</span> Offshore <span class="ck">${locOff}</span></div>
           <div class="fld"><b>CLIENT :</b><span class="u">${meta.client || ""}</span></div>
+          <div></div>
         </div>
-        <div>
-          <div class="fld"><b>CTR No. :</b><span class="u">${meta.ctrNo || ""}</span></div>
-          <div class="fld"><b>SUBMISSION DATE :</b><span class="u">${meta.submissionDate || ""}</span></div>
-          <div class="fld"><b>SRF No. :</b><span class="u">${meta.srfNo || ""}</span></div>
+        <div class="row">
+          <div class="fld"><b>DATE :</b> From <span class="u" style="max-width:60px">15th</span> To <span class="u" style="max-width:60px">14th</span></div>
+          <div class="fld"><b>LOCATION :</b> / Onshore <span class="ck">${locOn}</span> Offshore <span class="ck">${locOff}</span></div>
+          <div class="fld" style="gap:12px"><div class="fld" style="flex:1"><b>CTR No. :</b><span class="u">${meta.ctrNo || ""}</span></div><div class="fld" style="flex:1"><b>SRF No. :</b><span class="u">${meta.srfNo || ""}</span></div></div>
+        </div>
+        <div class="row">
+          <div class="fld"><b>MONTH :</b> <span class="u">${monthLabel}</span> <b>Year :</b> <span class="u" style="max-width:80px">${yearLabel}</span></div>
+          <div></div>
           <div class="fld"><b>PO No. :</b><span class="u">${meta.poNo || ""}</span></div>
+        </div>
+        <div class="row">
+          <div></div>
+          <div></div>
+          <div class="fld"><b>SUBMISSION DATE :</b><span class="u">${meta.submissionDate || ""}</span></div>
         </div>
       </div>
       <table>
@@ -787,24 +794,20 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                 </div>
 
                 {/* Metadata grid */}
-                <div className="grid grid-cols-[1.5fr_1.1fr_0.9fr] gap-x-6 gap-y-1 mt-2 mb-3 text-[10px]">
-                  <div className="space-y-1">
-                    <p className="font-bold text-[12px]">DAILY MANPOWER TIMESHEET</p>
-                    <MetaField label="PROJECT" value={meta.project} onChange={(v) => setMetaField("project", v)} />
-                    <div className="flex items-baseline gap-1">
+                <div className="text-[10px] mt-2 mb-3 space-y-1">
+                  <p className="font-bold text-[12px]">DAILY MANPOWER TIMESHEET</p>
+                  <div className="flex gap-6 items-baseline">
+                    <div className="flex-1"><MetaField label="PROJECT" value={meta.project} onChange={(v) => setMetaField("project", v)} /></div>
+                    <div className="flex-1"><MetaField label="CLIENT" value={meta.client} onChange={(v) => setMetaField("client", v)} /></div>
+                    <div className="flex-1" />
+                  </div>
+                  <div className="flex gap-6 items-baseline">
+                    <div className="flex-1 flex items-baseline gap-1">
                       <span className="font-bold whitespace-nowrap">DATE :</span>
                       <span>From</span><span className="border-b border-black px-2">15th</span>
                       <span>To</span><span className="border-b border-black px-2">14th</span>
                     </div>
-                    <div className="flex items-baseline gap-1">
-                      <span className="font-bold whitespace-nowrap">MONTH :</span>
-                      <span className="border-b border-black px-2 flex-1">{monthLabel}</span>
-                      <span className="font-bold whitespace-nowrap">Year :</span>
-                      <span className="border-b border-black px-2">{yearLabel}</span>
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-1">
+                    <div className="flex-1 flex items-center gap-1">
                       <span className="font-bold whitespace-nowrap">LOCATION :</span>
                       <span>/</span>
                       <label className="inline-flex items-center gap-1">Onshore
@@ -814,13 +817,25 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                         <input type="checkbox" checked={meta.location === "offshore"} onChange={() => setMetaField("location", meta.location === "offshore" ? "" : "offshore")} className="w-3 h-3 accent-black" />
                       </label>
                     </div>
-                    <MetaField label="CLIENT" value={meta.client} onChange={(v) => setMetaField("client", v)} />
+                    <div className="flex-1 flex gap-3">
+                      <MetaField label="CTR No." value={meta.ctrNo} onChange={(v) => setMetaField("ctrNo", v)} />
+                      <MetaField label="SRF No." value={meta.srfNo} onChange={(v) => setMetaField("srfNo", v)} />
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <MetaField label="CTR No." value={meta.ctrNo} onChange={(v) => setMetaField("ctrNo", v)} />
-                    <MetaField label="SUBMISSION DATE" value={meta.submissionDate} onChange={(v) => setMetaField("submissionDate", v)} />
-                    <MetaField label="SRF No." value={meta.srfNo} onChange={(v) => setMetaField("srfNo", v)} />
-                    <MetaField label="PO No." value={meta.poNo} onChange={(v) => setMetaField("poNo", v)} />
+                  <div className="flex gap-6 items-baseline">
+                    <div className="flex-1 flex items-baseline gap-1">
+                      <span className="font-bold whitespace-nowrap">MONTH :</span>
+                      <span className="border-b border-black px-2 flex-1">{monthLabel}</span>
+                      <span className="font-bold whitespace-nowrap">Year :</span>
+                      <span className="border-b border-black px-2">{yearLabel}</span>
+                    </div>
+                    <div className="flex-1" />
+                    <div className="flex-1"><MetaField label="PO No." value={meta.poNo} onChange={(v) => setMetaField("poNo", v)} /></div>
+                  </div>
+                  <div className="flex gap-6 items-baseline">
+                    <div className="flex-1" />
+                    <div className="flex-1" />
+                    <div className="flex-1"><MetaField label="SUBMISSION DATE" value={meta.submissionDate} onChange={(v) => setMetaField("submissionDate", v)} /></div>
                   </div>
                 </div>
 
