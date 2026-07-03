@@ -478,8 +478,8 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
         const dayCells = periodDays.map((pd) => {
           const day = w.days[pd.day];
           let v = "";
-          if (isMain) v = (day?.workingDay ?? 0) > 0 ? "1" : "";
-          else if (sub.field) v = day?.[sub.field] != null ? String(day?.[sub.field]) : "";
+          if (isMain) v = day?.workingDay != null ? String(day.workingDay) : "";
+          else if (sub.field) v = day?.[sub.field] != null ? String(day[sub.field]) : "";
           return `<td class="d${pd.isSun ? " sun" : ""}">${v}</td>`;
         }).join("");
         const totMonths = isMain ? `<td class="c b">${s.workingDays || ""}</td>` : `<td class="c gray"></td>`;
