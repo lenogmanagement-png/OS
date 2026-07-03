@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useParams, Link } from "wouter";
+import { useState, useEffect } from "react";
+import { useParams, Link, useLocation } from "wouter";
 import {
   useGetContract, useGetContractChildren,
   getGetContractQueryKey, getGetContractChildrenQueryKey,
@@ -10,7 +10,7 @@ import {
 import type { Contract } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft, FileText, FolderOpen, ClipboardList, Plus,
+  ArrowLeft, FileText, ClipboardList, Plus,
   Users, ListChecks, Trash2, Pencil, X, Check, Calculator
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,15 +22,14 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 
-const TABS = [
+const PARENT_TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
-  { id: "contract-records", label: "Contract Records", icon: FileText },
+  { id: "contract-records", label: "SRF Records", icon: FileText },
   { id: "manpower", label: "Active Manpower", icon: Users },
   { id: "sor", label: "Schedule of Rate", icon: ListChecks },
   { id: "proposals", label: "Manpower Proposal", icon: Calculator },
-  { id: "docs", label: "Document Preparation", icon: FolderOpen },
 ] as const;
-type TabId = typeof TABS[number]["id"];
+type TabId = typeof PARENT_TABS[number]["id"];
 
 const MYR = (n: number | null | undefined) =>
   n == null ? "—" : "RM " + n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -75,6 +74,7 @@ type ChildRecord = {
 
 export default function ContractWorkspace() {
   const params = useParams();
+  const [, setLocation] = useLocation();
   const id = params.id ? parseInt(params.id) : null;
   const [tab, setTab] = useState<TabId>(() => {
     const hash = typeof window !== "undefined" ? window.location.hash.replace("#", "") : "";
@@ -89,14 +89,21 @@ export default function ContractWorkspace() {
   });
 
   const { data: manpower, isLoading: mpLoading } = useGetManpowerByContract(id as number, {
-    query: { enabled: !!id, queryKey: ["manpower", id] },
+    query: { enabled: !!id && !contract?.parentContractId, queryKey: ["manpower", id] },
   });
   const { data: sor, isLoading: sorLoading } = useGetSorByContract(id as number, {
-    query: { enabled: !!id, queryKey: ["sor", id] },
+    query: { enabled: !!id && !contract?.parentContractId, queryKey: ["sor", id] },
   });
   const { data: proposals, isLoading: propLoading } = useGetProposalsByContract(id as number, {
-    query: { enabled: !!id, queryKey: ["proposals", id] },
+    query: { enabled: !!id && !contract?.parentContractId, queryKey: ["proposals", id] },
   });
+
+  // Redirect SRF records to the 8-stage detail page (must be after all hooks)
+  useEffect(() => {
+    if (!isLoading && contract && contract.parentContractId) {
+      setLocation(`/contracts/${id}/edit`);
+    }
+  }, [isLoading, contract, id, setLocation]);
 
   if (isLoading) {
     return (
@@ -162,7 +169,7 @@ export default function ContractWorkspace() {
       {/* Tabs */}
       <Tabs value={tab} onValueChange={v => { setTab(v as TabId); if (typeof window !== "undefined") window.location.hash = v; }}>
         <TabsList className="h-9 flex-wrap gap-y-1">
-          {TABS.map(t => {
+          {PARENT_TABS.map(t => {
             const Icon = t.icon;
             return (
               <TabsTrigger key={t.id} value={t.id} className="text-xs gap-1.5 px-3">
@@ -265,7 +272,7 @@ export default function ContractWorkspace() {
                     {children.data.map((r: any) => (
                       <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors">
                         <td className="px-3 py-2 whitespace-nowrap">
-                          <Link href={`/contracts/${r.id}/edit`} className="font-medium text-primary hover:underline">
+                          <Link href={`/contracts/${r.id}`} className="font-medium text-primary hover:underline">
                             {r.quotationNo}
                           </Link>
                         </td>
@@ -310,13 +317,6 @@ export default function ContractWorkspace() {
           <ProposalTable contractId={id as number} data={proposals ?? []} isLoading={propLoading} sorData={sor ?? []} />
         </TabsContent>
 
-        {/* Document Preparation */}
-        <TabsContent value="docs" className="mt-4">
-          <div className="p-8 text-center text-muted-foreground text-sm">
-            <FileText className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-            <p>CWC certificate is available in Stage 5 (Tech Docs &amp; Cost) of the SRF record form.</p>
-          </div>
-        </TabsContent>
       </Tabs>
     </div>
   );
