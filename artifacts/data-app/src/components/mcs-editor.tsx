@@ -145,6 +145,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
   const [saving, setSaving] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [ocrDraft, setOcrDraft] = useState<null | { workerName: string; position: string; month: number; year: number; days: Record<number, { normal: number | null; ot: number | null; sunPh: number | null }> }>(null);
+  const skipAutoLoadRef = useRef(false);
 
   const now = new Date();
   const [month, setMonth] = useState(initialMonth ?? now.getMonth() + 1);
@@ -217,13 +218,17 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
     return () => { active = false; };
   }, [contractId]);
 
-  // Reset sheet when month/year changes to avoid saving into wrong sheet
+  // Reset sheet when month/year changes to avoid saving into wrong sheet.
+  // Skip reset when coming from OCR "Add to MCS" to preserve freshly extracted worker.
   useEffect(() => {
-    setSheetId(null);
-    setWorkers(emptyWorkers());
-    if (contractId && activeTab === "mcs") {
-      autoLoadSheet(contractId, month, year);
+    if (!skipAutoLoadRef.current) {
+      setSheetId(null);
+      setWorkers(emptyWorkers());
+      if (contractId && activeTab === "mcs") {
+        autoLoadSheet(contractId, month, year);
+      }
     }
+    skipAutoLoadRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [month, year, activeTab, contractId]);
 
@@ -318,6 +323,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
     });
     setOcrDraft(null);
     setPreviewUrl(null);
+    skipAutoLoadRef.current = true;
     setActiveTab("mcs");
     toast({ title: "Added to MCS", description: `${ocrDraft.workerName} added to the sheet` });
   };
