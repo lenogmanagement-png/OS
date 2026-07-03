@@ -768,7 +768,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
             <div className="overflow-x-auto border border-border rounded-lg bg-white">
               <div className="min-w-[1000px] p-4 text-black [font-family:Arial,Helvetica,sans-serif]">
                 {/* Header image */}
-                <img src={lenogHeader} alt="Lenog header" className="h-16 w-auto mx-auto block" />
+                <img src={lenogHeader} alt="Lenog header" className="h-16 w-auto mx-auto block ml-[0px] mr-[0px]" />
 
                 {/* Metadata grid */}
                 <div className="text-[10px] mt-2 mb-3 space-y-1">
