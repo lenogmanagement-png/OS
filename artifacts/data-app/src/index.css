@@ -190,4 +190,6 @@
   @page { margin: 0; }
   body { margin: 0.5in; background: white !important; color: black !important; }
   .print\:hidden { display: none !important; }
+  aside, nav, header, footer, .sidebar, .no-print, button[onclick] { display: none !important; }
+  .print-only { display: block !important; }
 }

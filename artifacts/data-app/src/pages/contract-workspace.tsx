@@ -7,10 +7,11 @@ import {
   useGetSorByContract, useCreateSor, useUpdateSor, useDeleteSor,
   useGetProposalsByContract, useCreateProposal, useUpdateProposal, useDeleteProposal,
 } from "@workspace/api-client-react";
+import type { Contract } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, FileText, FolderOpen, ClipboardList, Plus,
-  Users, ListChecks, Trash2, Pencil, X, Check, Calculator
+  Users, ListChecks, Trash2, Pencil, X, Check, Calculator, Printer
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -311,21 +312,7 @@ export default function ContractWorkspace() {
 
         {/* Document Preparation */}
         <TabsContent value="docs" className="mt-4">
-          <div className="bg-white border rounded-lg overflow-hidden">
-            <div className="px-4 py-2.5 border-b bg-muted/30">
-              <h3 className="text-sm font-semibold">Document Preparation — {c.ctrNumber || c.quotationNo}</h3>
-            </div>
-            <div className="p-8">
-              <div className="border border-dashed border-border rounded-xl p-8 text-center">
-                <FolderOpen className="w-10 h-10 mx-auto mb-3 text-muted-foreground/40" />
-                <h4 className="text-sm font-semibold text-muted-foreground">Document Preparation</h4>
-                <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-                  This section will contain contract-specific document templates, checklists, and preparation workflows.
-                </p>
-                <p className="text-[10px] text-muted-foreground/60 mt-3 uppercase tracking-wider">Coming Soon</p>
-              </div>
-            </div>
-          </div>
+          <CWCCertificate contract={c} />
         </TabsContent>
       </Tabs>
     </div>
@@ -845,6 +832,225 @@ function ProposalTable({ contractId, data, isLoading, sorData }: { contractId: n
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ───────── CWC Certificate ───────── */
+function formatMYDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return value;
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function CWCCertificate({ contract }: { contract: Contract }) {
+  const c = contract;
+
+  const srfNo = c.srfReference || "—";
+  const desc = c.description || "—";
+  const dateComplete = formatMYDate(c.dateEnd ?? c.tsFromWorker);
+  const ctrNo = c.ctrNumber || "—";
+  const poNo = c.poNo || "—";
+  const finalValue = c.invoiceAmount != null ? MYR(c.invoiceAmount) : (c.quotationValue != null ? MYR(c.quotationValue) : "—");
+  const contractor = c.contractorName || "—";
+
+  const certContent = (
+    <div className="bg-white p-8 border rounded-lg shadow-sm max-w-[800px] mx-auto print:border-0 print:shadow-none print:max-w-none print:w-full print:p-0">
+      <div className="text-center mb-6">
+        <h2 className="text-sm font-bold uppercase tracking-wide">PETRONAS CHEMICALS METHANOL SDN. BHD. (PCMSB)</h2>
+        <h3 className="text-lg font-bold mt-1">[ Certificate of Work Completion (CWC) ]</h3>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4 mb-6 text-sm">
+        <div className="border p-3 rounded">
+          <p className="text-[10px] uppercase text-muted-foreground font-semibold">SRF NO.</p>
+          <p className="font-semibold">{srfNo}</p>
+        </div>
+        <div className="border p-3 rounded">
+          <p className="text-[10px] uppercase text-muted-foreground font-semibold">DATE OF COMPLETION</p>
+          <p className="font-semibold">{dateComplete}</p>
+        </div>
+        <div className="col-span-2 border p-3 rounded">
+          <p className="text-[10px] uppercase text-muted-foreground font-semibold">DESCRIPTION OF WORK</p>
+          <p className="font-semibold">{desc}</p>
+        </div>
+      </div>
+
+      <div className="mb-6 text-sm">
+        <p className="font-bold mb-3">I. NOTICE OF COMPLETION (BY CONTRACTOR)</p>
+        <p className="mb-2">This is to certified that the work covered by:</p>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 ml-4">
+          <div className="flex gap-2">
+            <span className="text-muted-foreground">(i) Contractor:</span>
+            <span className="font-semibold border-b border-black flex-1 px-1">{contractor}</span>
+          </div>
+          <div className="flex gap-2">
+            <span className="text-muted-foreground">(ii) Contract No:</span>
+            <span className="font-semibold border-b border-black flex-1 px-1">{ctrNo}</span>
+          </div>
+          <div className="flex gap-2">
+            <span className="text-muted-foreground">(iii) PO / RO No.:</span>
+            <span className="font-semibold border-b border-black flex-1 px-1">{poNo}</span>
+          </div>
+          <div className="flex gap-2">
+            <span className="text-muted-foreground">(iv) Final Value (RM):</span>
+            <span className="font-semibold border-b border-black flex-1 px-1">{finalValue}</span>
+          </div>
+        </div>
+
+        <p className="mt-3 mb-2">Has been completed as specified below:</p>
+        <ul className="ml-4 space-y-1 text-xs">
+          {[
+            "All WORK as specified in this specification has been successfully completed to PC Methanol satisfaction.",
+            "All WORK are free from any defects and pass all PC Methanol inspection requirement.",
+            "All tools, equipment and material loaned from PC Methanol has been returned in good condition.",
+            "All Housekeeping including cleaning and disposing of all rubbish has been done by CONTRACTOR.",
+            "All CONTRACTOR's belonging has been completely demobilized from the WORKSITE.",
+            "All damages to PC Methanol property done by CONTRACTOR has been rectified.",
+            "Final close out report has been submitted, reviewed and accepted by PC Methanol.",
+          ].map((item, i) => (
+            <li key={i} className="flex items-start gap-2">
+              <span className="mt-0.5">▢</span>
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 ml-4 text-xs">And in accordance with the Terms, Conditions and Work specification set forth in the said contract.</p>
+      </div>
+
+      <div className="mb-6 text-sm">
+        <div className="grid grid-cols-3 gap-4 mt-4">
+          <div>
+            <p className="text-[10px] text-muted-foreground">Signature:</p>
+            <div className="border-b border-black h-8"></div>
+          </div>
+          <div>
+            <p className="text-[10px] text-muted-foreground">Name:</p>
+            <div className="border-b border-black h-8"></div>
+          </div>
+          <div>
+            <p className="text-[10px] text-muted-foreground">Title:</p>
+            <div className="border-b border-black h-8"></div>
+          </div>
+        </div>
+        <div className="mt-2">
+          <p className="text-[10px] text-muted-foreground">Date:</p>
+          <div className="border-b border-black h-8 w-48"></div>
+        </div>
+        <div className="mt-3 border border-dashed border-border p-2 text-center w-32">
+          <p className="text-[10px] text-muted-foreground">CONTRACTOR'S STAMP</p>
+        </div>
+      </div>
+
+      <div className="mb-6 text-sm">
+        <p className="font-bold mb-3">II. ACCEPTANCE OF WORK (BY PC METHANOL)</p>
+        <p className="mb-2 text-xs">This is to certify that work described above has been inspected under our supervision and is hereby recommended for acceptance.</p>
+
+        <table className="w-full text-xs border-collapse">
+          <thead>
+            <tr className="border-b">
+              <th className="text-left py-1 pr-2">Action Parties</th>
+              <th className="text-left py-1 pr-2">Name</th>
+              <th className="text-left py-1 pr-2">Signature</th>
+              <th className="text-left py-1">Date</th>
+            </tr>
+          </thead>
+          <tbody>
+            {["MWC Services/ Requestor", "MFP Services"].map((party, i) => (
+              <tr key={i} className="border-b">
+                <td className="py-2 pr-2">{party}</td>
+                <td className="py-2 pr-2"><div className="border-b border-black h-5 w-24"></div></td>
+                <td className="py-2 pr-2"><div className="border-b border-black h-5 w-24"></div></td>
+                <td className="py-2"><div className="border-b border-black h-5 w-20"></div></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <p className="mt-3 text-xs">Based upon the above certification, the work hereby accepted subject to terms and conditions of the contract.</p>
+
+        <p className="mt-3 font-bold text-xs">By Company representative for PETRONAS Chemicals Methanol Sdn. Bhd.</p>
+        <table className="w-full text-xs border-collapse mt-1">
+          <thead>
+            <tr className="border-b">
+              <th className="text-left py-1 pr-2">Action Parties</th>
+              <th className="text-left py-1 pr-2">Name</th>
+              <th className="text-left py-1 pr-2">Signature</th>
+              <th className="text-left py-1">Date</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="border-b">
+              <td className="py-2 pr-2">MAC Services</td>
+              <td className="py-2 pr-2"><div className="border-b border-black h-5 w-24"></div></td>
+              <td className="py-2 pr-2"><div className="border-b border-black h-5 w-24"></div></td>
+              <td className="py-2"><div className="border-b border-black h-5 w-20"></div></td>
+            </tr>
+          </tbody>
+        </table>
+
+        <p className="mt-2 text-[10px] text-red-600 font-semibold">**Note: DO NOT process any payment without MAC's approval.</p>
+      </div>
+
+      <div className="text-center text-[10px] text-muted-foreground mt-4 pt-2 border-t">
+        PCMSB/CWC (Ver.4) &middot; Page 1 of 1
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white border rounded-lg overflow-hidden">
+        <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center justify-between">
+          <h3 className="text-sm font-semibold">Certificate of Work Completion (CWC)</h3>
+          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => window.print()}>
+            <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+          </Button>
+        </div>
+        <div className="p-4 bg-slate-50/50">{certContent}</div>
+      </div>
+
+      <div className="bg-white border rounded-lg overflow-hidden">
+        <div className="px-4 py-2.5 border-b bg-muted/30">
+          <h3 className="text-sm font-semibold">Auto-Filled Fields</h3>
+        </div>
+        <div className="p-4 grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+          <div className="space-y-0.5">
+            <p className="text-[10px] uppercase text-muted-foreground font-semibold">SRF No.</p>
+            <p className="font-medium">{srfNo}</p>
+            <p className="text-[10px] text-muted-foreground">Source: SRF Reference</p>
+          </div>
+          <div className="space-y-0.5">
+            <p className="text-[10px] uppercase text-muted-foreground font-semibold">Description of Work</p>
+            <p className="font-medium">{desc}</p>
+            <p className="text-[10px] text-muted-foreground">Source: Description</p>
+          </div>
+          <div className="space-y-0.5">
+            <p className="text-[10px] uppercase text-muted-foreground font-semibold">Date of Completion</p>
+            <p className="font-medium">{dateComplete}</p>
+            <p className="text-[10px] text-muted-foreground">Source: Date End / TS from Worker</p>
+          </div>
+          <div className="space-y-0.5">
+            <p className="text-[10px] uppercase text-muted-foreground font-semibold">Contract No.</p>
+            <p className="font-medium">{ctrNo}</p>
+            <p className="text-[10px] text-muted-foreground">Source: CTR Number</p>
+          </div>
+          <div className="space-y-0.5">
+            <p className="text-[10px] uppercase text-muted-foreground font-semibold">PO / RO No.</p>
+            <p className="font-medium">{poNo}</p>
+            <p className="text-[10px] text-muted-foreground">Source: PO Number</p>
+          </div>
+          <div className="space-y-0.5">
+            <p className="text-[10px] uppercase text-muted-foreground font-semibold">Final Value (RM)</p>
+            <p className="font-medium">{finalValue}</p>
+            <p className="text-[10px] text-muted-foreground">Source: Invoice Amount → Quotation Value</p>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

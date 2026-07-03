@@ -26,6 +26,7 @@ const schema = z.object({
   plant:            z.string().optional().nullable(),
   ctrNumber:        z.string().min(1, "CTR Number is required"),
   requester:        z.string().optional().nullable(),
+  contractorName:   z.string().optional().nullable(),
   quotationNo:      z.string().optional().nullable(),
   quotationValue:   z.coerce.number().optional().nullable(),
   quotationDate:    z.string().optional().nullable(),
@@ -62,7 +63,7 @@ type FormValues = z.infer<typeof schema>;
 
 const EMPTY: FormValues = {
   parentContractId: null,
-  plant: "", ctrNumber: "", requester: "",
+  plant: "", ctrNumber: "", requester: "", contractorName: "",
   quotationNo: "", quotationValue: null, quotationDate: "",
   poNo: "", initialPoValue: null, poValue: null, poDate: "",
   srfReference: "", srfDate: "",
@@ -386,6 +387,7 @@ function Stage1({ register, control, errors, up }: {
         {errors.srfReference && <p className="text-red-500 text-[11px] mt-1">{errors.srfReference.message}</p>}
       </div>
       <Inp label="Requester" name="requester" register={register} placeholder="Requester name" />
+      <Inp label="Contractor Name" name="contractorName" register={register} placeholder="e.g. LENOG SDN BHD" />
       <Sel label="Section" name="section" options={SECTIONS} control={control} />
       <Sel label="Job Type" name="jobType" options={JOB_TYPES} control={control} />
       <F label="SRF Date"><Input className="h-9 text-sm" type="date" {...register("srfDate")} /></F>
@@ -629,6 +631,7 @@ export default function ContractForm() {
         ...EMPTY, ...record,
         parentContractId: record.parentContractId ?? null,
         ctrNumber: record.ctrNumber ?? "",
+        contractorName: record.contractorName ?? "",
         srfReference: record.srfReference ?? "",
         type: record.type ?? "",
         quotationNo: record.quotationNo ?? "",

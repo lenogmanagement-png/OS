@@ -12,6 +12,7 @@ export const contractsTable = pgTable("contracts", {
   plant: text("plant"),
   ctrNumber: text("ctr_number"),
   requester: text("requester"),
+  contractorName: text("contractor_name"),
 
   // Quotation
   quotationNo: text("quotation_no").notNull(),
