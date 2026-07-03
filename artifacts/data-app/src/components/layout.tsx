@@ -18,15 +18,24 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 
+const CONTRACTS = [
+  { id: 903, ctr: "C24-001", label: "C24-001 PCMSB MTCE Services" },
+  { id: 904, ctr: "C25-007", label: "C25-007 PDB HSE Tech Operation" },
+  { id: 901, ctr: "C25-008", label: "C25-008 PCMSB Tech & Non-Tech" },
+  { id: 902, ctr: "C26-015", label: "C26-015 PCMSB Workshop Support" },
+  { id: 900, ctr: "C26-016", label: "C26-016 PCMSB Plant Operation" },
+];
+
 const NAV_ITEMS = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/contracts", label: "SRF Records", icon: FileText },
-  { href: "/timesheet-mcs", label: "Timesheet & MCS", icon: Clock },
+  { href: "/", label: "Dashboard", icon: LayoutDashboard, hasSub: false },
+  { href: "/contracts", label: "SRF Records", icon: FileText, hasSub: true },
+  { href: "/timesheet-mcs", label: "Timesheet & MCS", icon: Clock, hasSub: false },
 ];
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
-  const [open, setOpen] = useState(true);
+  const [menuOpen, setMenuOpen] = useState(true);
+  const [srfOpen, setSrfOpen] = useState(true);
   const isActive = (href: string) =>
     href === "/" ? location === "/" : location.startsWith(href);
   const isAnyActive = NAV_ITEMS.some(i => isActive(i.href));
@@ -53,7 +62,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 <SidebarMenu>
                   <SidebarMenuItem>
                     <SidebarMenuButton
-                      onClick={() => setOpen(v => !v)}
+                      onClick={() => setMenuOpen(v => !v)}
                       isActive={isAnyActive}
                       className="text-white/80 hover:text-white hover:bg-white/10 data-[active=true]:bg-white/15 data-[active=true]:text-white rounded-lg mx-2 justify-between"
                     >
@@ -61,17 +70,18 @@ export function AppLayout({ children }: { children: ReactNode }) {
                         <Users className="w-4 h-4" />
                         <span className="font-medium text-[11px]">Manpower Supply Contract Management</span>
                       </span>
-                      <ChevronDown className={`w-3 h-3 transition-transform ${open ? "rotate-180" : ""}`} />
+                      <ChevronDown className={`w-3 h-3 transition-transform ${menuOpen ? "rotate-180" : ""}`} />
                     </SidebarMenuButton>
-                    {open && (
+                    {menuOpen && (
                       <SidebarMenuSub>
                         {NAV_ITEMS.map(item => {
                           const Icon = item.icon;
+                          const active = isActive(item.href);
                           return (
                             <SidebarMenuSubItem key={item.href}>
                               <SidebarMenuSubButton
                                 asChild
-                                isActive={isActive(item.href)}
+                                isActive={active}
                                 className="text-white/80 hover:text-white hover:bg-white/10 data-[active=true]:bg-white/15 data-[active=true]:text-white rounded-lg"
                               >
                                 <Link href={item.href}>
@@ -79,6 +89,34 @@ export function AppLayout({ children }: { children: ReactNode }) {
                                   <span>{item.label}</span>
                                 </Link>
                               </SidebarMenuSubButton>
+                              {/* Contract sub-list under SRF Records */}
+                              {item.hasSub && (
+                                <div className="pl-5 mt-0.5">
+                                  <button
+                                    onClick={() => setSrfOpen(v => !v)}
+                                    className="flex items-center gap-1 text-[10px] text-white/50 hover:text-white/80 transition-colors py-0.5"
+                                  >
+                                    <ChevronDown className={`w-2.5 h-2.5 transition-transform ${srfOpen ? "rotate-180" : ""}`} />
+                                    <span>Contracts</span>
+                                  </button>
+                                  {srfOpen && (
+                                    <div className="flex flex-col gap-0.5 mt-0.5">
+                                      {CONTRACTS.map(c => {
+                                        const cActive = location === `/contracts/${c.id}`;
+                                        return (
+                                          <Link
+                                            key={c.id}
+                                            href={`/contracts/${c.id}`}
+                                            className={`text-[10px] pl-3 py-0.5 rounded transition-colors ${cActive ? "bg-white/15 text-white" : "text-white/50 hover:text-white/80 hover:bg-white/5"}`}
+                                          >
+                                            {c.label}
+                                          </Link>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </SidebarMenuSubItem>
                           );
                         })}
