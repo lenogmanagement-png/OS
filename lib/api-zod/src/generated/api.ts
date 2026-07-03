@@ -530,3 +530,114 @@ export const UpdateSorResponse = zod.object({
 export const DeleteSorParams = zod.object({
   id: zod.coerce.number(),
 });
+
+/**
+ * @summary List manpower proposals under a contract
+ */
+export const GetProposalsByContractParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetProposalsByContractResponseItem = zod.object({
+  id: zod.number(),
+  contractId: zod.number(),
+  position: zod.string(),
+  contractItem: zod.string(),
+  contractItemRate: zod.number(),
+  proposedSalary: zod.number(),
+  epfRate: zod.number().optional(),
+  epfAmount: zod.number().optional(),
+  socsoRate: zod.number().optional(),
+  socsoAmount: zod.number().optional(),
+  eisRate: zod.number().optional(),
+  eisAmount: zod.number().optional(),
+  managementFeeRate: zod.number().optional(),
+  managementFeeAmount: zod.number().optional(),
+  adminFeeRate: zod.number().optional(),
+  adminFeeAmount: zod.number().optional(),
+  overheadRate: zod.number().optional(),
+  overheadAmount: zod.number().optional(),
+  totalCost: zod.number(),
+  margin: zod.number(),
+  marginPercent: zod.number(),
+  isViable: zod.boolean(),
+  createdAt: zod.coerce.date(),
+  updatedAt: zod.coerce.date(),
+});
+export const GetProposalsByContractResponse = zod.array(
+  GetProposalsByContractResponseItem,
+);
+
+/**
+ * @summary Add a manpower proposal under a contract
+ */
+export const CreateProposalParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const CreateProposalBody = zod.object({
+  position: zod.string(),
+  contractItem: zod.string(),
+  contractItemRate: zod.number(),
+  proposedSalary: zod.number(),
+  epfRate: zod.number().nullish(),
+  socsoRate: zod.number().nullish(),
+  eisRate: zod.number().nullish(),
+  managementFeeRate: zod.number().nullish(),
+  adminFeeRate: zod.number().nullish(),
+  overheadRate: zod.number().nullish(),
+});
+
+/**
+ * @summary Update a manpower proposal
+ */
+export const UpdateProposalParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UpdateProposalBody = zod.object({
+  position: zod.string(),
+  contractItem: zod.string(),
+  contractItemRate: zod.number(),
+  proposedSalary: zod.number(),
+  epfRate: zod.number().nullish(),
+  socsoRate: zod.number().nullish(),
+  eisRate: zod.number().nullish(),
+  managementFeeRate: zod.number().nullish(),
+  adminFeeRate: zod.number().nullish(),
+  overheadRate: zod.number().nullish(),
+});
+
+export const UpdateProposalResponse = zod.object({
+  id: zod.number(),
+  contractId: zod.number(),
+  position: zod.string(),
+  contractItem: zod.string(),
+  contractItemRate: zod.number(),
+  proposedSalary: zod.number(),
+  epfRate: zod.number().optional(),
+  epfAmount: zod.number().optional(),
+  socsoRate: zod.number().optional(),
+  socsoAmount: zod.number().optional(),
+  eisRate: zod.number().optional(),
+  eisAmount: zod.number().optional(),
+  managementFeeRate: zod.number().optional(),
+  managementFeeAmount: zod.number().optional(),
+  adminFeeRate: zod.number().optional(),
+  adminFeeAmount: zod.number().optional(),
+  overheadRate: zod.number().optional(),
+  overheadAmount: zod.number().optional(),
+  totalCost: zod.number(),
+  margin: zod.number(),
+  marginPercent: zod.number(),
+  isViable: zod.boolean(),
+  createdAt: zod.coerce.date(),
+  updatedAt: zod.coerce.date(),
+});
+
+/**
+ * @summary Delete a manpower proposal
+ */
+export const DeleteProposalParams = zod.object({
+  id: zod.coerce.number(),
+});

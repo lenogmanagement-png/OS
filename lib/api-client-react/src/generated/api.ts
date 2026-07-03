@@ -25,6 +25,8 @@ import type {
   ListContractsParams,
   Manpower,
   ManpowerBody,
+  ManpowerProposal,
+  ManpowerProposalBody,
   MonthlyTrendPoint,
   PaymentStatusGroup,
   ScheduleOfRate,
@@ -1706,4 +1708,350 @@ export const useDeleteSor = <
   TContext
 > => {
   return useMutation(getDeleteSorMutationOptions(options));
+};
+
+/**
+ * @summary List manpower proposals under a contract
+ */
+export const getGetProposalsByContractUrl = (id: number) => {
+  return `/api/contracts/${id}/proposals`;
+};
+
+export const getProposalsByContract = async (
+  id: number,
+  options?: RequestInit,
+): Promise<ManpowerProposal[]> => {
+  return customFetch<ManpowerProposal[]>(getGetProposalsByContractUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetProposalsByContractQueryKey = (id: number) => {
+  return [`/api/contracts/${id}/proposals`] as const;
+};
+
+export const getGetProposalsByContractQueryOptions = <
+  TData = Awaited<ReturnType<typeof getProposalsByContract>>,
+  TError = ErrorType<unknown>,
+>(
+  id: number,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getProposalsByContract>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetProposalsByContractQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getProposalsByContract>>
+  > = ({ signal }) => getProposalsByContract(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getProposalsByContract>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetProposalsByContractQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getProposalsByContract>>
+>;
+export type GetProposalsByContractQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List manpower proposals under a contract
+ */
+
+export function useGetProposalsByContract<
+  TData = Awaited<ReturnType<typeof getProposalsByContract>>,
+  TError = ErrorType<unknown>,
+>(
+  id: number,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getProposalsByContract>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetProposalsByContractQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Add a manpower proposal under a contract
+ */
+export const getCreateProposalUrl = (id: number) => {
+  return `/api/contracts/${id}/proposals`;
+};
+
+export const createProposal = async (
+  id: number,
+  manpowerProposalBody: ManpowerProposalBody,
+  options?: RequestInit,
+): Promise<ManpowerProposal> => {
+  return customFetch<ManpowerProposal>(getCreateProposalUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(manpowerProposalBody),
+  });
+};
+
+export const getCreateProposalMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createProposal>>,
+    TError,
+    { id: number; data: BodyType<ManpowerProposalBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createProposal>>,
+  TError,
+  { id: number; data: BodyType<ManpowerProposalBody> },
+  TContext
+> => {
+  const mutationKey = ["createProposal"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createProposal>>,
+    { id: number; data: BodyType<ManpowerProposalBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return createProposal(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateProposalMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createProposal>>
+>;
+export type CreateProposalMutationBody = BodyType<ManpowerProposalBody>;
+export type CreateProposalMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Add a manpower proposal under a contract
+ */
+export const useCreateProposal = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createProposal>>,
+    TError,
+    { id: number; data: BodyType<ManpowerProposalBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createProposal>>,
+  TError,
+  { id: number; data: BodyType<ManpowerProposalBody> },
+  TContext
+> => {
+  return useMutation(getCreateProposalMutationOptions(options));
+};
+
+/**
+ * @summary Update a manpower proposal
+ */
+export const getUpdateProposalUrl = (id: number) => {
+  return `/api/proposals/${id}`;
+};
+
+export const updateProposal = async (
+  id: number,
+  manpowerProposalBody: ManpowerProposalBody,
+  options?: RequestInit,
+): Promise<ManpowerProposal> => {
+  return customFetch<ManpowerProposal>(getUpdateProposalUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(manpowerProposalBody),
+  });
+};
+
+export const getUpdateProposalMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateProposal>>,
+    TError,
+    { id: number; data: BodyType<ManpowerProposalBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateProposal>>,
+  TError,
+  { id: number; data: BodyType<ManpowerProposalBody> },
+  TContext
+> => {
+  const mutationKey = ["updateProposal"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateProposal>>,
+    { id: number; data: BodyType<ManpowerProposalBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateProposal(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateProposalMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateProposal>>
+>;
+export type UpdateProposalMutationBody = BodyType<ManpowerProposalBody>;
+export type UpdateProposalMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Update a manpower proposal
+ */
+export const useUpdateProposal = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateProposal>>,
+    TError,
+    { id: number; data: BodyType<ManpowerProposalBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateProposal>>,
+  TError,
+  { id: number; data: BodyType<ManpowerProposalBody> },
+  TContext
+> => {
+  return useMutation(getUpdateProposalMutationOptions(options));
+};
+
+/**
+ * @summary Delete a manpower proposal
+ */
+export const getDeleteProposalUrl = (id: number) => {
+  return `/api/proposals/${id}`;
+};
+
+export const deleteProposal = async (
+  id: number,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteProposalUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteProposalMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteProposal>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteProposal>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["deleteProposal"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteProposal>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteProposal(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteProposalMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteProposal>>
+>;
+
+export type DeleteProposalMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Delete a manpower proposal
+ */
+export const useDeleteProposal = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteProposal>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteProposal>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getDeleteProposalMutationOptions(options));
 };

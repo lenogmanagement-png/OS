@@ -257,6 +257,46 @@ export interface ScheduleOfRateBody {
   otHourlySunday?: number | null;
 }
 
+export interface ManpowerProposal {
+  id: number;
+  contractId: number;
+  position: string;
+  contractItem: string;
+  contractItemRate: number;
+  proposedSalary: number;
+  epfRate?: number;
+  epfAmount?: number;
+  socsoRate?: number;
+  socsoAmount?: number;
+  eisRate?: number;
+  eisAmount?: number;
+  managementFeeRate?: number;
+  managementFeeAmount?: number;
+  adminFeeRate?: number;
+  adminFeeAmount?: number;
+  overheadRate?: number;
+  overheadAmount?: number;
+  totalCost: number;
+  margin: number;
+  marginPercent: number;
+  isViable: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ManpowerProposalBody {
+  position: string;
+  contractItem: string;
+  contractItemRate: number;
+  proposedSalary: number;
+  epfRate?: number | null;
+  socsoRate?: number | null;
+  eisRate?: number | null;
+  managementFeeRate?: number | null;
+  adminFeeRate?: number | null;
+  overheadRate?: number | null;
+}
+
 export type ListContractsParams = {
   paymentStatus?: string;
   type?: string;

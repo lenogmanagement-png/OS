@@ -14,6 +14,8 @@ tags:
     description: SRF / contract record management
   - name: dashboard
     description: Dashboard summary data
+  - name: manpower-proposals
+    description: Manpower proposal cost viability analysis
 paths:
   /healthz:
     get:
@@ -460,6 +462,106 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /contracts/{id}/proposals:
+    get:
+      operationId: getProposalsByContract
+      tags: [manpower-proposals]
+      summary: List manpower proposals under a contract
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of manpower proposals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ManpowerProposal"
+    post:
+      operationId: createProposal
+      tags: [manpower-proposals]
+      summary: Add a manpower proposal under a contract
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManpowerProposalBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManpowerProposal"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /proposals/{id}:
+    patch:
+      operationId: updateProposal
+      tags: [manpower-proposals]
+      summary: Update a manpower proposal
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManpowerProposalBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManpowerProposal"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteProposal
+      tags: [manpower-proposals]
+      summary: Delete a manpower proposal
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -794,3 +896,47 @@ components:
         otHourlyNormal: { type: number, nullable: true }
         otHourlySunday: { type: number, nullable: true }
       required: [itemDescription]
+
+    ManpowerProposal:
+      type: object
+      properties:
+        id: { type: integer }
+        contractId: { type: integer }
+        position: { type: string }
+        contractItem: { type: string }
+        contractItemRate: { type: number }
+        proposedSalary: { type: number }
+        epfRate: { type: number }
+        epfAmount: { type: number }
+        socsoRate: { type: number }
+        socsoAmount: { type: number }
+        eisRate: { type: number }
+        eisAmount: { type: number }
+        managementFeeRate: { type: number }
+        managementFeeAmount: { type: number }
+        adminFeeRate: { type: number }
+        adminFeeAmount: { type: number }
+        overheadRate: { type: number }
+        overheadAmount: { type: number }
+        totalCost: { type: number }
+        margin: { type: number }
+        marginPercent: { type: number }
+        isViable: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required: [id, contractId, position, contractItem, contractItemRate, proposedSalary, totalCost, margin, marginPercent, isViable, createdAt, updatedAt]
+
+    ManpowerProposalBody:
+      type: object
+      properties:
+        position: { type: string }
+        contractItem: { type: string }
+        contractItemRate: { type: number }
+        proposedSalary: { type: number }
+        epfRate: { type: number, nullable: true }
+        socsoRate: { type: number, nullable: true }
+        eisRate: { type: number, nullable: true }
+        managementFeeRate: { type: number, nullable: true }
+        adminFeeRate: { type: number, nullable: true }
+        overheadRate: { type: number, nullable: true }
+      required: [position, contractItem, contractItemRate, proposedSalary]

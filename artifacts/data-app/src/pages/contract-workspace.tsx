@@ -5,11 +5,12 @@ import {
   getGetContractQueryKey, getGetContractChildrenQueryKey,
   useGetManpowerByContract, useCreateManpower, useUpdateManpower, useDeleteManpower,
   useGetSorByContract, useCreateSor, useUpdateSor, useDeleteSor,
+  useGetProposalsByContract, useCreateProposal, useUpdateProposal, useDeleteProposal,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, FileText, FolderOpen, ClipboardList, Plus,
-  Users, ListChecks, Trash2, Pencil, X, Check
+  Users, ListChecks, Trash2, Pencil, X, Check, Calculator
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +26,7 @@ const TABS = [
   { id: "contract-records", label: "Contract Records", icon: FileText },
   { id: "manpower", label: "Active Manpower", icon: Users },
   { id: "sor", label: "Schedule of Rate", icon: ListChecks },
+  { id: "proposals", label: "Manpower Proposal", icon: Calculator },
   { id: "docs", label: "Document Preparation", icon: FolderOpen },
 ] as const;
 type TabId = typeof TABS[number]["id"];
@@ -34,6 +36,10 @@ const MYR = (n: number | null | undefined) =>
 
 const RMINT = (n: number | null | undefined) =>
   n == null ? "—" : n.toLocaleString("en-MY", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+
+const formInput = (key: string, placeholder: string, formState: Record<string, string>, setFormState: React.Dispatch<React.SetStateAction<Record<string, string>>>, type = "text") => (
+  <Input type={type} value={formState[key] ?? ""} onChange={e => setFormState(prev => ({ ...prev, [key]: e.target.value }))} placeholder={placeholder} className="h-7 text-xs px-2" />
+);
 
 const PAYMENT_COLORS: Record<string, string> = {
   Paid: "bg-emerald-100 text-emerald-800 border-emerald-200",
@@ -86,6 +92,9 @@ export default function ContractWorkspace() {
   });
   const { data: sor, isLoading: sorLoading } = useGetSorByContract(id as number, {
     query: { enabled: !!id, queryKey: ["sor", id] },
+  });
+  const { data: proposals, isLoading: propLoading } = useGetProposalsByContract(id as number, {
+    query: { enabled: !!id, queryKey: ["proposals", id] },
   });
 
   if (isLoading) {
@@ -295,6 +304,11 @@ export default function ContractWorkspace() {
           <SorTable contractId={id as number} data={sor ?? []} isLoading={sorLoading} />
         </TabsContent>
 
+        {/* Manpower Proposal Tab */}
+        <TabsContent value="proposals" className="mt-4">
+          <ProposalTable contractId={id as number} data={proposals ?? []} isLoading={propLoading} sorData={sor ?? []} />
+        </TabsContent>
+
         {/* Document Preparation */}
         <TabsContent value="docs" className="mt-4">
           <div className="bg-white border rounded-lg overflow-hidden">
@@ -418,16 +432,6 @@ function ManpowerTable({ contractId, data, isLoading, sorData }: { contractId: n
       toast({ title: "Delete failed", variant: "destructive" });
     }
   };
-
-  const formInput = (key: string, placeholder: string, formState: Record<string, string>, setFormState: React.Dispatch<React.SetStateAction<Record<string, string>>>, type = "text") => (
-    <Input
-      type={type}
-      value={formState[key]}
-      onChange={e => setFormState(prev => ({ ...prev, [key]: e.target.value }))}
-      placeholder={placeholder}
-      className="h-7 text-xs px-2"
-    />
-  );
 
   return (
     <div className="bg-white border rounded-lg overflow-hidden">
@@ -600,6 +604,251 @@ function ManpowerTable({ contractId, data, isLoading, sorData }: { contractId: n
   );
 }
 
+/* ───────── Proposal Table ───────── */
+function ProposalTable({ contractId, data, isLoading, sorData }: { contractId: number; data: any[]; isLoading: boolean; sorData: any[] }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [adding, setAdding] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [showRates, setShowRates] = useState(false);
+
+  const createP = useCreateProposal();
+  const updateP = useUpdateProposal();
+  const deleteP = useDeleteProposal();
+
+  const emptyRow = {
+    position: "", contractItem: "", contractItemRate: "", proposedSalary: "",
+    epfRate: "12.00", socsoRate: "1.75", eisRate: "0.20",
+    managementFeeRate: "10.00", adminFeeRate: "5.00", overheadRate: "1.00",
+  };
+  const [form, setForm] = useState<Record<string, string>>(emptyRow);
+  const [editForm, setEditForm] = useState<Record<string, string>>(emptyRow);
+
+  const sorItems = sorData.map((s: any) => ({ label: s.itemDescription, value: String(s.itemDescription), rate: s.monthlyRate ?? s.dailyNormal ?? s.hourlyNormal ?? null }));
+
+  const rateInput = (key: string, label: string, state: Record<string, string>, setState: React.Dispatch<React.SetStateAction<Record<string, string>>>, placeholder?: string) => (
+    <div className="space-y-0.5">
+      <Label className="text-[10px]">{label}</Label>
+      <Input type="number" step="0.01" className="h-6 text-xs px-2" placeholder={placeholder || "%"} value={state[key] ?? ""} onChange={e => setState(prev => ({ ...prev, [key]: e.target.value }))} />
+    </div>
+  );
+
+  const buildBody = (f: Record<string, string>): any => {
+    const item = sorItems.find((s: any) => s.value === f.contractItem);
+    return {
+      position: f.position,
+      contractItem: f.contractItem,
+      contractItemRate: f.contractItemRate ? Number(f.contractItemRate) : (item?.rate ?? 0),
+      proposedSalary: f.proposedSalary ? Number(f.proposedSalary) : null,
+      epfRate: f.epfRate ? Number(f.epfRate) : undefined,
+      socsoRate: f.socsoRate ? Number(f.socsoRate) : undefined,
+      eisRate: f.eisRate ? Number(f.eisRate) : undefined,
+      managementFeeRate: f.managementFeeRate ? Number(f.managementFeeRate) : undefined,
+      adminFeeRate: f.adminFeeRate ? Number(f.adminFeeRate) : undefined,
+      overheadRate: f.overheadRate ? Number(f.overheadRate) : undefined,
+    };
+  };
+
+  const handleAdd = async () => {
+    if (!form.position.trim()) { toast({ title: "Position is required", variant: "destructive" }); return; }
+    if (!form.contractItem.trim()) { toast({ title: "Contract item is required", variant: "destructive" }); return; }
+    if (!form.proposedSalary.trim()) { toast({ title: "Proposed salary is required", variant: "destructive" }); return; }
+    try {
+      await createP.mutateAsync({ id: contractId, data: buildBody(form) });
+      qc.invalidateQueries({ queryKey: ["proposals", contractId] });
+      setForm(emptyRow);
+      setAdding(false);
+      toast({ title: "Proposal added" });
+    } catch {
+      toast({ title: "Failed to add proposal", variant: "destructive" });
+    }
+  };
+
+  const startEdit = (row: any) => {
+    setEditingId(row.id);
+    setEditForm({
+      position: row.position || "",
+      contractItem: row.contractItem || "",
+      contractItemRate: row.contractItemRate != null ? String(row.contractItemRate) : "",
+      proposedSalary: row.proposedSalary != null ? String(row.proposedSalary) : "",
+      epfRate: row.epfRate != null ? String(row.epfRate) : "12.00",
+      socsoRate: row.socsoRate != null ? String(row.socsoRate) : "1.75",
+      eisRate: row.eisRate != null ? String(row.eisRate) : "0.20",
+      managementFeeRate: row.managementFeeRate != null ? String(row.managementFeeRate) : "10.00",
+      adminFeeRate: row.adminFeeRate != null ? String(row.adminFeeRate) : "5.00",
+      overheadRate: row.overheadRate != null ? String(row.overheadRate) : "1.00",
+    });
+  };
+
+  const handleUpdate = async () => {
+    if (!editForm.position.trim()) { toast({ title: "Position is required", variant: "destructive" }); return; }
+    try {
+      await updateP.mutateAsync({ id: editingId!, data: buildBody(editForm) });
+      qc.invalidateQueries({ queryKey: ["proposals", contractId] });
+      setEditingId(null);
+      toast({ title: "Proposal updated" });
+    } catch {
+      toast({ title: "Failed to update proposal", variant: "destructive" });
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    if (!confirm("Delete this proposal?")) return;
+    try {
+      await deleteP.mutateAsync({ id });
+      qc.invalidateQueries({ queryKey: ["proposals", contractId] });
+      toast({ title: "Proposal deleted" });
+    } catch {
+      toast({ title: "Failed to delete proposal", variant: "destructive" });
+    }
+  };
+
+  return (
+    <div className="bg-white border rounded-lg overflow-hidden">
+      <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center justify-between">
+        <h3 className="text-sm font-semibold">Manpower Proposals</h3>
+        <Button size="sm" className="h-7 text-xs gap-1" onClick={() => { setAdding(true); setForm(emptyRow); }}><Plus className="w-3.5 h-3.5" /> New Proposal</Button>
+      </div>
+
+      {adding && (
+        <div className="p-3 border-b bg-slate-50/60">
+          <div className="grid grid-cols-12 gap-2 items-end">
+            <div className="col-span-2 space-y-0.5">
+              <Label className="text-[10px]">Position</Label>
+              <Input className="h-7 text-xs px-2" placeholder="e.g. Technician" value={form.position} onChange={e => setForm(prev => ({ ...prev, position: e.target.value }))} />
+            </div>
+            <div className="col-span-3 space-y-0.5">
+              <Label className="text-[10px]">Contract Item (from SoR)</Label>
+              <Select value={form.contractItem} onValueChange={v => {
+                const found = sorItems.find((s: any) => s.value === v);
+                setForm(prev => ({ ...prev, contractItem: v, contractItemRate: found?.rate != null ? String(found.rate) : prev.contractItemRate }));
+              }}>
+                <SelectTrigger className="h-7 text-xs px-2"><SelectValue placeholder="Select item…" /></SelectTrigger>
+                <SelectContent>{sorItems.map((s: any) => (<SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>))}</SelectContent>
+              </Select>
+            </div>
+            <div className="col-span-2 space-y-0.5">
+              <Label className="text-[10px]">Item Rate (RM)</Label>
+              <Input type="number" step="0.01" className="h-7 text-xs px-2" placeholder="0.00" value={form.contractItemRate} onChange={e => setForm(prev => ({ ...prev, contractItemRate: e.target.value }))} />
+            </div>
+            <div className="col-span-2 space-y-0.5">
+              <Label className="text-[10px]">Proposed Salary (RM)</Label>
+              <Input type="number" step="0.01" className="h-7 text-xs px-2" placeholder="0.00" value={form.proposedSalary} onChange={e => setForm(prev => ({ ...prev, proposedSalary: e.target.value }))} />
+            </div>
+            <div className="col-span-3 flex items-end gap-1">
+              <Button size="sm" className="h-7 text-xs" onClick={handleAdd}><Check className="w-3.5 h-3.5" /> Save</Button>
+              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setAdding(false); setForm(emptyRow); }}><X className="w-3.5 h-3.5" /></Button>
+            </div>
+          </div>
+          <div className="mt-2">
+            <button className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1" onClick={() => setShowRates(v => !v)}>
+              {showRates ? "▼" : "▶"} Rate Settings (EPF, SOCSO, EIS, Fees)
+            </button>
+            {showRates && (
+              <div className="grid grid-cols-6 gap-2 mt-2">
+                {rateInput("epfRate", "EPF %", form, setForm)}
+                {rateInput("socsoRate", "SOCSO %", form, setForm)}
+                {rateInput("eisRate", "EIS %", form, setForm)}
+                {rateInput("managementFeeRate", "Mgmt Fee %", form, setForm)}
+                {rateInput("adminFeeRate", "Admin Fee %", form, setForm)}
+                {rateInput("overheadRate", "Overhead %", form, setForm)}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {isLoading ? (
+        <div className="p-4 space-y-2"><Skeleton className="h-6" /><Skeleton className="h-6" /><Skeleton className="h-6" /></div>
+      ) : data.length === 0 ? (
+        <div className="p-8 text-center">
+          <Calculator className="w-10 h-10 mx-auto mb-3 text-muted-foreground/40" />
+          <h4 className="text-sm font-semibold text-muted-foreground">No proposals yet</h4>
+          <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">Add a manpower proposal to check if the contract rate covers salary + statutory + fees.</p>
+          <button className="mt-3 text-xs text-emerald-700 hover:underline" onClick={() => { setAdding(true); setForm(emptyRow); }}>Create first proposal</button>
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="bg-muted/40 text-left">
+                <th className="px-3 py-2 font-semibold w-28">Position</th>
+                <th className="px-3 py-2 font-semibold">Item</th>
+                <th className="px-3 py-2 font-semibold text-right">Rate</th>
+                <th className="px-3 py-2 font-semibold text-right">Salary</th>
+                <th className="px-3 py-2 font-semibold text-right">Total Cost</th>
+                <th className="px-3 py-2 font-semibold text-right">Margin</th>
+                <th className="px-3 py-2 font-semibold text-right">Margin %</th>
+                <th className="px-3 py-2 font-semibold text-center w-16">Viable?</th>
+                <th className="px-3 py-2 font-semibold w-20"></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {data.map((row: any) => (
+                <tr key={row.id} className="hover:bg-muted/20">
+                  {editingId === row.id ? (
+                    <>
+                      <td className="px-3 py-2" colSpan={9}>
+                        <div className="grid grid-cols-12 gap-2 items-end">
+                          <div className="col-span-2">{formInput("position", "Position", editForm, setEditForm)}</div>
+                          <div className="col-span-3">
+                            <Select value={editForm.contractItem} onValueChange={v => {
+                              const found = sorItems.find((s: any) => s.value === v);
+                              setEditForm(prev => ({ ...prev, contractItem: v, contractItemRate: found?.rate != null ? String(found.rate) : prev.contractItemRate }));
+                            }}>
+                              <SelectTrigger className="h-7 text-xs px-2"><SelectValue placeholder="Select item…" /></SelectTrigger>
+                              <SelectContent>{sorItems.map((s: any) => (<SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>))}</SelectContent>
+                            </Select>
+                          </div>
+                          <div className="col-span-2">{formInput("contractItemRate", "Rate", editForm, setEditForm, "number")}</div>
+                          <div className="col-span-2">{formInput("proposedSalary", "Salary", editForm, setEditForm, "number")}</div>
+                          <div className="col-span-3 flex gap-1">
+                            <Button size="sm" className="h-7 text-xs" onClick={handleUpdate}><Check className="w-3.5 h-3.5" /></Button>
+                            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setEditingId(null)}><X className="w-3.5 h-3.5" /></Button>
+                          </div>
+                        </div>
+                        <div className="mt-1 grid grid-cols-6 gap-2">
+                          {rateInput("epfRate", "EPF %", editForm, setEditForm)}
+                          {rateInput("socsoRate", "SOCSO %", editForm, setEditForm)}
+                          {rateInput("eisRate", "EIS %", editForm, setEditForm)}
+                          {rateInput("managementFeeRate", "Mgmt %", editForm, setEditForm)}
+                          {rateInput("adminFeeRate", "Admin %", editForm, setEditForm)}
+                          {rateInput("overheadRate", "OH %", editForm, setEditForm)}
+                        </div>
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="px-3 py-2 font-medium">{row.position}</td>
+                      <td className="px-3 py-2 text-muted-foreground">{row.contractItem}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{MYR(row.contractItemRate)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{MYR(row.proposedSalary)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-semibold">{MYR(row.totalCost)}</td>
+                      <td className={`px-3 py-2 text-right tabular-nums font-semibold ${row.margin >= 0 ? "text-emerald-600" : "text-red-500"}`}>{MYR(row.margin)}</td>
+                      <td className={`px-3 py-2 text-right tabular-nums ${row.marginPercent >= 0 ? "text-emerald-600" : "text-red-500"}`}>{row.marginPercent != null ? row.marginPercent.toFixed(2) + "%" : "—"}</td>
+                      <td className="px-3 py-2 text-center">
+                        <Badge className={`text-[10px] ${row.isViable ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-100" : "bg-red-100 text-red-700 hover:bg-red-100"}`}>
+                          {row.isViable ? "Yes" : "No"}
+                        </Badge>
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex gap-1">
+                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => startEdit(row)}><Pencil className="w-3.5 h-3.5" /></Button>
+                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleDelete(row.id)}><Trash2 className="w-3.5 h-3.5 text-red-500" /></Button>
+                        </div>
+                      </td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ───────── Schedule of Rate Table ───────── */
 function SorTable({ contractId, data, isLoading }: { contractId: number; data: any[]; isLoading: boolean }) {
   const qc = useQueryClient();
@@ -677,16 +926,6 @@ function SorTable({ contractId, data, isLoading }: { contractId: number; data: a
       toast({ title: "Delete failed", variant: "destructive" });
     }
   };
-
-  const formInput = (key: string, placeholder: string, formState: Record<string, string>, setFormState: React.Dispatch<React.SetStateAction<Record<string, string>>>, type = "text") => (
-    <Input
-      type={type}
-      value={formState[key]}
-      onChange={e => setFormState(prev => ({ ...prev, [key]: e.target.value }))}
-      placeholder={placeholder}
-      className="h-7 text-xs px-2"
-    />
-  );
 
   return (
     <div className="bg-white border rounded-lg overflow-hidden">
