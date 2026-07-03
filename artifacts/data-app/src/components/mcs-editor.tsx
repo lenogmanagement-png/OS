@@ -146,6 +146,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [ocrDraft, setOcrDraft] = useState<null | { workerName: string; position: string; month: number; year: number; days: Record<number, { normal: number | null; ot: number | null; sunPh: number | null }> }>(null);
   const skipAutoLoadRef = useRef(false);
+  const loadRequestIdRef = useRef(0);
 
   const now = new Date();
   const [month, setMonth] = useState(initialMonth ?? now.getMonth() + 1);
@@ -233,10 +234,13 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
   }, [month, year, activeTab, contractId]);
 
   const autoLoadSheet = async (cid: number, m: number, y: number) => {
+    const requestId = ++loadRequestIdRef.current;
     setLoadingSheet(true);
     try {
       const res = await fetch(`/api/mcs?month=${m}&year=${y}&contractId=${cid}`);
+      if (requestId !== loadRequestIdRef.current) return;
       const sheets = await res.json();
+      if (requestId !== loadRequestIdRef.current) return;
       let sid: number;
       if (sheets.length > 0) {
         sid = sheets[0].id;
@@ -245,12 +249,15 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ month: m, year: y, contractId: cid }),
         });
+        if (requestId !== loadRequestIdRef.current) return;
         const sh = await cr.json();
         sid = sh.id;
       }
       setSheetId(sid);
       const er = await fetch(`/api/mcs/${sid}/entries`);
+      if (requestId !== loadRequestIdRef.current) return;
       const entries: Record<string, unknown>[] = await er.json();
+      if (requestId !== loadRequestIdRef.current) return;
       setWorkers(padWorkers(entries.map((e) => apiToRow(e, m, y))));
     } catch {
       toast({ title: "Error", description: "Failed to load MCS sheet", variant: "destructive" });
@@ -499,7 +506,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
     printWin.document.write(`<!DOCTYPE html><html><head><title>Daily Manpower Timesheet</title><style>
       *{box-sizing:border-box}
       body{font-family:Arial,Helvetica,sans-serif;font-size:9px;color:#000;margin:8px}
-      .hdr{height:64px;width:auto;display:block;margin:0 auto 4px}
+      .hdr{height:64px;width:auto;display:block;margin:0 0 4px}
       .meta{display:flex;flex-direction:column;gap:2px;margin:4px 0 6px;font-size:10px}
       .meta .title{font-weight:bold;font-size:12px;margin-bottom:2px}
       .meta .row{display:flex;gap:18px}
@@ -509,29 +516,30 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
       .fld .u{flex:1;border-bottom:1px solid #000;min-height:12px;padding:0 2px}
       .ck{display:inline-block;width:12px;height:12px;border:1px solid #000;text-align:center;line-height:12px;margin:0 2px}
       table{border-collapse:collapse;width:100%;table-layout:fixed}
-      th,td{border:1px solid #000;font-size:8px;text-align:center;padding:0;height:14px;overflow:hidden}
+      th,td{border:1px solid #000;font-size:9px;text-align:center;padding:0;overflow:hidden}
       th{font-weight:bold}
-      .nm,.ps{text-align:left;padding:0 3px;font-size:8px}
+      .nm,.ps{text-align:left;padding:0 3px;font-size:9px}
       .nm{width:130px}.ps{width:96px}
       td.c,th.c{width:26px}
-      .d{width:15px}
-      .sun{background:#eee}
-      .gray{background:#c9c9c9}
+      .d{width:16px}
+      .sun{background:#f3f4f6}
+      thead th.sun{background:#e5e7eb}
+      .gray{background:#d1d5db}
       .b{font-weight:bold}
       .tot{width:44px}
-      .vt{writing-mode:vertical-rl;transform:rotate(180deg);display:inline-block;white-space:nowrap;font-size:7px}
-      thead th.d{height:44px;vertical-align:bottom}
+      .vt{writing-mode:vertical-rl;transform:rotate(180deg);display:inline-block;white-space:nowrap;font-size:7px;line-height:1}
+      thead th.d{height:46px;vertical-align:bottom;padding-bottom:2px}
       .pad{border:none}
       .tl{text-align:right;font-weight:bold;background:#d9d9d9;white-space:nowrap;padding:0 4px}
       .foot{display:grid;grid-template-columns:1fr 1fr 1fr;border:1px solid #000;border-top:none;margin-top:0;font-size:9px}
       .foot > div{border-right:1px solid #000}
       .foot > div:last-child{border-right:none}
-      .foot .h{border-bottom:1px solid #000;background:#eee;text-align:center;font-weight:bold;padding:2px}
-      .sig{height:70px;position:relative;text-align:center}
+      .foot .h{border-bottom:1px solid #000;background:#f3f4f6;text-align:center;font-weight:bold;padding:2px}
+      .sig{height:72px;position:relative;text-align:center}
       .sig img{height:60px;margin-top:4px}
       .foot .ln{padding:2px 4px}
       .foot .ln .u{display:inline-block;border-bottom:1px solid #000;min-width:120px;min-height:11px}
-      .info-lines div{border-bottom:1px solid #000;height:15px}
+      .info-text{padding:4px;font-size:9px;white-space:pre-wrap;word-break:break-word}
       @media print{@page{size:landscape;margin:6mm}}
     </style></head><body>
       ${headerData ? `<img src="${headerData}" class="hdr" alt="Lenog header" />` : ""}
@@ -554,7 +562,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
         </div>
       </div>
       <table>
-        <colgroup><col style="width:26px"><col style="width:130px"><col style="width:96px"><col style="width:26px">${periodDays.map(() => '<col style="width:15px">').join("")}<col style="width:44px"><col style="width:44px"></colgroup>
+        <colgroup><col style="width:26px"><col style="width:130px"><col style="width:96px"><col style="width:26px">${periodDays.map(() => '<col style="width:16px">').join("")}<col style="width:44px"><col style="width:44px"></colgroup>
         <thead>
           <tr><th rowspan="2" class="c">No</th><th rowspan="2">Name</th><th rowspan="2">Position</th><th>Day</th>${dowCells}<th rowspan="2" class="tot">TOTAL<br/>Days</th><th rowspan="2" class="tot">TOTAL<br/>OT/hour</th></tr>
           <tr><th class="c">QTY</th>${dateCells}</tr>
@@ -579,7 +587,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
         </div>
         <div>
           <div class="h">Additional Information</div>
-          <div class="info-lines">${Array.from({ length: 5 }, () => "<div></div>").join("")}</div>
+          <div class="info-text">${(meta.additionalInfo || "").replace(/\n/g, "<br/>")}</div>
         </div>
       </div>
       <script>window.onload=()=>{setTimeout(()=>window.print(),250);}<\/script>
