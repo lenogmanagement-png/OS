@@ -1,0 +1,1 @@
+- [Contract filter key](contract-filter-key.md) — Always filter by stable business key (`ctrNumber`), never serial `id`, because IDs are environment/import-order dependent. Include a dedicated `/dashboard/contracts` endpoint to drive dropdowns dynamically.

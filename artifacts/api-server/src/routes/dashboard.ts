@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { eq, sql } from "drizzle-orm";
 import { db, contractsTable } from "@workspace/db";
 
 const router: IRouter = Router();
@@ -18,8 +19,26 @@ function computeProfit(row: typeof contractsTable.$inferSelect) {
   return { totalCost, invoiceAmount, profit, margin };
 }
 
+function filterRows(rows: typeof contractsTable.$inferSelect[], ctrNumber?: string, year?: string) {
+  return rows.filter(r => {
+    if (ctrNumber && (r.ctrNumber ?? "").trim().toLowerCase() !== ctrNumber.trim().toLowerCase()) return false;
+    if (year) {
+      const y = year;
+      const inYear = (r.quotationDate ?? "").startsWith(y) ||
+        (r.poDate ?? "").startsWith(y) ||
+        (r.dateStart ?? "").startsWith(y) ||
+        (r.dateEnd ?? "").startsWith(y) ||
+        r.createdAt.toISOString().startsWith(y);
+      if (!inYear) return false;
+    }
+    return true;
+  });
+}
+
 router.get("/dashboard/summary", async (req, res): Promise<void> => {
-  const rows = await db.select().from(contractsTable);
+  const allRows = await db.select().from(contractsTable);
+  const { ctrNumber, year } = req.query as Record<string, string>;
+  const rows = filterRows(allRows, ctrNumber, year);
 
   let totalQuotationValue = 0;
   let totalPoValue = 0;
@@ -71,7 +90,9 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
 });
 
 router.get("/dashboard/by-payment-status", async (req, res): Promise<void> => {
-  const rows = await db.select().from(contractsTable);
+  const allRows = await db.select().from(contractsTable);
+  const { ctrNumber, year } = req.query as Record<string, string>;
+  const rows = filterRows(allRows, ctrNumber, year);
   const groups: Record<string, { count: number; totalInvoiced: number; totalProfit: number }> = {};
 
   for (const r of rows) {
@@ -96,7 +117,9 @@ router.get("/dashboard/by-payment-status", async (req, res): Promise<void> => {
 });
 
 router.get("/dashboard/by-srf-status", async (req, res): Promise<void> => {
-  const rows = await db.select().from(contractsTable);
+  const allRows = await db.select().from(contractsTable);
+  const { ctrNumber, year } = req.query as Record<string, string>;
+  const rows = filterRows(allRows, ctrNumber, year);
   const groups: Record<string, { count: number; totalInvoiced: number }> = {};
 
   for (const r of rows) {
@@ -118,7 +141,9 @@ router.get("/dashboard/by-srf-status", async (req, res): Promise<void> => {
 });
 
 router.get("/dashboard/by-section", async (req, res): Promise<void> => {
-  const rows = await db.select().from(contractsTable);
+  const allRows = await db.select().from(contractsTable);
+  const { ctrNumber, year } = req.query as Record<string, string>;
+  const rows = filterRows(allRows, ctrNumber, year);
   const groups: Record<string, { count: number; totalQV: number; totalInv: number; totalProfit: number; marginSum: number; marginCount: number }> = {};
 
   for (const r of rows) {
@@ -147,7 +172,9 @@ router.get("/dashboard/by-section", async (req, res): Promise<void> => {
 });
 
 router.get("/dashboard/monthly-trend", async (req, res): Promise<void> => {
-  const rows = await db.select().from(contractsTable);
+  const allRows = await db.select().from(contractsTable);
+  const { ctrNumber, year } = req.query as Record<string, string>;
+  const rows = filterRows(allRows, ctrNumber, year);
   const monthMap: Record<string, { quotationValue: number; invoiced: number; profit: number }> = {};
 
   for (const r of rows) {
@@ -173,8 +200,15 @@ router.get("/dashboard/monthly-trend", async (req, res): Promise<void> => {
   );
 });
 
+router.get("/dashboard/contracts", async (req, res): Promise<void> => {
+  const rows = await db.select({ id: contractsTable.id, ctrNumber: contractsTable.ctrNumber, description: contractsTable.description }).from(contractsTable);
+  res.json(rows);
+});
+
 router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
-  const rows = await db.select().from(contractsTable);
+  const allRows = await db.select().from(contractsTable);
+  const { ctrNumber, year } = req.query as Record<string, string>;
+  const rows = filterRows(allRows, ctrNumber, year);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
