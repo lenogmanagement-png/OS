@@ -493,7 +493,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
     printWin.document.write(`<!DOCTYPE html><html><head><title>Daily Manpower Timesheet</title><style>
       *{box-sizing:border-box}
       body{font-family:Arial,Helvetica,sans-serif;font-size:9px;color:#000;margin:8px}
-      .hdr{width:100%;display:block;margin-bottom:4px}
+      .hdr{height:64px;width:auto;display:block;margin:0 auto 4px}
       .meta{display:flex;flex-direction:column;gap:2px;margin:4px 0 6px;font-size:10px}
       .meta .title{font-weight:bold;font-size:12px;margin-bottom:2px}
       .meta .row{display:flex;gap:18px}
@@ -768,7 +768,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
             <div className="overflow-x-auto border border-border rounded-lg bg-white">
               <div className="min-w-[1000px] p-4 text-black [font-family:Arial,Helvetica,sans-serif]">
                 {/* Header image */}
-                <img src={lenogHeader} alt="Lenog header" className="w-full h-auto" />
+                <img src={lenogHeader} alt="Lenog header" className="h-16 w-auto mx-auto block" />
 
                 {/* Metadata grid */}
                 <div className="text-[10px] mt-2 mb-3 space-y-1">
