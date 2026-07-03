@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 
 const TABS = [
@@ -68,7 +69,10 @@ type ChildRecord = {
 export default function ContractWorkspace() {
   const params = useParams();
   const id = params.id ? parseInt(params.id) : null;
-  const [tab, setTab] = useState<TabId>("overview");
+  const [tab, setTab] = useState<TabId>(() => {
+    const hash = typeof window !== "undefined" ? window.location.hash.replace("#", "") : "";
+    return (hash as TabId) || "overview";
+  });
 
   const { data: contract, isLoading } = useGetContract(id as number, {
     query: { enabled: !!id, queryKey: getGetContractQueryKey(id as number) },
@@ -146,7 +150,7 @@ export default function ContractWorkspace() {
       </div>
 
       {/* Tabs */}
-      <Tabs value={tab} onValueChange={v => setTab(v as TabId)}>
+      <Tabs value={tab} onValueChange={v => { setTab(v as TabId); if (typeof window !== "undefined") window.location.hash = v; }}>
         <TabsList className="h-9 flex-wrap gap-y-1">
           {TABS.map(t => {
             const Icon = t.icon;
@@ -283,7 +287,7 @@ export default function ContractWorkspace() {
 
         {/* Active Manpower Tab */}
         <TabsContent value="manpower" className="mt-4">
-          <ManpowerTable contractId={id as number} data={manpower ?? []} isLoading={mpLoading} />
+          <ManpowerTable contractId={id as number} data={manpower ?? []} isLoading={mpLoading} sorData={sor ?? []} />
         </TabsContent>
 
         {/* Schedule of Rate Tab */}
@@ -324,7 +328,7 @@ function Detail({ label, value }: { label: string; value: string | null | undefi
 }
 
 /* ───────── Manpower Table ───────── */
-function ManpowerTable({ contractId, data, isLoading }: { contractId: number; data: any[]; isLoading: boolean }) {
+function ManpowerTable({ contractId, data, isLoading, sorData }: { contractId: number; data: any[]; isLoading: boolean; sorData: any[] }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [adding, setAdding] = useState(false);
@@ -340,6 +344,8 @@ function ManpowerTable({ contractId, data, isLoading }: { contractId: number; da
   };
   const [form, setForm] = useState<Record<string, string>>(emptyRow);
   const [editForm, setEditForm] = useState<Record<string, string>>(emptyRow);
+
+  const sorItems = sorData.map((s: any) => ({ label: s.itemDescription, value: String(s.itemDescription), rate: s.monthlyRate ?? s.dailyNormal ?? s.hourlyNormal ?? null }));
 
   const handleAdd = async () => {
     if (!form.position.trim()) { toast({ title: "Position is required", variant: "destructive" }); return; }
@@ -455,7 +461,22 @@ function ManpowerTable({ contractId, data, isLoading }: { contractId: number; da
             </div>
             <div className="space-y-0.5">
               <Label className="text-[10px]">Contract Item</Label>
-              {formInput("contractItem", "Item", form, setForm)}
+              <Select
+                value={form.contractItem}
+                onValueChange={v => {
+                  const found = sorItems.find((s: any) => s.value === v);
+                  setForm(prev => ({ ...prev, contractItem: v, contractItemRate: found?.rate != null ? String(found.rate) : prev.contractItemRate }));
+                }}
+              >
+                <SelectTrigger className="h-7 text-xs px-2">
+                  <SelectValue placeholder="Select item…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {sorItems.map((s: any) => (
+                    <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-0.5">
               <Label className="text-[10px]">Item Rate (RM)</Label>
@@ -523,7 +544,24 @@ function ManpowerTable({ contractId, data, isLoading }: { contractId: number; da
                       <td className="px-3 py-2">{formInput("reportingSection", "", editForm, setEditForm)}</td>
                       <td className="px-3 py-2">{formInput("reportingDepartment", "", editForm, setEditForm)}</td>
                       <td className="px-3 py-2">{formInput("contractDuration", "", editForm, setEditForm)}</td>
-                      <td className="px-3 py-2">{formInput("contractItem", "", editForm, setEditForm)}</td>
+                      <td className="px-3 py-2">
+                        <Select
+                          value={editForm.contractItem}
+                          onValueChange={v => {
+                            const found = sorItems.find((s: any) => s.value === v);
+                            setEditForm(prev => ({ ...prev, contractItem: v, contractItemRate: found?.rate != null ? String(found.rate) : prev.contractItemRate }));
+                          }}
+                        >
+                          <SelectTrigger className="h-7 text-xs px-2">
+                            <SelectValue placeholder="Select item…" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {sorItems.map((s: any) => (
+                              <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </td>
                       <td className="px-3 py-2">{formInput("contractItemRate", "", editForm, setEditForm, "number")}</td>
                       <td className="px-3 py-2">{formInput("salary", "", editForm, setEditForm, "number")}</td>
                       <td className="px-3 py-2">{formInput("basicCosting", "", editForm, setEditForm, "number")}</td>
