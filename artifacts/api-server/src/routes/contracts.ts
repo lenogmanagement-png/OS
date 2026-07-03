@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, ilike, and, sql } from "drizzle-orm";
+import { eq, ilike, and, sql, desc } from "drizzle-orm";
 import { db, contractsTable } from "@workspace/db";
 import {
   CreateContractBody,
@@ -78,7 +78,7 @@ router.get("/contracts", async (req, res): Promise<void> => {
     .select()
     .from(contractsTable)
     .where(and(...conditions))
-    .orderBy(contractsTable.createdAt);
+    .orderBy(desc(contractsTable.ctrNumber));
 
   res.json(ListContractsResponse.parse(rows.map(computeFields)));
 });
