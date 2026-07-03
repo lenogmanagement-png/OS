@@ -753,7 +753,7 @@ export default function ContractForm() {
           </button>
           <div>
             <h1 className="text-lg font-bold leading-none">
-              {isNew ? "New Contract Record" : `Editing: ${record?.ctrNumber ?? record?.quotationNo ?? "…"}`}
+              {isNew ? "New SRF Record" : `Editing: ${record?.ctrNumber ?? record?.quotationNo ?? "…"}`}
             </h1>
             <p className="text-xs text-muted-foreground mt-0.5">
               {isNew ? "Fill in the details stage by stage" : "Click any stage to update its fields"}
