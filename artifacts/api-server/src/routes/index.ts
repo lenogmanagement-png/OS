@@ -6,6 +6,7 @@ import attachmentsRouter from "./attachments";
 import timesheetsRouter from "./timesheets";
 import manpowerRouter from "./manpower";
 import sorRouter from "./scheduleOfRates";
+import proposalRouter from "./manpowerProposals";
 
 const router: IRouter = Router();
 
@@ -16,5 +17,6 @@ router.use(attachmentsRouter);
 router.use(timesheetsRouter);
 router.use(manpowerRouter);
 router.use(sorRouter);
+router.use(proposalRouter);
 
 export default router;

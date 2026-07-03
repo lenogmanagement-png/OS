@@ -1,0 +1,91 @@
+import { Router, type IRouter } from "express";
+import { eq } from "drizzle-orm";
+import { db, manpowerProposalsTable } from "@workspace/db";
+
+const router: IRouter = Router();
+
+function getRawId(req: { params: { id: string | string[] } }): string {
+  return Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+}
+
+function computeProposal(row: Record<string, any>): Record<string, any> {
+  const salary = Number(row.proposedSalary ?? 0);
+  const rate = Number(row.contractItemRate ?? 0);
+
+  const epfRate = Number(row.epfRate ?? 12.00);
+  const socsoRate = Number(row.socsoRate ?? 1.75);
+  const eisRate = Number(row.eisRate ?? 0.20);
+  const mgmtRate = Number(row.managementFeeRate ?? 10.00);
+  const adminRate = Number(row.adminFeeRate ?? 5.00);
+  const ohRate = Number(row.overheadRate ?? 1.00);
+
+  const epfAmount = salary * (epfRate / 100);
+  const socsoAmount = salary * (socsoRate / 100);
+  const eisAmount = salary * (eisRate / 100);
+  const statutory = epfAmount + socsoAmount + eisAmount;
+
+  const baseCost = salary + statutory;
+  const mgmtFee = baseCost * (mgmtRate / 100);
+  const adminFee = baseCost * (adminRate / 100);
+  const overhead = baseCost * (ohRate / 100);
+
+  const totalCost = baseCost + mgmtFee + adminFee + overhead;
+  const margin = rate - totalCost;
+  const marginPercent = rate > 0 ? (margin / rate) * 100 : 0;
+  const isViable = margin > 0;
+
+  return {
+    ...row,
+    epfAmount: epfAmount.toFixed(2),
+    socsoAmount: socsoAmount.toFixed(2),
+    eisAmount: eisAmount.toFixed(2),
+    managementFeeAmount: mgmtFee.toFixed(2),
+    adminFeeAmount: adminFee.toFixed(2),
+    overheadAmount: overhead.toFixed(2),
+    totalCost: totalCost.toFixed(2),
+    margin: margin.toFixed(2),
+    marginPercent: marginPercent.toFixed(4),
+    isViable,
+  };
+}
+
+// List proposals for a contract
+router.get("/contracts/:id/proposals", async (req, res): Promise<void> => {
+  const contractId = parseInt(getRawId(req));
+  if (isNaN(contractId)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const rows = await db.select().from(manpowerProposalsTable).where(eq(manpowerProposalsTable.contractId, contractId)).orderBy(manpowerProposalsTable.createdAt);
+  res.json(rows.map(computeProposal));
+});
+
+// Create proposal
+router.post("/contracts/:id/proposals", async (req, res): Promise<void> => {
+  const contractId = parseInt(getRawId(req));
+  if (isNaN(contractId)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const body = req.body as Record<string, unknown>;
+  const enriched = computeProposal({ ...body, contractId });
+  const [row] = await db.insert(manpowerProposalsTable).values(enriched as any).returning();
+  res.status(201).json(computeProposal(row as any));
+});
+
+// Update proposal
+router.patch("/proposals/:id", async (req, res): Promise<void> => {
+  const id = parseInt(getRawId(req));
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const body = req.body as Record<string, unknown>;
+  const [existing] = await db.select().from(manpowerProposalsTable).where(eq(manpowerProposalsTable.id, id)).limit(1);
+  if (!existing) { res.status(404).json({ error: "Not found" }); return; }
+  const merged = computeProposal({ ...existing, ...body });
+  const [row] = await db.update(manpowerProposalsTable).set(merged as any).where(eq(manpowerProposalsTable.id, id)).returning();
+  res.json(computeProposal(row as any));
+});
+
+// Delete proposal
+router.delete("/proposals/:id", async (req, res): Promise<void> => {
+  const id = parseInt(getRawId(req));
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const [row] = await db.delete(manpowerProposalsTable).where(eq(manpowerProposalsTable.id, id)).returning();
+  if (!row) { res.status(404).json({ error: "Not found" }); return; }
+  res.sendStatus(204);
+});
+
+export default router;
