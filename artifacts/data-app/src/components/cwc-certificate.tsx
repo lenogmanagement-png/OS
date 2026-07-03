@@ -115,7 +115,7 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
           <ul className="space-y-1.5 text-[12px] pl-8">
             {checklistItems.map((item, i) => (
               <li key={i} className="flex items-start gap-2">
-                <span className="inline-block w-3 h-3 border border-black shrink-0 mt-[3px]"></span>
+                <span className="inline-flex items-center justify-center w-3 h-3 border border-black shrink-0 mt-[3px] leading-none text-[10px] font-bold">✓</span>
                 <span>{item}</span>
               </li>
             ))}
@@ -134,15 +134,15 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
               </div>
               <div className="flex items-end gap-2">
                 <span className="whitespace-nowrap">Name:</span>
-                <span className="border-b border-black flex-1"></span>
+                <span className="border-b border-black flex-1 px-1 font-semibold">JASON NG</span>
               </div>
               <div className="flex items-end gap-2">
                 <span className="whitespace-nowrap">Title:</span>
-                <span className="border-b border-black flex-1"></span>
+                <span className="border-b border-black flex-1 px-1 font-semibold">MANAGER</span>
               </div>
               <div className="flex items-end gap-2">
                 <span className="whitespace-nowrap">Date:</span>
-                <span className="border-b border-black flex-1"></span>
+                <span className="border-b border-black flex-1 px-1 font-semibold">{blank(dateComplete)}</span>
               </div>
             </div>
           </div>
