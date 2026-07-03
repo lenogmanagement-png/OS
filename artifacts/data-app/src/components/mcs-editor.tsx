@@ -608,7 +608,6 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
           </button>
         ))}
       </div>
-
       <div className="p-4">
         {activeTab === "upload" && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -937,7 +936,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                     {/* Bottom totals */}
                     {totalsRows.map((t, i) => (
                       <tr key={`tot-${i}`}>
-                        <td colSpan={periodDays.length - 1} className="border-0" />
+                        <td colSpan={periodDays.length - 1} className="border-0 border-t-[1px] border-r-[1px] border-b-[1px] border-l-[1px]" />
                         <td colSpan={6} className="border border-black text-right font-bold bg-gray-300 px-1 whitespace-nowrap text-[8px]">{t.label}</td>
                         <td className="border border-black text-center font-bold">{t.value}</td>
                       </tr>
