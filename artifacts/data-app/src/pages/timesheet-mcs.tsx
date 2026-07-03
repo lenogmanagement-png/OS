@@ -461,7 +461,7 @@ export default function TimesheetMCS() {
           onClick={() => navigate(`/contracts/${urlContractId}`)}
           className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors"
         >
-          <ArrowLeft className="w-4 h-4" /> Back to SRF Record
+          <ArrowLeft className="w-4 h-4" /> Back to Contract Record
         </button>
       )}
 

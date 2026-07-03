@@ -28,7 +28,7 @@ const CONTRACTS = [
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard, hasSub: false },
-  { href: "/contracts", label: "SRF Records", icon: FileText, hasSub: true },
+  { href: "/contracts", label: "Contract Record", icon: FileText, hasSub: true },
   { href: "/timesheet-mcs", label: "Timesheet & MCS", icon: Clock, hasSub: false },
 ];
 
@@ -89,7 +89,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                                   <span>{item.label}</span>
                                 </Link>
                               </SidebarMenuSubButton>
-                              {/* Contract sub-list under SRF Records */}
+                              {/* Contract sub-list under Contract Record */}
                               {item.hasSub && (
                                 <div className="pl-5 mt-0.5">
                                   <button

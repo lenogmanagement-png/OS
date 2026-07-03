@@ -13,7 +13,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
-  { id: "srf", label: "SRF Records", icon: FileText },
+  { id: "contract-records", label: "Contract Records", icon: FileText },
   { id: "docs", label: "Document Preparation", icon: FolderOpen },
 ] as const;
 
@@ -47,7 +47,7 @@ export default function ContractWorkspace() {
         <div className="text-center py-20">
           <p className="text-muted-foreground">Contract not found.</p>
           <Link href="/contracts" className="text-primary underline text-sm mt-2 inline-block">
-            Back to SRF Records
+            Back to Contract Record
           </Link>
         </div>
       </div>
@@ -64,7 +64,7 @@ export default function ContractWorkspace() {
           <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
             <Link href="/contracts" className="hover:text-foreground flex items-center gap-1">
               <ArrowLeft className="w-3.5 h-3.5" />
-              SRF Records
+              Contract Record
             </Link>
             <ChevronRight className="w-3 h-3" />
             <span className="text-foreground font-medium">{c.ctrNumber || c.quotationNo}</span>
@@ -158,27 +158,27 @@ export default function ContractWorkspace() {
           </div>
         </TabsContent>
 
-        {/* SRF Records Tab */}
-        <TabsContent value="srf" className="mt-4">
+        {/* Contract Records Tab */}
+        <TabsContent value="contract-records" className="mt-4">
           <div className="bg-white border rounded-lg overflow-hidden">
             <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
-              <h3 className="text-sm font-semibold">SRF Records for {c.ctrNumber || c.quotationNo}</h3>
+              <h3 className="text-sm font-semibold">Contract Records for {c.ctrNumber || c.quotationNo}</h3>
               <Link href="/contracts/new">
                 <Button size="sm" className="gap-1.5 h-7 text-xs">
                   <Plus className="w-3.5 h-3.5" />
-                  New SRF
+                  New Contract Record
                 </Button>
               </Link>
             </div>
             <div className="p-6 text-center text-muted-foreground text-sm">
               <FileText className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-              <p>This contract has 1 SRF record.</p>
+              <p>This contract has 1 contract record.</p>
               <p className="text-xs mt-1">SRF Reference: {c.srfReference || "—"}</p>
               <div className="mt-4 flex justify-center gap-2">
                 <Link href={`/contracts/${c.id}/edit`}>
                   <Button size="sm" variant="outline" className="gap-1.5">
                     <FileText className="w-3.5 h-3.5" />
-                    View / Edit SRF
+                    View / Edit Contract Record
                   </Button>
                 </Link>
               </div>

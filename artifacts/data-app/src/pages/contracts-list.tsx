@@ -114,7 +114,7 @@ export default function ContractsList() {
       {/* Header */}
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">SRF Records</h1>
+          <h1 className="text-2xl font-bold">Contract Record</h1>
           <p className="text-muted-foreground text-sm mt-0.5">{isLoading ? "Loading…" : `${rows.length} records`}</p>
         </div>
         <Link href="/contracts/new">
@@ -129,7 +129,7 @@ export default function ContractsList() {
       <div className="flex flex-wrap gap-2">
         <div className="relative flex-1 min-w-[200px] max-w-[340px]">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-          <Input className="pl-8 h-8 text-sm" placeholder="Search quotation, SRF, invoice, description…" value={search} onChange={e => setSearch(e.target.value)} />
+          <Input className="pl-8 h-8 text-sm" placeholder="Search quotation, contract, invoice, description…" value={search} onChange={e => setSearch(e.target.value)} />
         </div>
         <Select value={filterSection} onValueChange={setFilterSection}>
           <SelectTrigger className="h-8 text-sm w-[150px]"><SelectValue placeholder="All Sections" /></SelectTrigger>
