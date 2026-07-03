@@ -102,12 +102,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
                                   {srfOpen && (
                                     <div className="flex flex-col gap-0.5 mt-0.5">
                                       {CONTRACTS.map(c => {
-                                        const cActive = location === `/contracts/${c.id}`;
+                                        const cActive = location === `/contracts/${c.id}` || location === `/contracts/${c.id}/edit`;
                                         return (
                                           <Link
                                             key={c.id}
                                             href={`/contracts/${c.id}`}
-                                            className={`text-[10px] pl-3 py-0.5 rounded transition-colors ${cActive ? "bg-white/15 text-white" : "text-white/50 hover:text-white/80 hover:bg-white/5"}`}
+                                            className={`text-[10px] pl-3 py-0.5 rounded transition-colors truncate ${cActive ? "bg-white/15 text-white" : "text-white/50 hover:text-white/80 hover:bg-white/5"}`}
+                                            title={c.label}
                                           >
                                             {c.label}
                                           </Link>

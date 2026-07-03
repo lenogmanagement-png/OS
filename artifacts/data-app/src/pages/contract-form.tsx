@@ -593,7 +593,7 @@ export default function ContractForm() {
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  const isNew = !params.id || params.id === "new";
+  const isNew = !params.id || params.id === "new" || params.id === "edit";
   const id = isNew ? null : parseInt(params.id!);
 
   const [activeStage, setActiveStage] = useState(1);
@@ -689,7 +689,7 @@ export default function ContractForm() {
       toast({ title: isNew ? "Record created" : "Record saved" });
       invalidate(qc);
       if (isNew) setLocation("/contracts");
-      else qc.invalidateQueries({ queryKey: getGetContractQueryKey(savedId) });
+      else { setLocation(`/contracts/${savedId}`); return; }
     } catch {
       toast({ title: "Save failed", variant: "destructive" });
     }
@@ -722,7 +722,7 @@ export default function ContractForm() {
       {/* Header */}
       <div className="flex items-center justify-between gap-3 mb-5">
         <div className="flex items-center gap-2.5">
-          <button type="button" onClick={() => setLocation("/contracts")} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
+          <button type="button" onClick={() => setLocation(isNew ? "/contracts" : `/contracts/${id}`)} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
