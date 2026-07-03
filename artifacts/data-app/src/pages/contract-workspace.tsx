@@ -882,22 +882,22 @@ function CWCCertificate({ contract }: { contract: Contract }) {
 
       <div className="mb-6 text-sm">
         <p className="font-bold mb-3">I. NOTICE OF COMPLETION (BY CONTRACTOR)</p>
-        <p className="mb-2">This is to certified that the work covered by:</p>
+        <p className="mb-2">This is to certified that the work covered by :-</p>
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 ml-4">
           <div className="flex gap-2">
-            <span className="text-muted-foreground">(i) Contractor:</span>
+            <span className="text-muted-foreground">(i) * Contractor:</span>
             <span className="font-semibold border-b border-black flex-1 px-1">{contractor}</span>
           </div>
           <div className="flex gap-2">
-            <span className="text-muted-foreground">(ii) Contract No:</span>
+            <span className="text-muted-foreground">(ii)* Contract No:</span>
             <span className="font-semibold border-b border-black flex-1 px-1">{ctrNo}</span>
           </div>
           <div className="flex gap-2">
-            <span className="text-muted-foreground">(iii) PO / RO No.:</span>
+            <span className="text-muted-foreground">(iii)* PO / RO No.:</span>
             <span className="font-semibold border-b border-black flex-1 px-1">{poNo}</span>
           </div>
           <div className="flex gap-2">
-            <span className="text-muted-foreground">(iv) Final Value (RM):</span>
+            <span className="text-muted-foreground">(iv)* Final Value (RM):</span>
             <span className="font-semibold border-b border-black flex-1 px-1">{finalValue}</span>
           </div>
         </div>
@@ -907,10 +907,10 @@ function CWCCertificate({ contract }: { contract: Contract }) {
           {[
             "All WORK as specified in this specification has been successfully completed to PC Methanol satisfaction.",
             "All WORK are free from any defects and pass all PC Methanol inspection requirement.",
-            "All tools, equipment and material loaned from PC Methanol has been returned in good condition.",
-            "All Housekeeping including cleaning and disposing of all rubbish has been done by CONTRACTOR.",
+            "All tools, equipment and material loaned from PC Methanol has been returned in good condition and serviceable condition.",
+            "All Housekeeping including cleaning and disposing of all rubbish, left over materials, etc. Has been done by CONTRACTOR to PC Methanol satisfaction.",
             "All CONTRACTOR's belonging has been completely demobilized from the WORKSITE.",
-            "All damages to PC Methanol property done by CONTRACTOR has been rectified.",
+            "All damages to PC Methanol property done by CONTRACTOR has been rectified to PC Methanol satisfaction.",
             "Final close out report has been submitted, reviewed and accepted by PC Methanol.",
           ].map((item, i) => (
             <li key={i} className="flex items-start gap-2">
@@ -920,30 +920,34 @@ function CWCCertificate({ contract }: { contract: Contract }) {
           ))}
         </ul>
         <p className="mt-2 ml-4 text-xs">And in accordance with the Terms, Conditions and Work specification set forth in the said contract.</p>
-      </div>
 
-      <div className="mb-6 text-sm">
-        <div className="grid grid-cols-3 gap-4 mt-4">
-          <div>
-            <p className="text-[10px] text-muted-foreground">Signature:</p>
-            <div className="border-b border-black h-8"></div>
+        <div className="mt-4 flex gap-6">
+          <div className="w-32">
+            <div className="border border-dashed border-border p-2 text-center">
+              <p className="text-[10px] text-muted-foreground">CONTRACTOR'S STAMP</p>
+            </div>
           </div>
-          <div>
-            <p className="text-[10px] text-muted-foreground">Name:</p>
-            <div className="border-b border-black h-8"></div>
-          </div>
-          <div>
-            <p className="text-[10px] text-muted-foreground">Title:</p>
-            <div className="border-b border-black h-8"></div>
+          <div className="flex-1 text-sm">
+            <div className="flex items-end gap-1">
+              <span className="text-muted-foreground">Signature:</span>
+              <div className="border-b border-black h-6 flex-1"></div>
+            </div>
+            <div className="flex items-end gap-1 mt-2">
+              <span className="text-muted-foreground">Name:</span>
+              <div className="border-b border-black h-6 flex-1"></div>
+            </div>
+            <div className="flex items-end gap-1 mt-2">
+              <span className="text-muted-foreground">Title:</span>
+              <div className="border-b border-black h-6 flex-1"></div>
+            </div>
+            <div className="flex items-end gap-1 mt-2">
+              <span className="text-muted-foreground">Date:</span>
+              <div className="border-b border-black h-6 w-48"></div>
+            </div>
           </div>
         </div>
-        <div className="mt-2">
-          <p className="text-[10px] text-muted-foreground">Date:</p>
-          <div className="border-b border-black h-8 w-48"></div>
-        </div>
-        <div className="mt-3 border border-dashed border-border p-2 text-center w-32">
-          <p className="text-[10px] text-muted-foreground">CONTRACTOR'S STAMP</p>
-        </div>
+
+        <p className="mt-3 text-[10px] text-muted-foreground">*Delete or ✓ or N/A if not applicable.</p>
       </div>
 
       <div className="mb-6 text-sm">
@@ -996,8 +1000,10 @@ function CWCCertificate({ contract }: { contract: Contract }) {
         <p className="mt-2 text-[10px] text-red-600 font-semibold">**Note: DO NOT process any payment without MAC's approval.</p>
       </div>
 
-      <div className="text-center text-[10px] text-muted-foreground mt-4 pt-2 border-t">
-        PCMSB/CWC (Ver.4) &middot; Page 1 of 1
+      <div className="flex items-center justify-between text-[10px] text-muted-foreground mt-4 pt-2 border-t">
+        <span></span>
+        <span>Page 1 of 1</span>
+        <span>PCMSB/CWC (Ver.4)</span>
       </div>
     </div>
   );
