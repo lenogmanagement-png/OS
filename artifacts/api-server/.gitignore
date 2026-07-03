@@ -1,0 +1,6 @@
+# Runtime upload artifacts
+artifacts/api-server/uploads/
+*.pdf
+*.jpg
+*.jpeg
+*.png

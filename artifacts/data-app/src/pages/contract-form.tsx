@@ -9,6 +9,7 @@ import {
   ArrowLeft, Save, Trash, Check, ChevronRight,
   Upload, X, FileText, Eye, Printer, ExternalLink,
 } from "lucide-react";
+import { CWCCertificate, type CWCContract } from "@/components/cwc-certificate";
 import {
   useGetContract, useCreateContract, useUpdateContract, useDeleteContract,
   getGetContractQueryKey, getListContractsQueryKey, getGetDashboardSummaryQueryKey,
@@ -496,6 +497,14 @@ function Stage5({ register, control, computed, up, contractId }: {
   );
 }
 
+function Stage5CWC({ record }: { record?: CWCContract }) {
+  return (
+    <div className="sm:col-span-2 mt-4">
+      <CWCCertificate contract={record ?? {}} />
+    </div>
+  );
+}
+
 function Stage6({ register, up }: { register: Register; up: UploadProps }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -808,7 +817,12 @@ export default function ContractForm() {
             {activeStage === 2 && <Stage2 register={register} up={makeUp("quotation")} />}
             {activeStage === 3 && <Stage3 register={register} up={makeUp("po")} />}
             {activeStage === 4 && <Stage4 register={register} control={control} up={makeUp("timesheet")} />}
-            {activeStage === 5 && <Stage5 register={register} control={control} computed={computed} up={makeUp("technical")} contractId={contractId} />}
+            {activeStage === 5 && (
+              <>
+                <Stage5 register={register} control={control} computed={computed} up={makeUp("technical")} contractId={contractId} />
+                <Stage5CWC record={record} />
+              </>
+            )}
             {activeStage === 6 && <Stage6 register={register} up={makeUp("invoice")} />}
             {activeStage === 7 && <Stage7 register={register} control={control} contractId={contractId} />}
             {activeStage === 8 && <Stage8 register={register} control={control} />}
