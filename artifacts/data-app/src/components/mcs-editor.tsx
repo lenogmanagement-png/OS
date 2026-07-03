@@ -422,7 +422,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
     const title = `Daily Manpower Timesheet — ${monthLabel} ${yearLabel}`;
     const headers = ["No.", "Name", "Position", "QTY"];
     for (const pd of periodDays) headers.push(`${pd.label}\nD`, `${pd.label}\nHN`, `${pd.label}\nOTN`, `${pd.label}\nOTS`);
-    headers.push("Total Months", "Total OT/hour N", "Total OT/hour OT", "Total OT/hour S");
+    headers.push("Total Days", "Total OT/hour N", "Total OT/hour OT", "Total OT/hour S");
     const rows: (string | number | null)[][] = [[title], [], headers];
     workers.forEach((w, i) => {
       if (!w.workerName.trim()) return;
@@ -459,15 +459,15 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
       const s = sumWorker(w);
       const subs: { label: string; field: "normal" | "ot" | "sunPh" | null; total: string }[] = [
         { label: "", field: null, total: "" },
-        { label: "HOURLY NORMAL", field: "normal", total: s.normal ? String(s.normal) : "0" },
-        { label: "OT NORMAL", field: "ot", total: s.ot ? String(s.ot) : "0" },
-        { label: "OT SUN/PH", field: "sunPh", total: s.sunPh ? String(s.sunPh) : "0" },
+        { label: "Normal Hours", field: "normal", total: s.normal ? String(s.normal) : "0" },
+        { label: "OT Normal", field: "ot", total: s.ot ? String(s.ot) : "0" },
+        { label: "OT Sunday/PH", field: "sunPh", total: s.sunPh ? String(s.sunPh) : "0" },
       ];
       return subs.map((sub, ri) => {
         const isMain = ri === 0;
         const first = isMain
-          ? `<td rowspan="4" class="c">${i + 1}</td><td rowspan="4" class="nm">${w.workerName || ""}</td><td rowspan="4" class="ps">${w.position || ""}</td>`
-          : "";
+          ? `<td rowspan="4" class="c">${i + 1}</td><td class="nm">${w.workerName || ""}</td><td rowspan="4" class="ps">${w.position || ""}</td>`
+          : `<td class="nm">${sub.label}</td>`;
         const qty = isMain ? `<td class="c">${w.qty || ""}</td>` : `<td class="c">1</td>`;
         const dayCells = periodDays.map((pd) => {
           const day = w.days[pd.day];
@@ -556,7 +556,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
       <table>
         <colgroup><col style="width:26px"><col style="width:130px"><col style="width:96px"><col style="width:26px">${periodDays.map(() => '<col style="width:15px">').join("")}<col style="width:44px"><col style="width:44px"></colgroup>
         <thead>
-          <tr><th rowspan="2" class="c">No</th><th rowspan="2">Name</th><th rowspan="2">Position</th><th>Day</th>${dowCells}<th rowspan="2" class="tot">TOTAL</th><th rowspan="2" class="tot">TOTAL</th></tr>
+          <tr><th rowspan="2" class="c">No</th><th rowspan="2">Name</th><th rowspan="2">Position</th><th>Day</th>${dowCells}<th rowspan="2" class="tot">TOTAL<br/>Days</th><th rowspan="2" class="tot">TOTAL<br/>OT/hour</th></tr>
           <tr><th class="c">QTY</th>${dateCells}</tr>
         </thead>
         <tbody>
@@ -589,9 +589,9 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
 
   const SUB_ROWS: { label: string; field: "normal" | "ot" | "sunPh" | null }[] = [
     { label: "", field: null },
-    { label: "HOURLY NORMAL", field: "normal" },
-    { label: "OT NORMAL", field: "ot" },
-    { label: "OT SUN/PH", field: "sunPh" },
+    { label: "Normal Hours", field: "normal" },
+    { label: "OT Normal", field: "ot" },
+    { label: "OT Sunday/PH", field: "sunPh" },
   ];
 
   return (
@@ -845,7 +845,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                       {periodDays.map((pd, i) => (
                         <th key={i} className={`border border-black ${pd.isSun ? "bg-gray-200" : ""}`}>{pd.dow}</th>
                       ))}
-                      <th rowSpan={2} className="border border-black leading-tight">TOTAL<br />Months</th>
+                      <th rowSpan={2} className="border border-black leading-tight">TOTAL<br />Days</th>
                       <th rowSpan={2} className="border border-black leading-tight">TOTAL<br />OT/hour</th>
                     </tr>
                     <tr>
@@ -867,8 +867,8 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                             return (
                               <tr key={ri}>
                                 {isMain && <td rowSpan={4} className="border border-black text-center align-top font-medium">{wi + 1}</td>}
-                                {isMain && (
-                                  <td rowSpan={4} className="border border-black align-top p-0">
+                                {isMain ? (
+                                  <td className="border border-black align-top p-0">
                                     <div className="flex items-start">
                                       <input
                                         value={w.workerName}
@@ -881,6 +881,8 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                                       )}
                                     </div>
                                   </td>
+                                ) : (
+                                  <td className="border border-black align-top px-1 py-0.5 text-[8px] whitespace-nowrap">{sub.label}</td>
                                 )}
                                 {isMain && (
                                   <td rowSpan={4} className="border border-black align-top p-0">
@@ -918,7 +920,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                                     </td>
                                   );
                                 })}
-                                {/* TOTAL Months */}
+                                {/* TOTAL Days */}
                                 <td className={`border border-black text-center font-semibold ${isMain ? "" : "bg-gray-300"}`}>
                                   {isMain ? (s.workingDays || "") : ""}
                                 </td>
