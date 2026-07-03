@@ -6,13 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Search, ChevronUp, ChevronDown } from "lucide-react";
+import { Plus, Search, ArrowRight, Calendar } from "lucide-react";
 
 const MYR = (n: number | null | undefined) =>
-  n == null ? "—" : n.toLocaleString("en-MY", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-
-const PCT = (n: number | null | undefined) =>
-  n == null ? "—" : (n * 100).toFixed(1) + "%";
+  n == null ? "—" : "MYR " + n.toLocaleString("en-MY", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 
 const PAYMENT_COLORS: Record<string, string> = {
   Paid: "bg-emerald-100 text-emerald-800 border-emerald-200",
@@ -28,11 +25,9 @@ const SRF_COLORS: Record<string, string> = {
   "Not Started": "bg-gray-100 text-gray-700 border-gray-200",
 };
 
-type SortDir = "asc" | "desc";
-type SortKey = "quotationNo" | "section" | "invoiceAmount" | "profit" | "margin" | "paymentStatus";
-
 type ContractRow = {
   id: number;
+  ctrNumber: string | null;
   quotationNo: string;
   description?: string | null;
   section?: string | null;
@@ -53,12 +48,82 @@ type ContractRow = {
   dateEnd?: string | null;
 };
 
+function ContractCard({ r }: { r: ContractRow }) {
+  const profitColor = r.profit != null && r.profit >= 0 ? "text-emerald-600" : "text-red-500";
+  return (
+    <Link href={`/contracts/${r.id}`}>
+      <div className="bg-white border border-border rounded-xl p-4 flex flex-col gap-3 hover:shadow-md hover:border-primary/30 transition-all cursor-pointer group">
+        {/* Top row: identifier + arrow */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-bold text-primary group-hover:underline truncate">
+                {r.ctrNumber || r.quotationNo}
+              </span>
+              {r.section && (
+                <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-muted/40">
+                  {r.section}
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2 leading-snug">
+              {r.description || "No description"}
+            </p>
+          </div>
+          <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-primary shrink-0 mt-0.5 transition-colors" />
+        </div>
+
+        {/* Date row */}
+        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <Calendar className="w-3 h-3" />
+          <span className="tabular-nums">{r.dateStart || "—"}</span>
+          <span>→</span>
+          <span className="tabular-nums">{r.dateEnd || "—"}</span>
+        </div>
+
+        {/* Financials */}
+        <div className="grid grid-cols-3 gap-2 border-t border-border pt-2.5">
+          <div>
+            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">Invoice</p>
+            <p className="text-xs font-bold tabular-nums">{MYR(r.invoiceAmount)}</p>
+          </div>
+          <div>
+            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">Profit</p>
+            <p className={`text-xs font-bold tabular-nums ${profitColor}`}>{MYR(r.profit)}</p>
+          </div>
+          <div>
+            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">Margin</p>
+            <p className={`text-xs font-bold tabular-nums ${profitColor}`}>
+              {r.margin != null ? `${(r.margin * 100).toFixed(1)}%` : "—"}
+            </p>
+          </div>
+        </div>
+
+        {/* Status badges */}
+        <div className="flex flex-wrap gap-1.5 pt-0.5">
+          {r.srfSubmission && (
+            <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${SRF_COLORS[r.srfSubmission] ?? "bg-gray-100 text-gray-700 border-gray-200"}`}>
+              {r.srfSubmission}
+            </Badge>
+          )}
+          <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${PAYMENT_COLORS[r.paymentStatus || ""] ?? PAYMENT_COLORS["Pending"]}`}>
+            {r.paymentStatus || "Pending"}
+          </Badge>
+          {r.jobType && (
+            <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-blue-50 text-blue-700 border-blue-200">
+              {r.jobType}
+            </Badge>
+          )}
+        </div>
+      </div>
+    </Link>
+  );
+}
+
 export default function ContractsList() {
   const [search, setSearch] = useState("");
   const [filterSection, setFilterSection] = useState("all");
   const [filterPayment, setFilterPayment] = useState("all");
-  const [sortKey, setSortKey] = useState<SortKey>("quotationNo");
-  const [sortDir, setSortDir] = useState<SortDir>("asc");
 
   const { data, isLoading } = useListContracts({});
 
@@ -69,6 +134,7 @@ export default function ContractsList() {
       const q = search.toLowerCase();
       list = list.filter(r =>
         (r.quotationNo || "").toLowerCase().includes(q) ||
+        (r.ctrNumber || "").toLowerCase().includes(q) ||
         (r.description || "").toLowerCase().includes(q) ||
         (r.srfReference || "").toLowerCase().includes(q) ||
         (r.invoiceNo || "").toLowerCase().includes(q) ||
@@ -77,17 +143,8 @@ export default function ContractsList() {
     }
     if (filterSection !== "all") list = list.filter(r => r.section === filterSection);
     if (filterPayment !== "all") list = list.filter(r => (r.paymentStatus || "Pending") === filterPayment);
-
-    return [...list].sort((a, b) => {
-      let av: string | number = a[sortKey] ?? "";
-      let bv: string | number = b[sortKey] ?? "";
-      if (typeof av === "string") av = av.toLowerCase();
-      if (typeof bv === "string") bv = bv.toLowerCase();
-      if (av < bv) return sortDir === "asc" ? -1 : 1;
-      if (av > bv) return sortDir === "asc" ? 1 : -1;
-      return 0;
-    });
-  }, [data, search, filterSection, filterPayment, sortKey, sortDir]);
+    return list;
+  }, [data, search, filterSection, filterPayment]);
 
   const sections = useMemo(() => {
     if (!data) return [];
@@ -99,18 +156,8 @@ export default function ContractsList() {
     return [...new Set((data as ContractRow[]).map(r => r.paymentStatus || "Pending").filter(Boolean))] as string[];
   }, [data]);
 
-  function toggleSort(key: SortKey) {
-    if (sortKey === key) setSortDir(d => d === "asc" ? "desc" : "asc");
-    else { setSortKey(key); setSortDir("asc"); }
-  }
-
-  const SortIcon = ({ k }: { k: SortKey }) =>
-    sortKey === k
-      ? (sortDir === "asc" ? <ChevronUp className="w-3.5 h-3.5 inline ml-0.5" /> : <ChevronDown className="w-3.5 h-3.5 inline ml-0.5" />)
-      : null;
-
   return (
-    <div className="p-6 space-y-4 max-w-[1400px] mx-auto">
+    <div className="p-6 space-y-5 max-w-[1400px] mx-auto">
       {/* Header */}
       <div className="flex items-center justify-between gap-3">
         <div>
@@ -147,100 +194,25 @@ export default function ContractsList() {
         </Select>
       </div>
 
-      {/* Table */}
-      <div className="border border-border rounded-lg overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-border bg-muted/40">
-              <th className="text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap w-8">#</th>
-              <th className="text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap cursor-pointer hover:text-foreground" onClick={() => toggleSort("quotationNo")}>
-                Quotation No <SortIcon k="quotationNo" />
-              </th>
-              <th className="text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap">Description</th>
-              <th className="text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap cursor-pointer hover:text-foreground" onClick={() => toggleSort("section")}>
-                Section <SortIcon k="section" />
-              </th>
-              <th className="text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap">Job Type</th>
-              <th className="text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap">SRF Ref</th>
-              <th className="text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap">PO No</th>
-              <th className="text-right px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap cursor-pointer hover:text-foreground" onClick={() => toggleSort("invoiceAmount")}>
-                Invoice Amt <SortIcon k="invoiceAmount" />
-              </th>
-              <th className="text-right px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap">Total Cost</th>
-              <th className="text-right px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap cursor-pointer hover:text-foreground" onClick={() => toggleSort("profit")}>
-                Profit <SortIcon k="profit" />
-              </th>
-              <th className="text-right px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap cursor-pointer hover:text-foreground" onClick={() => toggleSort("margin")}>
-                Margin <SortIcon k="margin" />
-              </th>
-              <th className="text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap">SRF Status</th>
-              <th className="text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground whitespace-nowrap cursor-pointer hover:text-foreground" onClick={() => toggleSort("paymentStatus")}>
-                Payment <SortIcon k="paymentStatus" />
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading ? (
-              Array.from({ length: 8 }).map((_, i) => (
-                <tr key={i} className="border-b border-border last:border-0">
-                  {Array.from({ length: 12 }).map((_, j) => (
-                    <td key={j} className="px-3 py-2.5"><Skeleton className="h-4 w-full" /></td>
-                  ))}
-                </tr>
-              ))
-            ) : rows.length === 0 ? (
-              <tr>
-                <td colSpan={12} className="px-3 py-10 text-center text-muted-foreground text-sm">
-                  No records found.{" "}
-                  <Link href="/contracts/new" className="text-primary underline">Add your first record</Link>
-                </td>
-              </tr>
-            ) : (
-              rows.map((r, idx) => (
-                <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors">
-                  <td className="px-3 py-2 text-xs text-muted-foreground">{idx + 1}</td>
-                  <td className="px-3 py-2 whitespace-nowrap">
-                    <Link href={`/contracts/${r.id}`} className="font-medium text-primary hover:underline text-xs">
-                      {r.quotationNo}
-                    </Link>
-                  </td>
-                  <td className="px-3 py-2 text-xs max-w-[220px] truncate text-muted-foreground">{r.description || "—"}</td>
-                  <td className="px-3 py-2 text-xs whitespace-nowrap">{r.section || "—"}</td>
-                  <td className="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground">{r.jobType || "—"}</td>
-                  <td className="px-3 py-2 text-xs whitespace-nowrap">
-                    {r.srfReference
-                      ? <Link href={`/contracts/${r.id}`} className="font-medium text-primary hover:underline">{r.srfReference}</Link>
-                      : <span className="text-muted-foreground">—</span>}
-                  </td>
-                  <td className="px-3 py-2 text-xs whitespace-nowrap">
-                    {r.poNo
-                      ? <Link href={`/contracts/${r.id}`} className="font-medium text-primary hover:underline">{r.poNo}</Link>
-                      : <span className="text-muted-foreground">—</span>}
-                  </td>
-                  <td className="px-3 py-2 text-xs text-right font-medium whitespace-nowrap">{MYR(r.invoiceAmount)}</td>
-                  <td className="px-3 py-2 text-xs text-right text-muted-foreground whitespace-nowrap">{MYR(r.totalCost)}</td>
-                  <td className={`px-3 py-2 text-xs text-right font-medium whitespace-nowrap ${r.profit != null && r.profit >= 0 ? "text-emerald-600" : "text-red-500"}`}>
-                    {MYR(r.profit)}
-                  </td>
-                  <td className={`px-3 py-2 text-xs text-right font-medium whitespace-nowrap ${r.margin != null && r.margin >= 0 ? "text-emerald-600" : "text-red-500"}`}>
-                    {PCT(r.margin)}
-                  </td>
-                  <td className="px-3 py-2">
-                    <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${SRF_COLORS[r.srfSubmission || ""] ?? "bg-gray-100 text-gray-700 border-gray-200"}`}>
-                      {r.srfSubmission || "—"}
-                    </Badge>
-                  </td>
-                  <td className="px-3 py-2">
-                    <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${PAYMENT_COLORS[r.paymentStatus || ""] ?? PAYMENT_COLORS["Pending"]}`}>
-                      {r.paymentStatus || "Pending"}
-                    </Badge>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      {/* Cards Grid */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <Skeleton key={i} className="h-[200px] rounded-xl" />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="text-center py-20">
+          <p className="text-muted-foreground text-sm">No records found.</p>
+          <Link href="/contracts/new" className="text-primary underline text-sm mt-2 inline-block">
+            Add your first record
+          </Link>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {rows.map(r => <ContractCard key={r.id} r={r} />)}
+        </div>
+      )}
     </div>
   );
 }
