@@ -484,7 +484,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
 
     const totalCols = 4 + periodDays.length + 2;
     const totalsHtml = totalsRows.map((t) =>
-      `<tr><td colspan="${totalCols - 3}" class="pad"></td><td class="tl" colspan="2">${t.label}</td><td class="c b">${t.value}</td></tr>`
+      `<tr><td colspan="${totalCols - 5}" class="pad"></td><td class="tl" colspan="4">${t.label}</td><td class="c b">${t.value}</td></tr>`
     ).join("");
 
     const locOn = meta.location === "onshore" ? "X" : "";
@@ -937,8 +937,8 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                     {/* Bottom totals */}
                     {totalsRows.map((t, i) => (
                       <tr key={`tot-${i}`}>
-                        <td colSpan={3 + periodDays.length} className="border-0" />
-                        <td colSpan={2} className="border border-black text-right font-bold bg-gray-300 px-1 text-[8px]">{t.label}</td>
+                        <td colSpan={1 + periodDays.length} className="border-0" />
+                        <td colSpan={4} className="border border-black text-right font-bold bg-gray-300 px-1 whitespace-nowrap text-[8px]">{t.label}</td>
                         <td className="border border-black text-center font-bold">{t.value}</td>
                       </tr>
                     ))}
