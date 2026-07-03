@@ -1,1 +1,1 @@
-- [Contract filter key](contract-filter-key.md) — Always filter by stable business key (`ctrNumber`), never serial `id`, because IDs are environment/import-order dependent. Include a dedicated `/dashboard/contracts` endpoint to drive dropdowns dynamically.
+- [CWC print isolation & template fidelity](cwc-print-isolation.md) — window.print() needs visibility-isolation (shadcn sidebar is divs, not aside) + print-color-adjust for gray bars; verify by actual PDF, not screenshot.
