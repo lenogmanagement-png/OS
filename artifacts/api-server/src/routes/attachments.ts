@@ -21,7 +21,8 @@ const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024 } });
 const router: IRouter = Router();
 
 router.get("/contracts/:id/attachments", async (req, res): Promise<void> => {
-  const contractId = parseInt(req.params.id);
+  const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const contractId = parseInt(rawId);
   if (isNaN(contractId)) { res.status(400).json({ error: "Invalid id" }); return; }
   const { category } = req.query;
   const conditions = [eq(attachmentsTable.contractId, contractId)];
@@ -37,7 +38,8 @@ router.get("/contracts/:id/attachments", async (req, res): Promise<void> => {
 });
 
 router.post("/contracts/:id/attachments", upload.array("files"), async (req, res): Promise<void> => {
-  const contractId = parseInt(req.params.id);
+  const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const contractId = parseInt(rawId);
   if (isNaN(contractId)) { res.status(400).json({ error: "Invalid id" }); return; }
   const files = req.files as Express.Multer.File[];
   if (!files || files.length === 0) {
@@ -60,7 +62,8 @@ router.post("/contracts/:id/attachments", upload.array("files"), async (req, res
 });
 
 router.delete("/attachments/:id", async (req, res): Promise<void> => {
-  const id = parseInt(req.params.id);
+  const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const id = parseInt(rawId);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [row] = await db
     .delete(attachmentsTable)
@@ -72,7 +75,8 @@ router.delete("/attachments/:id", async (req, res): Promise<void> => {
 });
 
 router.get("/attachments/:id/file", async (req, res): Promise<void> => {
-  const id = parseInt(req.params.id);
+  const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const id = parseInt(rawId);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [row] = await db
     .select()

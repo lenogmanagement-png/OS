@@ -552,6 +552,93 @@ export const useDeleteContract = <
 };
 
 /**
+ * @summary Get child SRF records under a parent contract
+ */
+export const getGetContractChildrenUrl = (id: number) => {
+  return `/api/contracts/${id}/children`;
+};
+
+export const getContractChildren = async (
+  id: number,
+  options?: RequestInit,
+): Promise<Contract[]> => {
+  return customFetch<Contract[]>(getGetContractChildrenUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetContractChildrenQueryKey = (id: number) => {
+  return [`/api/contracts/${id}/children`] as const;
+};
+
+export const getGetContractChildrenQueryOptions = <
+  TData = Awaited<ReturnType<typeof getContractChildren>>,
+  TError = ErrorType<ErrorResponse>,
+>(
+  id: number,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getContractChildren>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetContractChildrenQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getContractChildren>>
+  > = ({ signal }) => getContractChildren(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getContractChildren>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetContractChildrenQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getContractChildren>>
+>;
+export type GetContractChildrenQueryError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Get child SRF records under a parent contract
+ */
+
+export function useGetContractChildren<
+  TData = Awaited<ReturnType<typeof getContractChildren>>,
+  TError = ErrorType<ErrorResponse>,
+>(
+  id: number,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getContractChildren>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetContractChildrenQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
  * @summary Get overall KPI summary
  */
 export const getGetDashboardSummaryUrl = () => {

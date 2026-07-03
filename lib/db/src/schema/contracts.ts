@@ -1,9 +1,12 @@
-import { pgTable, text, serial, timestamp, numeric } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, timestamp, numeric } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
 export const contractsTable = pgTable("contracts", {
   id: serial("id").primaryKey(),
+
+  // Parent / Child hierarchy
+  parentContractId: integer("parent_contract_id"), // null = parent contract (master)
 
   // Basic Info
   plant: text("plant"),

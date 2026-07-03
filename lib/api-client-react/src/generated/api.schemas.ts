@@ -16,6 +16,8 @@ export interface ErrorResponse {
 export interface Contract {
   id: number;
   /** @nullable */
+  parentContractId?: number | null;
+  /** @nullable */
   plant?: string | null;
   /** @nullable */
   ctrNumber?: string | null;
@@ -91,6 +93,8 @@ export interface Contract {
 }
 
 export interface ContractBody {
+  /** @nullable */
+  parentContractId?: number | null;
   /** @nullable */
   plant?: string | null;
   /** @nullable */

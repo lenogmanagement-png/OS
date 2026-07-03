@@ -1,5 +1,5 @@
 import { useEffect, useRef, useMemo, useState, useCallback } from "react";
-import { useParams, useLocation } from "wouter";
+import { useParams, useLocation, useSearch } from "wouter";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 // ─── Schema ────────────────────────────────────────────────────────────────────
 const schema = z.object({
+  parentContractId: z.coerce.number().optional().nullable(),
   plant:            z.string().optional().nullable(),
   ctrNumber:        z.string().min(1, "CTR Number is required"),
   requester:        z.string().optional().nullable(),
@@ -60,6 +61,7 @@ const schema = z.object({
 type FormValues = z.infer<typeof schema>;
 
 const EMPTY: FormValues = {
+  parentContractId: null,
   plant: "", ctrNumber: "", requester: "",
   quotationNo: "", quotationValue: null, quotationDate: "",
   poNo: "", initialPoValue: null, poValue: null, poDate: "",
@@ -590,11 +592,14 @@ function StageNav({ active, stageStatuses, onSelect }: {
 export default function ContractForm() {
   const params = useParams();
   const [, setLocation] = useLocation();
+  const search = useSearch();
   const { toast } = useToast();
   const qc = useQueryClient();
 
   const isNew = !params.id || params.id === "new" || params.id === "edit";
   const id = isNew ? null : parseInt(params.id!);
+  const searchParams = new URLSearchParams(search);
+  const parentId = isNew ? searchParams.get("parentId") : null;
 
   const [activeStage, setActiveStage] = useState(1);
   const [pendingByCategory, setPendingByCategory] = useState<Record<string, File[]>>({});
@@ -615,13 +620,18 @@ export default function ContractForm() {
   useEffect(() => {
     if (isNew && initializedFor.current !== "new") {
       initializedFor.current = "new";
-      reset(EMPTY);
+      reset({ ...EMPTY, parentContractId: parentId ? Number(parentId) : null });
       setActiveStage(1);
       setPendingByCategory({});
     } else if (record && !isNew && initializedFor.current !== id) {
       initializedFor.current = id;
       const vals: FormValues = {
         ...EMPTY, ...record,
+        parentContractId: record.parentContractId ?? null,
+        ctrNumber: record.ctrNumber ?? "",
+        srfReference: record.srfReference ?? "",
+        type: record.type ?? "",
+        quotationNo: record.quotationNo ?? "",
         quotationDate: record.quotationDate ?? "",
         poDate: record.poDate ?? "",
         srfDate: record.srfDate ?? "",
@@ -675,10 +685,12 @@ export default function ContractForm() {
     try {
       let savedId: number;
       if (isNew) {
-        const result = await createMutation.mutateAsync({ data }) as { id: number };
+        const body = { ...data, quotationNo: data.quotationNo || `AUTO-${Date.now()}`, type: data.type || "Service" } as any;
+        const result = await createMutation.mutateAsync({ data: body }) as { id: number };
         savedId = result.id;
       } else {
-        await updateMutation.mutateAsync({ id: id!, data });
+        const body = { ...data, type: data.type || "Service" } as any;
+        await updateMutation.mutateAsync({ id: id!, data: body });
         savedId = id!;
       }
       // Upload all pending files by category
@@ -688,8 +700,10 @@ export default function ContractForm() {
       setPendingByCategory({});
       toast({ title: isNew ? "Record created" : "Record saved" });
       invalidate(qc);
-      if (isNew) setLocation("/contracts");
-      else { setLocation(`/contracts/${savedId}`); return; }
+      if (isNew) {
+        if (parentId) setLocation(`/contracts/${parentId}`);
+        else setLocation("/contracts");
+      } else { setLocation(`/contracts/${savedId}`); return; }
     } catch {
       toast({ title: "Save failed", variant: "destructive" });
     }

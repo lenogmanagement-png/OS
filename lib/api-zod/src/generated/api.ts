@@ -26,6 +26,7 @@ export const ListContractsQueryParams = zod.object({
 
 export const ListContractsResponseItem = zod.object({
   id: zod.number(),
+  parentContractId: zod.number().nullish(),
   plant: zod.string().nullish(),
   ctrNumber: zod.string().nullish(),
   requester: zod.string().nullish(),
@@ -71,6 +72,7 @@ export const ListContractsResponse = zod.array(ListContractsResponseItem);
  * @summary Create a new SRF record
  */
 export const CreateContractBody = zod.object({
+  parentContractId: zod.number().nullish(),
   plant: zod.string().nullish(),
   ctrNumber: zod.string().nullish(),
   requester: zod.string().nullish(),
@@ -115,6 +117,7 @@ export const GetContractParams = zod.object({
 
 export const GetContractResponse = zod.object({
   id: zod.number(),
+  parentContractId: zod.number().nullish(),
   plant: zod.string().nullish(),
   ctrNumber: zod.string().nullish(),
   requester: zod.string().nullish(),
@@ -163,6 +166,7 @@ export const UpdateContractParams = zod.object({
 });
 
 export const UpdateContractBody = zod.object({
+  parentContractId: zod.number().nullish(),
   plant: zod.string().nullish(),
   ctrNumber: zod.string().nullish(),
   requester: zod.string().nullish(),
@@ -200,6 +204,7 @@ export const UpdateContractBody = zod.object({
 
 export const UpdateContractResponse = zod.object({
   id: zod.number(),
+  parentContractId: zod.number().nullish(),
   plant: zod.string().nullish(),
   ctrNumber: zod.string().nullish(),
   requester: zod.string().nullish(),
@@ -246,6 +251,59 @@ export const UpdateContractResponse = zod.object({
 export const DeleteContractParams = zod.object({
   id: zod.coerce.number(),
 });
+
+/**
+ * @summary Get child SRF records under a parent contract
+ */
+export const GetContractChildrenParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetContractChildrenResponseItem = zod.object({
+  id: zod.number(),
+  parentContractId: zod.number().nullish(),
+  plant: zod.string().nullish(),
+  ctrNumber: zod.string().nullish(),
+  requester: zod.string().nullish(),
+  quotationNo: zod.string(),
+  quotationValue: zod.number().nullish(),
+  quotationDate: zod.string().nullish(),
+  poNo: zod.string().nullish(),
+  initialPoValue: zod.number().nullish(),
+  poValue: zod.number().nullish(),
+  poDate: zod.string().nullish(),
+  srfReference: zod.string().nullish(),
+  srfDate: zod.string().nullish(),
+  type: zod.string().nullish(),
+  jobType: zod.string().nullish(),
+  section: zod.string().nullish(),
+  description: zod.string().nullish(),
+  dateStart: zod.string().nullish(),
+  dateEnd: zod.string().nullish(),
+  jobCompleted: zod.string().nullish(),
+  tsFromWorker: zod.string().nullish(),
+  mcsDocStatus: zod.string().nullish(),
+  cwcApproval: zod.string().nullish(),
+  srfSubmission: zod.string().nullish(),
+  invoiceNo: zod.string().nullish(),
+  invoiceDate: zod.string().nullish(),
+  scSubmissionDate: zod.string().nullish(),
+  invoiceAmount: zod.number().nullish(),
+  cost: zod.number().nullish(),
+  miscCost: zod.number().nullish(),
+  totalCost: zod.number().nullish(),
+  profit: zod.number().nullish(),
+  margin: zod.number().nullish(),
+  erpDate: zod.string().nullish(),
+  paymentStatus: zod.string().nullish(),
+  expectedPayment: zod.string().nullish(),
+  remark: zod.string().nullish(),
+  createdAt: zod.string(),
+  updatedAt: zod.string(),
+});
+export const GetContractChildrenResponse = zod.array(
+  GetContractChildrenResponseItem,
+);
 
 /**
  * @summary Get overall KPI summary
