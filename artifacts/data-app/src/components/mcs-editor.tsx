@@ -466,8 +466,8 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
       return subs.map((sub, ri) => {
         const isMain = ri === 0;
         const first = isMain
-          ? `<td rowspan="4" class="c">${i + 1}</td><td class="nm">${w.workerName || ""}</td><td rowspan="4" class="ps">${w.position || ""}</td>`
-          : `<td class="nm">${sub.label}</td>`;
+          ? `<td rowspan="4" class="c">${i + 1}</td><td rowspan="4" class="nm">${w.workerName || ""}</td><td class="ps">${w.position || ""}</td>`
+          : `<td class="ps">${sub.label}</td>`;
         const qty = isMain ? `<td class="c">${w.qty || ""}</td>` : `<td class="c">1</td>`;
         const dayCells = periodDays.map((pd) => {
           const day = w.days[pd.day];
@@ -866,8 +866,8 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                             return (
                               <tr key={ri}>
                                 {isMain && <td rowSpan={4} className="border border-black text-center align-top font-medium">{wi + 1}</td>}
-                                {isMain ? (
-                                  <td className="border border-black align-top p-0">
+                                {isMain && (
+                                  <td rowSpan={4} className="border border-black align-top p-0">
                                     <div className="flex items-start">
                                       <input
                                         value={w.workerName}
@@ -880,11 +880,9 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                                       )}
                                     </div>
                                   </td>
-                                ) : (
-                                  <td className="border border-black align-top px-1 py-0.5 text-[8px] whitespace-nowrap">{sub.label}</td>
                                 )}
-                                {isMain && (
-                                  <td rowSpan={4} className="border border-black align-top p-0">
+                                {isMain ? (
+                                  <td className="border border-black align-top p-0">
                                     <input
                                       value={w.position}
                                       onChange={(e) => updateWorkerField(wi, "position", e.target.value)}
@@ -892,6 +890,8 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                                       className="w-full px-1 py-0.5 bg-transparent outline-none text-[9px] focus:bg-yellow-50"
                                     />
                                   </td>
+                                ) : (
+                                  <td className="border border-black align-top px-1 py-0.5 text-[8px] whitespace-nowrap">{sub.label}</td>
                                 )}
                                 {/* QTY */}
                                 <td className="border border-black p-0 text-center">
