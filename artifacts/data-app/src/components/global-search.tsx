@@ -78,11 +78,11 @@ export function GlobalSearch() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex items-center gap-2 w-full rounded-lg bg-sidebar-foreground/10 hover:bg-sidebar-foreground/15 transition-colors text-sidebar-foreground/70 hover:text-sidebar-foreground px-3 py-2 text-xs"
+        className="flex items-center gap-2 w-full rounded-md bg-muted hover:bg-muted/80 transition-colors text-muted-foreground hover:text-foreground px-3 py-1.5 text-xs border border-border"
       >
         <Search className="w-3.5 h-3.5" />
         <span>Search…</span>
-        <kbd className="ml-auto text-[10px] font-mono bg-sidebar-foreground/10 rounded px-1.5 py-0.5 text-sidebar-foreground/60">⌘K</kbd>
+        <kbd className="ml-auto text-[10px] font-mono bg-background rounded px-1.5 py-0.5 text-muted-foreground border border-border">⌘K</kbd>
       </button>
 
       <Dialog open={open} onOpenChange={handleOpenChange}>

@@ -213,11 +213,11 @@ export default function Performance() {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
-            <Gauge className="h-6 w-6 text-primary" />
+          <h1 className="text-lg font-bold flex items-center gap-2">
+            <Gauge className="h-5 w-5 text-primary" />
             Performance Monitoring
           </h1>
-          <p className="text-sm text-muted-foreground mt-1">
+          <p className="text-[11px] text-muted-foreground mt-0.5">
             Track the Operation Department's overall workflow speed, documentation completion, and profitability.
           </p>
         </div>
@@ -251,49 +251,46 @@ export default function Performance() {
       </Card>
 
       {/* KPI cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {kpis.map((k) => (
-          <Card key={k.label}>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-muted-foreground">{k.label}</span>
-                <k.icon className="h-4 w-4" style={{ color: k.color }} />
-              </div>
-              {isLoading ? (
-                <Skeleton className="h-8 w-20 mt-2" />
-              ) : (
-                <div className="text-2xl font-semibold mt-1" style={{ color: k.color }}>{k.value}</div>
-              )}
-              <div className="text-[11px] text-muted-foreground mt-0.5">{k.sub}</div>
-            </CardContent>
-          </Card>
+          <div key={k.label} className="bg-card border border-border rounded-lg p-4 relative overflow-hidden flex flex-col justify-between h-[84px]">
+            <div className="absolute left-0 top-0 bottom-0 w-[3px] bg-primary rounded-l-lg" />
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">{k.label}</span>
+              <k.icon className="h-3.5 w-3.5 text-muted-foreground/60" />
+            </div>
+            {isLoading ? (
+              <Skeleton className="h-6 w-20 mt-1" />
+            ) : (
+              <div className="text-xl font-bold" style={{ color: k.color }}>{k.value}</div>
+            )}
+            <div className="text-[11px] text-muted-foreground">{k.sub}</div>
+          </div>
         ))}
       </div>
 
       {/* Documentation completion row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Card>
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <div className="text-xs font-medium text-muted-foreground">MCS Completion Rate</div>
-              {isLoading ? <Skeleton className="h-7 w-16 mt-1" /> : (
-                <div className="text-xl font-semibold mt-0.5" style={{ color: CHART_COLORS.teal }}>{fmtPct(org.mcsRate)}</div>
-              )}
-            </div>
-            <FileCheck2 className="h-5 w-5 text-muted-foreground/60" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <div className="text-xs font-medium text-muted-foreground">CWC Completion Rate</div>
-              {isLoading ? <Skeleton className="h-7 w-16 mt-1" /> : (
-                <div className="text-xl font-semibold mt-0.5" style={{ color: CHART_COLORS.mid }}>{fmtPct(org.cwcRate)}</div>
-              )}
-            </div>
-            <ReceiptText className="h-5 w-5 text-muted-foreground/60" />
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="bg-card border border-border rounded-lg p-4 relative overflow-hidden flex flex-col justify-between h-[84px]">
+          <div className="absolute left-0 top-0 bottom-0 w-[3px] bg-primary rounded-l-lg" />
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">MCS Completion Rate</span>
+            <FileCheck2 className="h-3.5 w-3.5 text-muted-foreground/60" />
+          </div>
+          {isLoading ? <Skeleton className="h-6 w-16 mt-1" /> : (
+            <div className="text-xl font-bold" style={{ color: CHART_COLORS.teal }}>{fmtPct(org.mcsRate)}</div>
+          )}
+        </div>
+        <div className="bg-card border border-border rounded-lg p-4 relative overflow-hidden flex flex-col justify-between h-[84px]">
+          <div className="absolute left-0 top-0 bottom-0 w-[3px] bg-primary rounded-l-lg" />
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">CWC Completion Rate</span>
+            <ReceiptText className="h-3.5 w-3.5 text-muted-foreground/60" />
+          </div>
+          {isLoading ? <Skeleton className="h-6 w-16 mt-1" /> : (
+            <div className="text-xl font-bold" style={{ color: CHART_COLORS.mid }}>{fmtPct(org.cwcRate)}</div>
+          )}
+        </div>
       </div>
 
       {/* Charts */}

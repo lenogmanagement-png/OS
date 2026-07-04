@@ -55,12 +55,10 @@ export default function ActivityPage() {
       <div className="flex items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
-              <History className="w-4.5 h-4.5 text-primary" />
-            </div>
-            <h1 className="text-xl font-bold">Activity Log</h1>
+            <History className="h-5 w-5 text-primary" />
+            <h1 className="text-lg font-bold">Activity Log</h1>
           </div>
-          <p className="text-sm text-muted-foreground mt-1">
+          <p className="text-[11px] text-muted-foreground mt-0.5">
             A running history of every contract and SRF change.
           </p>
         </div>

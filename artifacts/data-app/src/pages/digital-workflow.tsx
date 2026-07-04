@@ -19,12 +19,10 @@ export default function DigitalWorkflow() {
       {/* Header */}
       <div>
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
-            <Workflow className="w-4.5 h-4.5 text-primary" />
-          </div>
-          <h1 className="text-xl font-bold">Digital Workflow</h1>
+          <Workflow className="h-5 w-5 text-primary" />
+          <h1 className="text-lg font-bold">Digital Workflow</h1>
         </div>
-        <p className="text-sm text-muted-foreground mt-1">
+        <p className="text-[11px] text-muted-foreground mt-0.5">
           How the system is structured and how work flows from a contract down to payment.
         </p>
       </div>
@@ -53,8 +51,8 @@ export default function DigitalWorkflow() {
 
           {/* SRF node */}
           <div className="w-full max-w-md">
-            <div className="border-2 border-amber-300 bg-amber-50 rounded-xl p-4 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-amber-500 text-primary-foreground flex items-center justify-center shrink-0">
+            <div className="border border-primary/30 bg-primary/5 rounded-xl p-4 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0">
                 <ClipboardList className="w-5 h-5" />
               </div>
               <div className="flex-1 min-w-0">

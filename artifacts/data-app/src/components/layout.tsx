@@ -10,7 +10,6 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -52,24 +51,22 @@ export function AppLayout({ children }: { children: ReactNode }) {
   return (
     <SidebarProvider>
       <div className="flex min-h-screen w-full bg-background">
-        <Sidebar className="border-r border-sidebar-border">
-          <SidebarHeader className="px-4 py-4 border-b border-sidebar-border">
-            <div className="bg-sidebar-foreground/10 rounded-lg px-3 py-2.5 flex items-center justify-center">
-              <img src={logoUrl} alt="Lenog" className="h-8 object-contain" />
+        {/* Slim Sidebar */}
+        <Sidebar className="border-r border-sidebar-border w-[220px] shrink-0">
+          <div className="px-3 py-3 border-b border-sidebar-border">
+            <div className="flex items-center gap-2">
+              <img src={logoUrl} alt="Lenog" className="h-7 object-contain rounded" />
+              <div>
+                <div className="font-bold text-[13px] text-sidebar-foreground leading-tight">LENOG Group</div>
+                <div className="text-[10px] text-sidebar-foreground/60 leading-tight">Contract Management System</div>
+              </div>
             </div>
-            <div className="mt-3">
-              <div className="font-bold text-sm text-sidebar-foreground leading-tight">Operation Department</div>
-              <div className="text-[11px] text-sidebar-foreground/60 leading-tight mt-0.5">Operating System</div>
-            </div>
-            <div className="mt-3">
-              <GlobalSearch />
-            </div>
-          </SidebarHeader>
+          </div>
 
           <SidebarContent className="pt-2">
             {NAV_GROUPS.map((group) => (
               <SidebarGroup key={group.label}>
-                <SidebarGroupLabel className="text-sidebar-foreground/40 text-[10px] uppercase tracking-widest px-4 pb-1">
+                <SidebarGroupLabel className="text-sidebar-foreground/40 text-[9px] uppercase tracking-widest px-3 pb-1">
                   {group.label}
                 </SidebarGroupLabel>
                 <SidebarGroupContent>
@@ -82,10 +79,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
                           <SidebarMenuButton
                             asChild
                             isActive={active}
-                            className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-lg mx-2"
+                            className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
                           >
                             <Link href={item.href}>
-                              <Icon className="w-4 h-4" />
+                              <Icon className="w-3.5 h-3.5" />
                               <span>{item.label}</span>
                             </Link>
                           </SidebarMenuButton>
@@ -98,28 +95,44 @@ export function AppLayout({ children }: { children: ReactNode }) {
             ))}
           </SidebarContent>
 
-          <div className="mt-auto px-4 py-4 border-t border-sidebar-border">
-            <div className="flex items-center justify-between mb-2">
-              <p className="text-[10px] text-sidebar-foreground/40 leading-relaxed">
-                Operation Department<br />Operating System · Lenog
+          <div className="mt-auto px-3 py-3 border-t border-sidebar-border">
+            <div className="flex items-center justify-between">
+              <p className="text-[9px] text-sidebar-foreground/40">
+                Operation Dept OS · Lenog
               </p>
               <button
                 onClick={toggleTheme}
-                className="p-1.5 rounded-md hover:bg-sidebar-foreground/10 text-sidebar-foreground/60 hover:text-sidebar-foreground transition-colors"
+                className="p-1 rounded hover:bg-sidebar-foreground/10 text-sidebar-foreground/60 hover:text-sidebar-foreground transition-colors"
                 title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
               >
-                {theme === "light" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+                {theme === "light" ? <Moon className="h-3 w-3" /> : <Sun className="h-3 w-3" />}
               </button>
             </div>
           </div>
         </Sidebar>
 
         <div className="flex-1 flex flex-col min-h-screen overflow-hidden">
-          <header className="h-14 border-b border-border flex items-center px-4 lg:hidden bg-background gap-3">
-            <SidebarTrigger />
-            <img src={logoUrl} alt="Lenog" className="h-6 object-contain" />
-            <span className="font-bold text-sm">Operation Dept OS</span>
+          {/* Top header bar */}
+          <header className="h-12 border-b border-border bg-card flex items-center px-4 gap-3 shrink-0">
+            <div className="lg:hidden">
+              <SidebarTrigger />
+            </div>
+            <img src={logoUrl} alt="Lenog" className="h-5 object-contain rounded hidden lg:block" />
+            <div className="h-4 w-px bg-border hidden lg:block" />
+            <span className="text-xs font-semibold text-muted-foreground hidden lg:block">LENOG Group</span>
+            <div className="flex-1" />
+            <div className="w-48">
+              <GlobalSearch />
+            </div>
+            <button
+              onClick={toggleTheme}
+              className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+              title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
+            >
+              {theme === "light" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+            </button>
           </header>
+
           <main className="flex-1 overflow-y-auto bg-background">
             {children}
           </main>
