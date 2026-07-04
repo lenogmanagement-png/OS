@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ResponsiveContainer, ComposedChart, BarChart, Bar, Line,
+  ResponsiveContainer, ComposedChart, LineChart, BarChart, Bar, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend,
 } from "recharts";
 import {
@@ -32,7 +32,6 @@ type Srf = {
 };
 
 const ALL = "__all__";
-const TOP_N = 12;
 
 function parseISO(s: string | null): Date | null {
   if (!s) return null;
@@ -40,6 +39,12 @@ function parseISO(s: string | null): Date | null {
   if (!m) return null;
   const d = new Date(+m[1], +m[2] - 1, +m[3]);
   return isNaN(d.getTime()) ? null : d;
+}
+
+function toYearMonth(s: string | null): string | null {
+  if (!s) return null;
+  const m = s.match(/^(\d{4})-(\d{2})/);
+  return m ? `${m[1]}-${m[2]}` : null;
 }
 
 // Whole-day difference between two ISO date strings. Returns null when either
@@ -70,44 +75,18 @@ function fmtPct(v: number | null | undefined): string {
   return v == null ? "—" : `${Math.round(v * 100)}%`;
 }
 
-function shortName(s: string): string {
-  return s.length > 10 ? s.slice(0, 9) + "…" : s;
-}
-
-type StaffStat = {
-  staff: string;
-  count: number;
+type MonthStat = {
+  month: string;
   srfDays: number | null;
   scDays: number | null;
   invDays: number | null;
   payDays: number | null;
-  mcsRate: number;
-  cwcRate: number;
   invoiced: number;
   cost: number;
   profit: number;
   margin: number | null;
+  count: number;
 };
-
-type SortKey = "count" | "srf" | "sc" | "inv" | "margin" | "profit";
-
-const SORT_LABELS: Record<SortKey, string> = {
-  count: "SRFs handled",
-  srf: "SRF turnaround (fastest)",
-  sc: "Service Confirmation (fastest)",
-  inv: "Invoice turnaround (fastest)",
-  margin: "Profit margin (highest)",
-  profit: "Total profit (highest)",
-};
-
-// Sort so "better" is always on top: durations ascending (nulls last),
-// everything else descending.
-function ascNullsLast(a: number | null, b: number | null): number {
-  if (a == null && b == null) return 0;
-  if (a == null) return 1;
-  if (b == null) return -1;
-  return a - b;
-}
 
 export default function Performance() {
   const { data, isLoading, refetch, isFetching } = useQuery<Srf[]>({
@@ -120,12 +99,11 @@ export default function Performance() {
   });
 
   const [selectedYear, setSelectedYear] = useState<string>(ALL);
-  const [sortKey, setSortKey] = useState<SortKey>("count");
 
   const yearOptions = useMemo(() => {
     const years = new Set<string>();
     (data ?? []).forEach((r) => {
-      const y = extractYear(r.srfDate || r.invoiceDate || r.createdAt);
+      const y = extractYear(r.invoiceDate || r.srfDate || r.createdAt);
       if (y) years.add(y);
     });
     return Array.from(years).sort((a, b) => b.localeCompare(a));
@@ -135,63 +113,14 @@ export default function Performance() {
     const rows = data ?? [];
     if (selectedYear === ALL) return rows;
     return rows.filter(
-      (r) => extractYear(r.srfDate || r.invoiceDate || r.createdAt) === selectedYear,
+      (r) => extractYear(r.invoiceDate || r.srfDate || r.createdAt) === selectedYear,
     );
   }, [data, selectedYear]);
-
-  const stats = useMemo(() => {
-    const groups = new Map<string, Srf[]>();
-    filtered.forEach((r) => {
-      const key = (r.requester || "").trim() || "Unassigned";
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(r);
-    });
-
-    const out: StaffStat[] = [];
-    groups.forEach((rows, staff) => {
-      const srf = rows.map((r) => diffDays(r.srfDate, r.invoiceDate)).filter((n): n is number => n != null);
-      const sc = rows.map((r) => diffDays(r.dateEnd, r.scSubmissionDate)).filter((n): n is number => n != null);
-      const inv = rows.map((r) => diffDays(r.dateEnd, r.invoiceDate)).filter((n): n is number => n != null);
-      const pay = rows.map((r) => diffDays(r.invoiceDate, r.erpDate)).filter((n): n is number => n != null);
-      const mcsOk = rows.filter((r) => r.mcsDocStatus === "Signed" || r.mcsDocStatus === "Approved").length;
-      const cwcOk = rows.filter((r) => r.cwcApproval === "Yes").length;
-      const invoiced = rows.reduce((a, r) => a + (r.invoiceAmount ?? 0), 0);
-      const cost = rows.reduce((a, r) => a + (r.totalCost ?? 0), 0);
-      const profit = rows.reduce((a, r) => a + (r.profit ?? 0), 0);
-      out.push({
-        staff,
-        count: rows.length,
-        srfDays: avg(srf),
-        scDays: avg(sc),
-        invDays: avg(inv),
-        payDays: avg(pay),
-        mcsRate: rows.length ? mcsOk / rows.length : 0,
-        cwcRate: rows.length ? cwcOk / rows.length : 0,
-        invoiced,
-        cost,
-        profit,
-        margin: invoiced > 0 ? profit / invoiced : null,
-      });
-    });
-    return out;
-  }, [filtered]);
-
-  const sortedStats = useMemo(() => {
-    const s = [...stats];
-    switch (sortKey) {
-      case "srf": s.sort((a, b) => ascNullsLast(a.srfDays, b.srfDays)); break;
-      case "sc": s.sort((a, b) => ascNullsLast(a.scDays, b.scDays)); break;
-      case "inv": s.sort((a, b) => ascNullsLast(a.invDays, b.invDays)); break;
-      case "margin": s.sort((a, b) => (b.margin ?? -Infinity) - (a.margin ?? -Infinity)); break;
-      case "profit": s.sort((a, b) => b.profit - a.profit); break;
-      default: s.sort((a, b) => b.count - a.count);
-    }
-    return s;
-  }, [stats, sortKey]);
 
   const org = useMemo(() => {
     const srf: number[] = [], sc: number[] = [], inv: number[] = [], pay: number[] = [];
     let invoiced = 0, profit = 0;
+    let mcsOk = 0, cwcOk = 0;
     filtered.forEach((r) => {
       const a = diffDays(r.srfDate, r.invoiceDate); if (a != null) srf.push(a);
       const b = diffDays(r.dateEnd, r.scSubmissionDate); if (b != null) sc.push(b);
@@ -199,44 +128,77 @@ export default function Performance() {
       const d = diffDays(r.invoiceDate, r.erpDate); if (d != null) pay.push(d);
       invoiced += r.invoiceAmount ?? 0;
       profit += r.profit ?? 0;
+      if (r.mcsDocStatus === "Signed" || r.mcsDocStatus === "Approved") mcsOk++;
+      if (r.cwcApproval === "Yes") cwcOk++;
     });
     return {
       srf: avg(srf), sc: avg(sc), inv: avg(inv), pay: avg(pay),
       margin: invoiced > 0 ? profit / invoiced : null,
       invoiced, profit,
-      staff: stats.length,
+      mcsRate: filtered.length ? mcsOk / filtered.length : 0,
+      cwcRate: filtered.length ? cwcOk / filtered.length : 0,
     };
-  }, [filtered, stats]);
+  }, [filtered]);
 
-  const turnaroundData = useMemo(
+  const monthly = useMemo(() => {
+    const map = new Map<string, {
+      srf: number[]; sc: number[]; inv: number[]; pay: number[];
+      invoiced: number; cost: number; profit: number; count: number;
+    }>();
+    filtered.forEach((r) => {
+      const month = toYearMonth(r.invoiceDate || r.srfDate || r.createdAt);
+      if (!month) return;
+      if (!map.has(month)) map.set(month, { srf: [], sc: [], inv: [], pay: [], invoiced: 0, cost: 0, profit: 0, count: 0 });
+      const g = map.get(month)!;
+      const a = diffDays(r.srfDate, r.invoiceDate); if (a != null) g.srf.push(a);
+      const b = diffDays(r.dateEnd, r.scSubmissionDate); if (b != null) g.sc.push(b);
+      const c = diffDays(r.dateEnd, r.invoiceDate); if (c != null) g.inv.push(c);
+      const d = diffDays(r.invoiceDate, r.erpDate); if (d != null) g.pay.push(d);
+      g.invoiced += r.invoiceAmount ?? 0;
+      g.cost += r.totalCost ?? 0;
+      g.profit += r.profit ?? 0;
+      g.count++;
+    });
+    const out: MonthStat[] = [];
+    map.forEach((g, month) => {
+      out.push({
+        month,
+        srfDays: avg(g.srf),
+        scDays: avg(g.sc),
+        invDays: avg(g.inv),
+        payDays: avg(g.pay),
+        invoiced: g.invoiced,
+        cost: g.cost,
+        profit: g.profit,
+        margin: g.invoiced > 0 ? g.profit / g.invoiced : null,
+        count: g.count,
+      });
+    });
+    out.sort((a, b) => a.month.localeCompare(b.month));
+    return out;
+  }, [filtered]);
+
+  const turnaroundTrend = useMemo(
     () =>
-      [...stats]
-        .sort((a, b) => b.count - a.count)
-        .slice(0, TOP_N)
-        .map((s) => ({
-          staff: shortName(s.staff),
-          full: s.staff,
-          SRF: s.srfDays,
-          "Service Conf.": s.scDays,
-          Invoice: s.invDays,
-          Payment: s.payDays,
-        })),
-    [stats],
+      monthly.map((m) => ({
+        month: m.month,
+        SRF: m.srfDays,
+        "Service Conf.": m.scDays,
+        Invoice: m.invDays,
+        Payment: m.payDays,
+      })),
+    [monthly],
   );
 
-  const costingData = useMemo(
+  const profitTrend = useMemo(
     () =>
-      [...stats]
-        .sort((a, b) => b.invoiced - a.invoiced)
-        .slice(0, TOP_N)
-        .map((s) => ({
-          staff: shortName(s.staff),
-          full: s.staff,
-          Cost: Math.round(s.cost),
-          Profit: Math.round(s.profit),
-          Margin: s.margin != null ? +(s.margin * 100).toFixed(1) : null,
-        })),
-    [stats],
+      monthly.map((m) => ({
+        month: m.month,
+        Invoiced: Math.round(m.invoiced),
+        Profit: Math.round(m.profit),
+        Margin: m.margin != null ? +(m.margin * 100).toFixed(1) : null,
+      })),
+    [monthly],
   );
 
   const kpis = [
@@ -256,7 +218,7 @@ export default function Performance() {
             Performance Monitoring
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Review how quickly staff move SRFs through the workflow, plus costing vs. profit margin.
+            Track the Operation Department's overall workflow speed, documentation completion, and profitability.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
@@ -282,21 +244,8 @@ export default function Performance() {
               </SelectContent>
             </Select>
           </div>
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground tracking-wide">RANK STAFF BY</span>
-            <Select value={sortKey} onValueChange={(v) => setSortKey(v as SortKey)}>
-              <SelectTrigger className="h-9 w-[240px] text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
-                  <SelectItem key={k} value={k} className="text-xs">{SORT_LABELS[k]}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
           <div className="ml-auto text-xs text-muted-foreground">
-            {isLoading ? "Loading…" : `${org.staff} staff · ${filtered.length} SRFs`}
+            {isLoading ? "Loading…" : `${filtered.length} SRFs`}
           </div>
         </CardContent>
       </Card>
@@ -321,59 +270,92 @@ export default function Performance() {
         ))}
       </div>
 
+      {/* Documentation completion row */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <Card>
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <div className="text-xs font-medium text-muted-foreground">MCS Completion Rate</div>
+              {isLoading ? <Skeleton className="h-7 w-16 mt-1" /> : (
+                <div className="text-xl font-semibold mt-0.5" style={{ color: CHART_COLORS.blue }}>{fmtPct(org.mcsRate)}</div>
+              )}
+            </div>
+            <FileCheck2 className="h-5 w-5 text-muted-foreground/60" />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <div className="text-xs font-medium text-muted-foreground">CWC Completion Rate</div>
+              {isLoading ? <Skeleton className="h-7 w-16 mt-1" /> : (
+                <div className="text-xl font-semibold mt-0.5" style={{ color: CHART_COLORS.purple }}>{fmtPct(org.cwcRate)}</div>
+              )}
+            </div>
+            <ReceiptText className="h-5 w-5 text-muted-foreground/60" />
+          </CardContent>
+        </Card>
+      </div>
+
       {/* Charts */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        {/* Turnaround per staff */}
+        {/* Turnaround trend */}
         <Card>
           <CardContent className="p-4">
             <h2 className="text-sm font-semibold flex items-center gap-1.5 mb-3">
               <Timer className="h-4 w-4 text-[#0C7159]" />
-              Average Turnaround by Staff (days)
+              Workflow Speed Trend (days)
             </h2>
             {isLoading ? (
               <Skeleton className="h-[280px] w-full" />
+            ) : turnaroundTrend.length === 0 ? (
+              <div className="h-[280px] flex items-center justify-center text-sm text-muted-foreground">
+                Not enough dated records for a trend.
+              </div>
             ) : (
               <ResponsiveContainer width="100%" height={280}>
-                <BarChart data={turnaroundData} margin={{ left: -8, right: 8, top: 4, bottom: 4 }}>
+                <LineChart data={turnaroundTrend} margin={{ left: 4, right: 16, top: 4, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
-                  <XAxis dataKey="staff" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} interval={0} angle={-30} textAnchor="end" height={50} />
+                  <XAxis dataKey="month" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
                   <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-                  <Tooltip formatter={(v: number) => [`${v.toFixed(1)} d`, ""]} labelFormatter={(_, p) => p?.[0]?.payload?.full ?? ""} />
+                  <Tooltip formatter={(v: number) => [`${v.toFixed(1)} d`, ""]} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="SRF" fill={CHART_COLORS.blue} radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="Service Conf." fill={CHART_COLORS.purple} radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="Invoice" fill={CHART_COLORS.green} radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="Payment" fill={CHART_COLORS.pink} radius={[3, 3, 0, 0]} />
-                </BarChart>
+                  <Line type="monotone" dataKey="SRF" stroke={CHART_COLORS.blue} strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="Service Conf." stroke={CHART_COLORS.purple} strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="Invoice" stroke={CHART_COLORS.green} strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="Payment" stroke={CHART_COLORS.pink} strokeWidth={2} dot={{ r: 3 }} />
+                </LineChart>
               </ResponsiveContainer>
             )}
           </CardContent>
         </Card>
 
-        {/* Costing vs profit margin */}
+        {/* Profit trend */}
         <Card>
           <CardContent className="p-4">
             <h2 className="text-sm font-semibold flex items-center gap-1.5 mb-3">
               <TrendingUp className="h-4 w-4 text-[#0C7159]" />
-              Costing vs. Profit Margin by Staff
+              Profitability Trend by Month
             </h2>
             {isLoading ? (
               <Skeleton className="h-[280px] w-full" />
+            ) : profitTrend.length === 0 ? (
+              <div className="h-[280px] flex items-center justify-center text-sm text-muted-foreground">
+                Not enough dated records for a trend.
+              </div>
             ) : (
               <ResponsiveContainer width="100%" height={280}>
-                <ComposedChart data={costingData} margin={{ left: -4, right: -4, top: 4, bottom: 4 }}>
+                <ComposedChart data={profitTrend} margin={{ left: 4, right: 16, top: 4, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
-                  <XAxis dataKey="staff" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} interval={0} angle={-30} textAnchor="end" height={50} />
+                  <XAxis dataKey="month" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
                   <YAxis yAxisId="left" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={(v) => formatMYRCompact(v).replace("RM ", "")} />
                   <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} />
                   <Tooltip
                     formatter={(v: number, name) => name === "Margin" ? [`${v}%`, "Margin"] : [formatMYR(v), name]}
-                    labelFormatter={(_, p) => p?.[0]?.payload?.full ?? ""}
                   />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar yAxisId="left" dataKey="Cost" fill={CHART_COLORS.red} radius={[3, 3, 0, 0]} />
+                  <Bar yAxisId="left" dataKey="Invoiced" fill={CHART_COLORS.blue} radius={[3, 3, 0, 0]} />
                   <Bar yAxisId="left" dataKey="Profit" fill={CHART_COLORS.green} radius={[3, 3, 0, 0]} />
-                  <Line yAxisId="right" type="monotone" dataKey="Margin" stroke={CHART_COLORS.blue} strokeWidth={2} dot={{ r: 3 }} connectNulls />
+                  <Line yAxisId="right" type="monotone" dataKey="Margin" stroke={CHART_COLORS.red} strokeWidth={2} dot={{ r: 3 }} connectNulls />
                 </ComposedChart>
               </ResponsiveContainer>
             )}
@@ -381,27 +363,25 @@ export default function Performance() {
         </Card>
       </div>
 
-      {/* Staff table */}
+      {/* Monthly detail table */}
       <Card>
         <CardContent className="p-0">
           <div className="p-4 pb-3 border-b">
-            <h2 className="text-sm font-semibold">Staff Performance Detail</h2>
+            <h2 className="text-sm font-semibold">Monthly Breakdown</h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Durations are average days over records where both dates exist. MCS &amp; CWC show approval completion rates.
+              Durations are average days over records where both dates exist in that month.
             </p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-[11px] uppercase tracking-wide text-muted-foreground border-b bg-muted/30">
-                  <th className="text-left font-medium px-4 py-2.5">Staff</th>
+                  <th className="text-left font-medium px-4 py-2.5">Month</th>
                   <th className="text-right font-medium px-3 py-2.5">SRFs</th>
                   <th className="text-right font-medium px-3 py-2.5">SRF T/A</th>
                   <th className="text-right font-medium px-3 py-2.5">Service Conf.</th>
                   <th className="text-right font-medium px-3 py-2.5">Invoice T/A</th>
                   <th className="text-right font-medium px-3 py-2.5">Payment</th>
-                  <th className="text-right font-medium px-3 py-2.5">MCS</th>
-                  <th className="text-right font-medium px-3 py-2.5">CWC</th>
                   <th className="text-right font-medium px-3 py-2.5">Invoiced</th>
                   <th className="text-right font-medium px-3 py-2.5">Profit</th>
                   <th className="text-right font-medium px-4 py-2.5">Margin</th>
@@ -411,25 +391,23 @@ export default function Performance() {
                 {isLoading ? (
                   Array.from({ length: 6 }).map((_, i) => (
                     <tr key={i} className="border-b">
-                      <td className="px-4 py-3" colSpan={11}><Skeleton className="h-4 w-full" /></td>
+                      <td className="px-4 py-3" colSpan={9}><Skeleton className="h-4 w-full" /></td>
                     </tr>
                   ))
-                ) : sortedStats.length === 0 ? (
-                  <tr><td colSpan={11} className="px-4 py-10 text-center text-muted-foreground">No records for this period.</td></tr>
+                ) : monthly.length === 0 ? (
+                  <tr><td colSpan={9} className="px-4 py-10 text-center text-muted-foreground">No records for this period.</td></tr>
                 ) : (
-                  sortedStats.map((s) => (
-                    <tr key={s.staff} className="border-b hover:bg-muted/30 transition-colors">
-                      <td className="px-4 py-2.5 font-medium">{s.staff}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{s.count}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{fmtDays(s.srfDays)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{fmtDays(s.scDays)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{fmtDays(s.invDays)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{fmtDays(s.payDays)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{fmtPct(s.mcsRate)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{fmtPct(s.cwcRate)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{formatMYRCompact(s.invoiced)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums" style={{ color: s.profit >= 0 ? CHART_COLORS.green : CHART_COLORS.red }}>{formatMYRCompact(s.profit)}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums font-medium">{s.margin != null ? `${(s.margin * 100).toFixed(1)}%` : "—"}</td>
+                  [...monthly].reverse().map((m) => (
+                    <tr key={m.month} className="border-b hover:bg-muted/30 transition-colors">
+                      <td className="px-4 py-2.5 font-medium">{m.month}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{m.count}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{fmtDays(m.srfDays)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{fmtDays(m.scDays)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{fmtDays(m.invDays)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{fmtDays(m.payDays)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{formatMYRCompact(m.invoiced)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums" style={{ color: m.profit >= 0 ? CHART_COLORS.green : CHART_COLORS.red }}>{formatMYRCompact(m.profit)}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums font-medium">{m.margin != null ? `${(m.margin * 100).toFixed(1)}%` : "—"}</td>
                     </tr>
                   ))
                 )}
@@ -446,7 +424,8 @@ export default function Performance() {
           <span className="font-medium text-foreground">How metrics are measured:</span>{" "}
           <b>SRF T/A</b> = SRF date → Invoice date. <b>Service Conf.</b> = Job End → SC submission.
           <b> Invoice T/A</b> = Job End → Invoice date. <b>Payment</b> = Invoice date → ERP date.
-          Staff are grouped by <b>Requester</b>. <b>MCS</b> shows the share of SRFs with a signed/approved MCS doc, and{" "}
+          Records are grouped by invoice month (or SRF/creation month as fallback).{" "}
+          <b>MCS</b> shows the share of SRFs with a signed/approved MCS doc, and{" "}
           <b>CWC</b> the share with CWC approval — these are captured as statuses, not dates, so their approval
           <em> speed</em> isn&apos;t tracked yet. Costing uses total cost (incl. misc %), and margin = profit ÷ invoiced.
         </p>
