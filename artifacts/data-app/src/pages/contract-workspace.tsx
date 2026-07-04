@@ -21,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { detectCurrentStage, totalCompletedStages, isFullyComplete, SRF_STAGES, TOTAL_STAGES, REQUIRED_STAGES } from "@/lib/srf-stages";
+import { detectCurrentStage, completedStages, isFullyComplete, SRF_STAGES, TOTAL_STAGES, REQUIRED_STAGES } from "@/lib/srf-stages";
 import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
 import ManpowerPlanner from "@/components/manpower-planner";
 
@@ -131,7 +131,7 @@ function StageTile({ stageId, isDone }: { stageId: number; isDone: boolean }) {
 
 function StageTiles({ r }: { r: ChildRecord }) {
   const current = detectCurrentStage(r);
-  const done = totalCompletedStages(r);
+  const done = completedStages(r);
   const complete = isFullyComplete(r);
   return (
     <div className="flex flex-col gap-1">
