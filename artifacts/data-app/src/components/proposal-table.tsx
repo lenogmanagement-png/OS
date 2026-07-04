@@ -320,8 +320,8 @@ export default function ProposalTable({ contractId, onTotalChange }: ProposalTab
                             </div>
                             <div className="col-span-1">{formNumber("unitPrice", "Price", editForm, setEditForm)}</div>
                             <div className="col-span-4 flex gap-1 items-end">
-                              <Button size="sm" className="h-7 text-xs" onClick={handleUpdate}><Check className="w-3.5 h-3.5" /></Button>
-                              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setEditingId(null)}><X className="w-3.5 h-3.5" /></Button>
+                              <Button type="button" size="sm" className="h-7 text-xs" onClick={handleUpdate}><Check className="w-3.5 h-3.5" /></Button>
+                              <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setEditingId(null)}><X className="w-3.5 h-3.5" /></Button>
                             </div>
                           </div>
                         </td>
@@ -363,8 +363,8 @@ export default function ProposalTable({ contractId, onTotalChange }: ProposalTab
                           <td className="px-3 py-1.5 text-right tabular-nums font-semibold">{numCell(row.totalAmount)}</td>
                           <td className="px-3 py-1.5">
                             <div className="flex gap-1">
-                              <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => startEdit(row)}><Pencil className="w-3.5 h-3.5" /></Button>
-                              <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleDelete(row.id)}><Trash2 className="w-3.5 h-3.5 text-red-500" /></Button>
+                              <Button type="button" size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => startEdit(row)}><Pencil className="w-3.5 h-3.5" /></Button>
+                              <Button type="button" size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleDelete(row.id)}><Trash2 className="w-3.5 h-3.5 text-red-500" /></Button>
                             </div>
                           </td>
                         </>
@@ -399,8 +399,8 @@ export default function ProposalTable({ contractId, onTotalChange }: ProposalTab
                           </div>
                           <div className="col-span-1">{formNumber("unitPrice", "Price", editForm, setEditForm)}</div>
                           <div className="col-span-4 flex gap-1 items-end">
-                            <Button size="sm" className="h-7 text-xs" onClick={() => handleAddLine(parent)}><Check className="w-3.5 h-3.5" /></Button>
-                            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setAddingLineFor(null); setEditForm(emptyLine); }}><X className="w-3.5 h-3.5" /></Button>
+                            <Button type="button" size="sm" className="h-7 text-xs" onClick={() => handleAddLine(parent)}><Check className="w-3.5 h-3.5" /></Button>
+                            <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setAddingLineFor(null); setEditForm(emptyLine); }}><X className="w-3.5 h-3.5" /></Button>
                           </div>
                         </div>
                       </td>
