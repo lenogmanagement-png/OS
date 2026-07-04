@@ -14,7 +14,14 @@ const MYR = (n: number | null | undefined) =>
 const PCT = (n: number | null | undefined) =>
   n == null ? "—" : n.toFixed(1) + "%";
 
-const COLORS = ["#0C7159", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4"];
+const COLORS = [
+  "hsl(var(--chart-1))",
+  "hsl(var(--chart-2))",
+  "hsl(var(--chart-3))",
+  "hsl(var(--chart-4))",
+  "hsl(var(--chart-5))",
+  "hsl(var(--primary))",
+];
 
 const YEAR_OPTIONS = [
   { id: "__all__", label: "All Years" },
@@ -268,7 +275,7 @@ export default function Dashboard() {
                 <YAxis type="category" dataKey="srfSubmission" tick={{ fontSize: 10 }} width={120} tickLine={false} axisLine={false}
                   tickFormatter={v => v || "Not started"} />
                 <Tooltip formatter={(v) => [v, "Records"]} />
-                <Bar dataKey="count" name="Records" fill="#0C7159" radius={[0, 4, 4, 0]} />
+                <Bar dataKey="count" name="Records" fill="hsl(var(--chart-1))" radius={[0, 4, 4, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : <p className="text-muted-foreground text-xs py-10 text-center">No data</p>}

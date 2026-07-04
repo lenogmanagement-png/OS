@@ -43,10 +43,10 @@ const formInput = (key: string, placeholder: string, formState: Record<string, s
 );
 
 const PAYMENT_COLORS: Record<string, string> = {
-  Paid: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  Processing: "bg-blue-100 text-blue-800 border-blue-200",
-  Payment: "bg-purple-100 text-purple-800 border-purple-200",
-  Pending: "bg-amber-100 text-amber-800 border-amber-200",
+  Paid: "bg-primary/15 text-primary border-primary/30",
+  Processing: "bg-accent/20 text-accent-foreground border-accent/30",
+  Payment: "bg-secondary/20 text-secondary-foreground border-secondary/30",
+  Pending: "bg-muted/40 text-muted-foreground border-border",
 };
 
 type ChildRecord = {

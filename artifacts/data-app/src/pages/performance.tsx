@@ -202,10 +202,10 @@ export default function Performance() {
   );
 
   const kpis = [
-    { label: "Avg SRF Turnaround", sub: "SRF → Invoice", value: fmtDays(org.srf), icon: Timer, color: CHART_COLORS.blue },
-    { label: "Avg Service Confirmation", sub: "Job End → SC", value: fmtDays(org.sc), icon: FileCheck2, color: CHART_COLORS.purple },
-    { label: "Avg Invoice Turnaround", sub: "Job End → Invoice", value: fmtDays(org.inv), icon: ReceiptText, color: CHART_COLORS.green },
-    { label: "Avg Payment", sub: "Invoice → ERP", value: fmtDays(org.pay), icon: Wallet, color: CHART_COLORS.pink },
+    { label: "Avg SRF Turnaround", sub: "SRF → Invoice", value: fmtDays(org.srf), icon: Timer, color: CHART_COLORS.teal },
+    { label: "Avg Service Confirmation", sub: "Job End → SC", value: fmtDays(org.sc), icon: FileCheck2, color: CHART_COLORS.mid },
+    { label: "Avg Invoice Turnaround", sub: "Job End → Invoice", value: fmtDays(org.inv), icon: ReceiptText, color: CHART_COLORS.light },
+    { label: "Avg Payment", sub: "Invoice → ERP", value: fmtDays(org.pay), icon: Wallet, color: CHART_COLORS.mint },
   ];
 
   return (
@@ -214,7 +214,7 @@ export default function Performance() {
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
-            <Gauge className="h-6 w-6 text-[#0C7159]" />
+            <Gauge className="h-6 w-6 text-primary" />
             Performance Monitoring
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
@@ -277,7 +277,7 @@ export default function Performance() {
             <div>
               <div className="text-xs font-medium text-muted-foreground">MCS Completion Rate</div>
               {isLoading ? <Skeleton className="h-7 w-16 mt-1" /> : (
-                <div className="text-xl font-semibold mt-0.5" style={{ color: CHART_COLORS.blue }}>{fmtPct(org.mcsRate)}</div>
+                <div className="text-xl font-semibold mt-0.5" style={{ color: CHART_COLORS.teal }}>{fmtPct(org.mcsRate)}</div>
               )}
             </div>
             <FileCheck2 className="h-5 w-5 text-muted-foreground/60" />
@@ -288,7 +288,7 @@ export default function Performance() {
             <div>
               <div className="text-xs font-medium text-muted-foreground">CWC Completion Rate</div>
               {isLoading ? <Skeleton className="h-7 w-16 mt-1" /> : (
-                <div className="text-xl font-semibold mt-0.5" style={{ color: CHART_COLORS.purple }}>{fmtPct(org.cwcRate)}</div>
+                <div className="text-xl font-semibold mt-0.5" style={{ color: CHART_COLORS.mid }}>{fmtPct(org.cwcRate)}</div>
               )}
             </div>
             <ReceiptText className="h-5 w-5 text-muted-foreground/60" />
@@ -302,7 +302,7 @@ export default function Performance() {
         <Card>
           <CardContent className="p-4">
             <h2 className="text-sm font-semibold flex items-center gap-1.5 mb-3">
-              <Timer className="h-4 w-4 text-[#0C7159]" />
+              <Timer className="h-4 w-4 text-primary" />
               Workflow Speed Trend (days)
             </h2>
             {isLoading ? (
@@ -319,10 +319,10 @@ export default function Performance() {
                   <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
                   <Tooltip formatter={(v: number) => [`${v.toFixed(1)} d`, ""]} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Line type="monotone" dataKey="SRF" stroke={CHART_COLORS.blue} strokeWidth={2} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="Service Conf." stroke={CHART_COLORS.purple} strokeWidth={2} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="Invoice" stroke={CHART_COLORS.green} strokeWidth={2} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="Payment" stroke={CHART_COLORS.pink} strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="SRF" stroke={CHART_COLORS.teal} strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="Service Conf." stroke={CHART_COLORS.mid} strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="Invoice" stroke={CHART_COLORS.light} strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="Payment" stroke={CHART_COLORS.mint} strokeWidth={2} dot={{ r: 3 }} />
                 </LineChart>
               </ResponsiveContainer>
             )}
@@ -333,7 +333,7 @@ export default function Performance() {
         <Card>
           <CardContent className="p-4">
             <h2 className="text-sm font-semibold flex items-center gap-1.5 mb-3">
-              <TrendingUp className="h-4 w-4 text-[#0C7159]" />
+              <TrendingUp className="h-4 w-4 text-primary" />
               Profitability Trend by Month
             </h2>
             {isLoading ? (
@@ -353,9 +353,9 @@ export default function Performance() {
                     formatter={(v: number, name) => name === "Margin" ? [`${v}%`, "Margin"] : [formatMYR(v), name]}
                   />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar yAxisId="left" dataKey="Invoiced" fill={CHART_COLORS.blue} radius={[3, 3, 0, 0]} />
-                  <Bar yAxisId="left" dataKey="Profit" fill={CHART_COLORS.green} radius={[3, 3, 0, 0]} />
-                  <Line yAxisId="right" type="monotone" dataKey="Margin" stroke={CHART_COLORS.red} strokeWidth={2} dot={{ r: 3 }} connectNulls />
+                  <Bar yAxisId="left" dataKey="Invoiced" fill={CHART_COLORS.teal} radius={[3, 3, 0, 0]} />
+                  <Bar yAxisId="left" dataKey="Profit" fill={CHART_COLORS.mid} radius={[3, 3, 0, 0]} />
+                  <Line yAxisId="right" type="monotone" dataKey="Margin" stroke={CHART_COLORS.mint} strokeWidth={2} dot={{ r: 3 }} connectNulls />
                 </ComposedChart>
               </ResponsiveContainer>
             )}
@@ -406,7 +406,7 @@ export default function Performance() {
                       <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{fmtDays(m.invDays)}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{fmtDays(m.payDays)}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{formatMYRCompact(m.invoiced)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums" style={{ color: m.profit >= 0 ? CHART_COLORS.green : CHART_COLORS.red }}>{formatMYRCompact(m.profit)}</td>
+                      <td className={`px-3 py-2.5 text-right tabular-nums ${m.profit >= 0 ? "text-primary" : "text-destructive"}`}>{formatMYRCompact(m.profit)}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums font-medium">{m.margin != null ? `${(m.margin * 100).toFixed(1)}%` : "—"}</td>
                     </tr>
                   ))

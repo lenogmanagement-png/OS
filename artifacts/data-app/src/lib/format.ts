@@ -1,19 +1,19 @@
 import { format } from "date-fns";
 
 export const CHART_COLORS = {
-  blue: "#0079F2",
-  purple: "#795EFF",
-  green: "#009118",
-  red: "#A60808",
-  pink: "#ec4899",
+  teal: "#0C7159",
+  mint: "#2DD4A8",
+  deep: "#0A4D3C",
+  light: "#5EE0B8",
+  mid: "#14906E",
 };
 
 export const CHART_COLOR_LIST = [
-  CHART_COLORS.blue,
-  CHART_COLORS.purple,
-  CHART_COLORS.green,
-  CHART_COLORS.red,
-  CHART_COLORS.pink,
+  CHART_COLORS.teal,
+  CHART_COLORS.mid,
+  CHART_COLORS.light,
+  CHART_COLORS.mint,
+  CHART_COLORS.deep,
 ];
 
 export function formatCurrency(value: number): string {
