@@ -1,11 +1,11 @@
 import { format } from "date-fns";
 
 export const CHART_COLORS = {
-  teal: "#0C7159",
-  mint: "#2DD4A8",
-  deep: "#0A4D3C",
-  light: "#5EE0B8",
-  mid: "#14906E",
+  teal: "#0A5C47",
+  mint: "#1DB896",
+  deep: "#073D30",
+  light: "#3EC99A",
+  mid: "#0E7A5E",
 };
 
 export const CHART_COLOR_LIST = [
