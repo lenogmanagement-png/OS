@@ -7,12 +7,20 @@ import {
 import {
   ChevronLeft, ChevronRight, Calendar, Plus, Trash2, Save,
   Clock, Users, GripVertical, Maximize2, Minimize2, Pencil,
+  Filter,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 export type SrfRecord = {
   id: number;
@@ -25,6 +33,7 @@ export type SrfRecord = {
   dateEnd: string | null;
   jobCompleted: string | null;
   type: string | null;
+  jobType: string | null;
 };
 
 export type SrfManpower = {
@@ -57,6 +66,7 @@ export default function ManpowerPlanner({
   const qc = useQueryClient();
   const [viewMonth, setViewMonth] = useState<Date>(startOfMonth(new Date()));
   const [viewAll, setViewAll] = useState(false);
+  const [jobTypeFilter, setJobTypeFilter] = useState<string>("all");
   const [editing, setEditing] = useState<Record<number, Partial<SrfManpower>>>({});
   const [addingFor, setAddingFor] = useState<number | null>(null);
   const [newWorker, setNewWorker] = useState({ workerName: "", position: "", hourlyRate: "" });
@@ -104,12 +114,25 @@ export default function ManpowerPlanner({
     onSuccess: () => qc.invalidateQueries({ queryKey: ["manpower-planner", contractId] }),
   });
 
-  // Filter SRFs to those visible in the selected month(s)
+  // All unique job types from this contract's SRFs
+  const jobTypes = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of srfs) {
+      if (s.jobType) set.add(s.jobType);
+    }
+    return Array.from(set).sort();
+  }, [srfs]);
+
+  // Filter SRFs to those visible in the selected month(s) + job type
   const visibleSrfs = useMemo(() => {
-    if (viewAll) return srfs;
+    let filtered = srfs;
+    if (jobTypeFilter !== "all") {
+      filtered = filtered.filter((s) => s.jobType === jobTypeFilter);
+    }
+    if (viewAll) return filtered;
     const monthStart = viewMonth;
     const monthEnd = endOfMonth(viewMonth);
-    return srfs.filter((s) => {
+    return filtered.filter((s) => {
       const start = parseDate(s.dateStart);
       const end = parseDate(s.dateEnd);
       if (!start || !end) return false;
@@ -119,7 +142,7 @@ export default function ManpowerPlanner({
         (start < monthStart && end > monthEnd)
       );
     });
-  }, [srfs, viewMonth, viewAll]);
+  }, [srfs, viewMonth, viewAll, jobTypeFilter]);
 
   // Day columns
   const days = useMemo(() => {
@@ -212,6 +235,22 @@ export default function ManpowerPlanner({
             {viewAll ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
             {viewAll ? "View by month" : "View all"}
           </Button>
+          {jobTypes.length > 0 && (
+            <Select value={jobTypeFilter} onValueChange={setJobTypeFilter}>
+              <SelectTrigger className="h-8 w-[160px] text-xs gap-1">
+                <Filter className="w-3.5 h-3.5 text-muted-foreground" />
+                <SelectValue placeholder="Filter job type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All job types</SelectItem>
+                {jobTypes.map((jt) => (
+                  <SelectItem key={jt} value={jt}>
+                    {jt}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
         <Badge variant="secondary" className="text-[11px]">
           {visibleSrfs.length} SRF{visibleSrfs.length !== 1 ? "s" : ""} · {assignments?.length ?? 0} worker{assignments?.length !== 1 ? "s" : ""}

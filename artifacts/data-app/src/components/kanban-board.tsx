@@ -30,6 +30,7 @@ export type SrfRecord = {
   poDate: string | null;
   dateStart: string | null;
   dateEnd: string | null;
+  jobType: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 };
