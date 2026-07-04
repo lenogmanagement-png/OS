@@ -844,9 +844,8 @@ export default function ContractForm() {
   const onSubmit = async (data: FormValues) => {
     try {
       let savedId: number;
-      // expectedPayment is server-derived; mcsHasOt is server-owned; quotationValue
-      // rolls up from Stage 2 line items server-side — never send these.
-      const { expectedPayment: _ep, mcsHasOt: _ot, quotationValue: _qv, ...clean } = data;
+      // expectedPayment is server-derived; mcsHasOt is server-owned.
+      const { expectedPayment: _ep, mcsHasOt: _ot, ...clean } = data;
       if (isNew) {
         const body = { ...clean, quotationNo: clean.quotationNo || `AUTO-${Date.now()}`, type: clean.type || "Daily Manpower" } as any;
         const result = await createMutation.mutateAsync({ data: body }) as { id: number };

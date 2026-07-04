@@ -9,6 +9,55 @@ function toNum(v: unknown): number {
   return Number(v) || 0;
 }
 
+function str(v: unknown): boolean {
+  return v !== null && v !== undefined && String(v).trim() !== "";
+}
+function truthyNum(v: unknown): boolean {
+  return !!v && Number(v) !== 0;
+}
+function bool(v: unknown): boolean {
+  return v === true;
+}
+
+function completedRequiredStages(row: typeof contractsTable.$inferSelect): number {
+  let done = 0;
+  if (str(row.ctrNumber) && str(row.type) && str(row.srfReference)) done++;
+  if (str(row.quotationNo) && truthyNum(row.quotationValue)) done++;
+  if (str(row.poNo) && truthyNum(row.poValue)) done++;
+  if (row.jobCompleted === "Yes") done++;
+  if (bool(row.mcsApproved)) done++;
+  if (bool(row.invoiceApproved)) done++;
+  if (
+    bool(row.docTimesheet) &&
+    (row.type !== "Monthly Manpower" || bool(row.docAttendance)) &&
+    (!bool(row.mcsHasOt) || bool(row.docOtForm))
+  ) done++;
+  if (
+    bool(row.subSrfForm) && bool(row.subCwc) && bool(row.subMcs) &&
+    bool(row.subInvoice) && bool(row.subSupportingDocs) && bool(row.subTransmittal)
+  ) done++;
+  if (row.scStatus === "Submitted" && row.paymentStatus === "Paid") done++;
+  return done; // 0..9
+}
+
+function currentStageName(row: typeof contractsTable.$inferSelect): string {
+  const stages = [
+    { name: "New Request", short: "Request", check: () => str(row.ctrNumber) && str(row.type) && str(row.srfReference) },
+    { name: "Quotation", short: "Quotation", check: () => str(row.quotationNo) && truthyNum(row.quotationValue) },
+    { name: "Purchase Order", short: "PO", check: () => str(row.poNo) && truthyNum(row.poValue) },
+    { name: "Job Progress", short: "Job", check: () => row.jobCompleted === "Yes" },
+    { name: "MCS Approval", short: "MCS", check: () => bool(row.mcsApproved) },
+    { name: "Invoice Approval", short: "Invoice", check: () => bool(row.invoiceApproved) },
+    { name: "Supporting Documents", short: "Docs", check: () => bool(row.docTimesheet) && (row.type !== "Monthly Manpower" || bool(row.docAttendance)) && (!bool(row.mcsHasOt) || bool(row.docOtForm)) },
+    { name: "Submission", short: "Submission", check: () => bool(row.subSrfForm) && bool(row.subCwc) && bool(row.subMcs) && bool(row.subInvoice) && bool(row.subSupportingDocs) && bool(row.subTransmittal) },
+    { name: "Payment", short: "Payment", check: () => row.scStatus === "Submitted" && row.paymentStatus === "Paid" },
+  ];
+  for (const s of stages) {
+    if (!s.check()) return s.short;
+  }
+  return "Completed";
+}
+
 function computeProfit(row: typeof contractsTable.$inferSelect) {
   const cost = toNum(row.cost);
   const miscCost = toNum(row.miscCost);
@@ -67,8 +116,8 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
     if (ps === "paid") { paidCount++; paidAmount += invoiceAmount; }
     else { pendingPaymentCount++; pendingPaymentAmount += toNum(r.invoiceAmount); }
 
-    const srf = (r.srfSubmission || "").toLowerCase().trim();
-    if (srf === "completed") completedSrfCount++;
+    const completed = completedRequiredStages(r) === 9;
+    if (completed) completedSrfCount++;
     else pendingSrfCount++;
   }
 
@@ -123,7 +172,7 @@ router.get("/dashboard/by-srf-status", async (req, res): Promise<void> => {
   const groups: Record<string, { count: number; totalInvoiced: number }> = {};
 
   for (const r of rows) {
-    const key = r.srfSubmission?.trim() || "Not Started";
+    const key = currentStageName(r);
     if (!groups[key]) groups[key] = { count: 0, totalInvoiced: 0 };
     groups[key].count++;
     groups[key].totalInvoiced += toNum(r.invoiceAmount);

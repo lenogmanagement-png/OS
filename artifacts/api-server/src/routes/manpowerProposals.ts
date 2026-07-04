@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, and } from "drizzle-orm";
-import { db, manpowerProposalsTable } from "@workspace/db";
+import { db, manpowerProposalsTable, contractsTable } from "@workspace/db";
 
 const router: IRouter = Router();
 
@@ -90,6 +90,7 @@ router.post("/contracts/:id/proposals", async (req, res): Promise<void> => {
   const category = (body.category as string) || "quotation";
   const enriched = computeProposal({ ...body, contractId, category });
   const [row] = await db.insert(manpowerProposalsTable).values(enriched as any).returning();
+  await recomputeQuotationTotal(contractId);
   res.status(201).json(computeProposal(row as any));
 });
 
@@ -100,10 +101,32 @@ router.patch("/proposals/:id", async (req, res): Promise<void> => {
   const body = req.body as Record<string, unknown>;
   const [existing] = await db.select().from(manpowerProposalsTable).where(eq(manpowerProposalsTable.id, id)).limit(1);
   if (!existing) { res.status(404).json({ error: "Not found" }); return; }
+  const oldContractId = existing.contractId;
   const merged = computeProposal({ ...existing, ...body });
   const [row] = await db.update(manpowerProposalsTable).set(merged as any).where(eq(manpowerProposalsTable.id, id)).returning();
+  await recomputeQuotationTotal(row.contractId);
+  if (oldContractId !== row.contractId) {
+    await recomputeQuotationTotal(oldContractId);
+  }
   res.json(computeProposal(row as any));
 });
+
+async function recomputeQuotationTotal(contractId: number): Promise<void> {
+  const rows = await db
+    .select()
+    .from(manpowerProposalsTable)
+    .where(
+      and(
+        eq(manpowerProposalsTable.contractId, contractId),
+        eq(manpowerProposalsTable.category, "quotation")
+      )
+    );
+  const total = rows.reduce((sum, r) => sum + Number(r.totalAmount || 0), 0);
+  await db
+    .update(contractsTable)
+    .set({ quotationValue: total.toFixed(2), updatedAt: new Date() })
+    .where(eq(contractsTable.id, contractId));
+}
 
 // Delete proposal
 router.delete("/proposals/:id", async (req, res): Promise<void> => {
@@ -111,6 +134,7 @@ router.delete("/proposals/:id", async (req, res): Promise<void> => {
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [row] = await db.delete(manpowerProposalsTable).where(eq(manpowerProposalsTable.id, id)).returning();
   if (!row) { res.status(404).json({ error: "Not found" }); return; }
+  await recomputeQuotationTotal(row.contractId);
   res.sendStatus(204);
 });
 
