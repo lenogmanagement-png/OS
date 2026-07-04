@@ -5,3 +5,4 @@
 - [Contract filter key](contract-filter-key.md) — filter dashboard by stable business key (ctrNumber), never serial id.
 - [CWC print isolation](cwc-print-isolation.md) — how CWC certificate prints cleanly / matches PDF template; window.print gotchas in this app.
 - [shadcn CommandDialog server-side search](shadcn-command-palette.md) — global search composes Dialog+Command directly because CommandDialog can't do server-side search.
+- [Deferred scope vs completion review](deferred-scope-vs-completion-review.md) — mark_task_complete review grades against the FULL task spec; deferred-to-follow-up work → skip_validation_reason, don't rebuild.
