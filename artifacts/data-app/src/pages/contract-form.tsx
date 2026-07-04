@@ -552,7 +552,7 @@ function Stage6({ register, control, up, parentContractId, contractId }: {
         <SrfUploadZone category="invoice" uploadLabel="Invoice Documents" {...up} />
       </div>
       {proposalContractId ? (
-        <ProposalTable contractId={proposalContractId} />
+        <ProposalTable contractId={proposalContractId} variant="invoice" />
       ) : (
         <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
           Save this SRF first, then view invoice line items.

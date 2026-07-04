@@ -21,9 +21,10 @@ import { Plus, Pencil, Trash2, X, Check, Calculator } from "lucide-react";
 interface ProposalTableProps {
   contractId: number;
   onTotalChange?: (total: number) => void;
+  variant?: "quotation" | "invoice";
 }
 
-export default function ProposalTable({ contractId, onTotalChange }: ProposalTableProps) {
+export default function ProposalTable({ contractId, onTotalChange, variant = "quotation" }: ProposalTableProps) {
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -237,7 +238,7 @@ export default function ProposalTable({ contractId, onTotalChange }: ProposalTab
   return (
     <div className="bg-card border rounded-lg overflow-hidden">
       <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Quotation Line Items</h3>
+        <h3 className="text-sm font-semibold">{variant === "invoice" ? "Invoice Line Items" : "Quotation Line Items"}</h3>
         <div className="flex items-center gap-2">
           <Select onValueChange={v => { if (v) handleAddFromSoR(v); }}>
             <SelectTrigger className="h-7 text-xs w-[220px] gap-1 bg-primary text-primary-foreground hover:bg-primary/90 border-0">
@@ -265,7 +266,11 @@ export default function ProposalTable({ contractId, onTotalChange }: ProposalTab
         <div className="p-8 text-center">
           <Calculator className="w-10 h-10 mx-auto mb-3 text-muted-foreground/40" />
           <h4 className="text-sm font-semibold text-muted-foreground">No line items yet</h4>
-          <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">Pick a position from the Schedule of Rates to auto-generate all rate variants.</p>
+          <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
+            {variant === "invoice"
+              ? "Invoice line items are shared from the parent contract's quotation."
+              : "Pick a position from the Schedule of Rates to auto-generate all rate variants."}
+          </p>
         </div>
       ) : (
         <div className="overflow-x-auto">
