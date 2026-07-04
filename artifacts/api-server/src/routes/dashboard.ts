@@ -231,6 +231,7 @@ router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
       const { invoiceAmount } = computeProfit(r);
       return {
         id: r.id,
+        srfReference: r.srfReference,
         quotationNo: r.quotationNo,
         description: r.description,
         section: r.section,

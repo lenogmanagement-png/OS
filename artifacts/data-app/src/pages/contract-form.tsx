@@ -382,7 +382,7 @@ function Stage1({ register, control, errors, up }: {
 function Stage2({ register, up }: { register: Register; up: UploadProps }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <Inp label="Quotation No" name="quotationNo" register={register} placeholder="e.g. QT-2404_0173" />
+      <Inp label="Quotation No (QT)" name="quotationNo" register={register} placeholder="e.g. QT-2404_0173" />
       <Inp label="Quotation Value (MYR)" name="quotationValue" register={register} type="number" placeholder="0.00" />
       <F label="Quotation Date"><Input className="h-9 text-sm" type="date" {...register("quotationDate")} /></F>
       <SrfUploadZone category="quotation" uploadLabel="Quotation Documents" {...up} />
@@ -722,7 +722,7 @@ export default function ContractForm() {
           </button>
           <div>
             <h1 className="text-lg font-bold leading-none">
-              {isNew ? "New SRF Record" : `Editing: ${record?.ctrNumber ?? record?.quotationNo ?? "…"}`}
+              {isNew ? "New SRF Record" : `Editing: ${record?.ctrNumber ?? record?.srfReference ?? record?.quotationNo ?? "…"}`}
             </h1>
             <p className="text-xs text-muted-foreground mt-0.5">
               {isNew ? "Fill in the details stage by stage" : "Click any stage to update its fields"}

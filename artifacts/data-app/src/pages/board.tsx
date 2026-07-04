@@ -302,7 +302,7 @@ export default function Board() {
                         <Link key={r.id} href={`/contracts/${r.id}/edit`}>
                           <div className="bg-card border rounded-lg p-3 hover:shadow-md hover:border-primary/40 transition-all cursor-pointer">
                             <div className="flex items-start justify-between gap-2">
-                              <span className="font-semibold text-xs text-primary truncate">{r.quotationNo || `#${r.id}`}</span>
+                              <span className="font-semibold text-xs text-primary truncate">{r.srfReference || r.quotationNo || `#${r.id}`}</span>
                               {r.paymentStatus && (
                                 <Badge variant="outline" className={`text-[9px] px-1 py-0 shrink-0 ${PAYMENT_COLORS[r.paymentStatus] ?? PAYMENT_COLORS.Pending}`}>
                                   {r.paymentStatus}

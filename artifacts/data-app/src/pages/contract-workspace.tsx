@@ -135,7 +135,7 @@ export default function ContractWorkspace() {
               Contract Record
             </Link>
             <span className="text-muted-foreground/40">/</span>
-            <span className="text-foreground font-medium">{c.ctrNumber || c.quotationNo}</span>
+            <span className="text-foreground font-medium">{c.ctrNumber || c.srfReference || c.quotationNo}</span>
           </div>
           <h1 className="text-xl font-bold">{c.description || "—"}</h1>
           <div className="flex flex-wrap items-center gap-2 mt-1.5">
@@ -224,7 +224,7 @@ export default function ContractWorkspace() {
           <div className="bg-card border rounded-lg overflow-hidden">
             <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
               <h3 className="text-sm font-semibold">
-                SRF Records for {c.ctrNumber || c.quotationNo}
+                SRF Records for {c.ctrNumber || c.srfReference || c.quotationNo}
                 {children.data && <span className="ml-2 text-xs text-muted-foreground font-normal">({children.data.length} records)</span>}
               </h3>
               <Link href={`/contracts/new?parentId=${id}`}>
@@ -253,7 +253,7 @@ export default function ContractWorkspace() {
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-border bg-muted/40">
-                      <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Quotation No</th>
+                      <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">SRF No</th>
                       <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Description</th>
                       <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Section</th>
                       <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground min-w-[150px]">Workflow Stage</th>
@@ -269,11 +269,13 @@ export default function ContractWorkspace() {
                       const complete = done === TOTAL_STAGES;
                       const stageName = SRF_STAGES.find(s => s.id === stage)?.name ?? "—";
                       return (
-                        <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors">
-                          <td className="px-3 py-2 whitespace-nowrap">
-                            <Link href={`/contracts/${r.id}`} className="font-medium text-primary hover:underline">
-                              {r.quotationNo}
-                            </Link>
+                        <tr
+                          key={r.id}
+                          className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors cursor-pointer"
+                          onClick={() => setLocation(`/contracts/${r.id}`)}
+                        >
+                          <td className="px-3 py-2 whitespace-nowrap font-medium text-primary">
+                            {r.srfReference || r.quotationNo || "—"}
                           </td>
                           <td className="px-3 py-2 max-w-[240px] truncate text-muted-foreground">{r.description || "—"}</td>
                           <td className="px-3 py-2 whitespace-nowrap">{r.section || "—"}</td>

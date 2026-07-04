@@ -59,6 +59,7 @@ type ContractOption = { id: number; ctrNumber: string | null; description: strin
 
 type PendingClaim = {
   id: number;
+  srfReference: string | null;
   quotationNo: string | null;
   description: string | null;
   section: string | null;
@@ -330,7 +331,7 @@ function PendingClaimsPanel({ data, navigate }: { data?: PendingClaim[]; navigat
             <table className="w-full text-xs">
               <thead>
                 <tr className="bg-muted text-[11px] text-muted-foreground uppercase tracking-wide border-b border-border">
-                  <th className="text-left px-4 py-2 font-medium">Quotation No</th>
+                  <th className="text-left px-4 py-2 font-medium">SRF No</th>
                   <th className="text-left px-4 py-2 font-medium">Description</th>
                   <th className="text-left px-4 py-2 font-medium">Section</th>
                   <th className="text-left px-4 py-2 font-medium">Requester</th>
@@ -348,7 +349,7 @@ function PendingClaimsPanel({ data, navigate }: { data?: PendingClaim[]; navigat
                     className={`${URGENCY[item.urgency].row} cursor-pointer transition-colors`}
                     onClick={() => navigate(`/contracts/${item.id}`)}
                   >
-                    <td className="px-4 py-2 font-mono font-semibold text-primary">{item.quotationNo ?? "—"}</td>
+                    <td className="px-4 py-2 font-mono font-semibold text-primary">{item.srfReference ?? item.quotationNo ?? "—"}</td>
                     <td className="px-4 py-2 max-w-[200px] truncate">{item.description ?? "—"}</td>
                     <td className="px-4 py-2 text-muted-foreground">{item.section ?? "—"}</td>
                     <td className="px-4 py-2 text-muted-foreground">{item.requester ?? "—"}</td>
