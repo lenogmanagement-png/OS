@@ -34,6 +34,12 @@ function computeProposal(row: Record<string, any>): Record<string, any> {
   const marginPercent = rate > 0 ? (margin / rate) * 100 : 0;
   const isViable = margin > 0;
 
+  // ── QT line-item total ──
+  const qty = Number(row.qty ?? 1);
+  const duration = Number(row.duration ?? 1);
+  const unitPrice = Number(row.unitPrice ?? 0);
+  const totalAmount = qty * duration * unitPrice;
+
   return {
     ...row,
     epfAmount: epfAmount.toFixed(2),
@@ -46,6 +52,7 @@ function computeProposal(row: Record<string, any>): Record<string, any> {
     margin: margin.toFixed(2),
     marginPercent: marginPercent.toFixed(4),
     isViable,
+    totalAmount: totalAmount.toFixed(2),
   };
 }
 

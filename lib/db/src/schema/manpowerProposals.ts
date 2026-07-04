@@ -6,11 +6,22 @@ export const manpowerProposalsTable = pgTable("manpower_proposals", {
   id: serial("id").primaryKey(),
   contractId: integer("contract_id").notNull(),
 
+  // ── QT / Invoice line-item fields ──
+  itemCode: text("item_code"),
+  parentPosition: text("parent_position"),
+  rateType: text("rate_type"),               // e.g. "Daily Normal", "Month", "Hourly Normal", "OT Normal", "OT Sun/PH"
+  qty: numeric("qty", { precision: 10, scale: 2 }).notNull().default("0"),
+  uom: text("uom").notNull().default("Pax"),
+  duration: numeric("duration", { precision: 10, scale: 2 }),
+  durationUnit: text("duration_unit"),      // "Day", "Month", "Hours"
+  unitPrice: numeric("unit_price", { precision: 18, scale: 2 }).notNull().default("0"),
+  totalAmount: numeric("total_amount", { precision: 18, scale: 2 }).notNull().default("0"),
+
+  // ── Legacy profitability fields (kept for backward compat) ──
   position: text("position").notNull(),
   contractItem: text("contract_item").notNull(),
   contractItemRate: numeric("contract_item_rate", { precision: 18, scale: 2 }).notNull(),
-
-  proposedSalary: numeric("proposed_salary", { precision: 18, scale: 2 }).notNull(),
+  proposedSalary: numeric("proposed_salary", { precision: 18, scale: 2 }),
 
   epfRate: numeric("epf_rate", { precision: 5, scale: 2 }).notNull().default("12.00"),
   epfAmount: numeric("epf_amount", { precision: 18, scale: 2 }).notNull().default("0"),
