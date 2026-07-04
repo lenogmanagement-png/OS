@@ -10,6 +10,7 @@ export const contractsTable = pgTable("contracts", {
 
   // Basic Info
   plant: text("plant"),
+  subLocation: text("sub_location"),
   ctrNumber: text("ctr_number"),
   requester: text("requester"),
   contractorName: text("contractor_name"),
@@ -21,6 +22,7 @@ export const contractsTable = pgTable("contracts", {
 
   // Purchase Order
   poNo: text("po_no"),
+  poFocal: text("po_focal"),
   initialPoValue: numeric("initial_po_value", { precision: 18, scale: 2 }),
   poValue: numeric("po_value", { precision: 18, scale: 2 }),
   poDate: text("po_date"),
