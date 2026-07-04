@@ -11,7 +11,8 @@ import type { Contract } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, FileText, ClipboardList, Plus,
-  Users, ListChecks, Trash2, Pencil, X, Check, Calculator
+  Users, ListChecks, Trash2, Pencil, X, Check, Calculator,
+  LayoutGrid
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -22,10 +23,12 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { detectCurrentStage, totalCompletedStages, isFullyComplete, SRF_STAGES, TOTAL_STAGES } from "@/lib/srf-stages";
+import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
 
 const PARENT_TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
-  { id: "contract-records", label: "SRF Records", icon: FileText },
+  { id: "contract-records", label: "SRF List", icon: FileText },
+  { id: "srf-board", label: "SRF Kanban", icon: LayoutGrid },
   { id: "manpower", label: "Active Manpower", icon: Users },
   { id: "sor", label: "Schedule of Rate", icon: ListChecks },
   { id: "proposals", label: "Manpower Proposal", icon: Calculator },
@@ -319,6 +322,46 @@ export default function ContractWorkspace() {
                     </tr>
                   </tfoot>
                 </table>
+              </div>
+            )}
+          </div>
+        </TabsContent>
+
+        {/* SRF Kanban Tab */}
+        <TabsContent value="srf-board" className="mt-4">
+          <div className="bg-card border rounded-lg overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
+              <h3 className="text-sm font-semibold">
+                SRF Kanban for {c.ctrNumber || c.srfReference || c.quotationNo}
+                {children.data && <span className="ml-2 text-xs text-muted-foreground font-normal">({children.data.length} records)</span>}
+              </h3>
+              <Link href={`/contracts/new?parentId=${id}`}>
+                <Button size="sm" className="gap-1.5 h-7 text-xs">
+                  <Plus className="w-3.5 h-3.5" />
+                  New SRF
+                </Button>
+              </Link>
+            </div>
+            {children.isLoading ? (
+              <div className="p-6 space-y-3">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <Skeleton key={i} className="h-12 w-full" />
+                ))}
+              </div>
+            ) : !children.data || children.data.length === 0 ? (
+              <div className="p-8 text-center text-muted-foreground text-sm">
+                <FileText className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
+                <p>No SRF records under this contract yet.</p>
+                <Link href={`/contracts/new?parentId=${id}`} className="text-primary underline text-xs mt-2 inline-block">
+                  Add a new SRF record
+                </Link>
+              </div>
+            ) : (
+              <div className="p-3">
+                <KanbanBoard
+                  records={(children.data ?? []) as SrfRecord[]}
+                  showParent={false}
+                />
               </div>
             )}
           </div>
