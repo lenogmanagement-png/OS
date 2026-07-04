@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, ilike, and, or, sql, desc, isNotNull } from "drizzle-orm";
-import { db, contractsTable, activityLogTable } from "@workspace/db";
+import { db, contractsTable, activityLogTable, srfManpowerTable } from "@workspace/db";
 import {
   CreateContractBody,
   UpdateContractBody,
@@ -185,6 +185,15 @@ router.post("/contracts", async (req, res): Promise<void> => {
   const body = parsed.data as Record<string, unknown>;
   const [row] = await db.insert(contractsTable).values(body as any).returning();
   const isSrf = !!row.parentContractId;
+  if (isSrf && row.parentContractId) {
+    await db.insert(srfManpowerTable).values({
+      contractId: row.parentContractId,
+      srfId: row.id,
+      workerName: "",
+      position: "",
+      hourlyRate: "0",
+    }).onConflictDoNothing();
+  }
   await logActivity({
     entityType: isSrf ? "srf" : "contract",
     entityId: row.id,

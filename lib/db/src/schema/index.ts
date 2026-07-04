@@ -5,4 +5,5 @@ export * from "./manpower";
 export * from "./scheduleOfRates";
 export * from "./srfLineItems";
 export * from "./manpowerProposals";
+export * from "./srfManpower";
 export * from "./activityLog";

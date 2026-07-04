@@ -28,6 +28,8 @@ export type SrfRecord = {
   type: string | null;
   quotationDate: string | null;
   poDate: string | null;
+  dateStart: string | null;
+  dateEnd: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 };

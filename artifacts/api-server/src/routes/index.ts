@@ -9,6 +9,7 @@ import sorRouter from "./scheduleOfRates";
 import lineItemsRouter from "./srfLineItems";
 import proposalRouter from "./manpowerProposals";
 import activityRouter from "./activity";
+import srfManpowerRouter from "./srfManpower";
 
 const router: IRouter = Router();
 
@@ -22,5 +23,6 @@ router.use(sorRouter);
 router.use(lineItemsRouter);
 router.use(proposalRouter);
 router.use(activityRouter);
+router.use(srfManpowerRouter);
 
 export default router;

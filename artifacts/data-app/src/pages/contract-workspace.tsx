@@ -24,11 +24,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { detectCurrentStage, totalCompletedStages, isFullyComplete, SRF_STAGES, TOTAL_STAGES } from "@/lib/srf-stages";
 import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
+import ManpowerPlanner from "@/components/manpower-planner";
 
 const PARENT_TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
   { id: "contract-records", label: "SRF List", icon: FileText },
   { id: "srf-board", label: "SRF Kanban", icon: LayoutGrid },
+  { id: "manpower-planner", label: "Manpower Planner", icon: Users },
   { id: "manpower", label: "Active Manpower", icon: Users },
   { id: "sor", label: "Schedule of Rate", icon: ListChecks },
   { id: "proposals", label: "Manpower Proposal", icon: Calculator },
@@ -361,6 +363,38 @@ export default function ContractWorkspace() {
                 <KanbanBoard
                   records={(children.data ?? []) as SrfRecord[]}
                   showParent={false}
+                />
+              </div>
+            )}
+          </div>
+        </TabsContent>
+
+        {/* Manpower Planner Tab */}
+        <TabsContent value="manpower-planner" className="mt-4">
+          <div className="bg-card border rounded-lg overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
+              <h3 className="text-sm font-semibold">
+                Manpower Planner for {c.ctrNumber || c.srfReference || c.quotationNo}
+                {children.data && <span className="ml-2 text-xs text-muted-foreground font-normal">({children.data.length} SRFs)</span>}
+              </h3>
+              <Link href={`/contracts/new?parentId=${id}`}>
+                <Button size="sm" className="gap-1.5 h-7 text-xs">
+                  <Plus className="w-3.5 h-3.5" />
+                  New SRF
+                </Button>
+              </Link>
+            </div>
+            {children.isLoading ? (
+              <div className="p-6 space-y-3">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <Skeleton key={i} className="h-12 w-full" />
+                ))}
+              </div>
+            ) : (
+              <div className="p-3">
+                <ManpowerPlanner
+                  contractId={id as number}
+                  srfs={(children.data ?? []) as SrfRecord[]}
                 />
               </div>
             )}
