@@ -20,11 +20,12 @@ import { Plus, Pencil, Trash2, X, Check, Calculator } from "lucide-react";
 
 interface ProposalTableProps {
   contractId: number;
+  sorContractId: number;
   onTotalChange?: (total: number) => void;
   variant?: "quotation" | "invoice";
 }
 
-export default function ProposalTable({ contractId, onTotalChange, variant = "quotation" }: ProposalTableProps) {
+export default function ProposalTable({ contractId, sorContractId, onTotalChange, variant = "quotation" }: ProposalTableProps) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const category = variant;
@@ -32,8 +33,8 @@ export default function ProposalTable({ contractId, onTotalChange, variant = "qu
   const { data: proposals, isLoading: proposalsLoading } = useGetProposalsByContract(contractId, { category }, {
     query: { queryKey: getGetProposalsByContractQueryKey(contractId, { category }) },
   });
-  const { data: sorData } = useGetSorByContract(contractId, {
-    query: { queryKey: getGetSorByContractQueryKey(contractId) },
+  const { data: sorData } = useGetSorByContract(sorContractId, {
+    query: { queryKey: getGetSorByContractQueryKey(sorContractId) },
   });
 
   const data = proposals ?? [];

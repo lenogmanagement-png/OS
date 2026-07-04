@@ -436,15 +436,15 @@ function Stage2({ register, up, contractId, parentContractId, onTotalChange }: {
   register: Register; up: UploadProps; contractId?: number; parentContractId?: number | null;
   onTotalChange?: (total: number) => void;
 }) {
-  const proposalContractId = parentContractId || contractId;
+  const sorContractId = parentContractId || contractId;
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Inp label="Quotation No (QT)" name="quotationNo" register={register} placeholder="e.g. QT-2404_0173" />
         <F label="Quotation Date"><Input className="h-9 text-sm" type="date" {...register("quotationDate")} /></F>
       </div>
-      {proposalContractId ? (
-        <ProposalTable contractId={proposalContractId} onTotalChange={onTotalChange} />
+      {contractId && sorContractId ? (
+        <ProposalTable contractId={contractId} sorContractId={sorContractId} onTotalChange={onTotalChange} />
       ) : (
         <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
           Save this SRF first, then add quotation line items from the parent contract's Schedule of Rates.
@@ -539,7 +539,7 @@ function Stage6({ register, control, up, parentContractId, contractId }: {
   register: Register; control: Control; up: UploadProps;
   parentContractId?: number | null; contractId?: number;
 }) {
-  const proposalContractId = parentContractId || contractId;
+  const sorContractId = parentContractId || contractId;
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -551,11 +551,11 @@ function Stage6({ register, control, up, parentContractId, contractId }: {
         <Inp label="Invoice Amount (MYR)" name="invoiceAmount" register={register} type="number" placeholder="0.00" />
         <SrfUploadZone category="invoice" uploadLabel="Invoice Documents" {...up} />
       </div>
-      {proposalContractId ? (
-        <ProposalTable contractId={proposalContractId} variant="invoice" />
+      {contractId && sorContractId ? (
+        <ProposalTable contractId={contractId} sorContractId={sorContractId} variant="invoice" />
       ) : (
         <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
-          Save this SRF first, then view invoice line items.
+          Save this SRF first, then add invoice line items from the parent contract's Schedule of Rates.
         </div>
       )}
     </div>

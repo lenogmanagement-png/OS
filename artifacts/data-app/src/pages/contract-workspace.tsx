@@ -10,7 +10,7 @@ import type { Contract } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, FileText, ClipboardList, Plus,
-  Users, ListChecks, Trash2, Pencil, X, Check, Calculator,
+  Users, ListChecks, Trash2, Pencil, X, Check,
   LayoutGrid
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import ProposalTable from "@/components/proposal-table";
 import { detectCurrentStage, totalCompletedStages, isFullyComplete, SRF_STAGES, TOTAL_STAGES } from "@/lib/srf-stages";
 import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
 import ManpowerPlanner from "@/components/manpower-planner";
@@ -33,7 +32,6 @@ const PARENT_TABS = [
   { id: "manpower-planner", label: "Manpower Planner", icon: Users },
   { id: "manpower", label: "Active Manpower", icon: Users },
   { id: "sor", label: "Schedule of Rate", icon: ListChecks },
-  { id: "proposals", label: "Manpower Proposal", icon: Calculator },
 ] as const;
 type TabId = typeof PARENT_TABS[number]["id"];
 
@@ -405,11 +403,6 @@ export default function ContractWorkspace() {
         {/* Schedule of Rate Tab */}
         <TabsContent value="sor" className="mt-4">
           <SorTable contractId={id as number} data={sor ?? []} isLoading={sorLoading} />
-        </TabsContent>
-
-        {/* Manpower Proposal Tab */}
-        <TabsContent value="proposals" className="mt-4">
-          <ProposalTable contractId={id as number} />
         </TabsContent>
 
       </Tabs>
