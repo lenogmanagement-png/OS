@@ -21,6 +21,7 @@ import type {
   ContractBody,
   DashboardSummary,
   ErrorResponse,
+  GetProposalsByContractParams,
   HealthStatus,
   ListContractsParams,
   Manpower,
@@ -2062,22 +2063,47 @@ export const useDeleteLineItem = <
 /**
  * @summary List manpower proposals under a contract
  */
-export const getGetProposalsByContractUrl = (id: number) => {
-  return `/api/contracts/${id}/proposals`;
+export const getGetProposalsByContractUrl = (
+  id: number,
+  params?: GetProposalsByContractParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/contracts/${id}/proposals?${stringifiedParams}`
+    : `/api/contracts/${id}/proposals`;
 };
 
 export const getProposalsByContract = async (
   id: number,
+  params?: GetProposalsByContractParams,
   options?: RequestInit,
 ): Promise<ManpowerProposal[]> => {
-  return customFetch<ManpowerProposal[]>(getGetProposalsByContractUrl(id), {
-    ...options,
-    method: "GET",
-  });
+  return customFetch<ManpowerProposal[]>(
+    getGetProposalsByContractUrl(id, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
 };
 
-export const getGetProposalsByContractQueryKey = (id: number) => {
-  return [`/api/contracts/${id}/proposals`] as const;
+export const getGetProposalsByContractQueryKey = (
+  id: number,
+  params?: GetProposalsByContractParams,
+) => {
+  return [
+    `/api/contracts/${id}/proposals`,
+    ...(params ? [params] : []),
+  ] as const;
 };
 
 export const getGetProposalsByContractQueryOptions = <
@@ -2085,6 +2111,7 @@ export const getGetProposalsByContractQueryOptions = <
   TError = ErrorType<unknown>,
 >(
   id: number,
+  params?: GetProposalsByContractParams,
   options?: {
     query?: UseQueryOptions<
       Awaited<ReturnType<typeof getProposalsByContract>>,
@@ -2097,11 +2124,12 @@ export const getGetProposalsByContractQueryOptions = <
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey =
-    queryOptions?.queryKey ?? getGetProposalsByContractQueryKey(id);
+    queryOptions?.queryKey ?? getGetProposalsByContractQueryKey(id, params);
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getProposalsByContract>>
-  > = ({ signal }) => getProposalsByContract(id, { signal, ...requestOptions });
+  > = ({ signal }) =>
+    getProposalsByContract(id, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -2129,6 +2157,7 @@ export function useGetProposalsByContract<
   TError = ErrorType<unknown>,
 >(
   id: number,
+  params?: GetProposalsByContractParams,
   options?: {
     query?: UseQueryOptions<
       Awaited<ReturnType<typeof getProposalsByContract>>,
@@ -2138,7 +2167,11 @@ export function useGetProposalsByContract<
     request?: SecondParameter<typeof customFetch>;
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getGetProposalsByContractQueryOptions(id, options);
+  const queryOptions = getGetProposalsByContractQueryOptions(
+    id,
+    params,
+    options,
+  );
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

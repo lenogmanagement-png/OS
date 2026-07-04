@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { db, manpowerProposalsTable } from "@workspace/db";
 
 const router: IRouter = Router();
@@ -74,7 +74,11 @@ function computeProposal(row: Record<string, any>): Record<string, any> {
 router.get("/contracts/:id/proposals", async (req, res): Promise<void> => {
   const contractId = parseInt(getRawId(req));
   if (isNaN(contractId)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const rows = await db.select().from(manpowerProposalsTable).where(eq(manpowerProposalsTable.contractId, contractId)).orderBy(manpowerProposalsTable.createdAt);
+  const category = req.query.category as string | undefined;
+  const filter = category
+    ? and(eq(manpowerProposalsTable.contractId, contractId), eq(manpowerProposalsTable.category, category))
+    : eq(manpowerProposalsTable.contractId, contractId);
+  const rows = await db.select().from(manpowerProposalsTable).where(filter).orderBy(manpowerProposalsTable.createdAt);
   res.json(rows.map(computeProposal));
 });
 
@@ -83,7 +87,8 @@ router.post("/contracts/:id/proposals", async (req, res): Promise<void> => {
   const contractId = parseInt(getRawId(req));
   if (isNaN(contractId)) { res.status(400).json({ error: "Invalid id" }); return; }
   const body = req.body as Record<string, unknown>;
-  const enriched = computeProposal({ ...body, contractId });
+  const category = (body.category as string) || "quotation";
+  const enriched = computeProposal({ ...body, contractId, category });
   const [row] = await db.insert(manpowerProposalsTable).values(enriched as any).returning();
   res.status(201).json(computeProposal(row as any));
 });

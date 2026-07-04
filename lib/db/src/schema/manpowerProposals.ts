@@ -6,6 +6,9 @@ export const manpowerProposalsTable = pgTable("manpower_proposals", {
   id: serial("id").primaryKey(),
   contractId: integer("contract_id").notNull(),
 
+  // ── Category: quotation vs invoice ──
+  category: text("category").notNull().default("quotation"),
+
   // ── QT / Invoice line-item fields ──
   itemCode: text("item_code"),
   parentPosition: text("parent_position"),

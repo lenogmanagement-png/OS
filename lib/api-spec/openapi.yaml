@@ -573,6 +573,13 @@ paths:
           required: true
           schema:
             type: integer
+        - in: query
+          name: category
+          required: false
+          schema:
+            type: string
+            enum: [quotation, invoice]
+          description: Filter by line-item category
       responses:
         "200":
           description: List of manpower proposals
@@ -1094,6 +1101,7 @@ components:
       properties:
         id: { type: integer }
         contractId: { type: integer }
+        category: { type: string, enum: [quotation, invoice] }
         position: { type: string }
         contractItem: { type: string }
         contractItemRate: { type: number }
@@ -1125,11 +1133,12 @@ components:
         isViable: { type: boolean, nullable: true }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
-      required: [id, contractId, position, contractItem, contractItemRate, createdAt, updatedAt]
+      required: [id, contractId, category, position, contractItem, contractItemRate, createdAt, updatedAt]
 
     ManpowerProposalBody:
       type: object
       properties:
+        category: { type: string, enum: [quotation, invoice], nullable: true }
         position: { type: string }
         contractItem: { type: string }
         contractItemRate: { type: number }
@@ -1153,6 +1162,7 @@ components:
     ManpowerProposalUpdateBody:
       type: object
       properties:
+        category: { type: string, enum: [quotation, invoice], nullable: true }
         position: { type: string, nullable: true }
         contractItem: { type: string, nullable: true }
         contractItemRate: { type: number, nullable: true }

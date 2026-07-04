@@ -715,9 +715,17 @@ export const GetProposalsByContractParams = zod.object({
   id: zod.coerce.number(),
 });
 
+export const GetProposalsByContractQueryParams = zod.object({
+  category: zod
+    .enum(["quotation", "invoice"])
+    .optional()
+    .describe("Filter by line-item category"),
+});
+
 export const GetProposalsByContractResponseItem = zod.object({
   id: zod.number(),
   contractId: zod.number(),
+  category: zod.enum(["quotation", "invoice"]),
   position: zod.string(),
   contractItem: zod.string(),
   contractItemRate: zod.number(),
@@ -762,6 +770,7 @@ export const CreateProposalParams = zod.object({
 });
 
 export const CreateProposalBody = zod.object({
+  category: zod.enum(["quotation", "invoice"]).nullish(),
   position: zod.string(),
   contractItem: zod.string(),
   contractItemRate: zod.number(),
@@ -790,6 +799,7 @@ export const UpdateProposalParams = zod.object({
 });
 
 export const UpdateProposalBody = zod.object({
+  category: zod.enum(["quotation", "invoice"]).nullish(),
   position: zod.string().nullish(),
   contractItem: zod.string().nullish(),
   contractItemRate: zod.number().nullish(),
@@ -813,6 +823,7 @@ export const UpdateProposalBody = zod.object({
 export const UpdateProposalResponse = zod.object({
   id: zod.number(),
   contractId: zod.number(),
+  category: zod.enum(["quotation", "invoice"]),
   position: zod.string(),
   contractItem: zod.string(),
   contractItemRate: zod.number(),

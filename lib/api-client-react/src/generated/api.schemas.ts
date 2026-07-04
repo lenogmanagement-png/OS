@@ -326,9 +326,18 @@ export interface SrfLineItemBody {
   rate?: number | null;
 }
 
+export type ManpowerProposalCategory =
+  (typeof ManpowerProposalCategory)[keyof typeof ManpowerProposalCategory];
+
+export const ManpowerProposalCategory = {
+  quotation: "quotation",
+  invoice: "invoice",
+} as const;
+
 export interface ManpowerProposal {
   id: number;
   contractId: number;
+  category: ManpowerProposalCategory;
   position: string;
   contractItem: string;
   contractItemRate: number;
@@ -362,7 +371,17 @@ export interface ManpowerProposal {
   updatedAt: string;
 }
 
+export type ManpowerProposalBodyCategory =
+  | (typeof ManpowerProposalBodyCategory)[keyof typeof ManpowerProposalBodyCategory]
+  | null;
+
+export const ManpowerProposalBodyCategory = {
+  quotation: "quotation",
+  invoice: "invoice",
+} as const;
+
 export interface ManpowerProposalBody {
+  category?: ManpowerProposalBodyCategory;
   position: string;
   contractItem: string;
   contractItemRate: number;
@@ -383,7 +402,17 @@ export interface ManpowerProposalBody {
   overheadRate?: number | null;
 }
 
+export type ManpowerProposalUpdateBodyCategory =
+  | (typeof ManpowerProposalUpdateBodyCategory)[keyof typeof ManpowerProposalUpdateBodyCategory]
+  | null;
+
+export const ManpowerProposalUpdateBodyCategory = {
+  quotation: "quotation",
+  invoice: "invoice",
+} as const;
+
 export interface ManpowerProposalUpdateBody {
+  category?: ManpowerProposalUpdateBodyCategory;
   position?: string | null;
   contractItem?: string | null;
   contractItemRate?: number | null;
@@ -410,3 +439,18 @@ export type ListContractsParams = {
   section?: string;
   search?: string;
 };
+
+export type GetProposalsByContractParams = {
+  /**
+   * Filter by line-item category
+   */
+  category?: GetProposalsByContractCategory;
+};
+
+export type GetProposalsByContractCategory =
+  (typeof GetProposalsByContractCategory)[keyof typeof GetProposalsByContractCategory];
+
+export const GetProposalsByContractCategory = {
+  quotation: "quotation",
+  invoice: "invoice",
+} as const;

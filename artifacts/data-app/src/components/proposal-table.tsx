@@ -27,9 +27,10 @@ interface ProposalTableProps {
 export default function ProposalTable({ contractId, onTotalChange, variant = "quotation" }: ProposalTableProps) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const category = variant;
 
-  const { data: proposals, isLoading: proposalsLoading } = useGetProposalsByContract(contractId, {
-    query: { queryKey: getGetProposalsByContractQueryKey(contractId) },
+  const { data: proposals, isLoading: proposalsLoading } = useGetProposalsByContract(contractId, { category }, {
+    query: { queryKey: getGetProposalsByContractQueryKey(contractId, { category }) },
   });
   const { data: sorData } = useGetSorByContract(contractId, {
     query: { queryKey: getGetSorByContractQueryKey(contractId) },
@@ -103,6 +104,7 @@ export default function ProposalTable({ contractId, onTotalChange, variant = "qu
   const buildBody = (f: Record<string, string>): any => {
     const unitPriceNum = f.unitPrice ? Number(f.unitPrice) : 0;
     return {
+      category,
       position: f.parentPosition || "",
       parentPosition: f.parentPosition || "",
       contractItem: f.parentPosition || "",
@@ -126,6 +128,7 @@ export default function ProposalTable({ contractId, onTotalChange, variant = "qu
     const batch = rateTypeOptions.map((rt) => {
       const price = sor[rt.key as keyof typeof sor];
       return {
+        category,
         parentPosition: parent,
         position: parent,
         contractItem: parent,
@@ -145,7 +148,7 @@ export default function ProposalTable({ contractId, onTotalChange, variant = "qu
       for (const body of batch) {
         await createP.mutateAsync({ id: contractId, data: body });
       }
-      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId) });
+      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId, { category }) });
       toast({ title: `${batch.length} line items added for ${parent}` });
     } catch {
       toast({ title: "Failed to add lines", variant: "destructive" });
@@ -162,7 +165,7 @@ export default function ProposalTable({ contractId, onTotalChange, variant = "qu
     const body = buildBody({ ...editForm, parentPosition: parent });
     try {
       await createP.mutateAsync({ id: contractId, data: body });
-      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId) });
+      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId, { category }) });
       setAddingLineFor(null);
       setEditForm(emptyLine);
       toast({ title: "Line item added" });
@@ -188,7 +191,7 @@ export default function ProposalTable({ contractId, onTotalChange, variant = "qu
   const handleUpdate = async () => {
     try {
       await updateP.mutateAsync({ id: editingId!, data: buildBody(editForm) });
-      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId) });
+      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId, { category }) });
       setEditingId(null);
       toast({ title: "Line updated" });
     } catch {
@@ -200,7 +203,7 @@ export default function ProposalTable({ contractId, onTotalChange, variant = "qu
     if (!confirm("Delete this line item?")) return;
     try {
       await deleteP.mutateAsync({ id });
-      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId) });
+      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId, { category }) });
       toast({ title: "Deleted" });
     } catch {
       toast({ title: "Delete failed", variant: "destructive" });
