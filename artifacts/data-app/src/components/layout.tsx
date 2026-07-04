@@ -1,7 +1,7 @@
 import { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import {
-  LayoutDashboard, FileText, Clock, LayoutGrid, Workflow, History,
+  LayoutDashboard, FileText, Clock, LayoutGrid, Workflow, History, Gauge,
 } from "lucide-react";
 import {
   Sidebar,
@@ -29,6 +29,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { href: "/contracts", label: "Contract Record", icon: FileText },
       { href: "/board", label: "Workflow Board", icon: LayoutGrid },
       { href: "/timesheet-mcs", label: "Timesheet & MCS", icon: Clock },
+      { href: "/performance", label: "Performance", icon: Gauge },
     ],
   },
   {

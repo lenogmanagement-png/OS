@@ -1,1 +1,1 @@
-- [shadcn command palette + server search](shadcn-command-palette.md) — CommandDialog doesn't forward shouldFilter; compose Dialog+Command with shouldFilter={false} for server-backed search.
+- [SRF workflow date chronology](srf-workflow-dates.md) — invoice is issued BEFORE Service Confirmation; get duration-metric direction right or averages silently skew; `requester` = staff dimension; MCS/CWC are status-only (no approval dates).

@@ -12,6 +12,7 @@ import TimesheetMCS from "@/pages/timesheet-mcs";
 import Board from "@/pages/board";
 import DigitalWorkflow from "@/pages/digital-workflow";
 import ActivityPage from "@/pages/activity";
+import Performance from "@/pages/performance";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -34,6 +35,7 @@ function Router() {
         <Route path="/workflow" component={DigitalWorkflow} />
         <Route path="/activity" component={ActivityPage} />
         <Route path="/timesheet-mcs" component={TimesheetMCS} />
+        <Route path="/performance" component={Performance} />
         <Route component={NotFound} />
       </Switch>
     </AppLayout>
