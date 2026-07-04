@@ -1,1 +1,1 @@
-- [CWC print isolation & template fidelity](cwc-print-isolation.md) — window.print() needs visibility-isolation (shadcn sidebar is divs, not aside) + print-color-adjust for gray bars; verify by actual PDF, not screenshot.
+- [shadcn command palette + server search](shadcn-command-palette.md) — CommandDialog doesn't forward shouldFilter; compose Dialog+Command with shouldFilter={false} for server-backed search.

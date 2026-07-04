@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { detectCurrentStage, completedStages, SRF_STAGES, TOTAL_STAGES } from "@/lib/srf-stages";
 
 const PARENT_TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
@@ -46,12 +47,6 @@ const PAYMENT_COLORS: Record<string, string> = {
   Processing: "bg-blue-100 text-blue-800 border-blue-200",
   Payment: "bg-purple-100 text-purple-800 border-purple-200",
   Pending: "bg-amber-100 text-amber-800 border-amber-200",
-};
-const SRF_COLORS: Record<string, string> = {
-  Completed: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  "Pending Invoice": "bg-amber-100 text-amber-800 border-amber-200",
-  "Pending Finance's Creation": "bg-orange-100 text-orange-800 border-orange-200",
-  "Not Started": "bg-gray-100 text-gray-700 border-gray-200",
 };
 
 type ChildRecord = {
@@ -261,41 +256,66 @@ export default function ContractWorkspace() {
                       <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Quotation No</th>
                       <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Description</th>
                       <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Section</th>
-                      <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">SRF Ref</th>
+                      <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground min-w-[150px]">Workflow Stage</th>
                       <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">Invoice</th>
                       <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">Profit</th>
-                      <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">SRF Status</th>
                       <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Payment</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {children.data.map((r: any) => (
-                      <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors">
-                        <td className="px-3 py-2 whitespace-nowrap">
-                          <Link href={`/contracts/${r.id}`} className="font-medium text-primary hover:underline">
-                            {r.quotationNo}
-                          </Link>
-                        </td>
-                        <td className="px-3 py-2 max-w-[240px] truncate text-muted-foreground">{r.description || "—"}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{r.section || "—"}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{r.srfReference || "—"}</td>
-                        <td className="px-3 py-2 text-right tabular-nums font-medium">{MYR(r.invoiceAmount)}</td>
-                        <td className={`px-3 py-2 text-right tabular-nums font-medium ${(r.profit ?? 0) >= 0 ? "text-emerald-600" : "text-red-500"}`}>
-                          {MYR(r.profit)}
-                        </td>
-                        <td className="px-3 py-2">
-                          <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${SRF_COLORS[r.srfSubmission || ""] ?? "bg-gray-100 text-gray-700 border-gray-200"}`}>
-                            {r.srfSubmission || "—"}
-                          </Badge>
-                        </td>
-                        <td className="px-3 py-2">
-                          <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${PAYMENT_COLORS[r.paymentStatus || ""] ?? PAYMENT_COLORS["Pending"]}`}>
-                            {r.paymentStatus || "Pending"}
-                          </Badge>
-                        </td>
-                      </tr>
-                    ))}
+                    {children.data.map((r: any) => {
+                      const stage = detectCurrentStage(r);
+                      const done = completedStages(r);
+                      const complete = done === TOTAL_STAGES;
+                      const stageName = SRF_STAGES.find(s => s.id === stage)?.name ?? "—";
+                      return (
+                        <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors">
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            <Link href={`/contracts/${r.id}`} className="font-medium text-primary hover:underline">
+                              {r.quotationNo}
+                            </Link>
+                          </td>
+                          <td className="px-3 py-2 max-w-[240px] truncate text-muted-foreground">{r.description || "—"}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">{r.section || "—"}</td>
+                          <td className="px-3 py-2">
+                            <div className="flex items-center gap-2 min-w-[140px]">
+                              <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${complete ? "bg-emerald-500" : "bg-primary"}`}
+                                  style={{ width: `${(done / TOTAL_STAGES) * 100}%` }}
+                                />
+                              </div>
+                              <span className="text-[10px] tabular-nums text-muted-foreground shrink-0">{done}/{TOTAL_STAGES}</span>
+                            </div>
+                            <span className={`text-[10px] mt-0.5 block ${complete ? "text-emerald-600 font-medium" : "text-muted-foreground"}`}>
+                              {complete ? "Completed" : stageName}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums font-medium">{MYR(r.invoiceAmount)}</td>
+                          <td className={`px-3 py-2 text-right tabular-nums font-medium ${(r.profit ?? 0) >= 0 ? "text-emerald-600" : "text-red-500"}`}>
+                            {MYR(r.profit)}
+                          </td>
+                          <td className="px-3 py-2">
+                            <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${PAYMENT_COLORS[r.paymentStatus || ""] ?? PAYMENT_COLORS["Pending"]}`}>
+                              {r.paymentStatus || "Pending"}
+                            </Badge>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-border bg-muted/30 font-semibold">
+                      <td className="px-3 py-2.5" colSpan={4}>Total ({children.data.length} SRF records)</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {MYR(children.data.reduce((sum: number, r: any) => sum + (r.invoiceAmount ?? 0), 0))}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-emerald-700">
+                        {MYR(children.data.reduce((sum: number, r: any) => sum + (r.profit ?? 0), 0))}
+                      </td>
+                      <td className="px-3 py-2.5" />
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             )}

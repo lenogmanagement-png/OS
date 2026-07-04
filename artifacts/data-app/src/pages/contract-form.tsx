@@ -21,6 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SRF_STAGES as STAGES, detectCurrentStage } from "@/lib/srf-stages";
 
 // ─── Schema ────────────────────────────────────────────────────────────────────
 const schema = z.object({
@@ -91,31 +92,6 @@ const MCS_STATUSES   = ["Signed", "Pending Approval", "Approved"];
 const SRF_STATUSES   = ["Completed", "Invoiced", "Pending Invoice", "Pending Finance's Creation", "Cancelled"];
 const PAYMENT_STATUSES = ["Paid", "Processing", "Payment", "Pending"];
 const YES_NO         = ["Yes", "No"];
-
-// ─── Stage definitions ─────────────────────────────────────────────────────────
-const STAGES = [
-  { id: 1, name: "New Request",     desc: "CTR No, Type & SRF Reference",
-    isDone: (v: FormValues) => !!(v.ctrNumber?.trim() && v.type?.trim() && v.srfReference?.trim()) },
-  { id: 2, name: "Quotation",       desc: "Quotation No & Value",
-    isDone: (v: FormValues) => !!(v.quotationNo?.trim() && v.quotationValue) },
-  { id: 3, name: "Purchase Order",  desc: "PO No, Value & Date",
-    isDone: (v: FormValues) => !!(v.poNo?.trim() && v.poValue) },
-  { id: 4, name: "Job Progress",    desc: "Completion, TS & docs",
-    isDone: (v: FormValues) => v.jobCompleted === "Yes" },
-  { id: 5, name: "Tech Docs & Cost", desc: "MCS, CWC, cost & margin",
-    isDone: (v: FormValues) => !!(v.mcsDocStatus && v.cost != null && String(v.cost) !== "") },
-  { id: 6, name: "Invoice",         desc: "Invoice No & Amount",
-    isDone: (v: FormValues) => !!(v.invoiceNo?.trim() && v.invoiceAmount != null) },
-  { id: 7, name: "Doc Submission",  desc: "SRF submission & print all",
-    isDone: (v: FormValues) => !!(v.srfSubmission?.trim()) },
-  { id: 8, name: "Payment",         desc: "Payment status & dates",
-    isDone: (v: FormValues) => v.paymentStatus === "Paid" },
-];
-
-function detectCurrentStage(v: FormValues): number {
-  for (const s of STAGES) { if (!s.isDone(v)) return s.id; }
-  return 8;
-}
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function invalidate(qc: ReturnType<typeof useQueryClient>) {

@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
-import { eq, ilike, and, sql, desc } from "drizzle-orm";
-import { db, contractsTable } from "@workspace/db";
+import { eq, ilike, and, or, sql, desc, isNotNull } from "drizzle-orm";
+import { db, contractsTable, activityLogTable } from "@workspace/db";
 import {
   CreateContractBody,
   UpdateContractBody,
@@ -54,6 +54,24 @@ function computeFields(row: typeof contractsTable.$inferSelect) {
   };
 }
 
+async function logActivity(entry: {
+  entityType: string;
+  entityId: number | null;
+  entityLabel: string | null;
+  action: string;
+  summary: string | null;
+}): Promise<void> {
+  try {
+    await db.insert(activityLogTable).values(entry);
+  } catch {
+    // activity logging must never break the primary operation
+  }
+}
+
+function labelOf(row: typeof contractsTable.$inferSelect): string {
+  return row.ctrNumber || row.quotationNo || `#${row.id}`;
+}
+
 router.get("/contracts", async (req, res): Promise<void> => {
   const qp = ListContractsQueryParams.safeParse(req.query);
   const { paymentStatus, type, section, search } = qp.success
@@ -83,6 +101,52 @@ router.get("/contracts", async (req, res): Promise<void> => {
   res.json(ListContractsResponse.parse(rows.map(computeFields)));
 });
 
+// All SRF child records across every parent contract (for the workflow board)
+router.get("/contracts/srfs", async (_req, res): Promise<void> => {
+  const rows = await db
+    .select()
+    .from(contractsTable)
+    .where(isNotNull(contractsTable.parentContractId))
+    .orderBy(desc(contractsTable.updatedAt));
+  res.json(rows.map(computeFields));
+});
+
+// Global search across contracts + SRFs
+router.get("/search", async (req, res): Promise<void> => {
+  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  if (!q) { res.json([]); return; }
+  const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const rows = await db
+    .select()
+    .from(contractsTable)
+    .where(
+      or(
+        ilike(contractsTable.ctrNumber, like),
+        ilike(contractsTable.quotationNo, like),
+        ilike(contractsTable.description, like),
+        ilike(contractsTable.section, like),
+        ilike(contractsTable.srfReference, like),
+        ilike(contractsTable.poNo, like),
+        ilike(contractsTable.requester, like),
+      ),
+    )
+    .orderBy(desc(contractsTable.updatedAt))
+    .limit(40);
+
+  res.json(
+    rows.map((r) => ({
+      id: r.id,
+      kind: r.parentContractId ? "srf" : "contract",
+      parentContractId: r.parentContractId,
+      label: r.parentContractId ? (r.quotationNo || `#${r.id}`) : (r.ctrNumber || `#${r.id}`),
+      description: r.description,
+      section: r.section,
+      srfReference: r.srfReference,
+      paymentStatus: r.paymentStatus,
+    })),
+  );
+});
+
 router.get("/contracts/:id/children", async (req, res): Promise<void> => {
   const params = GetContractParams.safeParse(req.params);
   if (!params.success) {
@@ -108,6 +172,14 @@ router.post("/contracts", async (req, res): Promise<void> => {
   }
   const body = parsed.data as Record<string, unknown>;
   const [row] = await db.insert(contractsTable).values(body as any).returning();
+  const isSrf = !!row.parentContractId;
+  await logActivity({
+    entityType: isSrf ? "srf" : "contract",
+    entityId: row.id,
+    entityLabel: labelOf(row),
+    action: "created",
+    summary: `${isSrf ? "SRF" : "Contract"} ${labelOf(row)} created${row.description ? ` — ${row.description}` : ""}`,
+  });
   res.status(201).json(GetContractResponse.parse(computeFields(row)));
 });
 
@@ -139,6 +211,14 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     .where(eq(contractsTable.id, params.data.id))
     .returning();
   if (!row) { res.status(404).json({ error: "Record not found" }); return; }
+  const isSrfU = !!row.parentContractId;
+  await logActivity({
+    entityType: isSrfU ? "srf" : "contract",
+    entityId: row.id,
+    entityLabel: labelOf(row),
+    action: "updated",
+    summary: `${isSrfU ? "SRF" : "Contract"} ${labelOf(row)} updated`,
+  });
   res.json(UpdateContractResponse.parse(computeFields(row)));
 });
 
@@ -157,6 +237,14 @@ router.delete("/contracts/:id", async (req, res): Promise<void> => {
   }
   const [row] = await db.delete(contractsTable).where(eq(contractsTable.id, id)).returning();
   if (!row) { res.status(404).json({ error: "Record not found" }); return; }
+  const isSrfD = !!row.parentContractId;
+  await logActivity({
+    entityType: isSrfD ? "srf" : "contract",
+    entityId: row.id,
+    entityLabel: labelOf(row),
+    action: "deleted",
+    summary: `${isSrfD ? "SRF" : "Contract"} ${labelOf(row)} deleted`,
+  });
   res.sendStatus(204);
 });
 

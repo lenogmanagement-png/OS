@@ -28,18 +28,26 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 
 ## Applications
 
-### CFS Operating System (`artifacts/data-app`)
-- Contract Financial Summary operating system
-- Dashboard with KPI cards, charts (Variance Trend, Budget vs Actual by Status, Contract Type distribution)
-- Contracts list with search/filter and sortable data table
-- Contract form (create + edit) with all financial fields
-- Routes: `/` (dashboard), `/contracts`, `/contracts/new`, `/contracts/:id`
+### Operation Department Operating System (`artifacts/data-app`)
+- Lenog Operation Department operating system for contract & SRF management (branded with Lenog logo)
+- Dashboard with KPI cards and charts
+- Contract Record: master contracts, each with many SRF (Service Request Form) child records
+- SRF records move through an 8-stage workflow (see `src/lib/srf-stages.ts` — shared stage logic)
+- Global search (Cmd/Ctrl+K command palette) across contracts and SRFs
+- Workflow Board (`/board`): Kanban of all SRFs grouped by current workflow stage
+- Digital Workflow (`/workflow`): interactive map of the Contract → SRF → 8-stage hierarchy
+- Activity Log (`/activity`): running history of all contract/SRF create/update/delete events
+- Routes: `/` (dashboard), `/contracts`, `/contracts/new`, `/contracts/:id`, `/contracts/:id/edit`, `/board`, `/workflow`, `/activity`, `/timesheet-mcs`
 
 ### API Server (`artifacts/api-server`)
 - Express 5 backend serving all API routes at `/api`
-- Routes: `/api/contracts` (CRUD), `/api/dashboard/summary`, `/api/dashboard/by-status`, `/api/dashboard/by-type`, `/api/dashboard/variance-trend`, `/api/dashboard/top-contracts`
+- Routes: `/api/contracts` (CRUD), `/api/contracts/srfs` (all SRF children), `/api/search?q=`, `/api/activity?limit=`, `/api/dashboard/summary`, `/api/dashboard/by-status`, `/api/dashboard/by-type`, `/api/dashboard/variance-trend`, `/api/dashboard/top-contracts`
+- Contract/SRF create/update/delete write entries to the `activity_log` table (actor is null/"System" — no auth)
 
 ## Database Schema
+
+### `activity_log` table (`lib/db/src/schema/activityLog.ts`)
+- `id`, `entityType` (contract | srf), `entityId`, `entityLabel`, `action` (created | updated | deleted), `summary`, `actor`, `createdAt`
 
 ### `contracts` table (`lib/db/src/schema/contracts.ts`)
 - `id`, `contractNumber`, `contractName`, `clientVendor`

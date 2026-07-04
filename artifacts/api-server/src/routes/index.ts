@@ -7,6 +7,7 @@ import timesheetsRouter from "./timesheets";
 import manpowerRouter from "./manpower";
 import sorRouter from "./scheduleOfRates";
 import proposalRouter from "./manpowerProposals";
+import activityRouter from "./activity";
 
 const router: IRouter = Router();
 
@@ -18,5 +19,6 @@ router.use(timesheetsRouter);
 router.use(manpowerRouter);
 router.use(sorRouter);
 router.use(proposalRouter);
+router.use(activityRouter);
 
 export default router;

@@ -9,6 +9,9 @@ import ContractsList from "@/pages/contracts-list";
 import ContractForm from "@/pages/contract-form";
 import ContractWorkspace from "@/pages/contract-workspace";
 import TimesheetMCS from "@/pages/timesheet-mcs";
+import Board from "@/pages/board";
+import DigitalWorkflow from "@/pages/digital-workflow";
+import ActivityPage from "@/pages/activity";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -27,6 +30,9 @@ function Router() {
         <Route path="/contracts/new" component={ContractForm} />
         <Route path="/contracts/:id/edit" component={ContractForm} />
         <Route path="/contracts/:id" component={ContractWorkspace} />
+        <Route path="/board" component={Board} />
+        <Route path="/workflow" component={DigitalWorkflow} />
+        <Route path="/activity" component={ActivityPage} />
         <Route path="/timesheet-mcs" component={TimesheetMCS} />
         <Route component={NotFound} />
       </Switch>

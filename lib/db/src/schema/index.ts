@@ -4,3 +4,4 @@ export * from "./timesheets";
 export * from "./manpower";
 export * from "./scheduleOfRates";
 export * from "./manpowerProposals";
+export * from "./activityLog";
