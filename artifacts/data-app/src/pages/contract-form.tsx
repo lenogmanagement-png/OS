@@ -7,17 +7,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Save, Trash, Check, ChevronRight,
-  Upload, X, FileText, Eye, Printer, Plus, Trash2,
+  Upload, X, FileText, Eye, Printer,
 } from "lucide-react";
 import { CWCCertificate, type CWCContract } from "@/components/cwc-certificate";
 import MCSEditor from "@/components/mcs-editor";
+import ProposalTable from "@/components/proposal-table";
 import {
   useGetContract, useCreateContract, useUpdateContract, useDeleteContract,
   getGetContractQueryKey, getListContractsQueryKey, getGetDashboardSummaryQueryKey,
-  useGetSorByContract, useGetLineItemsByContract,
-  useCreateLineItem, useUpdateLineItem, useDeleteLineItem,
-  getGetSorByContractQueryKey, getGetLineItemsByContractQueryKey,
-  type SrfLineItem, type ScheduleOfRate,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -435,264 +432,19 @@ function Stage1({ register, control, errors, up, isParent }: {
   );
 }
 
-const LINE_UNITS = ["Day", "Month", "Hours"];
-
-type LineRow = {
-  id: number; sorId: number | null; description: string;
-  unit: string; quantity: string; rate: string;
-};
-
-const toLineRow = (it: SrfLineItem): LineRow => ({
-  id: it.id,
-  sorId: it.sorId ?? null,
-  description: it.description ?? "",
-  unit: it.unit ?? "Day",
-  quantity: it.quantity != null ? String(it.quantity) : "",
-  rate: it.rate != null ? String(it.rate) : "",
-});
-
-const rateForUnit = (s: ScheduleOfRate | undefined, unit: string): number | null => {
-  if (!s) return null;
-  if (unit === "Hours") return s.hourlyNormal ?? null;
-  if (unit === "Month") return s.monthlyRate ?? null;
-  return s.dailyNormal ?? null; // Day
-};
-
-const fmtMoney = (n: number) =>
-  "MYR " + n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-function LineItemsEditor({ contractId, parentContractId, onTotalChange }: {
-  contractId: number; parentContractId: number | null; onTotalChange?: (total: number) => void;
-}) {
-  const qc = useQueryClient();
-  const { data: items } = useGetLineItemsByContract(contractId, {
-    query: { queryKey: getGetLineItemsByContractQueryKey(contractId) },
-  });
-  const { data: sor } = useGetSorByContract(parentContractId as number, {
-    query: {
-      enabled: !!parentContractId,
-      queryKey: getGetSorByContractQueryKey(parentContractId as number),
-    },
-  });
-  const createLineItem = useCreateLineItem();
-  const updateLineItem = useUpdateLineItem();
-  const deleteLineItem = useDeleteLineItem();
-
-  const [rows, setRows] = useState<LineRow[]>([]);
-  const [sorPick, setSorPick] = useState<string>("");
-  useEffect(() => { setRows((items ?? []).map(toLineRow)); }, [items]);
-
-  const sorMap = useMemo(() => {
-    const m = new Map<number, ScheduleOfRate>();
-    (sor ?? []).forEach((s) => m.set(s.id, s));
-    return m;
-  }, [sor]);
-
-  const refresh = useCallback(() => {
-    qc.invalidateQueries({ queryKey: getGetLineItemsByContractQueryKey(contractId) });
-    qc.invalidateQueries({ queryKey: getGetContractQueryKey(contractId) });
-    qc.invalidateQueries({ queryKey: getListContractsQueryKey() });
-  }, [qc, contractId]);
-
-  const setField = (id: number, patch: Partial<LineRow>) =>
-    setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-
-  const persist = async (row: LineRow) => {
-    await updateLineItem.mutateAsync({
-      id: row.id,
-      data: {
-        sorId: row.sorId,
-        description: row.description,
-        unit: row.unit || null,
-        quantity: row.quantity === "" ? null : Number(row.quantity),
-        rate: row.rate === "" ? null : Number(row.rate),
-      },
-    });
-    refresh();
-  };
-
-  const addManual = async () => {
-    await createLineItem.mutateAsync({
-      id: contractId,
-      data: { description: "", unit: "Day", quantity: 1, rate: 0 },
-    });
-    refresh();
-  };
-
-  const addFromSor = async (sorId: number) => {
-    const s = sorMap.get(sorId);
-    await createLineItem.mutateAsync({
-      id: contractId,
-      data: {
-        sorId,
-        description: s?.itemDescription ?? "",
-        unit: "Day",
-        quantity: 1,
-        rate: rateForUnit(s, "Day") ?? 0,
-      },
-    });
-    setSorPick("");
-    refresh();
-  };
-
-  const removeRow = async (id: number) => {
-    await deleteLineItem.mutateAsync({ id });
-    refresh();
-  };
-
-  const total = rows.reduce(
-    (sum, r) => sum + (Number(r.quantity) || 0) * (Number(r.rate) || 0), 0,
-  );
-
-  // Mirror the rolled-up total into the parent form's (server-derived, read-only)
-  // quotationValue so the Stage 2 done-indicator and x/10 progress update live.
-  // Ref-guarded so it never loops, and gated on loaded data so the server value
-  // is not transiently clobbered with 0 before line items arrive.
-  const onTotalChangeRef = useRef(onTotalChange);
-  onTotalChangeRef.current = onTotalChange;
-  const lastSentTotal = useRef<number | null>(null);
-  useEffect(() => {
-    if (items === undefined) return;
-    if (lastSentTotal.current !== total) {
-      lastSentTotal.current = total;
-      onTotalChangeRef.current?.(total);
-    }
-  }, [total, items]);
-
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Quotation Line Items</p>
-        <div className="flex items-center gap-2">
-          {(sor ?? []).length > 0 && (
-            <Select value={sorPick} onValueChange={(v) => { setSorPick(v); addFromSor(Number(v)); }}>
-              <SelectTrigger className="h-8 text-xs w-[220px]">
-                <SelectValue placeholder="+ Add from Schedule of Rates" />
-              </SelectTrigger>
-              <SelectContent>
-                {(sor ?? []).map((s) => (
-                  <SelectItem key={s.id} value={String(s.id)}>{s.itemDescription}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          <Button type="button" variant="outline" size="sm" className="h-8 gap-1 text-xs" onClick={addManual}>
-            <Plus className="w-3.5 h-3.5" /> Manual line
-          </Button>
-        </div>
-      </div>
-
-      {rows.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
-          No line items yet. Add manpower positions from the parent contract's Schedule of Rates, or add a manual line.
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-muted/50 text-[11px] uppercase tracking-wide text-muted-foreground">
-                <th className="text-left font-semibold px-3 py-2">Description</th>
-                <th className="text-left font-semibold px-3 py-2 w-[110px]">Unit</th>
-                <th className="text-right font-semibold px-3 py-2 w-[90px]">Qty</th>
-                <th className="text-right font-semibold px-3 py-2 w-[130px]">Rate (MYR)</th>
-                <th className="text-right font-semibold px-3 py-2 w-[140px]">Line Total</th>
-                <th className="px-2 py-2 w-[44px]" />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const lineTotal = (Number(r.quantity) || 0) * (Number(r.rate) || 0);
-                return (
-                  <tr key={r.id} className="border-t border-border">
-                    <td className="px-3 py-1.5">
-                      <Input
-                        className="h-8 text-sm border-transparent hover:border-border focus:border-input"
-                        value={r.description}
-                        placeholder="Item description"
-                        onChange={(e) => setField(r.id, { description: e.target.value })}
-                        onBlur={() => persist(rows.find((x) => x.id === r.id)!)}
-                      />
-                      {r.sorId != null && (
-                        <span className="text-[10px] text-primary/70 ml-1">from Schedule of Rates</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-1.5">
-                      <Select
-                        value={r.unit}
-                        onValueChange={(u) => {
-                          const s = r.sorId != null ? sorMap.get(r.sorId) : undefined;
-                          const derived = s ? rateForUnit(s, u) : null;
-                          const next = { unit: u, rate: derived != null ? String(derived) : r.rate };
-                          setField(r.id, next);
-                          persist({ ...r, ...next });
-                        }}
-                      >
-                        <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          {LINE_UNITS.map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </td>
-                    <td className="px-3 py-1.5">
-                      <Input
-                        type="number" step="0.01"
-                        className="h-8 text-sm text-right border-transparent hover:border-border focus:border-input"
-                        value={r.quantity}
-                        onChange={(e) => setField(r.id, { quantity: e.target.value })}
-                        onBlur={() => persist(rows.find((x) => x.id === r.id)!)}
-                      />
-                    </td>
-                    <td className="px-3 py-1.5">
-                      <Input
-                        type="number" step="0.01"
-                        className="h-8 text-sm text-right border-transparent hover:border-border focus:border-input"
-                        value={r.rate}
-                        onChange={(e) => setField(r.id, { rate: e.target.value })}
-                        onBlur={() => persist(rows.find((x) => x.id === r.id)!)}
-                      />
-                    </td>
-                    <td className="px-3 py-1.5 text-right tabular-nums font-medium">{fmtMoney(lineTotal)}</td>
-                    <td className="px-2 py-1.5 text-center">
-                      <button type="button" title="Remove line" onClick={() => removeRow(r.id)}
-                        className="text-muted-foreground hover:text-destructive transition-colors p-1">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-border bg-muted/30">
-                <td colSpan={4} className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Quotation Value
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums font-bold text-primary">{fmtMoney(total)}</td>
-                <td />
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      )}
-      <p className="text-[11px] text-muted-foreground">
-        The quotation value rolls up automatically from the line totals — it is saved on the contract and used across dashboards.
-      </p>
-    </div>
-  );
-}
-
 function Stage2({ register, up, contractId, parentContractId, onTotalChange }: {
   register: Register; up: UploadProps; contractId?: number; parentContractId?: number | null;
   onTotalChange?: (total: number) => void;
 }) {
+  const proposalContractId = parentContractId || contractId;
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Inp label="Quotation No (QT)" name="quotationNo" register={register} placeholder="e.g. QT-2404_0173" />
         <F label="Quotation Date"><Input className="h-9 text-sm" type="date" {...register("quotationDate")} /></F>
       </div>
-      {contractId ? (
-        <LineItemsEditor contractId={contractId} parentContractId={parentContractId ?? null} onTotalChange={onTotalChange} />
+      {proposalContractId ? (
+        <ProposalTable contractId={proposalContractId} onTotalChange={onTotalChange} />
       ) : (
         <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
           Save this SRF first, then add quotation line items from the parent contract's Schedule of Rates.
@@ -783,16 +535,29 @@ function Stage5CWC({ record }: { record?: CWCContract }) {
   );
 }
 
-function Stage6({ register, control, up }: { register: Register; control: Control; up: UploadProps }) {
+function Stage6({ register, control, up, parentContractId, contractId }: {
+  register: Register; control: Control; up: UploadProps;
+  parentContractId?: number | null; contractId?: number;
+}) {
+  const proposalContractId = parentContractId || contractId;
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <div className="sm:col-span-2">
-        <Chk label="Invoice Approved" name="invoiceApproved" control={control} hint="Marks Stage 6 complete" />
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="sm:col-span-2">
+          <Chk label="Invoice Approved" name="invoiceApproved" control={control} hint="Marks Stage 6 complete" />
+        </div>
+        <Inp label="Our Invoice No" name="invoiceNo" register={register} placeholder="e.g. INV-2404_0061" />
+        <F label="Invoice Date"><Input className="h-9 text-sm" type="date" {...register("invoiceDate")} /></F>
+        <Inp label="Invoice Amount (MYR)" name="invoiceAmount" register={register} type="number" placeholder="0.00" />
+        <SrfUploadZone category="invoice" uploadLabel="Invoice Documents" {...up} />
       </div>
-      <Inp label="Our Invoice No" name="invoiceNo" register={register} placeholder="e.g. INV-2404_0061" />
-      <F label="Invoice Date"><Input className="h-9 text-sm" type="date" {...register("invoiceDate")} /></F>
-      <Inp label="Invoice Amount (MYR)" name="invoiceAmount" register={register} type="number" placeholder="0.00" />
-      <SrfUploadZone category="invoice" uploadLabel="Invoice Documents" {...up} />
+      {proposalContractId ? (
+        <ProposalTable contractId={proposalContractId} />
+      ) : (
+        <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
+          Save this SRF first, then view invoice line items.
+        </div>
+      )}
     </div>
   );
 }
@@ -1213,7 +978,7 @@ export default function ContractForm() {
                 <Stage5CWC record={record} />
               </>
             )}
-            {activeStage === 6 && <Stage6 register={register} control={control} up={makeUp("invoice")} />}
+            {activeStage === 6 && <Stage6 register={register} control={control} up={makeUp("invoice")} contractId={contractId} parentContractId={vals.parentContractId} />}
             {activeStage === 7 && <Stage7 control={control} type={vals.type} mcsHasOt={vals.mcsHasOt} />}
             {activeStage === 8 && <Stage8 control={control} contractId={contractId} />}
             {activeStage === 9 && <Stage9 register={register} control={control} expectedPayment={vals.expectedPayment} />}

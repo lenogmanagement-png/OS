@@ -1,0 +1,426 @@
+import { useState, useMemo, Fragment, useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
+import {
+  useGetProposalsByContract,
+  useGetSorByContract,
+  useCreateProposal,
+  useUpdateProposal,
+  useDeleteProposal,
+  getGetProposalsByContractQueryKey,
+  getGetSorByContractQueryKey,
+} from "@workspace/api-client-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
+import { Plus, Pencil, Trash2, X, Check, Calculator } from "lucide-react";
+
+interface ProposalTableProps {
+  contractId: number;
+  onTotalChange?: (total: number) => void;
+}
+
+export default function ProposalTable({ contractId, onTotalChange }: ProposalTableProps) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  const { data: proposals, isLoading: proposalsLoading } = useGetProposalsByContract(contractId, {
+    query: { queryKey: getGetProposalsByContractQueryKey(contractId) },
+  });
+  const { data: sorData } = useGetSorByContract(contractId, {
+    query: { queryKey: getGetSorByContractQueryKey(contractId) },
+  });
+
+  const data = proposals ?? [];
+
+  const [addingLineFor, setAddingLineFor] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [qtyEditId, setQtyEditId] = useState<number | null>(null);
+  const [qtyValue, setQtyValue] = useState("");
+
+  const createP = useCreateProposal();
+  const updateP = useUpdateProposal();
+  const deleteP = useDeleteProposal();
+
+  const sorMap = useMemo(() => {
+    const map: Record<string, { hourly?: number | null; daily?: number | null; monthly?: number | null; otHourly?: number | null; otSunday?: number | null }> = {};
+    for (const s of (sorData ?? [])) {
+      if (s.itemDescription) map[s.itemDescription] = {
+        hourly: s.hourlyNormal, daily: s.dailyNormal, monthly: s.monthlyRate,
+        otHourly: s.otHourlyNormal, otSunday: s.otHourlySunday,
+      };
+    }
+    return map;
+  }, [sorData]);
+
+  const sorItems = (sorData ?? []).map((s: any) => s.itemDescription).filter(Boolean);
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, any[]>();
+    for (const row of data) {
+      const key = row.parentPosition || row.position || "(no group)";
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(row);
+    }
+    return Array.from(map.entries());
+  }, [data]);
+
+  // Total for onTotalChange callback (ref-guarded to avoid loop on parent re-render)
+  const total = useMemo(() => {
+    return data.reduce((sum: number, row: any) => sum + (Number(row.totalAmount) || 0), 0);
+  }, [data]);
+
+  const onTotalChangeRef = useRef(onTotalChange);
+  onTotalChangeRef.current = onTotalChange;
+  const lastSent = useRef<number | null>(null);
+  useEffect(() => {
+    if (lastSent.current !== total) {
+      lastSent.current = total;
+      onTotalChangeRef.current?.(total);
+    }
+  }, [total]);
+
+  const rateTypeOptions = [
+    { label: "Daily Normal", key: "daily", unit: "Day", defaultDuration: "26" },
+    { label: "Month", key: "monthly", unit: "Month", defaultDuration: "1" },
+    { label: "Hourly Normal", key: "hourly", unit: "Hours", defaultDuration: "1" },
+    { label: "OT Normal", key: "otHourly", unit: "Hours", defaultDuration: "2" },
+    { label: "OT Sun/PH", key: "otSunday", unit: "Hours", defaultDuration: "2" },
+  ];
+
+  const autoPrice = (parentPosition: string, rateType: string) => {
+    const sor = sorMap[parentPosition];
+    if (!sor) return null;
+    const match = rateTypeOptions.find(r => r.label === rateType);
+    if (!match) return null;
+    return sor[match.key as keyof typeof sor] ?? null;
+  };
+
+  const buildBody = (f: Record<string, string>): any => {
+    const unitPriceNum = f.unitPrice ? Number(f.unitPrice) : 0;
+    return {
+      position: f.parentPosition || "",
+      parentPosition: f.parentPosition || "",
+      contractItem: f.parentPosition || "",
+      contractItemRate: unitPriceNum,
+      proposedSalary: null,
+      itemCode: f.itemCode || null,
+      rateType: f.rateType || null,
+      qty: f.qty || "1",
+      uom: f.uom || "Pax",
+      duration: f.duration || null,
+      durationUnit: f.durationUnit || null,
+      unitPrice: String(unitPriceNum),
+    };
+  };
+
+  // ── Batch-create all 5 rate variants when a position is selected ──
+  const handleAddFromSoR = async (parent: string) => {
+    const sor = sorMap[parent];
+    if (!sor) { toast({ title: "Position not found in SoR", variant: "destructive" }); return; }
+
+    const batch = rateTypeOptions.map((rt) => {
+      const price = sor[rt.key as keyof typeof sor];
+      return {
+        parentPosition: parent,
+        position: parent,
+        contractItem: parent,
+        contractItemRate: price ?? 0,
+        itemCode: "",
+        rateType: rt.label,
+        qty: "1",
+        uom: "Pax",
+        duration: rt.defaultDuration,
+        durationUnit: rt.unit,
+        unitPrice: price != null ? String(price) : "0",
+        proposedSalary: null,
+      };
+    });
+
+    try {
+      for (const body of batch) {
+        await createP.mutateAsync({ id: contractId, data: body });
+      }
+      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId) });
+      toast({ title: `${batch.length} line items added for ${parent}` });
+    } catch {
+      toast({ title: "Failed to add lines", variant: "destructive" });
+    }
+  };
+
+  const emptyLine = {
+    parentPosition: "", itemCode: "", rateType: "Daily Normal", qty: "1", uom: "Pax",
+    duration: "2", durationUnit: "Day", unitPrice: "",
+  };
+  const [editForm, setEditForm] = useState<Record<string, string>>(emptyLine);
+
+  const handleAddLine = async (parent: string) => {
+    const body = buildBody({ ...editForm, parentPosition: parent });
+    try {
+      await createP.mutateAsync({ id: contractId, data: body });
+      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId) });
+      setAddingLineFor(null);
+      setEditForm(emptyLine);
+      toast({ title: "Line item added" });
+    } catch {
+      toast({ title: "Failed to add line", variant: "destructive" });
+    }
+  };
+
+  const startEdit = (row: any) => {
+    setEditingId(row.id);
+    setEditForm({
+      parentPosition: row.parentPosition || row.position || "",
+      itemCode: row.itemCode || "",
+      rateType: row.rateType || "Daily Normal",
+      qty: row.qty != null ? String(row.qty) : "1",
+      uom: row.uom || "Pax",
+      duration: row.duration != null ? String(row.duration) : "2",
+      durationUnit: row.durationUnit || "Day",
+      unitPrice: row.unitPrice != null ? String(row.unitPrice) : "",
+    });
+  };
+
+  const handleUpdate = async () => {
+    try {
+      await updateP.mutateAsync({ id: editingId!, data: buildBody(editForm) });
+      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId) });
+      setEditingId(null);
+      toast({ title: "Line updated" });
+    } catch {
+      toast({ title: "Update failed", variant: "destructive" });
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    if (!confirm("Delete this line item?")) return;
+    try {
+      await deleteP.mutateAsync({ id });
+      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId) });
+      toast({ title: "Deleted" });
+    } catch {
+      toast({ title: "Delete failed", variant: "destructive" });
+    }
+  };
+
+  // Inline QTY edit
+  const startQtyEdit = (row: any) => {
+    setQtyEditId(row.id);
+    setQtyValue(row.qty != null ? String(row.qty) : "1");
+  };
+  const saveQty = async (id: number) => {
+    const newQty = Number(qtyValue);
+    if (isNaN(newQty)) return;
+    try {
+      await updateP.mutateAsync({ id, data: { qty: String(newQty) } });
+      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId) });
+      setQtyEditId(null);
+    } catch {
+      toast({ title: "Qty update failed", variant: "destructive" });
+    }
+  };
+
+  const numCell = (n: number | string | null | undefined) => {
+    if (n == null) return "—";
+    const num = typeof n === "string" ? parseFloat(n) : n;
+    if (isNaN(num)) return "—";
+    return num.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+
+  const formNumber = (key: string, placeholder: string, state: Record<string, string>, setState: React.Dispatch<React.SetStateAction<Record<string, string>>>) => (
+    <Input type="number" step="0.01" value={state[key] ?? ""} onChange={e => setState(p => ({ ...p, [key]: e.target.value }))} placeholder={placeholder} className="h-7 text-xs px-2" />
+  );
+
+  return (
+    <div className="bg-card border rounded-lg overflow-hidden">
+      <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Quotation Line Items</h3>
+        <div className="flex items-center gap-2">
+          <Select onValueChange={v => { if (v) handleAddFromSoR(v); }}>
+            <SelectTrigger className="h-7 text-xs w-[220px] gap-1 bg-primary text-primary-foreground hover:bg-primary/90 border-0">
+              <Plus className="w-3.5 h-3.5" />
+              <SelectValue placeholder="Add from Schedule of Rates" />
+            </SelectTrigger>
+            <SelectContent>
+              {(() => {
+                const existing = new Set(grouped.map(([p]) => p));
+                const available = sorItems.filter((s: string) => !existing.has(s));
+                return available.length === 0
+                  ? <div className="px-3 py-2 text-xs text-muted-foreground">All SoR items added</div>
+                  : available.map((s: string) => (
+                      <SelectItem key={s} value={s}>{s}</SelectItem>
+                    ));
+              })()}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {proposalsLoading ? (
+        <div className="p-4 space-y-2"><Skeleton className="h-6" /><Skeleton className="h-6" /><Skeleton className="h-6" /></div>
+      ) : data.length === 0 ? (
+        <div className="p-8 text-center">
+          <Calculator className="w-10 h-10 mx-auto mb-3 text-muted-foreground/40" />
+          <h4 className="text-sm font-semibold text-muted-foreground">No line items yet</h4>
+          <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">Pick a position from the Schedule of Rates to auto-generate all rate variants.</p>
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b border-border">
+                <th className="text-left px-3 py-2 font-semibold text-primary-foreground bg-primary w-10">Item</th>
+                <th className="text-left px-3 py-2 font-semibold text-primary-foreground bg-primary w-24">Code</th>
+                <th className="text-left px-3 py-2 font-semibold text-primary-foreground bg-primary">Description</th>
+                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary w-14">Qty</th>
+                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary w-16">UOM</th>
+                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary w-28">Duration</th>
+                <th className="text-right px-3 py-2 font-semibold text-primary-foreground bg-primary w-24">Unit Price (RM)</th>
+                <th className="text-right px-3 py-2 font-semibold text-primary-foreground bg-primary w-24">Total (RM)</th>
+                <th className="px-3 py-2 w-16 bg-primary"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {grouped.map(([parent, rows]) => (
+                <Fragment key={parent}>
+                  <tr className="border-b border-border/60 bg-sky-50/30">
+                    <td className="px-3 py-1.5 font-bold text-primary text-[11px]" colSpan={9}>
+                      {parent}
+                    </td>
+                  </tr>
+                  {rows.map((row: any, idx: number) => (
+                    <tr key={row.id} className="border-b border-border/40 hover:bg-muted/20">
+                      {editingId === row.id ? (
+                        <td className="px-2 py-1.5" colSpan={9}>
+                          <div className="grid grid-cols-12 gap-2 items-end">
+                            <div className="col-span-1">{formNumber("itemCode", "Code", editForm, setEditForm)}</div>
+                            <div className="col-span-2">
+                              <Select value={editForm.rateType} onValueChange={v => {
+                                const price = autoPrice(editForm.parentPosition || "", v);
+                                const unit = rateTypeOptions.find(r => r.label === v)?.unit || "Day";
+                                setEditForm(p => ({ ...p, rateType: v, unitPrice: price != null ? String(price) : p.unitPrice, durationUnit: unit }));
+                              }}>
+                                <SelectTrigger className="h-7 text-xs px-2"><SelectValue /></SelectTrigger>
+                                <SelectContent>{rateTypeOptions.map(r => (<SelectItem key={r.label} value={r.label}>{r.label}</SelectItem>))}</SelectContent>
+                              </Select>
+                            </div>
+                            <div className="col-span-1">{formNumber("qty", "Qty", editForm, setEditForm)}</div>
+                            <div className="col-span-1">
+                              <Input className="h-7 text-xs px-2" value={editForm.uom} onChange={e => setEditForm(p => ({ ...p, uom: e.target.value }))} />
+                            </div>
+                            <div className="col-span-1">{formNumber("duration", "Dur", editForm, setEditForm)}</div>
+                            <div className="col-span-1">
+                              <Select value={editForm.durationUnit} onValueChange={v => setEditForm(p => ({ ...p, durationUnit: v }))}>
+                                <SelectTrigger className="h-7 text-xs px-2"><SelectValue /></SelectTrigger>
+                                <SelectContent><SelectItem value="Day">Day</SelectItem><SelectItem value="Month">Month</SelectItem><SelectItem value="Hours">Hours</SelectItem></SelectContent>
+                              </Select>
+                            </div>
+                            <div className="col-span-1">{formNumber("unitPrice", "Price", editForm, setEditForm)}</div>
+                            <div className="col-span-4 flex gap-1 items-end">
+                              <Button size="sm" className="h-7 text-xs" onClick={handleUpdate}><Check className="w-3.5 h-3.5" /></Button>
+                              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setEditingId(null)}><X className="w-3.5 h-3.5" /></Button>
+                            </div>
+                          </div>
+                        </td>
+                      ) : (
+                        <>
+                          <td className="px-3 py-1.5 text-center tabular-nums">{idx + 1}</td>
+                          <td className="px-3 py-1.5 tabular-nums">{row.itemCode || "—"}</td>
+                          <td className="px-3 py-1.5">
+                            <span className="font-medium">{parent}</span>
+                            <span className="text-muted-foreground"> ({row.rateType || ""})</span>
+                          </td>
+                          <td className="px-3 py-1.5 text-center">
+                            {qtyEditId === row.id ? (
+                              <Input
+                                type="number"
+                                step="0.01"
+                                autoFocus
+                                className="h-6 text-xs px-1 w-16 text-center mx-auto"
+                                value={qtyValue}
+                                onChange={e => setQtyValue(e.target.value)}
+                                onBlur={() => saveQty(row.id)}
+                                onKeyDown={e => { if (e.key === "Enter") saveQty(row.id); }}
+                              />
+                            ) : (
+                              <span
+                                className="cursor-pointer hover:bg-primary/10 rounded px-1.5 py-0.5 inline-block tabular-nums"
+                                onClick={() => startQtyEdit(row)}
+                                title="Click to edit qty"
+                              >
+                                {numCell(row.qty)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-1.5 text-center">{row.uom || "—"}</td>
+                          <td className="px-3 py-1.5 text-center tabular-nums">
+                            {row.duration != null ? `${numCell(row.duration)} ${row.durationUnit || ""}` : "—"}
+                          </td>
+                          <td className="px-3 py-1.5 text-right tabular-nums">{numCell(row.unitPrice)}</td>
+                          <td className="px-3 py-1.5 text-right tabular-nums font-semibold">{numCell(row.totalAmount)}</td>
+                          <td className="px-3 py-1.5">
+                            <div className="flex gap-1">
+                              <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => startEdit(row)}><Pencil className="w-3.5 h-3.5" /></Button>
+                              <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleDelete(row.id)}><Trash2 className="w-3.5 h-3.5 text-red-500" /></Button>
+                            </div>
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  ))}
+                  {addingLineFor === parent && (
+                    <tr className="border-b border-border/40 bg-amber-50/30">
+                      <td className="px-2 py-1.5" colSpan={9}>
+                        <div className="grid grid-cols-12 gap-2 items-end">
+                          <div className="col-span-1">{formNumber("itemCode", "Code", editForm, setEditForm)}</div>
+                          <div className="col-span-2">
+                            <Select value={editForm.rateType} onValueChange={v => {
+                              const price = autoPrice(parent, v);
+                              const unit = rateTypeOptions.find(r => r.label === v)?.unit || "Day";
+                              setEditForm(p => ({ ...p, rateType: v, unitPrice: price != null ? String(price) : p.unitPrice, durationUnit: unit }));
+                            }}>
+                              <SelectTrigger className="h-7 text-xs px-2"><SelectValue /></SelectTrigger>
+                              <SelectContent>{rateTypeOptions.map(r => (<SelectItem key={r.label} value={r.label}>{r.label}</SelectItem>))}</SelectContent>
+                            </Select>
+                          </div>
+                          <div className="col-span-1">{formNumber("qty", "Qty", editForm, setEditForm)}</div>
+                          <div className="col-span-1">
+                            <Input className="h-7 text-xs px-2" value={editForm.uom} onChange={e => setEditForm(p => ({ ...p, uom: e.target.value }))} />
+                          </div>
+                          <div className="col-span-1">{formNumber("duration", "Dur", editForm, setEditForm)}</div>
+                          <div className="col-span-1">
+                            <Select value={editForm.durationUnit} onValueChange={v => setEditForm(p => ({ ...p, durationUnit: v }))}>
+                              <SelectTrigger className="h-7 text-xs px-2"><SelectValue /></SelectTrigger>
+                              <SelectContent><SelectItem value="Day">Day</SelectItem><SelectItem value="Month">Month</SelectItem><SelectItem value="Hours">Hours</SelectItem></SelectContent>
+                            </Select>
+                          </div>
+                          <div className="col-span-1">{formNumber("unitPrice", "Price", editForm, setEditForm)}</div>
+                          <div className="col-span-4 flex gap-1 items-end">
+                            <Button size="sm" className="h-7 text-xs" onClick={() => handleAddLine(parent)}><Check className="w-3.5 h-3.5" /></Button>
+                            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setAddingLineFor(null); setEditForm(emptyLine); }}><X className="w-3.5 h-3.5" /></Button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  {addingLineFor !== parent && (
+                    <tr className="border-b border-border/60">
+                      <td className="px-3 py-1" colSpan={9}>
+                        <button className="text-[10px] text-primary hover:underline flex items-center gap-1" onClick={() => { setAddingLineFor(parent); setEditForm(emptyLine); }}>
+                          <Plus className="w-3 h-3" /> Add line for {parent}
+                        </button>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
