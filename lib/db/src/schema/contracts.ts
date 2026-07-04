@@ -1,4 +1,4 @@
-import { pgTable, text, serial, integer, timestamp, numeric } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, timestamp, numeric, boolean } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -63,7 +63,34 @@ export const contractsTable = pgTable("contracts", {
   paymentStatus: text("payment_status"), // Paid | Processing | Payment | Pending
   expectedPayment: text("expected_payment"),
 
+  // Parent contract payment term (days) — drives Stage 9 expected payment date
+  paymentTermDays: integer("payment_term_days"), // 30 | 45 | 60 | 90
+
+  // Stage 5 / 6 approval gates
+  mcsApproved: boolean("mcs_approved").notNull().default(false),
+  invoiceApproved: boolean("invoice_approved").notNull().default(false),
+  // Whether the linked MCS contains OT hours (set server-side); drives Stage 7 OT-form requirement
+  mcsHasOt: boolean("mcs_has_ot").notNull().default(false),
+
+  // Stage 7 supporting documents checklist
+  docTimesheet: boolean("doc_timesheet").notNull().default(false),
+  docAttendance: boolean("doc_attendance").notNull().default(false),
+  docOtForm: boolean("doc_ot_form").notNull().default(false),
+
+  // Stage 8 document submission checklist
+  subSrfForm: boolean("sub_srf_form").notNull().default(false),
+  subCwc: boolean("sub_cwc").notNull().default(false),
+  subMcs: boolean("sub_mcs").notNull().default(false),
+  subInvoice: boolean("sub_invoice").notNull().default(false),
+  subSupportingDocs: boolean("sub_supporting_docs").notNull().default(false),
+  subTransmittal: boolean("sub_transmittal").notNull().default(false),
+
+  // Stage 9 service confirmation status (SC date reuses scSubmissionDate above)
+  scStatus: text("sc_status"), // Yet to Submit | Submitted | Pending Documents
+
   remark: text("remark"),
+  // Stage 10 remark priority (optional stage)
+  remarkPriority: text("remark_priority"), // None | Low | Medium | High
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),

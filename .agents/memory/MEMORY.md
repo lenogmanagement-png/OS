@@ -1,1 +1,1 @@
-- [SRF workflow date chronology](srf-workflow-dates.md) — invoice is issued BEFORE Service Confirmation; get duration-metric direction right or averages silently skew; `requester` = staff dimension; MCS/CWC are status-only (no approval dates).
+- [Vite first-import hook crash](vite-first-import-dep-optimize.md) — a Radix/React dep rendered for the very first time triggers a transient "Invalid hook call / useState of null"; restart the workflow to pre-bundle.

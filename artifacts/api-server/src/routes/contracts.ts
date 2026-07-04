@@ -26,6 +26,18 @@ function toNumOrNull(v: unknown): number | null {
   return isNaN(n) ? null : n;
 }
 
+function todayStr(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// Add `days` calendar days to a YYYY-MM-DD date string; returns YYYY-MM-DD or null.
+function addDaysStr(dateStr: string, days: number): string | null {
+  const d = new Date(dateStr + "T00:00:00Z");
+  if (isNaN(d.getTime())) return null;
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 function computeFields(row: typeof contractsTable.$inferSelect) {
   const cost = toNum(row.cost);
   const miscCost = toNum(row.miscCost);
@@ -205,9 +217,38 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+
+  const [existing] = await db.select().from(contractsTable).where(eq(contractsTable.id, params.data.id));
+  if (!existing) { res.status(404).json({ error: "Record not found" }); return; }
+
+  const patch = { ...(parsed.data as Record<string, unknown>) };
+  const next = { ...existing, ...patch } as typeof contractsTable.$inferSelect;
+
+  // Auto-fill ERP date when payment enters Processing (Stage 9 kick-off)
+  if (next.paymentStatus === "Processing" && !next.erpDate) {
+    patch.erpDate = todayStr();
+    next.erpDate = patch.erpDate as string;
+  }
+  // Auto-fill service-confirmation submission date when SC is submitted
+  if (next.scStatus === "Submitted" && !next.scSubmissionDate) {
+    patch.scSubmissionDate = todayStr();
+    next.scSubmissionDate = patch.scSubmissionDate as string;
+  }
+  // Derived expected payment = ERP date + parent contract's payment term (SRF only)
+  if (next.parentContractId && next.erpDate) {
+    const [parent] = await db
+      .select({ term: contractsTable.paymentTermDays })
+      .from(contractsTable)
+      .where(eq(contractsTable.id, next.parentContractId));
+    if (parent?.term != null) {
+      const exp = addDaysStr(next.erpDate, parent.term);
+      if (exp) patch.expectedPayment = exp;
+    }
+  }
+
   const [row] = await db
     .update(contractsTable)
-    .set({ ...(parsed.data as Record<string, unknown>) as any, updatedAt: new Date() })
+    .set({ ...(patch as any), updatedAt: new Date() })
     .where(eq(contractsTable.id, params.data.id))
     .returning();
   if (!row) { res.status(404).json({ error: "Record not found" }); return; }

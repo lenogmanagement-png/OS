@@ -92,6 +92,28 @@ export interface Contract {
   remark?: string | null;
   createdAt: string;
   updatedAt: string;
+  /** @nullable */
+  subLocation?: string | null;
+  /** @nullable */
+  poFocal?: string | null;
+  /** @nullable */
+  paymentTermDays?: number | null;
+  mcsApproved?: boolean;
+  invoiceApproved?: boolean;
+  mcsHasOt?: boolean;
+  docTimesheet?: boolean;
+  docAttendance?: boolean;
+  docOtForm?: boolean;
+  subSrfForm?: boolean;
+  subCwc?: boolean;
+  subMcs?: boolean;
+  subInvoice?: boolean;
+  subSupportingDocs?: boolean;
+  subTransmittal?: boolean;
+  /** @nullable */
+  scStatus?: string | null;
+  /** @nullable */
+  remarkPriority?: string | null;
 }
 
 export interface ContractBody {
@@ -164,6 +186,27 @@ export interface ContractBody {
   expectedPayment?: string | null;
   /** @nullable */
   remark?: string | null;
+  /** @nullable */
+  subLocation?: string | null;
+  /** @nullable */
+  poFocal?: string | null;
+  /** @nullable */
+  paymentTermDays?: number | null;
+  mcsApproved?: boolean;
+  invoiceApproved?: boolean;
+  docTimesheet?: boolean;
+  docAttendance?: boolean;
+  docOtForm?: boolean;
+  subSrfForm?: boolean;
+  subCwc?: boolean;
+  subMcs?: boolean;
+  subInvoice?: boolean;
+  subSupportingDocs?: boolean;
+  subTransmittal?: boolean;
+  /** @nullable */
+  scStatus?: string | null;
+  /** @nullable */
+  remarkPriority?: string | null;
 }
 
 export interface DashboardSummary {
@@ -259,6 +302,28 @@ export interface ScheduleOfRateBody {
   monthlyRate?: number | null;
   otHourlyNormal?: number | null;
   otHourlySunday?: number | null;
+}
+
+export interface SrfLineItem {
+  id: number;
+  contractId: number;
+  sorId?: number | null;
+  description: string;
+  /** @nullable */
+  unit?: string | null;
+  quantity?: number | null;
+  rate?: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SrfLineItemBody {
+  sorId?: number | null;
+  description: string;
+  /** @nullable */
+  unit?: string | null;
+  quantity?: number | null;
+  rate?: number | null;
 }
 
 export interface ManpowerProposal {

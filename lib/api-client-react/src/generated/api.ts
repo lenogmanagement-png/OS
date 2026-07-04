@@ -32,6 +32,8 @@ import type {
   ScheduleOfRate,
   ScheduleOfRateBody,
   SectionGroup,
+  SrfLineItem,
+  SrfLineItemBody,
   SrfStatusGroup,
 } from "./api.schemas";
 
@@ -1708,6 +1710,352 @@ export const useDeleteSor = <
   TContext
 > => {
   return useMutation(getDeleteSorMutationOptions(options));
+};
+
+/**
+ * @summary List SRF quotation line items under a contract
+ */
+export const getGetLineItemsByContractUrl = (id: number) => {
+  return `/api/contracts/${id}/line-items`;
+};
+
+export const getLineItemsByContract = async (
+  id: number,
+  options?: RequestInit,
+): Promise<SrfLineItem[]> => {
+  return customFetch<SrfLineItem[]>(getGetLineItemsByContractUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetLineItemsByContractQueryKey = (id: number) => {
+  return [`/api/contracts/${id}/line-items`] as const;
+};
+
+export const getGetLineItemsByContractQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLineItemsByContract>>,
+  TError = ErrorType<unknown>,
+>(
+  id: number,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getLineItemsByContract>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetLineItemsByContractQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getLineItemsByContract>>
+  > = ({ signal }) => getLineItemsByContract(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getLineItemsByContract>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetLineItemsByContractQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLineItemsByContract>>
+>;
+export type GetLineItemsByContractQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List SRF quotation line items under a contract
+ */
+
+export function useGetLineItemsByContract<
+  TData = Awaited<ReturnType<typeof getLineItemsByContract>>,
+  TError = ErrorType<unknown>,
+>(
+  id: number,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getLineItemsByContract>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetLineItemsByContractQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Add a quotation line item under a contract
+ */
+export const getCreateLineItemUrl = (id: number) => {
+  return `/api/contracts/${id}/line-items`;
+};
+
+export const createLineItem = async (
+  id: number,
+  srfLineItemBody: SrfLineItemBody,
+  options?: RequestInit,
+): Promise<SrfLineItem> => {
+  return customFetch<SrfLineItem>(getCreateLineItemUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(srfLineItemBody),
+  });
+};
+
+export const getCreateLineItemMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createLineItem>>,
+    TError,
+    { id: number; data: BodyType<SrfLineItemBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createLineItem>>,
+  TError,
+  { id: number; data: BodyType<SrfLineItemBody> },
+  TContext
+> => {
+  const mutationKey = ["createLineItem"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createLineItem>>,
+    { id: number; data: BodyType<SrfLineItemBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return createLineItem(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateLineItemMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createLineItem>>
+>;
+export type CreateLineItemMutationBody = BodyType<SrfLineItemBody>;
+export type CreateLineItemMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Add a quotation line item under a contract
+ */
+export const useCreateLineItem = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createLineItem>>,
+    TError,
+    { id: number; data: BodyType<SrfLineItemBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createLineItem>>,
+  TError,
+  { id: number; data: BodyType<SrfLineItemBody> },
+  TContext
+> => {
+  return useMutation(getCreateLineItemMutationOptions(options));
+};
+
+/**
+ * @summary Update a quotation line item
+ */
+export const getUpdateLineItemUrl = (id: number) => {
+  return `/api/line-items/${id}`;
+};
+
+export const updateLineItem = async (
+  id: number,
+  srfLineItemBody: SrfLineItemBody,
+  options?: RequestInit,
+): Promise<SrfLineItem> => {
+  return customFetch<SrfLineItem>(getUpdateLineItemUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(srfLineItemBody),
+  });
+};
+
+export const getUpdateLineItemMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateLineItem>>,
+    TError,
+    { id: number; data: BodyType<SrfLineItemBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateLineItem>>,
+  TError,
+  { id: number; data: BodyType<SrfLineItemBody> },
+  TContext
+> => {
+  const mutationKey = ["updateLineItem"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateLineItem>>,
+    { id: number; data: BodyType<SrfLineItemBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateLineItem(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateLineItemMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateLineItem>>
+>;
+export type UpdateLineItemMutationBody = BodyType<SrfLineItemBody>;
+export type UpdateLineItemMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Update a quotation line item
+ */
+export const useUpdateLineItem = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateLineItem>>,
+    TError,
+    { id: number; data: BodyType<SrfLineItemBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateLineItem>>,
+  TError,
+  { id: number; data: BodyType<SrfLineItemBody> },
+  TContext
+> => {
+  return useMutation(getUpdateLineItemMutationOptions(options));
+};
+
+/**
+ * @summary Delete a quotation line item
+ */
+export const getDeleteLineItemUrl = (id: number) => {
+  return `/api/line-items/${id}`;
+};
+
+export const deleteLineItem = async (
+  id: number,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteLineItemUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteLineItemMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteLineItem>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteLineItem>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["deleteLineItem"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteLineItem>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteLineItem(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteLineItemMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteLineItem>>
+>;
+
+export type DeleteLineItemMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Delete a quotation line item
+ */
+export const useDeleteLineItem = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteLineItem>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteLineItem>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getDeleteLineItemMutationOptions(options));
 };
 
 /**

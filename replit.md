@@ -32,7 +32,9 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 - Lenog Operation Department operating system for contract & SRF management (branded with Lenog logo)
 - Dashboard with KPI cards and charts
 - Contract Record: master contracts, each with many SRF (Service Request Form) child records
-- SRF records move through an 8-stage workflow (see `src/lib/srf-stages.ts` — shared stage logic)
+- SRF records move through a 10-stage workflow (see `src/lib/srf-stages.ts` — shared stage logic). Stages 1–9 are required and drive completion (`REQUIRED_STAGES`); an SRF is "done" once Stage 9 (Payment) is complete. Stage 10 (Remark & Priority) is optional (`TOTAL_STAGES` includes it) and never blocks completion or progress.
+- Parent contracts carry a payment-term dropdown (30/45/60/90 days); on child SRF PATCH the server derives Stage 9 `expectedPayment = erpDate + parent.paymentTermDays` (read-only in the form). Changing a parent's term only re-derives a child on that child's next PATCH.
+- `contracts.mcsHasOt` is server-derived from the linked MCS/timesheet OT hours; it drives the Stage 7 OT-form requirement and is read-only in the form (stripped from create/update bodies).
 - Global search (Cmd/Ctrl+K command palette) across contracts and SRFs
 - Workflow Board (`/board`): Kanban of all SRFs grouped by current workflow stage
 - Digital Workflow (`/workflow`): interactive map of the Contract → SRF → 8-stage hierarchy

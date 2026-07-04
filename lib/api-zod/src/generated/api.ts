@@ -66,6 +66,23 @@ export const ListContractsResponseItem = zod.object({
   remark: zod.string().nullish(),
   createdAt: zod.string(),
   updatedAt: zod.string(),
+  subLocation: zod.string().nullish(),
+  poFocal: zod.string().nullish(),
+  paymentTermDays: zod.number().nullish(),
+  mcsApproved: zod.boolean().optional(),
+  invoiceApproved: zod.boolean().optional(),
+  mcsHasOt: zod.boolean().optional(),
+  docTimesheet: zod.boolean().optional(),
+  docAttendance: zod.boolean().optional(),
+  docOtForm: zod.boolean().optional(),
+  subSrfForm: zod.boolean().optional(),
+  subCwc: zod.boolean().optional(),
+  subMcs: zod.boolean().optional(),
+  subInvoice: zod.boolean().optional(),
+  subSupportingDocs: zod.boolean().optional(),
+  subTransmittal: zod.boolean().optional(),
+  scStatus: zod.string().nullish(),
+  remarkPriority: zod.string().nullish(),
 });
 export const ListContractsResponse = zod.array(ListContractsResponseItem);
 
@@ -108,6 +125,22 @@ export const CreateContractBody = zod.object({
   paymentStatus: zod.string().nullish(),
   expectedPayment: zod.string().nullish(),
   remark: zod.string().nullish(),
+  subLocation: zod.string().nullish(),
+  poFocal: zod.string().nullish(),
+  paymentTermDays: zod.number().nullish(),
+  mcsApproved: zod.boolean().optional(),
+  invoiceApproved: zod.boolean().optional(),
+  docTimesheet: zod.boolean().optional(),
+  docAttendance: zod.boolean().optional(),
+  docOtForm: zod.boolean().optional(),
+  subSrfForm: zod.boolean().optional(),
+  subCwc: zod.boolean().optional(),
+  subMcs: zod.boolean().optional(),
+  subInvoice: zod.boolean().optional(),
+  subSupportingDocs: zod.boolean().optional(),
+  subTransmittal: zod.boolean().optional(),
+  scStatus: zod.string().nullish(),
+  remarkPriority: zod.string().nullish(),
 });
 
 /**
@@ -159,6 +192,23 @@ export const GetContractResponse = zod.object({
   remark: zod.string().nullish(),
   createdAt: zod.string(),
   updatedAt: zod.string(),
+  subLocation: zod.string().nullish(),
+  poFocal: zod.string().nullish(),
+  paymentTermDays: zod.number().nullish(),
+  mcsApproved: zod.boolean().optional(),
+  invoiceApproved: zod.boolean().optional(),
+  mcsHasOt: zod.boolean().optional(),
+  docTimesheet: zod.boolean().optional(),
+  docAttendance: zod.boolean().optional(),
+  docOtForm: zod.boolean().optional(),
+  subSrfForm: zod.boolean().optional(),
+  subCwc: zod.boolean().optional(),
+  subMcs: zod.boolean().optional(),
+  subInvoice: zod.boolean().optional(),
+  subSupportingDocs: zod.boolean().optional(),
+  subTransmittal: zod.boolean().optional(),
+  scStatus: zod.string().nullish(),
+  remarkPriority: zod.string().nullish(),
 });
 
 /**
@@ -204,6 +254,22 @@ export const UpdateContractBody = zod.object({
   paymentStatus: zod.string().nullish(),
   expectedPayment: zod.string().nullish(),
   remark: zod.string().nullish(),
+  subLocation: zod.string().nullish(),
+  poFocal: zod.string().nullish(),
+  paymentTermDays: zod.number().nullish(),
+  mcsApproved: zod.boolean().optional(),
+  invoiceApproved: zod.boolean().optional(),
+  docTimesheet: zod.boolean().optional(),
+  docAttendance: zod.boolean().optional(),
+  docOtForm: zod.boolean().optional(),
+  subSrfForm: zod.boolean().optional(),
+  subCwc: zod.boolean().optional(),
+  subMcs: zod.boolean().optional(),
+  subInvoice: zod.boolean().optional(),
+  subSupportingDocs: zod.boolean().optional(),
+  subTransmittal: zod.boolean().optional(),
+  scStatus: zod.string().nullish(),
+  remarkPriority: zod.string().nullish(),
 });
 
 export const UpdateContractResponse = zod.object({
@@ -248,6 +314,23 @@ export const UpdateContractResponse = zod.object({
   remark: zod.string().nullish(),
   createdAt: zod.string(),
   updatedAt: zod.string(),
+  subLocation: zod.string().nullish(),
+  poFocal: zod.string().nullish(),
+  paymentTermDays: zod.number().nullish(),
+  mcsApproved: zod.boolean().optional(),
+  invoiceApproved: zod.boolean().optional(),
+  mcsHasOt: zod.boolean().optional(),
+  docTimesheet: zod.boolean().optional(),
+  docAttendance: zod.boolean().optional(),
+  docOtForm: zod.boolean().optional(),
+  subSrfForm: zod.boolean().optional(),
+  subCwc: zod.boolean().optional(),
+  subMcs: zod.boolean().optional(),
+  subInvoice: zod.boolean().optional(),
+  subSupportingDocs: zod.boolean().optional(),
+  subTransmittal: zod.boolean().optional(),
+  scStatus: zod.string().nullish(),
+  remarkPriority: zod.string().nullish(),
 });
 
 /**
@@ -306,6 +389,23 @@ export const GetContractChildrenResponseItem = zod.object({
   remark: zod.string().nullish(),
   createdAt: zod.string(),
   updatedAt: zod.string(),
+  subLocation: zod.string().nullish(),
+  poFocal: zod.string().nullish(),
+  paymentTermDays: zod.number().nullish(),
+  mcsApproved: zod.boolean().optional(),
+  invoiceApproved: zod.boolean().optional(),
+  mcsHasOt: zod.boolean().optional(),
+  docTimesheet: zod.boolean().optional(),
+  docAttendance: zod.boolean().optional(),
+  docOtForm: zod.boolean().optional(),
+  subSrfForm: zod.boolean().optional(),
+  subCwc: zod.boolean().optional(),
+  subMcs: zod.boolean().optional(),
+  subInvoice: zod.boolean().optional(),
+  subSupportingDocs: zod.boolean().optional(),
+  subTransmittal: zod.boolean().optional(),
+  scStatus: zod.string().nullish(),
+  remarkPriority: zod.string().nullish(),
 });
 export const GetContractChildrenResponse = zod.array(
   GetContractChildrenResponseItem,
@@ -534,6 +634,77 @@ export const UpdateSorResponse = zod.object({
  * @summary Delete a Schedule of Rates entry
  */
 export const DeleteSorParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+/**
+ * @summary List SRF quotation line items under a contract
+ */
+export const GetLineItemsByContractParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetLineItemsByContractResponseItem = zod.object({
+  id: zod.number(),
+  contractId: zod.number(),
+  sorId: zod.number().nullish(),
+  description: zod.string(),
+  unit: zod.string().nullish(),
+  quantity: zod.number().nullish(),
+  rate: zod.number().nullish(),
+  createdAt: zod.coerce.date(),
+  updatedAt: zod.coerce.date(),
+});
+export const GetLineItemsByContractResponse = zod.array(
+  GetLineItemsByContractResponseItem,
+);
+
+/**
+ * @summary Add a quotation line item under a contract
+ */
+export const CreateLineItemParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const CreateLineItemBody = zod.object({
+  sorId: zod.number().nullish(),
+  description: zod.string(),
+  unit: zod.string().nullish(),
+  quantity: zod.number().nullish(),
+  rate: zod.number().nullish(),
+});
+
+/**
+ * @summary Update a quotation line item
+ */
+export const UpdateLineItemParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UpdateLineItemBody = zod.object({
+  sorId: zod.number().nullish(),
+  description: zod.string(),
+  unit: zod.string().nullish(),
+  quantity: zod.number().nullish(),
+  rate: zod.number().nullish(),
+});
+
+export const UpdateLineItemResponse = zod.object({
+  id: zod.number(),
+  contractId: zod.number(),
+  sorId: zod.number().nullish(),
+  description: zod.string(),
+  unit: zod.string().nullish(),
+  quantity: zod.number().nullish(),
+  rate: zod.number().nullish(),
+  createdAt: zod.coerce.date(),
+  updatedAt: zod.coerce.date(),
+});
+
+/**
+ * @summary Delete a quotation line item
+ */
+export const DeleteLineItemParams = zod.object({
   id: zod.coerce.number(),
 });
 

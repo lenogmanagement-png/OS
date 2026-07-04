@@ -1,8 +1,8 @@
 import { Router } from "express";
 import multer from "multer";
 import { db } from "@workspace/db";
-import { mcsSheets, timesheetEntries } from "@workspace/db/schema";
-import { eq, and } from "drizzle-orm";
+import { mcsSheets, timesheetEntries, contractsTable } from "@workspace/db/schema";
+import { eq, and, inArray } from "drizzle-orm";
 import OpenAI from "openai";
 
 const router = Router();
@@ -181,6 +181,7 @@ router.post("/mcs/:sheetId/entries", async (req, res) => {
     };
 
     const [created] = await db.insert(timesheetEntries).values(entry).returning();
+    await recomputeMcsHasOt(sheetId);
     return res.status(201).json(created);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Unknown error";
@@ -205,6 +206,7 @@ router.put("/mcs/:sheetId/entries/:entryId", async (req, res) => {
       .where(eq(timesheetEntries.id, entryId))
       .returning();
 
+    await recomputeMcsHasOt(Number(req.params["sheetId"]));
     return res.json(updated);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Unknown error";
@@ -216,12 +218,45 @@ router.delete("/mcs/:sheetId/entries/:entryId", async (req, res) => {
   try {
     const entryId = Number(req.params["entryId"]);
     await db.delete(timesheetEntries).where(eq(timesheetEntries.id, entryId));
+    await recomputeMcsHasOt(Number(req.params["sheetId"]));
     return res.json({ success: true });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
 });
+
+// Recompute whether the SRF's MCS contains any OT hours and persist it on the
+// contract. Drives the Stage 7 "OT form" requirement. Server-derived only —
+// never set from the client. Non-critical: failures must not break entry writes.
+async function recomputeMcsHasOt(sheetId: number): Promise<void> {
+  try {
+    const [sheet] = await db.select().from(mcsSheets).where(eq(mcsSheets.id, sheetId));
+    if (!sheet?.contractId) return;
+    const contractId = sheet.contractId;
+    const sheets = await db
+      .select({ id: mcsSheets.id })
+      .from(mcsSheets)
+      .where(eq(mcsSheets.contractId, contractId));
+    const sheetIds = sheets.map((s) => s.id);
+    if (sheetIds.length === 0) return;
+    const entries = await db
+      .select()
+      .from(timesheetEntries)
+      .where(inArray(timesheetEntries.mcsSheetId, sheetIds));
+    const hasOt = entries.some((e) => {
+      const rec = e as Record<string, unknown>;
+      for (let d = 1; d <= 31; d++) {
+        const ot = rec[`day${d}Ot`];
+        if (ot != null && Number(ot) > 0) return true;
+      }
+      return false;
+    });
+    await db.update(contractsTable).set({ mcsHasOt: hasOt }).where(eq(contractsTable.id, contractId));
+  } catch {
+    // non-critical derivation
+  }
+}
 
 function buildDayFields(body: Record<string, unknown>) {
   const fields: Record<string, string | null> = {};

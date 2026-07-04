@@ -66,13 +66,14 @@ export default function DigitalWorkflow() {
 
           {/* Stages */}
           <div className="w-full">
-            <p className="text-center text-xs text-muted-foreground mb-3">Every SRF moves through 8 stages</p>
+            <p className="text-center text-xs text-muted-foreground mb-3">Every SRF moves through 9 required stages, plus an optional remark stage</p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {SRF_STAGES.map((s, i) => (
                 <div key={s.id} className="relative border rounded-lg p-3 bg-muted/20 hover:bg-muted/40 transition-colors">
                   <div className="flex items-center gap-1.5 mb-1">
-                    <span className="w-5 h-5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center shrink-0">{s.id}</span>
+                    <span className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${s.optional ? "bg-muted border border-dashed border-border text-muted-foreground" : "bg-primary text-primary-foreground"}`}>{s.id}</span>
                     <span className="font-semibold text-xs truncate">{s.name}</span>
+                    {s.optional && <span className="text-[9px] text-muted-foreground shrink-0">(optional)</span>}
                   </div>
                   <p className="text-[10px] text-muted-foreground leading-snug">{s.desc}</p>
                   {i < SRF_STAGES.length - 1 && (

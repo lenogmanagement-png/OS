@@ -6,6 +6,7 @@ import attachmentsRouter from "./attachments";
 import timesheetsRouter from "./timesheets";
 import manpowerRouter from "./manpower";
 import sorRouter from "./scheduleOfRates";
+import lineItemsRouter from "./srfLineItems";
 import proposalRouter from "./manpowerProposals";
 import activityRouter from "./activity";
 
@@ -18,6 +19,7 @@ router.use(attachmentsRouter);
 router.use(timesheetsRouter);
 router.use(manpowerRouter);
 router.use(sorRouter);
+router.use(lineItemsRouter);
 router.use(proposalRouter);
 router.use(activityRouter);
 

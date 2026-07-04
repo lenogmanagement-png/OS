@@ -1,6 +1,10 @@
 // Shared SRF workflow stage logic — used by the contract form, the SRF Records
 // table, the Kanban board and the Digital Workflow map so the "current stage"
 // is computed identically everywhere.
+//
+// The workflow has 10 stages. Stages 1–9 are required and drive completion;
+// an SRF is "done" once Stage 9 (Payment) is complete. Stage 10 (Remark &
+// Priority) is optional and never blocks completion or progress.
 
 export type StageInput = {
   ctrNumber?: string | null;
@@ -11,25 +15,40 @@ export type StageInput = {
   poNo?: string | null;
   poValue?: number | string | null;
   jobCompleted?: string | null;
-  mcsDocStatus?: string | null;
-  cost?: number | string | null;
-  invoiceNo?: string | null;
-  invoiceAmount?: number | string | null;
-  srfSubmission?: string | null;
+  // Stage 5 / 6 — server-derived approvals
+  mcsApproved?: boolean | null;
+  invoiceApproved?: boolean | null;
+  // Stage 7 — supporting documents (mcsHasOt is server-derived from the MCS)
+  mcsHasOt?: boolean | null;
+  docTimesheet?: boolean | null;
+  docAttendance?: boolean | null;
+  docOtForm?: boolean | null;
+  // Stage 8 — submission checklist
+  subSrfForm?: boolean | null;
+  subCwc?: boolean | null;
+  subMcs?: boolean | null;
+  subInvoice?: boolean | null;
+  subSupportingDocs?: boolean | null;
+  subTransmittal?: boolean | null;
+  // Stage 9 — payment
+  scStatus?: string | null;
   paymentStatus?: string | null;
+  // Stage 10 — optional remark & priority
+  remark?: string | null;
+  remarkPriority?: string | null;
 };
 
 const str = (v: unknown): boolean =>
   v !== null && v !== undefined && String(v).trim() !== "";
 const truthyNum = (v: unknown): boolean => !!v && Number(v) !== 0;
-const filledNum = (v: unknown): boolean =>
-  v !== null && v !== undefined && String(v) !== "";
+const bool = (v: unknown): boolean => v === true;
 
 export type Stage = {
   id: number;
   name: string;
   short: string;
   desc: string;
+  optional?: boolean;
   isDone: (v: StageInput) => boolean;
 };
 
@@ -38,33 +57,50 @@ export const SRF_STAGES: Stage[] = [
     isDone: (v) => str(v.ctrNumber) && str(v.type) && str(v.srfReference) },
   { id: 2, name: "Quotation", short: "Quotation", desc: "Quotation No & Value",
     isDone: (v) => str(v.quotationNo) && truthyNum(v.quotationValue) },
-  { id: 3, name: "Purchase Order", short: "PO", desc: "PO No, Value & Date",
+  { id: 3, name: "Purchase Order", short: "PO", desc: "PO No & Value",
     isDone: (v) => str(v.poNo) && truthyNum(v.poValue) },
-  { id: 4, name: "Job Progress", short: "Job", desc: "Completion, TS & docs",
+  { id: 4, name: "Job Progress", short: "Job", desc: "Job completion",
     isDone: (v) => v.jobCompleted === "Yes" },
-  { id: 5, name: "Tech Docs & Cost", short: "Docs & Cost", desc: "MCS, CWC, cost & margin",
-    isDone: (v) => str(v.mcsDocStatus) && filledNum(v.cost) },
-  { id: 6, name: "Invoice", short: "Invoice", desc: "Invoice No & Amount",
-    isDone: (v) => str(v.invoiceNo) && filledNum(v.invoiceAmount) },
-  { id: 7, name: "Doc Submission", short: "Submission", desc: "SRF submission & print all",
-    isDone: (v) => str(v.srfSubmission) },
-  { id: 8, name: "Payment", short: "Payment", desc: "Payment status & dates",
-    isDone: (v) => v.paymentStatus === "Paid" },
+  { id: 5, name: "MCS Approval", short: "MCS", desc: "Monthly cost summary approved",
+    isDone: (v) => bool(v.mcsApproved) },
+  { id: 6, name: "Invoice Approval", short: "Invoice", desc: "Invoice approved",
+    isDone: (v) => bool(v.invoiceApproved) },
+  { id: 7, name: "Supporting Documents", short: "Docs", desc: "Timesheet, attendance & OT form",
+    isDone: (v) =>
+      bool(v.docTimesheet) &&
+      (v.type !== "Monthly Manpower" || bool(v.docAttendance)) &&
+      (!bool(v.mcsHasOt) || bool(v.docOtForm)) },
+  { id: 8, name: "Submission", short: "Submission", desc: "SRF, CWC, MCS, invoice, docs & transmittal",
+    isDone: (v) =>
+      bool(v.subSrfForm) && bool(v.subCwc) && bool(v.subMcs) &&
+      bool(v.subInvoice) && bool(v.subSupportingDocs) && bool(v.subTransmittal) },
+  { id: 9, name: "Payment", short: "Payment", desc: "Service confirmation & payment",
+    isDone: (v) => v.scStatus === "Submitted" && v.paymentStatus === "Paid" },
+  { id: 10, name: "Remark & Priority", short: "Remark", desc: "Optional remark & priority", optional: true,
+    isDone: (v) => str(v.remark) || (str(v.remarkPriority) && v.remarkPriority !== "None") },
 ];
 
+// Every stage (incl. the optional Stage 10) — used when rendering the full map.
 export const TOTAL_STAGES = SRF_STAGES.length;
 
-// The first not-yet-complete stage (1..8). Returns 8 when everything is done.
+// Required stages only (1–9) — the denominator for progress & completion.
+export const REQUIRED_STAGES = SRF_STAGES.filter((s) => !s.optional).length;
+
+// The first not-yet-complete required stage (1..9). Returns REQUIRED_STAGES (9)
+// when every required stage is complete. The optional Stage 10 is skipped.
 export function detectCurrentStage(v: StageInput): number {
-  for (const s of SRF_STAGES) if (!s.isDone(v)) return s.id;
-  return TOTAL_STAGES;
+  for (const s of SRF_STAGES) {
+    if (s.optional) continue;
+    if (!s.isDone(v)) return s.id;
+  }
+  return REQUIRED_STAGES;
 }
 
-// Number of completed stages (0..8), used for progress bars.
+// Number of completed required stages (0..9), used for progress bars.
 export function completedStages(v: StageInput): number {
-  return SRF_STAGES.filter((s) => s.isDone(v)).length;
+  return SRF_STAGES.filter((s) => !s.optional && s.isDone(v)).length;
 }
 
 export function isFullyComplete(v: StageInput): boolean {
-  return completedStages(v) === TOTAL_STAGES;
+  return completedStages(v) === REQUIRED_STAGES;
 }

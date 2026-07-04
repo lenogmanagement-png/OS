@@ -19,9 +19,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SRF_STAGES as STAGES, detectCurrentStage } from "@/lib/srf-stages";
+import { SRF_STAGES as STAGES, detectCurrentStage, completedStages, REQUIRED_STAGES, TOTAL_STAGES } from "@/lib/srf-stages";
 
 // ─── Schema ────────────────────────────────────────────────────────────────────
 const schema = z.object({
@@ -30,10 +31,12 @@ const schema = z.object({
   ctrNumber:        z.string().min(1, "CTR Number is required"),
   requester:        z.string().optional().nullable(),
   contractorName:   z.string().optional().nullable(),
+  subLocation:      z.string().optional().nullable(),
   quotationNo:      z.string().optional().nullable(),
   quotationValue:   z.coerce.number().optional().nullable(),
   quotationDate:    z.string().optional().nullable(),
   poNo:             z.string().optional().nullable(),
+  poFocal:          z.string().optional().nullable(),
   initialPoValue:   z.coerce.number().optional().nullable(),
   poValue:          z.coerce.number().optional().nullable(),
   poDate:           z.string().optional().nullable(),
@@ -59,16 +62,38 @@ const schema = z.object({
   erpDate:          z.string().optional().nullable(),
   paymentStatus:    z.string().optional().nullable(),
   expectedPayment:  z.string().optional().nullable(),
+  // Parent contract payment term (drives Stage 9 expected payment)
+  paymentTermDays:  z.coerce.number().optional().nullable(),
+  // Stage 5 / 6 approval gates
+  mcsApproved:      z.boolean().optional(),
+  invoiceApproved:  z.boolean().optional(),
+  // Server-derived (read-only in the form) — whether the linked MCS has OT hours
+  mcsHasOt:         z.boolean().optional(),
+  // Stage 7 supporting documents checklist
+  docTimesheet:     z.boolean().optional(),
+  docAttendance:    z.boolean().optional(),
+  docOtForm:        z.boolean().optional(),
+  // Stage 8 submission checklist
+  subSrfForm:       z.boolean().optional(),
+  subCwc:           z.boolean().optional(),
+  subMcs:           z.boolean().optional(),
+  subInvoice:       z.boolean().optional(),
+  subSupportingDocs: z.boolean().optional(),
+  subTransmittal:   z.boolean().optional(),
+  // Stage 9 service confirmation
+  scStatus:         z.string().optional().nullable(),
+  // Stage 10 (optional)
   remark:           z.string().optional().nullable(),
+  remarkPriority:   z.string().optional().nullable(),
 });
 
 type FormValues = z.infer<typeof schema>;
 
 const EMPTY: FormValues = {
   parentContractId: null,
-  plant: "", ctrNumber: "", requester: "", contractorName: "",
+  plant: "", ctrNumber: "", requester: "", contractorName: "", subLocation: "",
   quotationNo: "", quotationValue: null, quotationDate: "",
-  poNo: "", initialPoValue: null, poValue: null, poDate: "",
+  poNo: "", poFocal: "", initialPoValue: null, poValue: null, poDate: "",
   srfReference: "", srfDate: "",
   type: "", jobType: "", section: "", description: "",
   dateStart: "", dateEnd: "",
@@ -77,7 +102,13 @@ const EMPTY: FormValues = {
   invoiceNo: "", invoiceDate: "", scSubmissionDate: "", invoiceAmount: null,
   cost: null, miscCost: null,
   erpDate: "", paymentStatus: "", expectedPayment: "",
-  remark: "",
+  paymentTermDays: null,
+  mcsApproved: false, invoiceApproved: false, mcsHasOt: false,
+  docTimesheet: false, docAttendance: false, docOtForm: false,
+  subSrfForm: false, subCwc: false, subMcs: false,
+  subInvoice: false, subSupportingDocs: false, subTransmittal: false,
+  scStatus: "",
+  remark: "", remarkPriority: "",
 };
 
 // ─── Options ───────────────────────────────────────────────────────────────────
@@ -91,6 +122,9 @@ const SECTIONS       = [
 const MCS_STATUSES   = ["Signed", "Pending Approval", "Approved"];
 const SRF_STATUSES   = ["Completed", "Invoiced", "Pending Invoice", "Pending Finance's Creation", "Cancelled"];
 const PAYMENT_STATUSES = ["Paid", "Processing", "Payment", "Pending"];
+const SC_STATUSES    = ["Yet to Submit", "Submitted", "Pending Documents"];
+const PRIORITIES     = ["None", "Low", "Medium", "High"];
+const PAYMENT_TERMS  = ["30", "45", "60", "90"];
 const YES_NO         = ["Yes", "No"];
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -158,6 +192,22 @@ function Inp({ label, name, register, type = "text", placeholder, col2, required
     <F label={label} col2={col2} required={required}>
       <Input className="h-9 text-sm" type={type} step={type === "number" ? "0.01" : undefined} placeholder={placeholder} {...register(name)} />
     </F>
+  );
+}
+
+function Chk({ label, name, control, hint }: {
+  label: string; name: keyof FormValues; control: Control; hint?: string;
+}) {
+  return (
+    <Controller name={name} control={control} render={({ field }) => (
+      <label className="flex items-start gap-2.5 px-3 py-2.5 rounded-lg border border-border hover:bg-muted/40 cursor-pointer transition-colors">
+        <Checkbox checked={!!field.value} onCheckedChange={c => field.onChange(c === true)} className="mt-0.5" />
+        <span className="min-w-0">
+          <span className="text-sm font-medium text-foreground block leading-tight">{label}</span>
+          {hint && <span className="text-[11px] text-muted-foreground">{hint}</span>}
+        </span>
+      </label>
+    )} />
   );
 }
 
@@ -346,8 +396,8 @@ ${items}
 }
 
 // ─── Stage content panels ──────────────────────────────────────────────────────
-function Stage1({ register, control, errors, up }: {
-  register: Register; control: Control; errors: Errors; up: UploadProps;
+function Stage1({ register, control, errors, up, isParent }: {
+  register: Register; control: Control; errors: Errors; up: UploadProps; isParent: boolean;
 }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -366,8 +416,10 @@ function Stage1({ register, control, errors, up }: {
       </div>
       <Inp label="Requester" name="requester" register={register} placeholder="Requester name" />
       <Inp label="Contractor Name" name="contractorName" register={register} placeholder="e.g. LENOG SDN BHD" />
+      <Inp label="Sub Location" name="subLocation" register={register} placeholder="e.g. Area 3" />
       <Sel label="Section" name="section" options={SECTIONS} control={control} />
       <Sel label="Job Type" name="jobType" options={JOB_TYPES} control={control} />
+      {isParent && <Sel label="Payment Term (days)" name="paymentTermDays" options={PAYMENT_TERMS} control={control} />}
       <F label="SRF Date"><Input className="h-9 text-sm" type="date" {...register("srfDate")} /></F>
       <F label="Date Start"><Input className="h-9 text-sm" type="date" {...register("dateStart")} /></F>
       <F label="Date End"><Input className="h-9 text-sm" type="date" {...register("dateEnd")} /></F>
@@ -394,6 +446,7 @@ function Stage3({ register, up }: { register: Register; up: UploadProps }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <Inp label="PO No" name="poNo" register={register} placeholder="e.g. 3400548549" />
+      <Inp label="PO Focal" name="poFocal" register={register} placeholder="PO focal person" />
       <Inp label="Initial PO Value (MYR)" name="initialPoValue" register={register} type="number" placeholder="0.00" />
       <Inp label="PO Value (MYR)" name="poValue" register={register} type="number" placeholder="0.00" />
       <F label="PO Date"><Input className="h-9 text-sm" type="date" {...register("poDate")} /></F>
@@ -427,6 +480,9 @@ function Stage5({ register, control, computed, up, contractId }: {
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="sm:col-span-2">
+        <Chk label="MCS Approved" name="mcsApproved" control={control} hint="Marks Stage 5 complete" />
+      </div>
       <Sel label="MCS Doc Status" name="mcsDocStatus" options={MCS_STATUSES} control={control} />
       <Sel label="CWC Approval" name="cwcApproval" options={YES_NO} control={control} />
       <Inp label="Cost (MYR)" name="cost" register={register} type="number" placeholder="0.00" />
@@ -464,9 +520,12 @@ function Stage5CWC({ record }: { record?: CWCContract }) {
   );
 }
 
-function Stage6({ register, up }: { register: Register; up: UploadProps }) {
+function Stage6({ register, control, up }: { register: Register; control: Control; up: UploadProps }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="sm:col-span-2">
+        <Chk label="Invoice Approved" name="invoiceApproved" control={control} hint="Marks Stage 6 complete" />
+      </div>
       <Inp label="Our Invoice No" name="invoiceNo" register={register} placeholder="e.g. INV-2404_0061" />
       <F label="Invoice Date"><Input className="h-9 text-sm" type="date" {...register("invoiceDate")} /></F>
       <Inp label="Invoice Amount (MYR)" name="invoiceAmount" register={register} type="number" placeholder="0.00" />
@@ -475,9 +534,32 @@ function Stage6({ register, up }: { register: Register; up: UploadProps }) {
   );
 }
 
-function Stage7({ register, control, contractId }: {
-  register: Register; control: Control; contractId?: number;
+function Stage7({ control, type, mcsHasOt }: {
+  control: Control; type?: string | null; mcsHasOt?: boolean | null;
 }) {
+  const monthly = type === "Monthly Manpower";
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-muted-foreground">
+        Confirm the supporting documents collected for this SRF. Attendance sheets are required for
+        Monthly Manpower jobs; the OT form is required when the linked MCS contains overtime hours.
+      </p>
+      <Chk label="Timesheet collected" name="docTimesheet" control={control} hint="Worker timesheet / DO / DN" />
+      <Chk label="Attendance sheet collected" name="docAttendance" control={control}
+        hint={monthly ? "Required for Monthly Manpower" : "Not required for this job type"} />
+      <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/40 border border-border">
+        <span className="text-xs text-muted-foreground">MCS overtime detected:</span>
+        <span className={`text-xs font-semibold ${mcsHasOt ? "text-amber-600" : "text-muted-foreground"}`}>
+          {mcsHasOt ? "Yes — OT form required" : "No"}
+        </span>
+      </div>
+      <Chk label="OT form collected" name="docOtForm" control={control}
+        hint={mcsHasOt ? "Required — MCS has OT hours" : "Not required (no OT in MCS)"} />
+    </div>
+  );
+}
+
+function Stage8({ control, contractId }: { control: Control; contractId?: number }) {
   const [printing, setPrinting] = useState(false);
   const handlePrint = async () => {
     if (!contractId) return;
@@ -487,13 +569,21 @@ function Stage7({ register, control, contractId }: {
   };
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <div className="space-y-4">
       <Sel label="SRF Submission Status" name="srfSubmission" options={SRF_STATUSES} control={control} />
-      <F label="SC Submission Date">
-        <Input className="h-9 text-sm" type="date" {...register("scSubmissionDate")} />
-      </F>
+      <div>
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Submission Checklist</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <Chk label="SRF Form" name="subSrfForm" control={control} />
+          <Chk label="CWC" name="subCwc" control={control} />
+          <Chk label="MCS" name="subMcs" control={control} />
+          <Chk label="Invoice" name="subInvoice" control={control} />
+          <Chk label="Supporting Docs" name="subSupportingDocs" control={control} />
+          <Chk label="Transmittal" name="subTransmittal" control={control} />
+        </div>
+      </div>
       {contractId && (
-        <div className="sm:col-span-2 pt-2 border-t border-border mt-2">
+        <div className="pt-2 border-t border-border mt-2">
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">Print Package</p>
           <Button
             type="button"
@@ -514,24 +604,45 @@ function Stage7({ register, control, contractId }: {
   );
 }
 
-function Stage8({ register, control }: { register: Register; control: Control }) {
+function Stage9({ register, control, expectedPayment }: {
+  register: Register; control: Control; expectedPayment?: string | null;
+}) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <Sel label="Service Confirmation Status" name="scStatus" options={SC_STATUSES} control={control} />
+      <F label="SC Submission Date">
+        <Input className="h-9 text-sm" type="date" {...register("scSubmissionDate")} />
+      </F>
       <F label="ERP Date"><Input className="h-9 text-sm" type="date" {...register("erpDate")} /></F>
       <Sel label="Payment Status" name="paymentStatus" options={PAYMENT_STATUSES} control={control} />
       <F label="Expected Payment Date">
-        <Input className="h-9 text-sm" type="date" {...register("expectedPayment")} />
-      </F>
-      <F label="Remarks" col2={true}>
-        <Textarea className="text-sm resize-none" rows={3} {...register("remark")} placeholder="Any additional remarks…" />
+        <Input className="h-9 text-sm bg-muted/50 cursor-not-allowed" type="date" value={expectedPayment ?? ""} readOnly disabled />
+        <p className="text-[11px] text-muted-foreground mt-1">Auto-calculated on save from ERP date + parent payment term.</p>
       </F>
     </div>
   );
 }
 
+function Stage10({ register, control }: { register: Register; control: Control }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <Sel label="Priority" name="remarkPriority" options={PRIORITIES} control={control} />
+      <div className="hidden sm:block" />
+      <F label="Remarks" col2={true}>
+        <Textarea className="text-sm resize-none" rows={4} {...register("remark")} placeholder="Any additional remarks…" />
+      </F>
+      <p className="sm:col-span-2 text-[11px] text-muted-foreground">
+        This stage is optional — it never blocks completion. An SRF is considered complete once Stage 9 (Payment) is done.
+      </p>
+    </div>
+  );
+}
+
 // ─── Stage Navigator ───────────────────────────────────────────────────────────
+type StageStatus = "done" | "current" | "pending" | "optional";
+
 function StageNav({ active, stageStatuses, onSelect }: {
-  active: number; stageStatuses: ("done" | "current" | "pending")[]; onSelect: (id: number) => void;
+  active: number; stageStatuses: StageStatus[]; onSelect: (id: number) => void;
 }) {
   return (
     <nav className="flex flex-col gap-1">
@@ -542,12 +653,17 @@ function StageNav({ active, stageStatuses, onSelect }: {
           <button key={s.id} type="button" onClick={() => onSelect(s.id)}
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-all ${isActive ? "bg-primary/10 border border-primary/20" : "hover:bg-muted border border-transparent"}`}>
             <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-xs font-bold transition-colors ${
-              status === "done" ? "bg-primary text-primary-foreground" : status === "current" ? "bg-primary/15 border-2 border-primary text-primary" : "bg-muted border-2 border-border text-muted-foreground"
+              status === "done" ? "bg-primary text-primary-foreground"
+                : status === "current" ? "bg-primary/15 border-2 border-primary text-primary"
+                : status === "optional" ? "bg-muted border-2 border-dashed border-border text-muted-foreground"
+                : "bg-muted border-2 border-border text-muted-foreground"
             }`}>
               {status === "done" ? <Check className="w-3.5 h-3.5" /> : s.id}
             </div>
             <div className="flex-1 min-w-0">
-              <p className={`text-sm font-medium leading-none truncate ${isActive ? "text-primary" : status === "pending" ? "text-muted-foreground" : "text-foreground"}`}>{s.name}</p>
+              <p className={`text-sm font-medium leading-none truncate ${isActive ? "text-primary" : status === "pending" || status === "optional" ? "text-muted-foreground" : "text-foreground"}`}>
+                {s.name}{s.optional && <span className="ml-1 text-[10px] font-normal text-muted-foreground">(optional)</span>}
+              </p>
               <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{s.desc}</p>
             </div>
             {isActive && <ChevronRight className="w-3.5 h-3.5 text-primary shrink-0" />}
@@ -574,7 +690,7 @@ export default function ContractForm() {
   const urlStage = searchParams.get("stage");
   const [activeStage, setActiveStage] = useState<number>(() => {
     const s = urlStage ? parseInt(urlStage) : NaN;
-    return s >= 1 && s <= 8 ? s : 1;
+    return s >= 1 && s <= TOTAL_STAGES ? s : 1;
   });
   const [pendingByCategory, setPendingByCategory] = useState<Record<string, File[]>>({});
 
@@ -596,7 +712,7 @@ export default function ContractForm() {
       initializedFor.current = "new";
       reset({ ...EMPTY, parentContractId: parentId ? Number(parentId) : null });
       const s = urlStage ? parseInt(urlStage) : NaN;
-      setActiveStage(s >= 1 && s <= 8 ? s : 1);
+      setActiveStage(s >= 1 && s <= TOTAL_STAGES ? s : 1);
       setPendingByCategory({});
     } else if (record && !isNew && initializedFor.current !== id) {
       initializedFor.current = id;
@@ -605,10 +721,13 @@ export default function ContractForm() {
         parentContractId: record.parentContractId ?? null,
         ctrNumber: record.ctrNumber ?? "",
         contractorName: record.contractorName ?? "",
+        subLocation: record.subLocation ?? "",
         srfReference: record.srfReference ?? "",
         type: record.type ?? "",
         quotationNo: record.quotationNo ?? "",
         quotationDate: record.quotationDate ?? "",
+        poNo: record.poNo ?? "",
+        poFocal: record.poFocal ?? "",
         poDate: record.poDate ?? "",
         srfDate: record.srfDate ?? "",
         dateStart: record.dateStart ?? "",
@@ -618,10 +737,27 @@ export default function ContractForm() {
         scSubmissionDate: record.scSubmissionDate ?? "",
         erpDate: record.erpDate ?? "",
         expectedPayment: record.expectedPayment ?? "",
+        paymentTermDays: record.paymentTermDays ?? null,
+        scStatus: record.scStatus ?? "",
+        remark: record.remark ?? "",
+        remarkPriority: record.remarkPriority ?? "",
+        // Approval / checklist gates (booleans default false server-side)
+        mcsApproved: record.mcsApproved ?? false,
+        invoiceApproved: record.invoiceApproved ?? false,
+        mcsHasOt: record.mcsHasOt ?? false,
+        docTimesheet: record.docTimesheet ?? false,
+        docAttendance: record.docAttendance ?? false,
+        docOtForm: record.docOtForm ?? false,
+        subSrfForm: record.subSrfForm ?? false,
+        subCwc: record.subCwc ?? false,
+        subMcs: record.subMcs ?? false,
+        subInvoice: record.subInvoice ?? false,
+        subSupportingDocs: record.subSupportingDocs ?? false,
+        subTransmittal: record.subTransmittal ?? false,
       };
       reset(vals);
       const s = urlStage ? parseInt(urlStage) : NaN;
-      setActiveStage(s >= 1 && s <= 8 ? s : detectCurrentStage(vals));
+      setActiveStage(s >= 1 && s <= TOTAL_STAGES ? s : detectCurrentStage(vals));
     }
   }, [record, isNew, id, reset]);
 
@@ -639,16 +775,19 @@ export default function ContractForm() {
   }, [costVal, miscVal, invVal]);
 
   const vals = watch();
-  const stageStatuses = useMemo<("done" | "current" | "pending")[]>(() => {
-    const statuses: ("done" | "current" | "pending")[] = [];
+  const isParentRecord = !vals.parentContractId;
+  const stageStatuses = useMemo<StageStatus[]>(() => {
+    const statuses: StageStatus[] = [];
     let foundCurrent = false;
     for (const s of STAGES) {
+      if (s.optional) { statuses.push(s.isDone(vals) ? "done" : "optional"); continue; }
       if (s.isDone(vals)) { statuses.push("done"); }
       else if (!foundCurrent) { statuses.push("current"); foundCurrent = true; }
       else { statuses.push("pending"); }
     }
     return statuses;
   }, [vals]);
+  const doneRequired = useMemo(() => completedStages(vals), [vals]);
 
   // Helper to build UploadProps for a given category
   const contractId = isNew ? undefined : id ?? undefined;
@@ -661,12 +800,14 @@ export default function ContractForm() {
   const onSubmit = async (data: FormValues) => {
     try {
       let savedId: number;
+      // expectedPayment is server-derived; mcsHasOt is server-owned — never send them.
+      const { expectedPayment: _ep, mcsHasOt: _ot, ...clean } = data;
       if (isNew) {
-        const body = { ...data, quotationNo: data.quotationNo || `AUTO-${Date.now()}`, type: data.type || "Service" } as any;
+        const body = { ...clean, quotationNo: clean.quotationNo || `AUTO-${Date.now()}`, type: clean.type || "Service" } as any;
         const result = await createMutation.mutateAsync({ data: body }) as { id: number };
         savedId = result.id;
       } else {
-        const body = { ...data, type: data.type || "Service" } as any;
+        const body = { ...clean, type: clean.type || "Service" } as any;
         await updateMutation.mutateAsync({ id: id!, data: body });
         savedId = id!;
       }
@@ -752,11 +893,11 @@ export default function ContractForm() {
             <div className="mt-3 px-3 pt-3 border-t border-border">
               <div className="flex justify-between text-[11px] text-muted-foreground mb-1">
                 <span>Progress</span>
-                <span>{stageStatuses.filter(s => s === "done").length} / {STAGES.length}</span>
+                <span>{doneRequired} / {REQUIRED_STAGES}</span>
               </div>
               <div className="h-1.5 bg-muted rounded-full overflow-hidden">
                 <div className="h-full bg-primary rounded-full transition-all"
-                  style={{ width: `${(stageStatuses.filter(s => s === "done").length / STAGES.length) * 100}%` }} />
+                  style={{ width: `${(doneRequired / REQUIRED_STAGES) * 100}%` }} />
               </div>
             </div>
           </div>
@@ -782,7 +923,7 @@ export default function ContractForm() {
             </div>
 
             {/* Stage fields */}
-            {activeStage === 1 && <Stage1 register={register} control={control} errors={errors} up={makeUp("srf")} />}
+            {activeStage === 1 && <Stage1 register={register} control={control} errors={errors} up={makeUp("srf")} isParent={isParentRecord} />}
             {activeStage === 2 && <Stage2 register={register} up={makeUp("quotation")} />}
             {activeStage === 3 && <Stage3 register={register} up={makeUp("po")} />}
             {activeStage === 4 && <Stage4 register={register} control={control} up={makeUp("timesheet")} />}
@@ -792,9 +933,11 @@ export default function ContractForm() {
                 <Stage5CWC record={record} />
               </>
             )}
-            {activeStage === 6 && <Stage6 register={register} up={makeUp("invoice")} />}
-            {activeStage === 7 && <Stage7 register={register} control={control} contractId={contractId} />}
-            {activeStage === 8 && <Stage8 register={register} control={control} />}
+            {activeStage === 6 && <Stage6 register={register} control={control} up={makeUp("invoice")} />}
+            {activeStage === 7 && <Stage7 control={control} type={vals.type} mcsHasOt={vals.mcsHasOt} />}
+            {activeStage === 8 && <Stage8 control={control} contractId={contractId} />}
+            {activeStage === 9 && <Stage9 register={register} control={control} expectedPayment={vals.expectedPayment} />}
+            {activeStage === 10 && <Stage10 register={register} control={control} />}
 
             {/* Footer */}
             <div className="flex items-center justify-between mt-6 pt-4 border-t border-border">
@@ -803,7 +946,7 @@ export default function ContractForm() {
                 onClick={() => activeStage > 1 && setActiveStage(s => s - 1)}>
                 ← Previous
               </button>
-              {activeStage < 8 ? (
+              {activeStage < TOTAL_STAGES ? (
                 <button type="button" onClick={() => setActiveStage(s => s + 1)}
                   className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                   Next stage <ChevronRight className="w-3.5 h-3.5" />
