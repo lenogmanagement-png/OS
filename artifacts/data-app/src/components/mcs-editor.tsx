@@ -608,6 +608,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
       <div className="flex gap-0 border-b border-border">
         {(["upload", "mcs"] as const).map((tab) => (
           <button
+            type="button"
             key={tab}
             onClick={() => setActiveTab(tab)}
             className={`flex-1 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${activeTab === tab ? "border-primary text-primary bg-primary/5" : "border-transparent text-muted-foreground hover:text-foreground"}`}
@@ -647,7 +648,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
               {previewUrl && (
                 <div className="relative rounded-lg overflow-hidden border border-border">
                   <img src={previewUrl} alt="Timesheet preview" className="w-full object-contain max-h-72" />
-                  <button onClick={() => { setPreviewUrl(null); setOcrDraft(null); }} className="absolute top-2 right-2 bg-black/60 text-white rounded-full p-1 hover:bg-black/80">
+                  <button type="button" onClick={() => { setPreviewUrl(null); setOcrDraft(null); }} className="absolute top-2 right-2 bg-black/60 text-white rounded-full p-1 hover:bg-black/80">
                     <X className="w-4 h-4" />
                   </button>
                 </div>
@@ -877,7 +878,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                                         className="flex-1 min-w-0 px-1 py-0.5 bg-transparent outline-none text-[9px] uppercase focus:bg-yellow-50"
                                       />
                                       {w.workerName.trim() && (
-                                        <button title="Clear worker" onClick={() => deleteWorker(wi)} className="px-0.5 pt-0.5 text-gray-400 hover:text-red-600"><Trash2 className="w-3 h-3" /></button>
+                                        <button type="button" title="Clear worker" onClick={() => deleteWorker(wi)} className="px-0.5 pt-0.5 text-gray-400 hover:text-red-600"><Trash2 className="w-3 h-3" /></button>
                                       )}
                                     </div>
                                   </td>
