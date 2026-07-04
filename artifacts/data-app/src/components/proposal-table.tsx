@@ -221,7 +221,7 @@ export default function ProposalTable({ contractId, sorContractId, onTotalChange
     if (isNaN(newQty)) return;
     try {
       await updateP.mutateAsync({ id, data: { qty: String(newQty) } });
-      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId) });
+      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId, { category }) });
       setQtyEditId(null);
     } catch {
       toast({ title: "Qty update failed", variant: "destructive" });
