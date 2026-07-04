@@ -223,17 +223,17 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border rounded-lg overflow-hidden">
+      <div className="bg-card border rounded-lg overflow-hidden">
         <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center justify-between">
           <h3 className="text-sm font-semibold">Certificate of Work Completion (CWC)</h3>
           <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => window.print()}>
             <Printer className="w-3.5 h-3.5" /> Print / Save PDF
           </Button>
         </div>
-        <div className="p-4 bg-slate-50/50">{certContent}</div>
+        <div className="p-4 bg-muted/50">{certContent}</div>
       </div>
 
-      <div className="bg-white border rounded-lg overflow-hidden">
+      <div className="bg-card border rounded-lg overflow-hidden">
         <div className="px-4 py-2.5 border-b bg-muted/30">
           <h3 className="text-sm font-semibold">Auto-Filled Fields</h3>
         </div>

@@ -178,17 +178,17 @@ export default function ContractWorkspace() {
         {/* Overview */}
         <TabsContent value="overview" className="mt-4 space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-white border rounded-lg p-4">
+            <div className="bg-card border rounded-lg p-4">
               <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Quotation Value</p>
               <p className="text-lg font-bold mt-1">{MYR(c.quotationValue)}</p>
               <p className="text-[10px] text-muted-foreground mt-0.5">PO: {c.poNo || "—"}</p>
             </div>
-            <div className="bg-white border rounded-lg p-4">
+            <div className="bg-card border rounded-lg p-4">
               <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Invoice Amount</p>
               <p className="text-lg font-bold mt-1">{MYR(c.invoiceAmount)}</p>
               <p className="text-[10px] text-muted-foreground mt-0.5">Inv: {c.invoiceNo || "—"}</p>
             </div>
-            <div className="bg-white border rounded-lg p-4">
+            <div className="bg-card border rounded-lg p-4">
               <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Profit / Margin</p>
               <p className={`text-lg font-bold mt-1 ${(c.profit ?? 0) >= 0 ? "text-emerald-600" : "text-red-500"}`}>
                 {MYR(c.profit)}
@@ -198,7 +198,7 @@ export default function ContractWorkspace() {
               </p>
             </div>
           </div>
-          <div className="bg-white border rounded-lg overflow-hidden">
+          <div className="bg-card border rounded-lg overflow-hidden">
             <div className="bg-muted/30 px-4 py-2.5 border-b">
               <h3 className="text-sm font-semibold">Contract Details</h3>
             </div>
@@ -221,7 +221,7 @@ export default function ContractWorkspace() {
 
         {/* Contract Records */}
         <TabsContent value="contract-records" className="mt-4">
-          <div className="bg-white border rounded-lg overflow-hidden">
+          <div className="bg-card border rounded-lg overflow-hidden">
             <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
               <h3 className="text-sm font-semibold">
                 SRF Records for {c.ctrNumber || c.quotationNo}
@@ -444,7 +444,7 @@ function ManpowerTable({ contractId, data, isLoading, sorData }: { contractId: n
   };
 
   return (
-    <div className="bg-white border rounded-lg overflow-hidden">
+    <div className="bg-card border rounded-lg overflow-hidden">
       <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
         <h3 className="text-sm font-semibold">Active Manpower List</h3>
         {!adding && (
@@ -714,7 +714,7 @@ function ProposalTable({ contractId, data, isLoading, sorData }: { contractId: n
   };
 
   return (
-    <div className="bg-white border rounded-lg overflow-hidden">
+    <div className="bg-card border rounded-lg overflow-hidden">
       <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center justify-between">
         <h3 className="text-sm font-semibold">Manpower Proposals</h3>
         <Button size="sm" className="h-7 text-xs gap-1" onClick={() => { setAdding(true); setForm(emptyRow); }}><Plus className="w-3.5 h-3.5" /> New Proposal</Button>
@@ -938,7 +938,7 @@ function SorTable({ contractId, data, isLoading }: { contractId: number; data: a
   };
 
   return (
-    <div className="bg-white border rounded-lg overflow-hidden">
+    <div className="bg-card border rounded-lg overflow-hidden">
       <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
         <h3 className="text-sm font-semibold">Schedule of Rate</h3>
         {!adding && (
@@ -1004,34 +1004,34 @@ function SorTable({ contractId, data, isLoading }: { contractId: number; data: a
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-border">
-                <th className="text-left px-3 py-2.5 font-semibold text-white bg-sky-700" rowSpan={2}>
+                <th className="text-left px-3 py-2.5 font-semibold text-primary-foreground bg-primary" rowSpan={2}>
                   ITEM DESCRIPTION
                 </th>
-                <th colSpan={2} className="text-center px-3 py-1.5 font-semibold text-white bg-teal-700 border-b border-teal-600">
+                <th colSpan={2} className="text-center px-3 py-1.5 font-semibold text-primary-foreground bg-emerald-700 border-b border-emerald-600">
                   Contract Rate
                 </th>
-                <th colSpan={3} className="text-center px-3 py-1.5 font-semibold text-white bg-sky-600 border-b border-sky-500">
+                <th colSpan={3} className="text-center px-3 py-1.5 font-semibold text-primary-foreground bg-primary border-b border-primary/60">
                   Contract Rate
                 </th>
               </tr>
               <tr className="border-b border-border">
-                <th className="text-center px-3 py-2 font-semibold text-white bg-teal-700">
+                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-emerald-700">
                   <div className="leading-tight">Hourly Normal</div>
                   <div className="font-normal opacity-90">Working Days</div>
                 </th>
-                <th className="text-center px-3 py-2 font-semibold text-white bg-teal-700">
+                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-emerald-700">
                   <div className="leading-tight">Daily Normal</div>
                   <div className="font-normal opacity-90">Working Days [A]</div>
                 </th>
-                <th className="text-center px-3 py-2 font-semibold text-white bg-sky-600">
+                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary">
                   <div className="leading-tight">Month</div>
                   <div className="font-normal opacity-90">[B]</div>
                 </th>
-                <th className="text-center px-3 py-2 font-semibold text-white bg-sky-600">
+                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary">
                   <div className="leading-tight">OT Hourly Normal</div>
                   <div className="font-normal opacity-90">Working Days [C]</div>
                 </th>
-                <th className="text-center px-3 py-2 font-semibold text-white bg-sky-600">
+                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary">
                   <div className="leading-tight">OT Hourly (Sunday / PH Days)</div>
                   <div className="font-normal opacity-90">[D]</div>
                 </th>

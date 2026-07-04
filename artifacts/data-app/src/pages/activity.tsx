@@ -17,9 +17,9 @@ type Activity = {
 };
 
 const ACTION_STYLE: Record<string, { icon: any; ring: string; chip: string; label: string }> = {
-  created: { icon: Plus, ring: "bg-emerald-100 text-emerald-700", chip: "bg-emerald-50 text-emerald-700 border-emerald-200", label: "Created" },
-  updated: { icon: Pencil, ring: "bg-blue-100 text-blue-700", chip: "bg-blue-50 text-blue-700 border-blue-200", label: "Updated" },
-  deleted: { icon: Trash2, ring: "bg-red-100 text-red-700", chip: "bg-red-50 text-red-700 border-red-200", label: "Deleted" },
+  created: { icon: Plus, ring: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400", chip: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30", label: "Created" },
+  updated: { icon: Pencil, ring: "bg-blue-400/15 text-blue-600 dark:text-blue-400", chip: "bg-blue-400/15 text-blue-600 dark:text-blue-400 border-blue-400/30", label: "Updated" },
+  deleted: { icon: Trash2, ring: "bg-red-500/15 text-red-600 dark:text-red-400", chip: "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30", label: "Deleted" },
 };
 
 function dayLabel(iso: string): string {
@@ -75,7 +75,7 @@ export default function ActivityPage() {
           {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-16 w-full" />)}
         </div>
       ) : !data || data.length === 0 ? (
-        <div className="bg-white border rounded-xl p-12 text-center">
+        <div className="bg-card border rounded-xl p-12 text-center">
           <History className="w-10 h-10 mx-auto mb-3 text-muted-foreground/30" />
           <p className="text-sm font-medium">No activity yet</p>
           <p className="text-xs text-muted-foreground mt-1">
@@ -87,7 +87,7 @@ export default function ActivityPage() {
           {groups.map((g) => (
             <div key={g.label}>
               <h2 className="text-[11px] uppercase tracking-widest font-semibold text-muted-foreground mb-3 px-1">{g.label}</h2>
-              <div className="bg-white border rounded-xl divide-y">
+              <div className="bg-card border rounded-xl divide-y">
                 {g.items.map((a) => {
                   const style = ACTION_STYLE[a.action] ?? ACTION_STYLE.updated;
                   const Icon = style.icon;

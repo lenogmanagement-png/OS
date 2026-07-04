@@ -65,15 +65,15 @@ type PendingClaim = {
 };
 
 const URGENCY = {
-  critical: { row: "border-l-4 border-l-red-500 bg-red-50 hover:bg-red-100", badge: "bg-red-100 text-red-700 font-bold" },
-  high:     { row: "border-l-4 border-l-orange-400 bg-orange-50 hover:bg-orange-100", badge: "bg-orange-100 text-orange-700 font-bold" },
-  medium:   { row: "border-l-4 border-l-yellow-400 bg-yellow-50 hover:bg-yellow-100", badge: "bg-yellow-100 text-yellow-700 font-bold" },
-  low:      { row: "border-l-4 border-l-blue-400 bg-blue-50 hover:bg-blue-100", badge: "bg-blue-100 text-blue-700 font-bold" },
+  critical: { row: "border-l-4 border-l-red-500 bg-red-500/10 hover:bg-red-500/15", badge: "bg-red-500/15 text-red-600 dark:text-red-400 font-bold" },
+  high:     { row: "border-l-4 border-l-orange-400 bg-orange-400/10 hover:bg-orange-400/15", badge: "bg-orange-400/15 text-orange-600 dark:text-orange-400 font-bold" },
+  medium:   { row: "border-l-4 border-l-yellow-400 bg-yellow-400/10 hover:bg-yellow-400/15", badge: "bg-yellow-400/15 text-yellow-600 dark:text-yellow-400 font-bold" },
+  low:      { row: "border-l-4 border-l-blue-400 bg-blue-400/10 hover:bg-blue-400/15", badge: "bg-blue-400/15 text-blue-600 dark:text-blue-400 font-bold" },
 };
 
 function KpiCard({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent?: string }) {
   return (
-    <div className="bg-white border border-border rounded-xl p-4 flex flex-col gap-1.5">
+    <div className="bg-card border border-border rounded-xl p-4 flex flex-col gap-1.5">
       <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-widest">{label}</span>
       <span className={`text-2xl font-bold ${accent ?? "text-foreground"}`}>{value}</span>
       {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
@@ -232,7 +232,7 @@ export default function Dashboard() {
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white border border-border rounded-xl p-4">
+        <div className="bg-card border border-border rounded-xl p-4">
           <h3 className="font-semibold text-sm mb-4 text-foreground">Payment Status</h3>
           {byPayment.data && byPayment.data.length > 0 ? (
             <div className="flex gap-4 items-center">
@@ -258,12 +258,12 @@ export default function Dashboard() {
           ) : <p className="text-muted-foreground text-xs py-10 text-center">No data</p>}
         </div>
 
-        <div className="bg-white border border-border rounded-xl p-4">
+        <div className="bg-card border border-border rounded-xl p-4">
           <h3 className="font-semibold text-sm mb-4 text-foreground">SRF Submission Status</h3>
           {bySrf.data && bySrf.data.length > 0 ? (
             <ResponsiveContainer width="100%" height={160}>
               <BarChart data={bySrf.data} layout="vertical" margin={{ left: 4, right: 24, top: 4, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(0,0,0,0.05)" />
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--border))" />
                 <XAxis type="number" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis type="category" dataKey="srfSubmission" tick={{ fontSize: 10 }} width={120} tickLine={false} axisLine={false}
                   tickFormatter={v => v || "Not started"} />
@@ -285,7 +285,7 @@ function PendingClaimsPanel({ data, navigate }: { data?: PendingClaim[]; navigat
   if (!data) return null;
 
   if (data.length === 0) return (
-    <div className="flex items-center gap-2 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-700">
+    <div className="flex items-center gap-2 px-4 py-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-sm text-emerald-600 dark:text-emerald-400">
       <span className="w-2 h-2 rounded-full bg-emerald-500" />
       All claims settled — no outstanding overdue payments.
     </div>
@@ -296,25 +296,25 @@ function PendingClaimsPanel({ data, navigate }: { data?: PendingClaim[]; navigat
   const list = showAll ? data : data.slice(0, 8);
 
   return (
-    <div className="border border-red-200 rounded-xl overflow-hidden">
+    <div className="border border-red-500/30 rounded-xl overflow-hidden">
       <button
         type="button"
-        className="w-full flex items-center justify-between px-4 py-3 bg-red-50 border-b border-red-200 hover:bg-red-100 transition-colors"
+        className="w-full flex items-center justify-between px-4 py-3 bg-red-500/10 border-b border-red-500/30 hover:bg-red-500/15 transition-colors"
         onClick={() => setCollapsed(c => !c)}
       >
         <div className="flex items-center gap-3">
           <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
-          <span className="font-semibold text-sm text-red-800">Pending Claims</span>
-          <span className="text-xs font-bold bg-red-500 text-white px-2 py-0.5 rounded-full">{data.length}</span>
-          {critical > 0 && <span className="text-xs text-red-700 bg-red-100 border border-red-200 px-2 py-0.5 rounded-full">{critical} critical</span>}
-          {high > 0 && <span className="text-xs text-orange-700 bg-orange-100 border border-orange-200 px-2 py-0.5 rounded-full">{high} high</span>}
+          <span className="font-semibold text-sm text-red-600 dark:text-red-400">Pending Claims</span>
+          <span className="text-xs font-bold bg-red-500 text-primary-foreground px-2 py-0.5 rounded-full">{data.length}</span>
+          {critical > 0 && <span className="text-xs text-red-600 dark:text-red-400 bg-red-500/15 border border-red-500/30 px-2 py-0.5 rounded-full">{critical} critical</span>}
+          {high > 0 && <span className="text-xs text-orange-600 dark:text-orange-400 bg-orange-400/15 border border-orange-400/30 px-2 py-0.5 rounded-full">{high} high</span>}
         </div>
         <span className="text-xs text-red-500">{collapsed ? "Show ▾" : "Hide ▴"}</span>
       </button>
 
       {!collapsed && (
-        <div className="bg-white">
-          <div className="flex gap-5 px-4 py-2 border-b border-gray-100 text-[11px] text-muted-foreground">
+        <div className="bg-card">
+          <div className="flex gap-5 px-4 py-2 border-b border-border text-[11px] text-muted-foreground">
             <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500"/>Critical 60+d</span>
             <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-400"/>High 30–59d</span>
             <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-yellow-400"/>Medium 14–29d</span>
@@ -323,7 +323,7 @@ function PendingClaimsPanel({ data, navigate }: { data?: PendingClaim[]; navigat
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-gray-50 text-[11px] text-muted-foreground uppercase tracking-wide border-b border-gray-100">
+                <tr className="bg-muted text-[11px] text-muted-foreground uppercase tracking-wide border-b border-border">
                   <th className="text-left px-4 py-2 font-medium">Quotation No</th>
                   <th className="text-left px-4 py-2 font-medium">Description</th>
                   <th className="text-left px-4 py-2 font-medium">Section</th>
@@ -359,7 +359,7 @@ function PendingClaimsPanel({ data, navigate }: { data?: PendingClaim[]; navigat
             </table>
           </div>
           {data.length > 8 && (
-            <div className="px-4 py-2.5 border-t border-gray-100 text-center">
+            <div className="px-4 py-2.5 border-t border-border text-center">
               <button className="text-xs text-primary hover:underline" onClick={e => { e.stopPropagation(); setShowAll(s => !s); }}>
                 {showAll ? "Show less" : `Show all ${data.length} pending claims`}
               </button>

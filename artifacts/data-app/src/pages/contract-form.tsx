@@ -542,7 +542,7 @@ function StageNav({ active, stageStatuses, onSelect }: {
           <button key={s.id} type="button" onClick={() => onSelect(s.id)}
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-all ${isActive ? "bg-primary/10 border border-primary/20" : "hover:bg-muted border border-transparent"}`}>
             <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-xs font-bold transition-colors ${
-              status === "done" ? "bg-primary text-white" : status === "current" ? "bg-primary/15 border-2 border-primary text-primary" : "bg-muted border-2 border-border text-muted-foreground"
+              status === "done" ? "bg-primary text-primary-foreground" : status === "current" ? "bg-primary/15 border-2 border-primary text-primary" : "bg-muted border-2 border-border text-muted-foreground"
             }`}>
               {status === "done" ? <Check className="w-3.5 h-3.5" /> : s.id}
             </div>
@@ -746,7 +746,7 @@ export default function ContractForm() {
       <div className="flex gap-5">
         {/* Stage navigator */}
         <div className="w-56 shrink-0">
-          <div className="bg-white border border-border rounded-xl p-3 sticky top-4">
+          <div className="bg-card border border-border rounded-xl p-3 sticky top-4">
             <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest px-3 pb-2">Stages</p>
             <StageNav active={activeStage} stageStatuses={stageStatuses} onSelect={setActiveStage} />
             <div className="mt-3 px-3 pt-3 border-t border-border">
@@ -764,11 +764,11 @@ export default function ContractForm() {
 
         {/* Stage content */}
         <div className="flex-1 min-w-0">
-          <div className="bg-white border border-border rounded-xl p-5">
+          <div className="bg-card border border-border rounded-xl p-5">
             {/* Stage header */}
             <div className="flex items-center justify-between mb-5">
               <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold shrink-0">{activeStage}</div>
+                <div className="w-7 h-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold shrink-0">{activeStage}</div>
                 <div>
                   <h2 className="font-semibold text-sm leading-none">{currentStageName}</h2>
                   <p className="text-[11px] text-muted-foreground mt-0.5">{STAGES.find(s => s.id === activeStage)?.desc}</p>

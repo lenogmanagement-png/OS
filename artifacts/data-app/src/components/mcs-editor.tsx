@@ -603,7 +603,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
   ];
 
   return (
-    <div className="border border-border rounded-xl overflow-hidden bg-white">
+    <div className="border border-border rounded-xl overflow-hidden bg-card">
       {/* Header with tabs */}
       <div className="flex gap-0 border-b border-border">
         {(["upload", "mcs"] as const).map((tab) => (
@@ -721,7 +721,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                     </table>
                   </div>
                   <div className="flex gap-2 pt-2">
-                    <Button onClick={addOcrToMCS} className="flex-1 bg-primary text-white hover:bg-primary/90"><Plus className="w-4 h-4 mr-1" /> Add to MCS</Button>
+                    <Button onClick={addOcrToMCS} className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"><Plus className="w-4 h-4 mr-1" /> Add to MCS</Button>
                     <Button variant="outline" onClick={() => { setOcrDraft(null); setPreviewUrl(null); }}>Discard</Button>
                   </div>
                 </div>
@@ -773,14 +773,14 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
               <div className="flex-1" />
               <Button variant="outline" onClick={exportExcel} className="gap-2"><FileSpreadsheet className="w-4 h-4" /> Export Excel</Button>
               <Button variant="outline" onClick={exportPDF} className="gap-2"><FileText className="w-4 h-4" /> Export PDF</Button>
-              <Button onClick={saveSheet} disabled={saving} className="bg-primary text-white hover:bg-primary/90 gap-2">
+              <Button onClick={saveSheet} disabled={saving} className="bg-primary text-primary-foreground hover:bg-primary/90 gap-2">
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Save MCS
               </Button>
             </div>
 
             {/* The printed template — Daily Manpower Timesheet */}
-            <div className="overflow-x-auto border border-border rounded-lg bg-white">
-              <div className="min-w-[1000px] p-4 text-black [font-family:Arial,Helvetica,sans-serif]">
+            <div className="overflow-x-auto border border-border rounded-lg bg-card p-2">
+              <div className="bg-white min-w-[1000px] p-4 text-black [font-family:Arial,Helvetica,sans-serif]">
                 {/* Header image */}
                 <img src={lenogHeader} alt="Lenog header" className="h-16 w-auto mx-auto block ml-[0px] mr-[0px]" />
 

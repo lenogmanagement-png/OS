@@ -190,7 +190,7 @@ export default function Board() {
       </div>
 
       {/* Filters */}
-      <div className="bg-white border rounded-xl p-4 space-y-3">
+      <div className="bg-card border rounded-xl p-4 space-y-3">
         <div className="flex items-center gap-2 text-sm font-medium">
           <SlidersHorizontal className="w-4 h-4 text-muted-foreground" />
           Filters & Sorting
@@ -300,7 +300,7 @@ export default function Board() {
                       const parent = r.parentContractId ? parentMap.get(r.parentContractId) : null;
                       return (
                         <Link key={r.id} href={`/contracts/${r.id}/edit`}>
-                          <div className="bg-white border rounded-lg p-3 hover:shadow-md hover:border-primary/40 transition-all cursor-pointer">
+                          <div className="bg-card border rounded-lg p-3 hover:shadow-md hover:border-primary/40 transition-all cursor-pointer">
                             <div className="flex items-start justify-between gap-2">
                               <span className="font-semibold text-xs text-primary truncate">{r.quotationNo || `#${r.id}`}</span>
                               {r.paymentStatus && (

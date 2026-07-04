@@ -30,7 +30,7 @@ function ParentCard({ c }: { c: ParentContract }) {
   const profitColor = c.profit != null && c.profit >= 0 ? "text-emerald-600" : "text-red-500";
   return (
     <Link href={`/contracts/${c.id}`}>
-      <div className="bg-white border border-border rounded-xl p-5 flex flex-col gap-4 hover:shadow-lg hover:border-primary/30 transition-all cursor-pointer group">
+      <div className="bg-card border border-border rounded-xl p-5 flex flex-col gap-4 hover:shadow-lg hover:border-primary/30 transition-all cursor-pointer group">
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">

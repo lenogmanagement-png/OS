@@ -30,7 +30,7 @@ export default function DigitalWorkflow() {
       </div>
 
       {/* Hierarchy map */}
-      <section className="bg-white border rounded-xl p-6">
+      <section className="bg-card border rounded-xl p-6">
         <h2 className="text-sm font-semibold mb-5">System Hierarchy</h2>
         <div className="flex flex-col items-center gap-3">
           {/* Contract node */}
@@ -54,7 +54,7 @@ export default function DigitalWorkflow() {
           {/* SRF node */}
           <div className="w-full max-w-md">
             <div className="border-2 border-amber-300 bg-amber-50 rounded-xl p-4 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-lg bg-amber-500 text-primary-foreground flex items-center justify-center shrink-0">
                 <ClipboardList className="w-5 h-5" />
               </div>
               <div className="flex-1 min-w-0">
@@ -102,7 +102,7 @@ export default function DigitalWorkflow() {
             const Icon = h.icon;
             return (
               <Link key={h.href} href={h.href} className="group">
-                <div className="border rounded-xl p-4 bg-white hover:border-primary/40 hover:shadow-md transition-all h-full">
+                <div className="border rounded-xl p-4 bg-card hover:border-primary/40 hover:shadow-md transition-all h-full">
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
                       <Icon className="w-4.5 h-4.5" />

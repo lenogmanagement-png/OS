@@ -314,7 +314,7 @@ export default function Performance() {
             ) : (
               <ResponsiveContainer width="100%" height={280}>
                 <LineChart data={turnaroundTrend} margin={{ left: 4, right: 16, top: 4, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
                   <XAxis dataKey="month" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
                   <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
                   <Tooltip formatter={(v: number) => [`${v.toFixed(1)} d`, ""]} />
@@ -345,7 +345,7 @@ export default function Performance() {
             ) : (
               <ResponsiveContainer width="100%" height={280}>
                 <ComposedChart data={profitTrend} margin={{ left: 4, right: 16, top: 4, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
                   <XAxis dataKey="month" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
                   <YAxis yAxisId="left" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={(v) => formatMYRCompact(v).replace("RM ", "")} />
                   <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} />
