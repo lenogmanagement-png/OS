@@ -49,6 +49,29 @@ export type SrfManpower = {
 
 const DAY_W = 28; // pixel width per day cell
 
+/** Generate a per-SRF color based on its index in the visible list.
+ *  Colours sweep from cool blues (start) to warm ambers/roses (end)
+ *  via HSL for smooth, distinguishable gradients. */
+function srfColor(i: number, total: number): { bg: string; border: string; text: string } {
+  if (total <= 1) {
+    return {
+      bg: "linear-gradient(90deg, hsl(210 80% 45%), hsl(210 80% 55%))",
+      border: "hsl(210 80% 35% / 0.5)",
+      text: "#fff",
+    };
+  }
+  const t = i / (total - 1); // 0 → 1
+  // Hue: 210 (blue) → 340 (rose), Saturation 75%, Lightness 45%
+  const hue = Math.round(210 + t * 130);
+  const sat = 75;
+  const light = 45;
+  return {
+    bg: `linear-gradient(90deg, hsl(${hue} ${sat}% ${light}%), hsl(${hue} ${sat}% ${Math.min(light + 10, 60)}%))`,
+    border: `hsl(${hue} ${sat}% ${Math.max(light - 15, 20)}% / 0.6)`,
+    text: "#fff",
+  };
+}
+
 function parseDate(s: string | null): Date | null {
   if (!s) return null;
   const d = parseISO(s);
@@ -296,7 +319,8 @@ export default function ManpowerPlanner({
               </div>
 
               {/* SRF rows */}
-              {visibleSrfs.map((srf) => {
+              {visibleSrfs.map((srf, srfIndex) => {
+                const color = srfColor(srfIndex, visibleSrfs.length);
                 const srfWorkers = assignmentsBySrf.get(srf.id) ?? [];
                 const start = parseDate(srf.dateStart);
                 const end = parseDate(srf.dateEnd);
@@ -416,8 +440,8 @@ export default function ManpowerPlanner({
                       })}
                       {barStart >= 0 && barW > 0 && (
                         <div
-                          className="absolute top-1.5 h-5 rounded-full bg-primary/80 border border-primary/30 text-[9px] text-white flex items-center px-1.5 overflow-hidden whitespace-nowrap"
-                          style={{ left: barStart * DAY_W + 2, width: barW - 4 }}
+                          className="absolute top-1.5 h-5 rounded-full text-[9px] text-white flex items-center px-1.5 overflow-hidden whitespace-nowrap shadow-sm"
+                          style={{ left: barStart * DAY_W + 2, width: barW - 4, background: color.bg, border: `1px solid ${color.border}` }}
                           title={`${srf.dateStart} → ${srf.dateEnd}`}
                         >
                           <Clock className="w-2.5 h-2.5 mr-1 shrink-0" />

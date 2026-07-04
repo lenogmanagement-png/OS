@@ -202,10 +202,10 @@ export default function Performance() {
   );
 
   const kpis = [
-    { label: "Avg SRF Turnaround", sub: "SRF → Invoice", value: fmtDays(org.srf), icon: Timer, color: CHART_COLORS.teal },
-    { label: "Avg Service Confirmation", sub: "Job End → SC", value: fmtDays(org.sc), icon: FileCheck2, color: CHART_COLORS.mid },
-    { label: "Avg Invoice Turnaround", sub: "Job End → Invoice", value: fmtDays(org.inv), icon: ReceiptText, color: CHART_COLORS.light },
-    { label: "Avg Payment", sub: "Invoice → ERP", value: fmtDays(org.pay), icon: Wallet, color: CHART_COLORS.mint },
+    { label: "Avg SRF Turnaround", sub: "SRF → Invoice", value: fmtDays(org.srf), icon: Timer, color: CHART_COLORS.blue },
+    { label: "Avg Service Confirmation", sub: "Job End → SC", value: fmtDays(org.sc), icon: FileCheck2, color: CHART_COLORS.rose },
+    { label: "Avg Invoice Turnaround", sub: "Job End → Invoice", value: fmtDays(org.inv), icon: ReceiptText, color: CHART_COLORS.amber },
+    { label: "Avg Payment", sub: "Invoice → ERP", value: fmtDays(org.pay), icon: Wallet, color: CHART_COLORS.emerald },
   ];
 
   return (
@@ -278,7 +278,7 @@ export default function Performance() {
             <FileCheck2 className="h-3.5 w-3.5 text-muted-foreground/60" />
           </div>
           {isLoading ? <Skeleton className="h-6 w-16 mt-1" /> : (
-            <div className="text-xl font-bold" style={{ color: CHART_COLORS.teal }}>{fmtPct(org.mcsRate)}</div>
+            <div className="text-xl font-bold" style={{ color: CHART_COLORS.blue }}>{fmtPct(org.mcsRate)}</div>
           )}
         </div>
         <div className="bg-card border border-border rounded-lg p-4 relative overflow-hidden flex flex-col justify-between h-[84px]">
@@ -288,7 +288,7 @@ export default function Performance() {
             <ReceiptText className="h-3.5 w-3.5 text-muted-foreground/60" />
           </div>
           {isLoading ? <Skeleton className="h-6 w-16 mt-1" /> : (
-            <div className="text-xl font-bold" style={{ color: CHART_COLORS.mid }}>{fmtPct(org.cwcRate)}</div>
+            <div className="text-xl font-bold" style={{ color: CHART_COLORS.rose }}>{fmtPct(org.cwcRate)}</div>
           )}
         </div>
       </div>
@@ -316,10 +316,10 @@ export default function Performance() {
                   <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
                   <Tooltip formatter={(v: number) => [`${v.toFixed(1)} d`, ""]} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Line type="monotone" dataKey="SRF" stroke={CHART_COLORS.teal} strokeWidth={2} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="Service Conf." stroke={CHART_COLORS.mid} strokeWidth={2} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="Invoice" stroke={CHART_COLORS.light} strokeWidth={2} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="Payment" stroke={CHART_COLORS.mint} strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="SRF" stroke={CHART_COLORS.blue} strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="Service Conf." stroke={CHART_COLORS.rose} strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="Invoice" stroke={CHART_COLORS.amber} strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="Payment" stroke={CHART_COLORS.emerald} strokeWidth={2} dot={{ r: 3 }} />
                 </LineChart>
               </ResponsiveContainer>
             )}
@@ -350,9 +350,9 @@ export default function Performance() {
                     formatter={(v: number, name) => name === "Margin" ? [`${v}%`, "Margin"] : [formatMYR(v), name]}
                   />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar yAxisId="left" dataKey="Invoiced" fill={CHART_COLORS.teal} radius={[3, 3, 0, 0]} />
-                  <Bar yAxisId="left" dataKey="Profit" fill={CHART_COLORS.mid} radius={[3, 3, 0, 0]} />
-                  <Line yAxisId="right" type="monotone" dataKey="Margin" stroke={CHART_COLORS.mint} strokeWidth={2} dot={{ r: 3 }} connectNulls />
+                  <Bar yAxisId="left" dataKey="Invoiced" fill={CHART_COLORS.blue} radius={[3, 3, 0, 0]} />
+                  <Bar yAxisId="left" dataKey="Profit" fill={CHART_COLORS.rose} radius={[3, 3, 0, 0]} />
+                  <Line yAxisId="right" type="monotone" dataKey="Margin" stroke={CHART_COLORS.emerald} strokeWidth={2} dot={{ r: 3 }} connectNulls />
                 </ComposedChart>
               </ResponsiveContainer>
             )}
