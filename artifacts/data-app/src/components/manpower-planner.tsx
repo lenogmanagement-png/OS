@@ -7,7 +7,7 @@ import {
 import {
   ChevronLeft, ChevronRight, Calendar, Plus, Trash2, Save,
   Clock, Users, GripVertical, Maximize2, Minimize2, Pencil,
-  Filter,
+  Filter, ChevronDown, ChevronUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -92,6 +92,7 @@ export default function ManpowerPlanner({
   const [jobTypeFilter, setJobTypeFilter] = useState<string>("all");
   const [editing, setEditing] = useState<Record<number, Partial<SrfManpower>>>({});
   const [addingFor, setAddingFor] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [newWorker, setNewWorker] = useState({ workerName: "", position: "", hourlyRate: "" });
 
   // Query existing manpower assignments for this contract
@@ -333,101 +334,124 @@ export default function ManpowerPlanner({
                   ? (barEnd - barStart + 1) * DAY_W
                   : 0;
 
+                const isExpanded = expanded.has(srf.id);
+
                 return (
                   <div key={srf.id} className="flex border-b last:border-b-0">
-                    {/* Left: SRF info + workers */}
+                    {/* Left: SRF info + workers (collapsible) */}
                     <div className="w-64 shrink-0 border-r p-2 sticky left-0 bg-card z-10">
-                      <div className="flex items-start gap-1.5 mb-1.5">
-                        <GripVertical className="w-3 h-3 text-muted-foreground/40 mt-0.5 shrink-0" />
-                        <div className="min-w-0">
+                      <div className="flex items-start gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpanded((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(srf.id)) next.delete(srf.id);
+                              else next.add(srf.id);
+                              return next;
+                            })
+                          }
+                          className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground transition-colors"
+                        >
+                          {isExpanded ? (
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                        <div className="min-w-0 flex-1">
                           <p className="text-xs font-semibold text-primary truncate">
                             {srf.srfReference || srf.quotationNo || `#${srf.id}`}
                           </p>
                           <p className="text-[10px] text-muted-foreground truncate">
                             {srf.description || "No description"}
                           </p>
-                          <p className="text-[10px] text-muted-foreground/70">
-                            {srf.dateStart ?? "—"} → {srf.dateEnd ?? "—"}
-                          </p>
+                          {isExpanded && (
+                            <p className="text-[10px] text-muted-foreground/70">
+                              {srf.dateStart ?? "—"} → {srf.dateEnd ?? "—"}
+                            </p>
+                          )}
                         </div>
                       </div>
 
-                      {/* Worker list */}
-                      <div className="space-y-1.5">
-                        {srfWorkers.map((w) => (
-                          <WorkerRow
-                            key={w.id}
-                            worker={w}
-                            editing={editing[w.id]}
-                            onEdit={(patch) => setEditing((prev) => ({ ...prev, [w.id]: { ...prev[w.id], ...patch } }))}
-                            onSave={() => handleSave(w.id)}
-                            onDelete={() => {
-                              deleteMut.mutate(w.id);
-                              toast({ title: "Worker removed" });
-                            }}
-                            isSaving={updateMut.isPending}
-                          />
-                        ))}
-                        {addingFor === srf.id ? (
-                          <div className="space-y-1 rounded-md border border-dashed border-primary/40 p-1.5">
-                            <Input
-                              placeholder="Worker name"
-                              className="h-7 text-xs"
-                              value={newWorker.workerName}
-                              onChange={(e) => setNewWorker((p) => ({ ...p, workerName: e.target.value }))}
+                      {/* Worker list – only when expanded */}
+                      {isExpanded && (
+                        <div className="space-y-1.5 mt-1.5">
+                          {srfWorkers.map((w) => (
+                            <WorkerRow
+                              key={w.id}
+                              worker={w}
+                              editing={editing[w.id]}
+                              onEdit={(patch) => setEditing((prev) => ({ ...prev, [w.id]: { ...prev[w.id], ...patch } }))}
+                              onSave={() => handleSave(w.id)}
+                              onDelete={() => {
+                                deleteMut.mutate(w.id);
+                                toast({ title: "Worker removed" });
+                              }}
+                              isSaving={updateMut.isPending}
                             />
-                            <div className="flex gap-1.5">
+                          ))}
+                          {addingFor === srf.id ? (
+                            <div className="space-y-1 rounded-md border border-dashed border-primary/40 p-1.5">
                               <Input
-                                placeholder="Position"
-                                className="h-7 text-xs flex-1"
-                                value={newWorker.position}
-                                onChange={(e) => setNewWorker((p) => ({ ...p, position: e.target.value }))}
+                                placeholder="Worker name"
+                                className="h-7 text-xs"
+                                value={newWorker.workerName}
+                                onChange={(e) => setNewWorker((p) => ({ ...p, workerName: e.target.value }))}
                               />
-                              <Input
-                                placeholder="Rate/hr"
-                                className="h-7 text-xs w-20"
-                                type="number"
-                                step="0.01"
-                                value={newWorker.hourlyRate}
-                                onChange={(e) => setNewWorker((p) => ({ ...p, hourlyRate: e.target.value }))}
-                              />
+                              <div className="flex gap-1.5">
+                                <Input
+                                  placeholder="Position"
+                                  className="h-7 text-xs flex-1"
+                                  value={newWorker.position}
+                                  onChange={(e) => setNewWorker((p) => ({ ...p, position: e.target.value }))}
+                                />
+                                <Input
+                                  placeholder="Rate/hr"
+                                  className="h-7 text-xs w-20"
+                                  type="number"
+                                  step="0.01"
+                                  value={newWorker.hourlyRate}
+                                  onChange={(e) => setNewWorker((p) => ({ ...p, hourlyRate: e.target.value }))}
+                                />
+                              </div>
+                              <div className="flex gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  className="h-6 text-[10px]"
+                                  onClick={() => handleAdd(srf.id)}
+                                  disabled={!newWorker.workerName.trim() || createMut.isPending}
+                                >
+                                  <Save className="w-3 h-3 mr-1" />
+                                  Save
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-6 text-[10px]"
+                                  onClick={() => { setAddingFor(null); setNewWorker({ workerName: "", position: "", hourlyRate: "" }); }}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
                             </div>
-                            <div className="flex gap-1.5">
-                              <Button
-                                type="button"
-                                size="sm"
-                                className="h-6 text-[10px]"
-                                onClick={() => handleAdd(srf.id)}
-                                disabled={!newWorker.workerName.trim() || createMut.isPending}
-                              >
-                                <Save className="w-3 h-3 mr-1" />
-                                Save
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                className="h-6 text-[10px]"
-                                onClick={() => { setAddingFor(null); setNewWorker({ workerName: "", position: "", hourlyRate: "" }); }}
-                              >
-                                Cancel
-                              </Button>
-                            </div>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setAddingFor(srf.id)}
-                            className="flex items-center gap-1 text-[10px] text-primary hover:underline w-full"
-                          >
-                            <Plus className="w-3 h-3" /> Add worker
-                          </button>
-                        )}
-                      </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setAddingFor(srf.id)}
+                              className="flex items-center gap-1 text-[10px] text-primary hover:underline w-full"
+                            >
+                              <Plus className="w-3 h-3" /> Add worker
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Right: Gantt bar area */}
-                    <div className="flex relative h-full" style={{ minHeight: 40 + srfWorkers.length * 36 }}>
+                    <div className="flex relative h-full" style={{ minHeight: isExpanded ? 40 + srfWorkers.length * 36 : 28 }}>
                       {days.map((d) => {
                         const isWeekend = d.getDay() === 0 || d.getDay() === 6;
                         return (
