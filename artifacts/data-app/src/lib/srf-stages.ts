@@ -96,9 +96,15 @@ export function detectCurrentStage(v: StageInput): number {
   return REQUIRED_STAGES;
 }
 
-// Number of completed required stages (0..9), used for progress bars.
+// Number of completed required stages (0..9), used for completion logic.
 export function completedStages(v: StageInput): number {
   return SRF_STAGES.filter((s) => !s.optional && s.isDone(v)).length;
+}
+
+// Number of completed stages counting the optional Stage 10 (0..10) — the
+// numerator for the "x / 10" progress display shown in the UI.
+export function totalCompletedStages(v: StageInput): number {
+  return SRF_STAGES.filter((s) => s.isDone(v)).length;
 }
 
 export function isFullyComplete(v: StageInput): boolean {

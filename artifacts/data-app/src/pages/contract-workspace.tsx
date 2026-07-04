@@ -21,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { detectCurrentStage, completedStages, SRF_STAGES, REQUIRED_STAGES } from "@/lib/srf-stages";
+import { detectCurrentStage, totalCompletedStages, isFullyComplete, SRF_STAGES, TOTAL_STAGES } from "@/lib/srf-stages";
 
 const PARENT_TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
@@ -265,8 +265,8 @@ export default function ContractWorkspace() {
                   <tbody>
                     {children.data.map((r: any) => {
                       const stage = detectCurrentStage(r);
-                      const done = completedStages(r);
-                      const complete = done === REQUIRED_STAGES;
+                      const done = totalCompletedStages(r);
+                      const complete = isFullyComplete(r);
                       const stageName = SRF_STAGES.find(s => s.id === stage)?.name ?? "—";
                       return (
                         <tr
@@ -284,10 +284,10 @@ export default function ContractWorkspace() {
                               <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
                                 <div
                                   className={`h-full rounded-full ${complete ? "bg-emerald-500" : "bg-primary"}`}
-                                  style={{ width: `${(done / REQUIRED_STAGES) * 100}%` }}
+                                  style={{ width: `${complete ? 100 : (done / TOTAL_STAGES) * 100}%` }}
                                 />
                               </div>
-                              <span className="text-[10px] tabular-nums text-muted-foreground shrink-0">{done}/{REQUIRED_STAGES}</span>
+                              <span className="text-[10px] tabular-nums text-muted-foreground shrink-0">{done}/{TOTAL_STAGES}</span>
                             </div>
                             <span className={`text-[10px] mt-0.5 block ${complete ? "text-emerald-600 font-medium" : "text-muted-foreground"}`}>
                               {complete ? "Completed" : stageName}

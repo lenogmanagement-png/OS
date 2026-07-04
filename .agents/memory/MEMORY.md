@@ -1,1 +1,7 @@
 - [Vite first-import hook crash](vite-first-import-dep-optimize.md) — a Radix/React dep rendered for the very first time triggers a transient "Invalid hook call / useState of null"; restart the workflow to pre-bundle.
+- [Drizzle numeric columns are strings](drizzle-zod-numeric-is-string.md) — pg numeric maps to string; route zod must accept number|string, reject non-finite, normalise to 2dp before insert; Number() on read.
+- [pnpm add rewrites pnpm-workspace.yaml](pnpm-add-rewrites-workspace-yaml.md) — `pnpm add` clobbers root yaml (strips security comments, re-pins); edit package.json + `pnpm install` instead.
+- [SRF workflow date chronology](srf-workflow-dates.md) — real-world ordering of SRF date fields, needed for turnaround/duration metrics.
+- [Contract filter key](contract-filter-key.md) — filter dashboard by stable business key (ctrNumber), never serial id.
+- [CWC print isolation](cwc-print-isolation.md) — how CWC certificate prints cleanly / matches PDF template; window.print gotchas in this app.
+- [shadcn CommandDialog server-side search](shadcn-command-palette.md) — global search composes Dialog+Command directly because CommandDialog can't do server-side search.

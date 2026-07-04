@@ -152,7 +152,7 @@ export default function Board() {
   }, [data, selectedContract, selectedYear, sortKey]);
 
   const columns = [
-    ...SRF_STAGES.filter((s) => !s.optional).map((s) => ({ id: s.id, name: s.name, short: s.short })),
+    ...SRF_STAGES.map((s) => ({ id: s.id, name: s.name, short: s.short })),
     { id: COMPLETED_COL, name: "Completed", short: "Done" },
   ];
 
@@ -180,7 +180,7 @@ export default function Board() {
             <h1 className="text-xl font-bold">Workflow Board</h1>
           </div>
           <p className="text-sm text-muted-foreground mt-1">
-            Every SRF record placed on its current stage in the 9-step workflow.
+            Every SRF record placed on its current stage in the 10-stage workflow.
           </p>
         </div>
         <Button size="sm" variant="outline" className="gap-1.5" onClick={() => refetch()}>
