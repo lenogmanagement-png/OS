@@ -40,19 +40,33 @@ function computeProposal(row: Record<string, any>): Record<string, any> {
   const unitPrice = Number(row.unitPrice ?? 0);
   const totalAmount = qty * duration * unitPrice;
 
+  // Normalize Drizzle numeric strings to numbers for the API response
+  const toNum = (v: any) => v == null ? null : parseFloat(String(v));
+
   return {
     ...row,
-    epfAmount: epfAmount.toFixed(2),
-    socsoAmount: socsoAmount.toFixed(2),
-    eisAmount: eisAmount.toFixed(2),
-    managementFeeAmount: mgmtFee.toFixed(2),
-    adminFeeAmount: adminFee.toFixed(2),
-    overheadAmount: overhead.toFixed(2),
-    totalCost: totalCost.toFixed(2),
-    margin: margin.toFixed(2),
-    marginPercent: marginPercent.toFixed(4),
+    proposedSalary: toNum(row.proposedSalary),
+    contractItemRate: toNum(row.contractItemRate),
+    qty: toNum(row.qty),
+    duration: toNum(row.duration),
+    unitPrice: toNum(row.unitPrice),
+    totalAmount: parseFloat(totalAmount.toFixed(2)),
+    epfRate: toNum(row.epfRate),
+    epfAmount: parseFloat(epfAmount.toFixed(2)),
+    socsoRate: toNum(row.socsoRate),
+    socsoAmount: parseFloat(socsoAmount.toFixed(2)),
+    eisRate: toNum(row.eisRate),
+    eisAmount: parseFloat(eisAmount.toFixed(2)),
+    managementFeeRate: toNum(row.managementFeeRate),
+    managementFeeAmount: parseFloat(mgmtFee.toFixed(2)),
+    adminFeeRate: toNum(row.adminFeeRate),
+    adminFeeAmount: parseFloat(adminFee.toFixed(2)),
+    overheadRate: toNum(row.overheadRate),
+    overheadAmount: parseFloat(overhead.toFixed(2)),
+    totalCost: parseFloat(totalCost.toFixed(2)),
+    margin: parseFloat(margin.toFixed(2)),
+    marginPercent: parseFloat(marginPercent.toFixed(4)),
     isViable,
-    totalAmount: totalAmount.toFixed(2),
   };
 }
 

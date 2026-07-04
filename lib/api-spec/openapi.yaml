@@ -628,7 +628,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ManpowerProposalBody"
+              $ref: "#/components/schemas/ManpowerProposalUpdateBody"
       responses:
         "200":
           description: Updated
@@ -1097,26 +1097,35 @@ components:
         position: { type: string }
         contractItem: { type: string }
         contractItemRate: { type: number }
-        proposedSalary: { type: number }
-        epfRate: { type: number }
-        epfAmount: { type: number }
-        socsoRate: { type: number }
-        socsoAmount: { type: number }
-        eisRate: { type: number }
-        eisAmount: { type: number }
-        managementFeeRate: { type: number }
-        managementFeeAmount: { type: number }
-        adminFeeRate: { type: number }
-        adminFeeAmount: { type: number }
-        overheadRate: { type: number }
-        overheadAmount: { type: number }
-        totalCost: { type: number }
-        margin: { type: number }
-        marginPercent: { type: number }
-        isViable: { type: boolean }
+        proposedSalary: { type: number, nullable: true }
+        itemCode: { type: string, nullable: true }
+        parentPosition: { type: string, nullable: true }
+        rateType: { type: string, nullable: true }
+        qty: { type: number, nullable: true }
+        uom: { type: string, nullable: true }
+        duration: { type: number, nullable: true }
+        durationUnit: { type: string, nullable: true }
+        unitPrice: { type: number, nullable: true }
+        totalAmount: { type: number, nullable: true }
+        epfRate: { type: number, nullable: true }
+        epfAmount: { type: number, nullable: true }
+        socsoRate: { type: number, nullable: true }
+        socsoAmount: { type: number, nullable: true }
+        eisRate: { type: number, nullable: true }
+        eisAmount: { type: number, nullable: true }
+        managementFeeRate: { type: number, nullable: true }
+        managementFeeAmount: { type: number, nullable: true }
+        adminFeeRate: { type: number, nullable: true }
+        adminFeeAmount: { type: number, nullable: true }
+        overheadRate: { type: number, nullable: true }
+        overheadAmount: { type: number, nullable: true }
+        totalCost: { type: number, nullable: true }
+        margin: { type: number, nullable: true }
+        marginPercent: { type: number, nullable: true }
+        isViable: { type: boolean, nullable: true }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
-      required: [id, contractId, position, contractItem, contractItemRate, proposedSalary, totalCost, margin, marginPercent, isViable, createdAt, updatedAt]
+      required: [id, contractId, position, contractItem, contractItemRate, createdAt, updatedAt]
 
     ManpowerProposalBody:
       type: object
@@ -1124,11 +1133,41 @@ components:
         position: { type: string }
         contractItem: { type: string }
         contractItemRate: { type: number }
-        proposedSalary: { type: number }
+        proposedSalary: { type: number, nullable: true }
+        itemCode: { type: string, nullable: true }
+        parentPosition: { type: string, nullable: true }
+        rateType: { type: string, nullable: true }
+        qty: { type: string, nullable: true }
+        uom: { type: string, nullable: true }
+        duration: { type: string, nullable: true }
+        durationUnit: { type: string, nullable: true }
+        unitPrice: { type: string, nullable: true }
         epfRate: { type: number, nullable: true }
         socsoRate: { type: number, nullable: true }
         eisRate: { type: number, nullable: true }
         managementFeeRate: { type: number, nullable: true }
         adminFeeRate: { type: number, nullable: true }
         overheadRate: { type: number, nullable: true }
-      required: [position, contractItem, contractItemRate, proposedSalary]
+      required: [position, contractItem, contractItemRate]
+
+    ManpowerProposalUpdateBody:
+      type: object
+      properties:
+        position: { type: string, nullable: true }
+        contractItem: { type: string, nullable: true }
+        contractItemRate: { type: number, nullable: true }
+        proposedSalary: { type: number, nullable: true }
+        itemCode: { type: string, nullable: true }
+        parentPosition: { type: string, nullable: true }
+        rateType: { type: string, nullable: true }
+        qty: { type: string, nullable: true }
+        uom: { type: string, nullable: true }
+        duration: { type: string, nullable: true }
+        durationUnit: { type: string, nullable: true }
+        unitPrice: { type: string, nullable: true }
+        epfRate: { type: number, nullable: true }
+        socsoRate: { type: number, nullable: true }
+        eisRate: { type: number, nullable: true }
+        managementFeeRate: { type: number, nullable: true }
+        adminFeeRate: { type: number, nullable: true }
+        overheadRate: { type: number, nullable: true }

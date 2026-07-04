@@ -27,6 +27,7 @@ import type {
   ManpowerBody,
   ManpowerProposal,
   ManpowerProposalBody,
+  ManpowerProposalUpdateBody,
   MonthlyTrendPoint,
   PaymentStatusGroup,
   ScheduleOfRate,
@@ -2242,14 +2243,14 @@ export const getUpdateProposalUrl = (id: number) => {
 
 export const updateProposal = async (
   id: number,
-  manpowerProposalBody: ManpowerProposalBody,
+  manpowerProposalUpdateBody: ManpowerProposalUpdateBody,
   options?: RequestInit,
 ): Promise<ManpowerProposal> => {
   return customFetch<ManpowerProposal>(getUpdateProposalUrl(id), {
     ...options,
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...options?.headers },
-    body: JSON.stringify(manpowerProposalBody),
+    body: JSON.stringify(manpowerProposalUpdateBody),
   });
 };
 
@@ -2260,14 +2261,14 @@ export const getUpdateProposalMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof updateProposal>>,
     TError,
-    { id: number; data: BodyType<ManpowerProposalBody> },
+    { id: number; data: BodyType<ManpowerProposalUpdateBody> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateProposal>>,
   TError,
-  { id: number; data: BodyType<ManpowerProposalBody> },
+  { id: number; data: BodyType<ManpowerProposalUpdateBody> },
   TContext
 > => {
   const mutationKey = ["updateProposal"];
@@ -2281,7 +2282,7 @@ export const getUpdateProposalMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateProposal>>,
-    { id: number; data: BodyType<ManpowerProposalBody> }
+    { id: number; data: BodyType<ManpowerProposalUpdateBody> }
   > = (props) => {
     const { id, data } = props ?? {};
 
@@ -2294,7 +2295,7 @@ export const getUpdateProposalMutationOptions = <
 export type UpdateProposalMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateProposal>>
 >;
-export type UpdateProposalMutationBody = BodyType<ManpowerProposalBody>;
+export type UpdateProposalMutationBody = BodyType<ManpowerProposalUpdateBody>;
 export type UpdateProposalMutationError = ErrorType<ErrorResponse>;
 
 /**
@@ -2307,14 +2308,14 @@ export const useUpdateProposal = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof updateProposal>>,
     TError,
-    { id: number; data: BodyType<ManpowerProposalBody> },
+    { id: number; data: BodyType<ManpowerProposalUpdateBody> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof updateProposal>>,
   TError,
-  { id: number; data: BodyType<ManpowerProposalBody> },
+  { id: number; data: BodyType<ManpowerProposalUpdateBody> },
   TContext
 > => {
   return useMutation(getUpdateProposalMutationOptions(options));
