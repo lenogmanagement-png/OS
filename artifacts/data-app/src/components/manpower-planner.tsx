@@ -90,6 +90,7 @@ export default function ManpowerPlanner({
   const [viewMonth, setViewMonth] = useState<Date>(startOfMonth(new Date()));
   const [viewAll, setViewAll] = useState(false);
   const [jobTypeFilter, setJobTypeFilter] = useState<string>("all");
+  const [typeFilter, setTypeFilter] = useState<string>("all");
   const [editing, setEditing] = useState<Record<number, Partial<SrfManpower>>>({});
   const [addingFor, setAddingFor] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -147,11 +148,23 @@ export default function ManpowerPlanner({
     return Array.from(set).sort();
   }, [srfs]);
 
-  // Filter SRFs to those visible in the selected month(s) + job type
+  // All unique SRF types (the `type` field)
+  const srfTypes = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of srfs) {
+      if (s.type) set.add(s.type);
+    }
+    return Array.from(set).sort();
+  }, [srfs]);
+
+  // Filter SRFs to those visible in the selected month(s) + job type + type
   const visibleSrfs = useMemo(() => {
     let filtered = srfs;
     if (jobTypeFilter !== "all") {
       filtered = filtered.filter((s) => s.jobType === jobTypeFilter);
+    }
+    if (typeFilter !== "all") {
+      filtered = filtered.filter((s) => s.type === typeFilter);
     }
     if (viewAll) return filtered;
     const monthStart = viewMonth;
@@ -166,7 +179,7 @@ export default function ManpowerPlanner({
         (start < monthStart && end > monthEnd)
       );
     });
-  }, [srfs, viewMonth, viewAll, jobTypeFilter]);
+  }, [srfs, viewMonth, viewAll, jobTypeFilter, typeFilter]);
 
   // Day columns
   const days = useMemo(() => {
@@ -270,6 +283,22 @@ export default function ManpowerPlanner({
                 {jobTypes.map((jt) => (
                   <SelectItem key={jt} value={jt}>
                     {jt}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {srfTypes.length > 0 && (
+            <Select value={typeFilter} onValueChange={setTypeFilter}>
+              <SelectTrigger className="h-8 w-[150px] text-xs gap-1">
+                <Filter className="w-3.5 h-3.5 text-muted-foreground" />
+                <SelectValue placeholder="Filter type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All types</SelectItem>
+                {srfTypes.map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {t}
                   </SelectItem>
                 ))}
               </SelectContent>
