@@ -925,7 +925,9 @@ export default function ContractForm() {
           </button>
           <div>
             <h1 className="text-lg font-bold leading-none flex items-center gap-2">
-              {isNew ? "New SRF Record" : `Editing: ${record?.ctrNumber ?? record?.srfReference ?? record?.quotationNo ?? "…"}`}
+              {isNew ? "New SRF Record" :
+                isParentRecord ? `Edit Contract: ${record?.ctrNumber ?? record?.srfReference ?? "…"}` :
+                `Editing: ${record?.ctrNumber ?? record?.srfReference ?? record?.quotationNo ?? "…"}`}
               {vals.cancelled && (
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-red-500/15 text-red-600 border border-red-500/30">
                   Cancelled
@@ -933,7 +935,9 @@ export default function ContractForm() {
               )}
             </h1>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {isNew ? "Fill in the details stage by stage" : "Click any stage to update its fields"}
+              {isNew ? "Fill in the details stage by stage" :
+                isParentRecord ? "Update contract header details" :
+                "Click any stage to update its fields"}
             </p>
           </div>
         </div>
@@ -963,83 +967,117 @@ export default function ContractForm() {
         </div>
       </div>
 
-      {/* 2-col layout */}
-      <div className="flex gap-5">
-        {/* Stage navigator */}
-        <div className="w-56 shrink-0">
-          <div className="bg-card border border-border rounded-xl p-3 sticky top-4">
-            <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest px-3 pb-2">Stages</p>
-            <StageNav active={activeStage} stageStatuses={stageStatuses} onSelect={setActiveStage} />
-            <div className="mt-3 px-3 pt-3 border-t border-border">
-              <div className="flex justify-between text-[11px] text-muted-foreground mb-1">
-                <span>Progress</span>
-                <span>{totalCompleted} / {TOTAL_STAGES}</span>
-              </div>
-              <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                <div className="h-full bg-primary rounded-full transition-all"
-                  style={{ width: `${srfComplete ? 100 : (totalCompleted / TOTAL_STAGES) * 100}%` }} />
-              </div>
+      {/* ── Parent Contract edit mode (no stage wizard) ── */}
+      {!isNew && isParentRecord ? (
+        <div className="bg-card border border-border rounded-xl p-5">
+          <h2 className="font-semibold text-sm mb-4">Contract Details</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Inp label="Plant" name="plant" register={register} placeholder="e.g. P1" />
+            <div>
+              <Inp label="CTR Number" name="ctrNumber" register={register} placeholder="e.g. CTR-00017475" required />
+              {errors.ctrNumber && <p className="text-red-500 text-[11px] mt-1">{errors.ctrNumber.message}</p>}
             </div>
+            <div>
+              <Sel label="Type" name="type" options={TYPES} control={control} required />
+              {errors.type && <p className="text-red-500 text-[11px] mt-1">{errors.type.message}</p>}
+            </div>
+            <div>
+              <Inp label="SRF Reference" name="srfReference" register={register} placeholder="e.g. P1 02525" required />
+              {errors.srfReference && <p className="text-red-500 text-[11px] mt-1">{errors.srfReference.message}</p>}
+            </div>
+            <Inp label="Requester" name="requester" register={register} placeholder="Requester name" />
+            <Inp label="Contractor Name" name="contractorName" register={register} placeholder="e.g. LENOG SDN BHD" />
+            <Inp label="Sub Location" name="subLocation" register={register} placeholder="e.g. Area 3" />
+            <Sel label="Section" name="section" options={SECTIONS} control={control} />
+            <Sel label="Job Type" name="jobType" options={JOB_TYPES} control={control} />
+            <Sel label="Payment Term (days)" name="paymentTermDays" options={PAYMENT_TERMS} control={control} />
+            <F label="SRF Date"><Input className="h-9 text-sm" type="date" {...register("srfDate")} /></F>
+            <F label="Date Start"><Input className="h-9 text-sm" type="date" {...register("dateStart")} /></F>
+            <F label="Date End"><Input className="h-9 text-sm" type="date" {...register("dateEnd")} /></F>
+            <F label="Description" col2={true}>
+              <Textarea className="text-sm resize-none" rows={3} {...register("description")} placeholder="Job description…" />
+            </F>
           </div>
         </div>
-
-        {/* Stage content */}
-        <div className="flex-1 min-w-0">
-          <div className="bg-card border border-border rounded-xl p-5">
-            {/* Stage header */}
-            <div className="flex items-center justify-between mb-5">
-              <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold shrink-0">{activeStage}</div>
-                <div>
-                  <h2 className="font-semibold text-sm leading-none">{currentStageName}</h2>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">{STAGES.find(s => s.id === activeStage)?.desc}</p>
+      ) : (
+        /* ── SRF edit / new mode (10-stage wizard) ── */
+        <div className="flex gap-5">
+          {/* Stage navigator */}
+          <div className="w-56 shrink-0">
+            <div className="bg-card border border-border rounded-xl p-3 sticky top-4">
+              <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest px-3 pb-2">Stages</p>
+              <StageNav active={activeStage} stageStatuses={stageStatuses} onSelect={setActiveStage} />
+              <div className="mt-3 px-3 pt-3 border-t border-border">
+                <div className="flex justify-between text-[11px] text-muted-foreground mb-1">
+                  <span>Progress</span>
+                  <span>{totalCompleted} / {TOTAL_STAGES}</span>
+                </div>
+                <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                  <div className="h-full bg-primary rounded-full transition-all"
+                    style={{ width: `${srfComplete ? 100 : (totalCompleted / TOTAL_STAGES) * 100}%` }} />
                 </div>
               </div>
-              {stageStatuses[activeStage - 1] === "done" && (
-                <span className="flex items-center gap-1 text-xs text-emerald-600 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full font-medium">
-                  <Check className="w-3 h-3" /> Complete
-                </span>
-              )}
             </div>
+          </div>
 
-            {/* Stage fields */}
-            {activeStage === 1 && <Stage1 register={register} control={control} errors={errors} up={makeUp("srf")} isParent={isParentRecord} />}
-            {activeStage === 2 && <Stage2 register={register} up={makeUp("quotation")} contractId={contractId} parentContractId={vals.parentContractId} onTotalChange={(t) => setValue("quotationValue", t, { shouldDirty: false })} />}
-            {activeStage === 3 && <Stage3 register={register} up={makeUp("po")} />}
-            {activeStage === 4 && <Stage4 register={register} control={control} up={makeUp("timesheet")} />}
-            {activeStage === 5 && (
-              <>
-                <Stage5 register={register} control={control} computed={computed} up={makeUp("technical")} contractId={contractId} />
-                <Stage5CWC record={record} />
-              </>
-            )}
-            {activeStage === 6 && <Stage6 register={register} control={control} up={makeUp("invoice")} contractId={contractId} parentContractId={vals.parentContractId} />}
-            {activeStage === 7 && <Stage7 control={control} type={vals.type} mcsHasOt={vals.mcsHasOt} />}
-            {activeStage === 8 && <Stage8 control={control} contractId={contractId} />}
-            {activeStage === 9 && <Stage9 register={register} control={control} expectedPayment={vals.expectedPayment} />}
-            {activeStage === 10 && <Stage10 register={register} control={control} />}
+          {/* Stage content */}
+          <div className="flex-1 min-w-0">
+            <div className="bg-card border border-border rounded-xl p-5">
+              {/* Stage header */}
+              <div className="flex items-center justify-between mb-5">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-7 h-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold shrink-0">{activeStage}</div>
+                  <div>
+                    <h2 className="font-semibold text-sm leading-none">{currentStageName}</h2>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">{STAGES.find(s => s.id === activeStage)?.desc}</p>
+                  </div>
+                </div>
+                {stageStatuses[activeStage - 1] === "done" && (
+                  <span className="flex items-center gap-1 text-xs text-emerald-600 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full font-medium">
+                    <Check className="w-3 h-3" /> Complete
+                  </span>
+                )}
+              </div>
 
-            {/* Footer */}
-            <div className="flex items-center justify-between mt-6 pt-4 border-t border-border">
-              <button type="button" disabled={activeStage === 1}
-                className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40"
-                onClick={() => activeStage > 1 && setActiveStage(s => s - 1)}>
-                ← Previous
-              </button>
-              {activeStage < TOTAL_STAGES ? (
-                <button type="button" onClick={() => setActiveStage(s => s + 1)}
-                  className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
-                  Next stage <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              ) : (
-                <Button type="submit" size="sm" disabled={isSubmitting} className="bg-primary hover:bg-primary/90">
-                  <Save className="w-3.5 h-3.5 mr-1" />{isSubmitting ? "Saving…" : "Save Record"}
-                </Button>
+              {/* Stage fields */}
+              {activeStage === 1 && <Stage1 register={register} control={control} errors={errors} up={makeUp("srf")} isParent={isParentRecord} />}
+              {activeStage === 2 && <Stage2 register={register} up={makeUp("quotation")} contractId={contractId} parentContractId={vals.parentContractId} onTotalChange={(t) => setValue("quotationValue", t, { shouldDirty: false })} />}
+              {activeStage === 3 && <Stage3 register={register} up={makeUp("po")} />}
+              {activeStage === 4 && <Stage4 register={register} control={control} up={makeUp("timesheet")} />}
+              {activeStage === 5 && (
+                <>
+                  <Stage5 register={register} control={control} computed={computed} up={makeUp("technical")} contractId={contractId} />
+                  <Stage5CWC record={record} />
+                </>
               )}
+              {activeStage === 6 && <Stage6 register={register} control={control} up={makeUp("invoice")} contractId={contractId} parentContractId={vals.parentContractId} />}
+              {activeStage === 7 && <Stage7 control={control} type={vals.type} mcsHasOt={vals.mcsHasOt} />}
+              {activeStage === 8 && <Stage8 control={control} contractId={contractId} />}
+              {activeStage === 9 && <Stage9 register={register} control={control} expectedPayment={vals.expectedPayment} />}
+              {activeStage === 10 && <Stage10 register={register} control={control} />}
+
+              {/* Footer */}
+              <div className="flex items-center justify-between mt-6 pt-4 border-t border-border">
+                <button type="button" disabled={activeStage === 1}
+                  className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40"
+                  onClick={() => activeStage > 1 && setActiveStage(s => s - 1)}>
+                  ← Previous
+                </button>
+                {activeStage < TOTAL_STAGES ? (
+                  <button type="button" onClick={() => setActiveStage(s => s + 1)}
+                    className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                    Next stage <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <Button type="submit" size="sm" disabled={isSubmitting} className="bg-primary hover:bg-primary/90">
+                    <Save className="w-3.5 h-3.5 mr-1" />{isSubmitting ? "Saving…" : "Save Record"}
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
     </form>
   );
 }
