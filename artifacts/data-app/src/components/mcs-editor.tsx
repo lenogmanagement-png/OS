@@ -43,8 +43,10 @@ type SorRow = {
   otHourlySunday?: number | null;
 };
 
-const WORKER_SLOTS = 12;
-const MAX_WORKERS = 12;
+const WORKERS_PER_PAGE = 6;
+const MAX_PAGES = 2;
+const WORKER_SLOTS = WORKERS_PER_PAGE * MAX_PAGES; // 12 total
+const MAX_WORKERS = WORKER_SLOTS;
 
 function emptyWorker(): WorkerRow {
   return { workerName: "", position: "", qty: "", days: {} };
@@ -176,6 +178,13 @@ function sumWorker(w: WorkerRow) {
   return { normal, ot, sunPh, workingDays, total: normal + ot + sunPh };
 }
 
+function pageGrandFor(slice: WorkerRow[]) {
+  return slice.reduce(
+    (acc, w) => { const s = sumWorker(w); acc.workingDays += s.workingDays; acc.normal += s.normal; acc.ot += s.ot; acc.sunPh += s.sunPh; return acc; },
+    { workingDays: 0, normal: 0, ot: 0, sunPh: 0 }
+  );
+}
+
 async function toDataUrl(url: string): Promise<string> {
   try {
     const res = await fetch(url);
@@ -233,6 +242,8 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
   const [year, setYear] = useState(initialYear ?? now.getFullYear());
   const [sheetId, setSheetId] = useState<number | null>(null);
   const [workers, setWorkers] = useState<WorkerRow[]>(emptyWorkers());
+  // Ref to workers so effects can check memory state without adding workers as a dep.
+  const workersRef = useRef<WorkerRow[]>(emptyWorkers());
   const [activeTab, setActiveTab] = useState<"upload" | "mcs">(defaultTab);
   const [loadingSheet, setLoadingSheet] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -292,13 +303,6 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
 
   const claimTotal = useMemo(() => Number(claimRows.reduce((sum, r) => sum + r.claim, 0).toFixed(2)), [claimRows]);
 
-  const totalsRows = [
-    { label: "TOTAL (HOURS)", value: grand.workingDays || 0 },
-    { label: "TOTAL NORMAL WORKING (HOURS)", value: grand.normal || 0 },
-    { label: "TOTAL OT (HOURS)", value: grand.ot || 0 },
-    { label: "TOTAL SUN & PH (HOURS)", value: grand.sunPh || 0 },
-  ];
-
   // Pre-fill letterhead metadata from the contract.
   useEffect(() => {
     if (!contractId) return;
@@ -319,8 +323,11 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
     return () => { active = false; };
   }, [contractId]);
 
-  // Reset sheet when month/year changes to avoid saving into wrong sheet.
-  // Skip reset when coming from OCR "Add to MCS" to preserve freshly extracted worker.
+  // Keep workersRef in sync so effects can read current workers without dep issues.
+  useEffect(() => { workersRef.current = workers; }, [workers]);
+
+  // Reset sheet only when period or contract changes — NOT on tab switches.
+  // Switching to the OCR tab must not wipe the in-memory MCS grid.
   useEffect(() => {
     if (!skipAutoLoadRef.current) {
       setSheetId(null);
@@ -331,7 +338,17 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
     }
     skipAutoLoadRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month, year, activeTab, contractId]);
+  }, [month, year, contractId]);
+
+  // When switching TO the MCS tab, auto-load from server only if memory is empty.
+  useEffect(() => {
+    if (activeTab !== "mcs" || !contractId) return;
+    const hasData = workersRef.current.some((w) => w.workerName.trim());
+    if (!hasData) {
+      autoLoadSheet(contractId, month, year);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
   const autoLoadSheet = async (cid: number, m: number, y: number) => {
     const requestId = ++loadRequestIdRef.current;
@@ -595,41 +612,102 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
 
     const dowCells = periodDays.map((pd) => `<th class="d${pd.isSun ? " sun" : ""}">${pd.dow}</th>`).join("");
     const dateCells = periodDays.map((pd) => `<th class="d${pd.isSun ? " sun" : ""}"><span class="vt">${pd.label}</span></th>`).join("");
-
-    const bodyRows = workers.map((w, i) => {
-      const s = sumWorker(w);
-      const subs: { label: string; field: "normal" | "ot" | "sunPh" | null; total: string }[] = [
-        { label: "", field: null, total: "" },
-        { label: "Normal Hours", field: "normal", total: s.normal ? String(s.normal) : "0" },
-        { label: "OT Normal", field: "ot", total: s.ot ? String(s.ot) : "0" },
-        { label: "OT Sunday/PH", field: "sunPh", total: s.sunPh ? String(s.sunPh) : "0" },
-      ];
-      return subs.map((sub, ri) => {
-        const isMain = ri === 0;
-        const first = isMain
-          ? `<td rowspan="4" class="c">${i + 1}</td><td rowspan="4" class="nm">${w.workerName || ""}</td><td class="ps">${w.position || ""}</td>`
-          : `<td class="ps">${sub.label}</td>`;
-        const qty = isMain ? `<td class="c">${w.qty || ""}</td>` : `<td class="c">1</td>`;
-        const dayCells = periodDays.map((pd) => {
-          const day = w.days[pd.day];
-          let v = "";
-          if (isMain) v = day?.workingDay != null ? String(day.workingDay) : "";
-          else if (sub.field) v = day?.[sub.field] != null ? String(day[sub.field]) : "";
-          return `<td class="d${pd.isSun ? " sun" : ""}">${v}</td>`;
-        }).join("");
-        const totMonths = isMain ? `<td class="c b">${s.workingDays || ""}</td>` : `<td class="c gray"></td>`;
-        const totOt = isMain ? `<td class="c gray"></td>` : `<td class="c b">${sub.total}</td>`;
-        return `<tr>${first}${qty}${dayCells}${totMonths}${totOt}</tr>`;
-      }).join("");
-    }).join("");
-
     const totalCols = 4 + periodDays.length + 2;
-    const totalsHtml = totalsRows.map((t) =>
-      `<tr><td colspan="${totalCols - 7}" class="pad"></td><td class="tl" colspan="6">${t.label}</td><td class="c b">${t.value}</td></tr>`
-    ).join("");
-
     const locOn = meta.location === "onshore" ? "X" : "";
     const locOff = meta.location === "offshore" ? "X" : "";
+
+    const buildPageHtml = (pageWorkers: WorkerRow[], pg: { workingDays: number; normal: number; ot: number; sunPh: number }, pageOffset: number) => {
+      const bodyRows = pageWorkers.map((w, i) => {
+        const globalI = pageOffset + i;
+        const s = sumWorker(w);
+        const subs: { label: string; field: "normal" | "ot" | "sunPh" | null; total: string }[] = [
+          { label: "", field: null, total: "" },
+          { label: "Normal Hours", field: "normal", total: s.normal ? String(s.normal) : "0" },
+          { label: "OT Normal", field: "ot", total: s.ot ? String(s.ot) : "0" },
+          { label: "OT Sunday/PH", field: "sunPh", total: s.sunPh ? String(s.sunPh) : "0" },
+        ];
+        return subs.map((sub, ri) => {
+          const isMain = ri === 0;
+          const first = isMain
+            ? `<td rowspan="4" class="c">${globalI + 1}</td><td rowspan="4" class="nm">${w.workerName || ""}</td><td class="ps">${w.position || ""}</td>`
+            : `<td class="ps">${sub.label}</td>`;
+          const qty = isMain ? `<td class="c">${w.qty || ""}</td>` : `<td class="c">1</td>`;
+          const dayCells = periodDays.map((pd) => {
+            const day = w.days[pd.day];
+            let v = "";
+            if (isMain) v = day?.workingDay != null ? String(day.workingDay) : "";
+            else if (sub.field) v = day?.[sub.field] != null ? String(day[sub.field]) : "";
+            return `<td class="d${pd.isSun ? " sun" : ""}">${v}</td>`;
+          }).join("");
+          const totMonths = isMain ? `<td class="c b">${s.workingDays || ""}</td>` : `<td class="c gray"></td>`;
+          const totOt = isMain ? `<td class="c gray"></td>` : `<td class="c b">${sub.total}</td>`;
+          return `<tr>${first}${qty}${dayCells}${totMonths}${totOt}</tr>`;
+        }).join("");
+      }).join("");
+
+      const pageTotalsHtml = [
+        { label: "TOTAL (HOURS)", value: pg.workingDays || 0 },
+        { label: "TOTAL NORMAL WORKING (HOURS)", value: pg.normal || 0 },
+        { label: "TOTAL OT (HOURS)", value: pg.ot || 0 },
+        { label: "TOTAL SUN & PH (HOURS)", value: pg.sunPh || 0 },
+      ].map((t) =>
+        `<tr><td colspan="${totalCols - 7}" class="pad"></td><td class="tl" colspan="6">${t.label}</td><td class="c b">${t.value}</td></tr>`
+      ).join("");
+
+      return `
+        ${headerData ? `<img src="${headerData}" class="hdr" alt="Lenog header" />` : ""}
+        <div class="meta">
+          <div class="title">DAILY MANPOWER TIMESHEET</div>
+          <div class="row">
+            <div class="fld"><b>PROJECT :</b><span class="u">${meta.project || ""}</span></div>
+            <div class="fld"><b>CLIENT :</b><span class="u">${meta.client || ""}</span></div>
+            <div></div>
+          </div>
+          <div class="row">
+            <div class="fld"><b>DATE :</b> From <span class="u" style="max-width:60px">15th</span> To <span class="u" style="max-width:60px">14th</span></div>
+            <div class="fld"><b>LOCATION :</b> / Onshore <span class="ck">${locOn}</span> Offshore <span class="ck">${locOff}</span></div>
+            <div class="fld" style="gap:12px"><div class="fld" style="flex:1"><b>CTR No. :</b><span class="u">${meta.ctrNo || ""}</span></div><div class="fld" style="flex:1"><b>SRF No. :</b><span class="u">${meta.srfNo || ""}</span></div></div>
+          </div>
+          <div class="row">
+            <div class="fld"><b>MONTH :</b> <span class="u">${monthLabel}</span> <b>Year :</b> <span class="u" style="max-width:80px">${yearLabel}</span></div>
+            <div></div>
+            <div class="fld"><b>PO No. :</b><span class="u">${meta.poNo || ""}</span></div>
+          </div>
+        </div>
+        <table>
+          <colgroup><col style="width:26px"><col style="width:130px"><col style="width:96px"><col style="width:26px">${periodDays.map(() => '<col style="width:16px">').join("")}<col style="width:44px"><col style="width:44px"></colgroup>
+          <thead>
+            <tr><th rowspan="2" class="c">No</th><th rowspan="2">Name</th><th rowspan="2">Position</th><th class="c">Day</th>${dowCells}<th rowspan="2" class="tot">TOTAL<br/>Days</th><th rowspan="2" class="tot">TOTAL<br/>OT/hour</th></tr>
+            <tr><th class="c">QTY</th>${dateCells}</tr>
+          </thead>
+          <tbody>
+            ${bodyRows}
+            ${pageTotalsHtml}
+          </tbody>
+        </table>
+        <div class="foot">
+          <div>
+            <div class="h">Prepared By:</div>
+            <div class="sig">${stampData ? `<img src="${stampData}" alt="stamp" />` : ""}</div>
+            <div class="ln">Name : <span class="u">${meta.preparedName || ""}</span></div>
+            <div class="ln">Position : <span class="u">${meta.preparedPos || ""}</span></div>
+          </div>
+          <div>
+            <div class="h">Reviewed &amp; Approved By:</div>
+            <div class="sig"></div>
+            <div class="ln">Name : <span class="u">${meta.reviewedName || ""}</span></div>
+            <div class="ln">Position : <span class="u">${meta.reviewedPos || ""}</span></div>
+          </div>
+          <div>
+            <div class="h">Additional Information</div>
+            <div class="info-text">${(meta.additionalInfo || "").replace(/\n/g, "<br/>")}</div>
+          </div>
+        </div>
+      `;
+    };
+
+    const page1Workers = workers.slice(0, WORKERS_PER_PAGE);
+    const page2Workers = workers.slice(WORKERS_PER_PAGE);
 
     printWin.document.write(`<!DOCTYPE html><html><head><title>Daily Manpower Timesheet</title><style>
       *{box-sizing:border-box}
@@ -668,56 +746,11 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
       .foot .ln{padding:2px 4px}
       .foot .ln .u{display:inline-block;border-bottom:1px solid #000;min-width:120px;min-height:11px}
       .info-text{padding:4px;font-size:9px;white-space:pre-wrap;word-break:break-word}
-      @media print{@page{size:landscape;margin:6mm}}
+      .page{margin-bottom:0}
+      @media print{@page{size:landscape;margin:6mm}.page{page-break-after:always}.page:last-child{page-break-after:avoid}}
     </style></head><body>
-      ${headerData ? `<img src="${headerData}" class="hdr" alt="Lenog header" />` : ""}
-      <div class="meta">
-        <div class="title">DAILY MANPOWER TIMESHEET</div>
-        <div class="row">
-          <div class="fld"><b>PROJECT :</b><span class="u">${meta.project || ""}</span></div>
-          <div class="fld"><b>CLIENT :</b><span class="u">${meta.client || ""}</span></div>
-          <div></div>
-        </div>
-        <div class="row">
-          <div class="fld"><b>DATE :</b> From <span class="u" style="max-width:60px">15th</span> To <span class="u" style="max-width:60px">14th</span></div>
-          <div class="fld"><b>LOCATION :</b> / Onshore <span class="ck">${locOn}</span> Offshore <span class="ck">${locOff}</span></div>
-          <div class="fld" style="gap:12px"><div class="fld" style="flex:1"><b>CTR No. :</b><span class="u">${meta.ctrNo || ""}</span></div><div class="fld" style="flex:1"><b>SRF No. :</b><span class="u">${meta.srfNo || ""}</span></div></div>
-        </div>
-        <div class="row">
-          <div class="fld"><b>MONTH :</b> <span class="u">${monthLabel}</span> <b>Year :</b> <span class="u" style="max-width:80px">${yearLabel}</span></div>
-          <div></div>
-          <div class="fld"><b>PO No. :</b><span class="u">${meta.poNo || ""}</span></div>
-        </div>
-      </div>
-      <table>
-        <colgroup><col style="width:26px"><col style="width:130px"><col style="width:96px"><col style="width:26px">${periodDays.map(() => '<col style="width:16px">').join("")}<col style="width:44px"><col style="width:44px"></colgroup>
-        <thead>
-          <tr><th rowspan="2" class="c">No</th><th rowspan="2">Name</th><th rowspan="2">Position</th><th>Day</th>${dowCells}<th rowspan="2" class="tot">TOTAL<br/>Days</th><th rowspan="2" class="tot">TOTAL<br/>OT/hour</th></tr>
-          <tr><th class="c">QTY</th>${dateCells}</tr>
-        </thead>
-        <tbody>
-          ${bodyRows}
-          ${totalsHtml}
-        </tbody>
-      </table>
-      <div class="foot">
-        <div>
-          <div class="h">Prepared By:</div>
-          <div class="sig">${stampData ? `<img src="${stampData}" alt="stamp" />` : ""}</div>
-          <div class="ln">Name : <span class="u">${meta.preparedName || ""}</span></div>
-          <div class="ln">Position : <span class="u">${meta.preparedPos || ""}</span></div>
-        </div>
-        <div>
-          <div class="h">Reviewed &amp; Approved By:</div>
-          <div class="sig"></div>
-          <div class="ln">Name : <span class="u">${meta.reviewedName || ""}</span></div>
-          <div class="ln">Position : <span class="u">${meta.reviewedPos || ""}</span></div>
-        </div>
-        <div>
-          <div class="h">Additional Information</div>
-          <div class="info-text">${(meta.additionalInfo || "").replace(/\n/g, "<br/>")}</div>
-        </div>
-      </div>
+      <div class="page">${buildPageHtml(page1Workers, pageGrandFor(page1Workers), 0)}</div>
+      <div class="page">${buildPageHtml(page2Workers, pageGrandFor(page2Workers), WORKERS_PER_PAGE)}</div>
       <script>window.onload=()=>{setTimeout(()=>window.print(),250);}<\/script>
     </body></html>`);
     printWin.document.close();
@@ -933,204 +966,231 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
               </Button>
             </div>
 
-            {/* The printed template — Daily Manpower Timesheet */}
-            <div className="overflow-x-auto border border-border rounded-lg bg-card p-2">
-              <div className="bg-white min-w-[1000px] p-4 text-black [font-family:Arial,Helvetica,sans-serif]">
-                {/* Header image */}
-                <img src={lenogHeader} alt="Lenog header" className="h-16 w-auto mx-auto block ml-[0px] mr-[0px]" />
+            {/* Two pages of 6 workers each */}
+            {[0, 1].map((pageIdx) => {
+              const start = pageIdx * WORKERS_PER_PAGE;
+              const pageWorkerSlice = workers.slice(start, start + WORKERS_PER_PAGE);
+              const pg = pageGrandFor(pageWorkerSlice);
+              const pageTotalsRows = [
+                { label: "TOTAL (HOURS)", value: pg.workingDays || 0 },
+                { label: "TOTAL NORMAL WORKING (HOURS)", value: pg.normal || 0 },
+                { label: "TOTAL OT (HOURS)", value: pg.ot || 0 },
+                { label: "TOTAL SUN & PH (HOURS)", value: pg.sunPh || 0 },
+              ];
 
-                {/* Metadata grid */}
-                <div className="text-[10px] mt-2 mb-3 space-y-1">
-                  <p className="font-bold text-[12px]">DAILY MANPOWER TIMESHEET</p>
-                  <div className="flex gap-6 items-baseline">
-                    <div className="flex-1"><MetaField label="PROJECT" value={meta.project} onChange={(v) => setMetaField("project", v)} /></div>
-                    <div className="flex-1"><MetaField label="CLIENT" value={meta.client} onChange={(v) => setMetaField("client", v)} /></div>
-                    <div className="flex-1" />
+              return (
+                <div key={pageIdx} className={pageIdx > 0 ? "mt-6" : ""}>
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <span className="text-xs font-semibold bg-muted rounded px-2 py-0.5 text-muted-foreground">
+                      Page {pageIdx + 1} of {MAX_PAGES}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      Workers {start + 1}–{start + WORKERS_PER_PAGE}
+                    </span>
                   </div>
-                  <div className="flex gap-6 items-baseline">
-                    <div className="flex-1 flex items-baseline gap-1">
-                      <span className="font-bold whitespace-nowrap">DATE :</span>
-                      <span>From</span><span className="border-b border-black px-2">15th</span>
-                      <span>To</span><span className="border-b border-black px-2">14th</span>
-                    </div>
-                    <div className="flex-1 flex items-center gap-1">
-                      <span className="font-bold whitespace-nowrap">LOCATION :</span>
-                      <span>/</span>
-                      <label className="inline-flex items-center gap-1">Onshore
-                        <input type="checkbox" checked={meta.location === "onshore"} onChange={() => setMetaField("location", meta.location === "onshore" ? "" : "onshore")} className="w-3 h-3 accent-black" />
-                      </label>
-                      <label className="inline-flex items-center gap-1 ml-2">Offshore
-                        <input type="checkbox" checked={meta.location === "offshore"} onChange={() => setMetaField("location", meta.location === "offshore" ? "" : "offshore")} className="w-3 h-3 accent-black" />
-                      </label>
-                    </div>
-                    <div className="flex-1 flex gap-3">
-                      <MetaField label="CTR No." value={meta.ctrNo} onChange={(v) => setMetaField("ctrNo", v)} />
-                      <MetaField label="SRF No." value={meta.srfNo} onChange={(v) => setMetaField("srfNo", v)} />
-                    </div>
-                  </div>
-                  <div className="flex gap-6 items-baseline">
-                    <div className="flex-1 flex items-baseline gap-1">
-                      <span className="font-bold whitespace-nowrap">MONTH :</span>
-                      <span className="border-b border-black px-2 flex-1">{monthLabel}</span>
-                      <span className="font-bold whitespace-nowrap">Year :</span>
-                      <span className="border-b border-black px-2">{yearLabel}</span>
-                    </div>
-                    <div className="flex-1" />
-                    <div className="flex-1"><MetaField label="PO No." value={meta.poNo} onChange={(v) => setMetaField("poNo", v)} /></div>
-                  </div>
-                </div>
 
-                {/* Timesheet table */}
-                <table className="border-collapse w-full text-[9px] text-black" style={{ tableLayout: "fixed" }}>
-                  <colgroup>
-                    <col style={{ width: 26 }} />
-                    <col style={{ width: 130 }} />
-                    <col style={{ width: 96 }} />
-                    <col style={{ width: 26 }} />
-                    {periodDays.map((_, i) => (<col key={i} style={{ width: 16 }} />))}
-                    <col style={{ width: 44 }} />
-                    <col style={{ width: 44 }} />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th rowSpan={2} className="border border-black">No</th>
-                      <th rowSpan={2} className="border border-black">Name</th>
-                      <th rowSpan={2} className="border border-black">Position</th>
-                      <th className="border border-black">Day</th>
-                      {periodDays.map((pd, i) => (
-                        <th key={i} className={`border border-black ${pd.isSun ? "bg-gray-200" : ""}`}>{pd.dow}</th>
-                      ))}
-                      <th rowSpan={2} className="border border-black leading-tight">TOTAL<br />Days</th>
-                      <th rowSpan={2} className="border border-black leading-tight">TOTAL<br />OT/hour</th>
-                    </tr>
-                    <tr>
-                      <th className="border border-black">QTY</th>
-                      {periodDays.map((pd, i) => (
-                        <th key={i} className={`border border-black p-0 h-[46px] align-bottom ${pd.isSun ? "bg-gray-200" : ""}`}>
-                          <span className="inline-block [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-[7px] leading-none">{pd.label}</span>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {workers.map((w, wi) => {
-                      const s = sumWorker(w);
-                      return (
-                        <Fragment key={wi}>
-                          {SUB_ROWS.map((sub, ri) => {
-                            const isMain = ri === 0;
+                  {/* The printed template — Daily Manpower Timesheet */}
+                  <div className="overflow-x-auto border border-border rounded-lg bg-card p-2">
+                    <div className="bg-white min-w-[1000px] p-4 text-black [font-family:Arial,Helvetica,sans-serif]">
+                      {/* Header image */}
+                      <img src={lenogHeader} alt="Lenog header" className="h-16 w-auto mx-auto block ml-[0px] mr-[0px]" />
+
+                      {/* Metadata grid */}
+                      <div className="text-[10px] mt-2 mb-3 space-y-1">
+                        <p className="font-bold text-[12px]">DAILY MANPOWER TIMESHEET</p>
+                        <div className="flex gap-6 items-baseline">
+                          <div className="flex-1"><MetaField label="PROJECT" value={meta.project} onChange={(v) => setMetaField("project", v)} /></div>
+                          <div className="flex-1"><MetaField label="CLIENT" value={meta.client} onChange={(v) => setMetaField("client", v)} /></div>
+                          <div className="flex-1" />
+                        </div>
+                        <div className="flex gap-6 items-baseline">
+                          <div className="flex-1 flex items-baseline gap-1">
+                            <span className="font-bold whitespace-nowrap">DATE :</span>
+                            <span>From</span><span className="border-b border-black px-2">15th</span>
+                            <span>To</span><span className="border-b border-black px-2">14th</span>
+                          </div>
+                          <div className="flex-1 flex items-center gap-1">
+                            <span className="font-bold whitespace-nowrap">LOCATION :</span>
+                            <span>/</span>
+                            <label className="inline-flex items-center gap-1">Onshore
+                              <input type="checkbox" checked={meta.location === "onshore"} onChange={() => setMetaField("location", meta.location === "onshore" ? "" : "onshore")} className="w-3 h-3 accent-black" />
+                            </label>
+                            <label className="inline-flex items-center gap-1 ml-2">Offshore
+                              <input type="checkbox" checked={meta.location === "offshore"} onChange={() => setMetaField("location", meta.location === "offshore" ? "" : "offshore")} className="w-3 h-3 accent-black" />
+                            </label>
+                          </div>
+                          <div className="flex-1 flex gap-3">
+                            <MetaField label="CTR No." value={meta.ctrNo} onChange={(v) => setMetaField("ctrNo", v)} />
+                            <MetaField label="SRF No." value={meta.srfNo} onChange={(v) => setMetaField("srfNo", v)} />
+                          </div>
+                        </div>
+                        <div className="flex gap-6 items-baseline">
+                          <div className="flex-1 flex items-baseline gap-1">
+                            <span className="font-bold whitespace-nowrap">MONTH :</span>
+                            <span className="border-b border-black px-2 flex-1">{monthLabel}</span>
+                            <span className="font-bold whitespace-nowrap">Year :</span>
+                            <span className="border-b border-black px-2">{yearLabel}</span>
+                          </div>
+                          <div className="flex-1" />
+                          <div className="flex-1"><MetaField label="PO No." value={meta.poNo} onChange={(v) => setMetaField("poNo", v)} /></div>
+                        </div>
+                      </div>
+
+                      {/* Timesheet table */}
+                      <table className="border-collapse w-full text-[9px] text-black" style={{ tableLayout: "fixed" }}>
+                        <colgroup>
+                          <col style={{ width: 26 }} />
+                          <col style={{ width: 130 }} />
+                          <col style={{ width: 96 }} />
+                          <col style={{ width: 26 }} />
+                          {periodDays.map((_, i) => (<col key={i} style={{ width: 16 }} />))}
+                          <col style={{ width: 44 }} />
+                          <col style={{ width: 44 }} />
+                        </colgroup>
+                        <thead>
+                          <tr>
+                            <th rowSpan={2} className="border border-black">No</th>
+                            <th rowSpan={2} className="border border-black">Name</th>
+                            <th rowSpan={2} className="border border-black">Position</th>
+                            <th className="border border-black">Day</th>
+                            {periodDays.map((pd, i) => (
+                              <th key={i} className={`border border-black ${pd.isSun ? "bg-gray-200" : ""}`}>{pd.dow}</th>
+                            ))}
+                            <th rowSpan={2} className="border border-black leading-tight">TOTAL<br />Days</th>
+                            <th rowSpan={2} className="border border-black leading-tight">TOTAL<br />OT/hour</th>
+                          </tr>
+                          <tr>
+                            <th className="border border-black">QTY</th>
+                            {periodDays.map((pd, i) => (
+                              <th key={i} className={`border border-black p-0 h-[46px] align-bottom ${pd.isSun ? "bg-gray-200" : ""}`}>
+                                <span className="inline-block [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-[7px] leading-none">{pd.label}</span>
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pageWorkerSlice.map((w, localWi) => {
+                            const globalWi = start + localWi;
+                            const s = sumWorker(w);
                             return (
-                              <tr key={ri}>
-                                {isMain && <td rowSpan={4} className="border border-black text-center align-top font-medium">{wi + 1}</td>}
-                                {isMain && (
-                                  <td rowSpan={4} className="border border-black align-top p-0">
-                                    <div className="flex items-start">
-                                      <input
-                                        value={w.workerName}
-                                        onChange={(e) => updateWorkerField(wi, "workerName", e.target.value)}
-                                        placeholder="Name"
-                                        className="flex-1 min-w-0 px-1 py-0.5 bg-transparent outline-none text-[9px] uppercase focus:bg-yellow-50"
-                                      />
-                                      {w.workerName.trim() && (
-                                        <button type="button" title="Clear worker" onClick={() => deleteWorker(wi)} className="px-0.5 pt-0.5 text-gray-400 hover:text-red-600"><Trash2 className="w-3 h-3" /></button>
-                                      )}
-                                    </div>
-                                  </td>
-                                )}
-                                {isMain ? (
-                                  <td className="border border-black align-top p-0">
-                                    <input
-                                      value={w.position}
-                                      onChange={(e) => updateWorkerField(wi, "position", e.target.value)}
-                                      placeholder="Position"
-                                      className="w-full px-1 py-0.5 bg-transparent outline-none text-[9px] focus:bg-yellow-50"
-                                    />
-                                  </td>
-                                ) : (
-                                  <td className="border border-black align-top px-1 py-0.5 text-[8px] whitespace-nowrap">{sub.label}</td>
-                                )}
-                                {/* QTY */}
-                                <td className="border border-black p-0 text-center">
-                                  {isMain ? (
-                                    <input
-                                      value={w.qty ?? ""}
-                                      onChange={(e) => updateWorkerField(wi, "qty", e.target.value)}
-                                      className="w-full text-center bg-transparent outline-none text-[9px] px-0 focus:bg-yellow-50"
-                                    />
-                                  ) : (
-                                    <span>1</span>
-                                  )}
-                                </td>
-                                {/* Day cells */}
-                                {periodDays.map((pd, di) => {
-                                  const day = w.days[pd.day];
-                                  const value = isMain ? day?.workingDay : (sub.field ? day?.[sub.field] : null);
+                              <Fragment key={globalWi}>
+                                {SUB_ROWS.map((sub, ri) => {
+                                  const isMain = ri === 0;
                                   return (
-                                    <td key={di} className={`border border-black p-0 ${pd.isSun ? "bg-gray-100" : ""}`}>
-                                      <input
-                                        value={value ?? ""}
-                                        onChange={(e) => updateDayCell(wi, pd.day, isMain ? "workingDay" : (sub.field as "normal" | "ot" | "sunPh"), e.target.value)}
-                                        className="w-full text-center bg-transparent outline-none text-[9px] px-0 focus:bg-yellow-50"
-                                      />
-                                    </td>
+                                    <tr key={ri}>
+                                      {isMain && <td rowSpan={4} className="border border-black text-center align-top font-medium">{globalWi + 1}</td>}
+                                      {isMain && (
+                                        <td rowSpan={4} className="border border-black align-top p-0">
+                                          <div className="flex items-start">
+                                            <input
+                                              value={w.workerName}
+                                              onChange={(e) => updateWorkerField(globalWi, "workerName", e.target.value)}
+                                              placeholder="Name"
+                                              className="flex-1 min-w-0 px-1 py-0.5 bg-transparent outline-none text-[9px] uppercase focus:bg-yellow-50"
+                                            />
+                                            {w.workerName.trim() && (
+                                              <button type="button" title="Clear worker" onClick={() => deleteWorker(globalWi)} className="px-0.5 pt-0.5 text-gray-400 hover:text-red-600"><Trash2 className="w-3 h-3" /></button>
+                                            )}
+                                          </div>
+                                        </td>
+                                      )}
+                                      {isMain ? (
+                                        <td className="border border-black align-top p-0">
+                                          <input
+                                            value={w.position}
+                                            onChange={(e) => updateWorkerField(globalWi, "position", e.target.value)}
+                                            placeholder="Position"
+                                            className="w-full px-1 py-0.5 bg-transparent outline-none text-[9px] focus:bg-yellow-50"
+                                          />
+                                        </td>
+                                      ) : (
+                                        <td className="border border-black align-top px-1 py-0.5 text-[8px] whitespace-nowrap">{sub.label}</td>
+                                      )}
+                                      {/* QTY */}
+                                      <td className="border border-black p-0 text-center">
+                                        {isMain ? (
+                                          <input
+                                            value={w.qty ?? ""}
+                                            onChange={(e) => updateWorkerField(globalWi, "qty", e.target.value)}
+                                            className="w-full text-center bg-transparent outline-none text-[9px] px-0 focus:bg-yellow-50"
+                                          />
+                                        ) : (
+                                          <span>1</span>
+                                        )}
+                                      </td>
+                                      {/* Day cells */}
+                                      {periodDays.map((pd, di) => {
+                                        const day = w.days[pd.day];
+                                        const value = isMain ? day?.workingDay : (sub.field ? day?.[sub.field] : null);
+                                        return (
+                                          <td key={di} className={`border border-black p-0 ${pd.isSun ? "bg-gray-100" : ""}`}>
+                                            <input
+                                              value={value ?? ""}
+                                              onChange={(e) => updateDayCell(globalWi, pd.day, isMain ? "workingDay" : (sub.field as "normal" | "ot" | "sunPh"), e.target.value)}
+                                              className="w-full text-center bg-transparent outline-none text-[9px] px-0 focus:bg-yellow-50"
+                                            />
+                                          </td>
+                                        );
+                                      })}
+                                      {/* TOTAL Days */}
+                                      <td className={`border border-black text-center font-semibold ${isMain ? "" : "bg-gray-300"}`}>
+                                        {isMain ? (s.workingDays || "") : ""}
+                                      </td>
+                                      {/* TOTAL OT/hour */}
+                                      <td className={`border border-black text-center font-semibold ${isMain ? "bg-gray-300" : ""}`}>
+                                        {isMain ? "" : ri === 1 ? (s.normal || 0) : ri === 2 ? (s.ot || 0) : (s.sunPh || 0)}
+                                      </td>
+                                    </tr>
                                   );
                                 })}
-                                {/* TOTAL Days */}
-                                <td className={`border border-black text-center font-semibold ${isMain ? "" : "bg-gray-300"}`}>
-                                  {isMain ? (s.workingDays || "") : ""}
-                                </td>
-                                {/* TOTAL OT/hour */}
-                                <td className={`border border-black text-center font-semibold ${isMain ? "bg-gray-300" : ""}`}>
-                                  {isMain ? "" : ri === 1 ? (s.normal || 0) : ri === 2 ? (s.ot || 0) : (s.sunPh || 0)}
-                                </td>
-                              </tr>
+                              </Fragment>
                             );
                           })}
-                        </Fragment>
-                      );
-                    })}
-                    {/* Bottom totals */}
-                    {totalsRows.map((t, i) => (
-                      <tr key={`tot-${i}`}>
-                        <td colSpan={periodDays.length - 1} className="border-0 border-t-[1px] border-r-[1px] border-b-[1px] border-l-[1px] border-t-[color:var(--color-black)] border-r-[color:var(--color-black)] border-b-[color:var(--color-black)] border-l-[color:var(--color-black)]" />
-                        <td colSpan={6} className="border border-black text-right font-bold bg-gray-300 px-1 whitespace-nowrap text-[8px]">{t.label}</td>
-                        <td className="border border-black text-center font-bold">{t.value}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                          {/* Page subtotals */}
+                          {pageTotalsRows.map((t, i) => (
+                            <tr key={`tot-${i}`}>
+                              <td colSpan={periodDays.length - 1} className="border-0 border-t-[1px] border-r-[1px] border-b-[1px] border-l-[1px] border-t-[color:var(--color-black)] border-r-[color:var(--color-black)] border-b-[color:var(--color-black)] border-l-[color:var(--color-black)]" />
+                              <td colSpan={6} className="border border-black text-right font-bold bg-gray-300 px-1 whitespace-nowrap text-[8px]">{t.label}</td>
+                              <td className="border border-black text-center font-bold">{t.value}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
 
-                {/* Footer: signatures */}
-                <div className="grid grid-cols-3 border border-black border-t-0 text-[9px]">
-                  <div className="border-r border-black">
-                    <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">Prepared By:</div>
-                    <div className="h-[72px] flex items-center justify-center">
-                      <img src={lenogStamp} alt="Company stamp" className="h-16 object-contain" />
+                      {/* Footer: signatures */}
+                      <div className="grid grid-cols-3 border border-black border-t-0 text-[9px]">
+                        <div className="border-r border-black">
+                          <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">Prepared By:</div>
+                          <div className="h-[72px] flex items-center justify-center">
+                            <img src={lenogStamp} alt="Company stamp" className="h-16 object-contain" />
+                          </div>
+                          <div className="px-1 pb-1 space-y-1">
+                            <div className="flex items-baseline gap-1"><span>Name :</span><input value={meta.preparedName} onChange={(e) => setMetaField("preparedName", e.target.value)} className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50" /></div>
+                            <div className="flex items-baseline gap-1"><span>Position :</span><input value={meta.preparedPos} onChange={(e) => setMetaField("preparedPos", e.target.value)} className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50" /></div>
+                          </div>
+                        </div>
+                        <div className="border-r border-black">
+                          <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">Reviewed &amp; Approved By:</div>
+                          <div className="h-[72px]" />
+                          <div className="px-1 pb-1 space-y-1">
+                            <div className="flex items-baseline gap-1"><span>Name :</span><input value={meta.reviewedName} onChange={(e) => setMetaField("reviewedName", e.target.value)} className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50" /></div>
+                            <div className="flex items-baseline gap-1"><span>Position :</span><input value={meta.reviewedPos} onChange={(e) => setMetaField("reviewedPos", e.target.value)} className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50" /></div>
+                          </div>
+                        </div>
+                        <div>
+                          <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">Additional Information</div>
+                          <textarea
+                            value={meta.additionalInfo}
+                            onChange={(e) => setMetaField("additionalInfo", e.target.value)}
+                            className="w-full h-[118px] p-1 bg-transparent outline-none resize-none text-[9px] focus:bg-yellow-50"
+                          />
+                        </div>
+                      </div>
                     </div>
-                    <div className="px-1 pb-1 space-y-1">
-                      <div className="flex items-baseline gap-1"><span>Name :</span><input value={meta.preparedName} onChange={(e) => setMetaField("preparedName", e.target.value)} className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50" /></div>
-                      <div className="flex items-baseline gap-1"><span>Position :</span><input value={meta.preparedPos} onChange={(e) => setMetaField("preparedPos", e.target.value)} className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50" /></div>
-                    </div>
-                  </div>
-                  <div className="border-r border-black">
-                    <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">Reviewed &amp; Approved By:</div>
-                    <div className="h-[72px]" />
-                    <div className="px-1 pb-1 space-y-1">
-                      <div className="flex items-baseline gap-1"><span>Name :</span><input value={meta.reviewedName} onChange={(e) => setMetaField("reviewedName", e.target.value)} className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50" /></div>
-                      <div className="flex items-baseline gap-1"><span>Position :</span><input value={meta.reviewedPos} onChange={(e) => setMetaField("reviewedPos", e.target.value)} className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50" /></div>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">Additional Information</div>
-                    <textarea
-                      value={meta.additionalInfo}
-                      onChange={(e) => setMetaField("additionalInfo", e.target.value)}
-                      className="w-full h-[118px] p-1 bg-transparent outline-none resize-none text-[9px] focus:bg-yellow-50"
-                    />
                   </div>
                 </div>
-              </div>
-            </div>
+              );
+            })}
 
             {/* Claim Summary — cross-referenced with Schedule of Rates */}
             {sorContractId ? (
