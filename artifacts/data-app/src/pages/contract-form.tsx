@@ -925,9 +925,11 @@ export default function ContractForm() {
           </button>
           <div>
             <h1 className="text-lg font-bold leading-none flex items-center gap-2">
-              {isNew ? "New SRF Record" :
-                isParentRecord ? `Edit Contract: ${record?.ctrNumber ?? record?.srfReference ?? "…"}` :
-                `Editing: ${record?.ctrNumber ?? record?.srfReference ?? record?.quotationNo ?? "…"}`}
+              {isNew
+                ? parentId ? "New SRF Record" : "New Contract"
+                : isParentRecord
+                  ? `Edit Contract: ${record?.ctrNumber ?? record?.srfReference ?? "…"}`
+                  : `Editing: ${record?.ctrNumber ?? record?.srfReference ?? record?.quotationNo ?? "…"}`}
               {vals.cancelled && (
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-red-500/15 text-red-600 border border-red-500/30">
                   Cancelled
@@ -935,9 +937,11 @@ export default function ContractForm() {
               )}
             </h1>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {isNew ? "Fill in the details stage by stage" :
-                isParentRecord ? "Update contract header details" :
-                "Click any stage to update its fields"}
+              {isNew
+                ? parentId ? "Fill in the details stage by stage" : "Fill in the contract header details"
+                : isParentRecord
+                  ? "Update contract header details"
+                  : "Click any stage to update its fields"}
             </p>
           </div>
         </div>
@@ -967,8 +971,8 @@ export default function ContractForm() {
         </div>
       </div>
 
-      {/* ── Parent Contract edit mode (no stage wizard) ── */}
-      {!isNew && isParentRecord ? (
+      {/* ── Parent Contract mode (new or edit — no stage wizard) ── */}
+      {isParentRecord ? (
         <div className="bg-card border border-border rounded-xl p-5">
           <h2 className="font-semibold text-sm mb-4">Contract Details</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
