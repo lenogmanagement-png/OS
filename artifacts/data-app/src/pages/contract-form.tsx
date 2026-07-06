@@ -522,8 +522,8 @@ function Stage1({ register, control, errors, up, isParent }: {
   );
 }
 
-function Stage2({ register, up, contractId, parentContractId, onTotalChange }: {
-  register: Register; up: UploadProps; contractId?: number; parentContractId?: number | null;
+function Stage2({ register, contractId, parentContractId, onTotalChange }: {
+  register: Register; contractId?: number; parentContractId?: number | null;
   onTotalChange?: (total: number) => void;
 }) {
   const sorContractId = parentContractId || contractId;
@@ -540,9 +540,6 @@ function Stage2({ register, up, contractId, parentContractId, onTotalChange }: {
           Save this SRF first, then add quotation line items from the parent contract's Schedule of Rates.
         </div>
       )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <SrfUploadZone category="quotation" uploadLabel="Quotation Documents" {...up} />
-      </div>
     </div>
   );
 }
@@ -572,10 +569,9 @@ function Stage4({ register, control, up }: { register: Register; control: Contro
   );
 }
 
-function Stage5({ register, control, computed, up, contractId, parentContractId, mcsClaimValue }: {
+function Stage5({ register, control, computed, contractId, parentContractId, mcsClaimValue }: {
   register: Register; control: Control;
   computed: { totalCost: number | null; profit: number | null; margin: number | null };
-  up: UploadProps;
   contractId?: number;
   parentContractId?: number | null;
   mcsClaimValue?: number | null;
@@ -617,7 +613,6 @@ function Stage5({ register, control, computed, up, contractId, parentContractId,
         </div>
       )}
 
-      <SrfUploadZone category="technical" uploadLabel="MCS / CWC Documents" {...up} />
     </div>
   );
 }
@@ -630,8 +625,8 @@ function Stage5CWC({ record }: { record?: CWCContract }) {
   );
 }
 
-function Stage6({ register, control, up, parentContractId, contractId, quotationValue, mcsClaimValue, setValue }: {
-  register: Register; control: Control; up: UploadProps;
+function Stage6({ register, control, parentContractId, contractId, quotationValue, mcsClaimValue, setValue }: {
+  register: Register; control: Control;
   parentContractId?: number | null; contractId?: number;
   quotationValue?: number | null;
   mcsClaimValue?: number | null;
@@ -675,7 +670,6 @@ function Stage6({ register, control, up, parentContractId, contractId, quotation
             </Button>
           )}
         </div>
-        <SrfUploadZone category="invoice" uploadLabel="Invoice Documents" {...up} />
       </div>
       {contractId && sorContractId ? (
         <ProposalTable contractId={contractId} sorContractId={sorContractId} variant="invoice" />
@@ -1176,16 +1170,16 @@ export default function ContractForm() {
 
               {/* Stage fields */}
               {activeStage === 1 && <Stage1 register={register} control={control} errors={errors} up={makeUp("srf")} isParent={isParentRecord} />}
-              {activeStage === 2 && <Stage2 register={register} up={makeUp("quotation")} contractId={contractId} parentContractId={vals.parentContractId} onTotalChange={(t) => setValue("quotationValue", t, { shouldDirty: false })} />}
+              {activeStage === 2 && <Stage2 register={register} contractId={contractId} parentContractId={vals.parentContractId} onTotalChange={(t) => setValue("quotationValue", t, { shouldDirty: false })} />}
               {activeStage === 3 && <Stage3 register={register} up={makeUp("po")} />}
               {activeStage === 4 && <Stage4 register={register} control={control} up={makeUp("timesheet")} />}
               {activeStage === 5 && (
                 <>
-                  <Stage5 register={register} control={control} computed={computed} up={makeUp("technical")} contractId={contractId} parentContractId={vals.parentContractId} mcsClaimValue={vals.mcsClaimValue} />
+                  <Stage5 register={register} control={control} computed={computed} contractId={contractId} parentContractId={vals.parentContractId} mcsClaimValue={vals.mcsClaimValue} />
                   <Stage5CWC record={record} />
                 </>
               )}
-              {activeStage === 6 && <Stage6 register={register} control={control} up={makeUp("invoice")} contractId={contractId} parentContractId={vals.parentContractId} quotationValue={vals.quotationValue} mcsClaimValue={vals.mcsClaimValue} setValue={setValue} />}
+              {activeStage === 6 && <Stage6 register={register} control={control} contractId={contractId} parentContractId={vals.parentContractId} quotationValue={vals.quotationValue} mcsClaimValue={vals.mcsClaimValue} setValue={setValue} />}
               {activeStage === 7 && <Stage7 control={control} type={vals.type} mcsHasOt={vals.mcsHasOt} />}
               {activeStage === 8 && <Stage8 control={control} contractId={contractId} />}
               {activeStage === 9 && <Stage9 register={register} control={control} expectedPayment={vals.expectedPayment} />}
