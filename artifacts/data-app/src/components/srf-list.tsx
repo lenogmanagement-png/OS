@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
@@ -8,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Search, X } from "lucide-react";
+import { Search, X, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   completedStages,
   isFullyComplete,
@@ -128,6 +128,7 @@ export default function SrfList({
 }) {
   const [globalSearch, setGlobalSearch] = useState("");
   const [colFilters, setColFilters] = useState<Record<string, string>>({});
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   const allRows = useMemo(() => records, [records]);
 
@@ -231,9 +232,24 @@ export default function SrfList({
         )}
       </div>
 
-      {/* Scrollable table container */}
-      <div className="overflow-x-auto">
-        <table className="text-xs whitespace-nowrap">
+      {/* Scrollable table container with side buttons */}
+      <div className="relative group">
+        <button
+          onClick={() => scrollRef.current?.scrollBy({ left: -300, behavior: "smooth" })}
+          className="absolute left-0 top-1/2 -translate-y-1/2 z-20 bg-card/90 border border-border rounded-full p-1.5 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity hover:bg-muted"
+          aria-label="Scroll left"
+        >
+          <ChevronLeft className="w-4 h-4 text-muted-foreground" />
+        </button>
+        <button
+          onClick={() => scrollRef.current?.scrollBy({ left: 300, behavior: "smooth" })}
+          className="absolute right-0 top-1/2 -translate-y-1/2 z-20 bg-card/90 border border-border rounded-full p-1.5 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity hover:bg-muted"
+          aria-label="Scroll right"
+        >
+          <ChevronRight className="w-4 h-4 text-muted-foreground" />
+        </button>
+        <div ref={scrollRef} className="overflow-x-auto">
+          <table className="text-xs whitespace-nowrap">
           <thead>
             {/* Header labels */}
             <tr className="border-b border-border bg-muted/40">
@@ -432,5 +448,6 @@ export default function SrfList({
         </table>
       </div>
     </div>
+  </div>
   );
 }
