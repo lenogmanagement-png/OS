@@ -1195,9 +1195,23 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
             {/* Claim Summary — cross-referenced with Schedule of Rates */}
             {sorContractId ? (
               <div className="border border-border rounded-lg bg-card p-4">
-                <div className="flex items-center gap-2 mb-3">
+                <div className="flex flex-wrap items-center gap-2 mb-3">
                   <Calculator className="w-4 h-4 text-primary" />
-                  <h3 className="font-semibold text-sm">Final Claim — cross-referenced with Schedule of Rates</h3>
+                  <h3 className="font-semibold text-sm">Final Claim</h3>
+                  <span className="text-xs text-muted-foreground">for period</span>
+                  <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
+                    <SelectTrigger className="h-7 w-32 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {MONTHS.map((m, i) => (<SelectItem key={i} value={String(i + 1)}>{m}</SelectItem>))}
+                    </SelectContent>
+                  </Select>
+                  <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
+                    <SelectTrigger className="h-7 w-24 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {years.map((y) => (<SelectItem key={y} value={String(y)}>{y}</SelectItem>))}
+                    </SelectContent>
+                  </Select>
+                  <span className="text-xs text-muted-foreground">× Schedule of Rates</span>
                 </div>
                 {sorRows.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No Schedule of Rates found for this contract. Add SoR items in Stage 2 to compute the final claim.</p>
