@@ -13,6 +13,7 @@ import {
   Users, ListChecks, Trash2, Pencil, X, Check,
   LayoutGrid, BarChart3, DollarSign, Receipt, FileClock,
   Wallet, Coins, Percent, Inbox, Loader, CheckCircle2, XCircle,
+  Search,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -107,14 +108,15 @@ function docApprovalStatus(r: ChildRecord): string {
   return subComplete ? "Completed" : "Approved";
 }
 
-function docSubmissionStatus(r: ChildRecord): string {
+function docSubmissionStatus(r: ChildRecord): { label: string; variant: string } {
   const items = [
     r.subSrfForm, r.subCwc, r.subMcs,
     r.subInvoice, r.subSupportingDocs, r.subTransmittal,
   ];
   const done = items.filter(Boolean).length;
-  if (done === 0) return "—";
-  return `${done}/${items.length}`;
+  if (done === items.length) return { label: "Complete", variant: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30" };
+  if (done > 0) return { label: "Ongoing", variant: "bg-amber-500/15 text-amber-700 border-amber-500/30" };
+  return { label: "Pending", variant: "bg-muted/40 text-muted-foreground border-border" };
 }
 
 function StageTile({ stageId, isDone }: { stageId: number; isDone: boolean }) {
@@ -158,6 +160,25 @@ function StageTiles({ r }: { r: ChildRecord }) {
   );
 }
 
+function StageBadge({ r }: { r: ChildRecord }) {
+  const current = detectCurrentStage(r);
+  const done = completedStages(r);
+  const complete = isFullyComplete(r);
+  return (
+    <div className="flex items-center gap-1.5 min-w-[70px]">
+      <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
+        <div
+          className={`h-full rounded-full ${complete ? "bg-emerald-500" : "bg-primary"}`}
+          style={{ width: `${complete ? 100 : (done / REQUIRED_STAGES) * 100}%` }}
+        />
+      </div>
+      <span className={`text-[9px] tabular-nums shrink-0 ${complete ? "text-emerald-600" : "text-muted-foreground"}`}>
+        {complete ? `${REQUIRED_STAGES}/${REQUIRED_STAGES}` : `${done}/${REQUIRED_STAGES}`}
+      </span>
+    </div>
+  );
+}
+
 export default function ContractWorkspace() {
   const params = useParams();
   const [, setLocation] = useLocation();
@@ -166,6 +187,7 @@ export default function ContractWorkspace() {
     const hash = typeof window !== "undefined" ? window.location.hash.replace("#", "") : "";
     return (hash as TabId) || "overview";
   });
+  const [srfSearch, setSrfSearch] = useState("");
 
   const { data: contract, isLoading } = useGetContract(id as number, {
     query: { enabled: !!id, queryKey: getGetContractQueryKey(id as number) },
@@ -382,104 +404,146 @@ export default function ContractWorkspace() {
                 </Link>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
+              <div className="flex flex-col">
+                <div className="px-3 py-2 border-b">
+                  <div className="relative">
+                    <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+                    <Input
+                      value={srfSearch}
+                      onChange={e => setSrfSearch(e.target.value)}
+                      placeholder="Search SRF No, Description, QT, PO, Invoice No..."
+                      className="pl-7 h-7 text-xs"
+                    />
+                  </div>
+                </div>
+                <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+                  <colgroup>
+                    <col style={{ width: '3%' }} />
+                    <col style={{ width: '6%' }} />
+                    <col style={{ width: '13%' }} />
+                    <col style={{ width: '6%' }} />
+                    <col style={{ width: '6%' }} />
+                    <col style={{ width: '6%' }} />
+                    <col style={{ width: '6%' }} />
+                    <col style={{ width: '5%' }} />
+                    <col style={{ width: '5%' }} />
+                    <col style={{ width: '5%' }} />
+                    <col style={{ width: '6%' }} />
+                    <col style={{ width: '6%' }} />
+                    <col style={{ width: '5%' }} />
+                    <col style={{ width: '5%' }} />
+                    <col style={{ width: '5%' }} />
+                    <col style={{ width: '5%' }} />
+                    <col style={{ width: '6%' }} />
+                  </colgroup>
                   <thead>
                     <tr className="border-b border-border bg-muted/40">
-                      <th className="text-left px-2 py-2.5 font-semibold text-muted-foreground w-8">No</th>
-                      <th className="text-left px-2 py-2.5 font-semibold text-muted-foreground">SRF No</th>
-                      <th className="text-left px-2 py-2.5 font-semibold text-muted-foreground">Description</th>
-                      <th className="text-left px-2 py-2.5 font-semibold text-muted-foreground">QT Number</th>
-                      <th className="text-right px-2 py-2.5 font-semibold text-muted-foreground">QT Value</th>
-                      <th className="text-left px-2 py-2.5 font-semibold text-muted-foreground">PO Number</th>
-                      <th className="text-right px-2 py-2.5 font-semibold text-muted-foreground">PO Value</th>
-                      <th className="text-left px-2 py-2.5 font-semibold text-muted-foreground min-w-[180px]">Workflow Stage</th>
-                      <th className="text-left px-2 py-2.5 font-semibold text-muted-foreground">Doc Approval</th>
-                      <th className="text-left px-2 py-2.5 font-semibold text-muted-foreground">Doc Submission</th>
-                      <th className="text-left px-2 py-2.5 font-semibold text-muted-foreground">Invoice No</th>
-                      <th className="text-right px-2 py-2.5 font-semibold text-muted-foreground">Invoice Value</th>
-                      <th className="text-right px-2 py-2.5 font-semibold text-muted-foreground">Cost</th>
-                      <th className="text-right px-2 py-2.5 font-semibold text-muted-foreground">Total Cost</th>
-                      <th className="text-right px-2 py-2.5 font-semibold text-muted-foreground">Profit Margin</th>
-                      <th className="text-left px-2 py-2.5 font-semibold text-muted-foreground">SC Status</th>
-                      <th className="text-left px-2 py-2.5 font-semibold text-muted-foreground">ERP Status</th>
-                      <th className="text-left px-2 py-2.5 font-semibold text-muted-foreground">ERP Date</th>
-                      <th className="text-left px-2 py-2.5 font-semibold text-muted-foreground">Expected Payment</th>
+                      <th className="text-left px-1.5 py-2 font-semibold text-muted-foreground">No</th>
+                      <th className="text-left px-1.5 py-2 font-semibold text-muted-foreground">SRF No</th>
+                      <th className="text-left px-1.5 py-2 font-semibold text-muted-foreground">Description</th>
+                      <th className="text-left px-1.5 py-2 font-semibold text-muted-foreground">QT No</th>
+                      <th className="text-right px-1.5 py-2 font-semibold text-muted-foreground">QT Val</th>
+                      <th className="text-left px-1.5 py-2 font-semibold text-muted-foreground">PO No</th>
+                      <th className="text-right px-1.5 py-2 font-semibold text-muted-foreground">PO Val</th>
+                      <th className="text-left px-1.5 py-2 font-semibold text-muted-foreground">Stage</th>
+                      <th className="text-left px-1.5 py-2 font-semibold text-muted-foreground">Doc App</th>
+                      <th className="text-left px-1.5 py-2 font-semibold text-muted-foreground">Doc Sub</th>
+                      <th className="text-left px-1.5 py-2 font-semibold text-muted-foreground">Inv No</th>
+                      <th className="text-right px-1.5 py-2 font-semibold text-muted-foreground">Inv Val</th>
+                      <th className="text-right px-1.5 py-2 font-semibold text-muted-foreground">Cost</th>
+                      <th className="text-right px-1.5 py-2 font-semibold text-muted-foreground">Total</th>
+                      <th className="text-right px-1.5 py-2 font-semibold text-muted-foreground">Margin</th>
+                      <th className="text-left px-1.5 py-2 font-semibold text-muted-foreground">ERP</th>
+                      <th className="text-left px-1.5 py-2 font-semibold text-muted-foreground">Expected</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {children.data.map((r: any, idx: number) => {
-                      const docApp = docApprovalStatus(r);
-                      const docAppColor =
-                        docApp === "Completed" ? "bg-emerald-500/15 text-emerald-700 border-emerald-500/30" :
-                        docApp === "Approved" ? "bg-primary/15 text-primary border-primary/30" :
-                        docApp === "Pending" ? "bg-amber-500/15 text-amber-700 border-amber-500/30" :
-                        "bg-muted/40 text-muted-foreground border-border";
-                      return (
-                        <tr
-                          key={r.id}
-                          className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors cursor-pointer"
-                          onClick={() => setLocation(`/contracts/${r.id}`)}
-                        >
-                          <td className="px-2 py-2 text-center tabular-nums text-muted-foreground">{idx + 1}</td>
-                          <td className="px-2 py-2 whitespace-nowrap font-medium text-primary">{r.srfReference || "—"}</td>
-                          <td className="px-2 py-2 max-w-[200px] truncate text-muted-foreground">{r.description || "—"}</td>
-                          <td className="px-2 py-2 whitespace-nowrap">{r.quotationNo || "—"}</td>
-                          <td className="px-2 py-2 text-right tabular-nums">{MYR(r.quotationValue)}</td>
-                          <td className="px-2 py-2 whitespace-nowrap">{r.poNo || "—"}</td>
-                          <td className="px-2 py-2 text-right tabular-nums">{MYR(r.poValue)}</td>
-                          <td className="px-2 py-2"><StageTiles r={r} /></td>
-                          <td className="px-2 py-2">
-                            <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${docAppColor}`}>
-                              {docApp}
-                            </Badge>
-                          </td>
-                          <td className="px-2 py-2 text-muted-foreground">{docSubmissionStatus(r)}</td>
-                          <td className="px-2 py-2 whitespace-nowrap">{r.invoiceNo || "—"}</td>
-                          <td className="px-2 py-2 text-right tabular-nums">{MYR(r.invoiceAmount)}</td>
-                          <td className="px-2 py-2 text-right tabular-nums">{MYR(r.cost)}</td>
-                          <td className="px-2 py-2 text-right tabular-nums">{MYR(r.totalCost)}</td>
-                          <td className={`px-2 py-2 text-right tabular-nums ${(r.margin ?? 0) >= 0 ? "text-emerald-600" : "text-red-500"}`}>
-                            {PCT(r.margin)}
-                          </td>
-                          <td className="px-2 py-2">
-                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-muted/40 text-muted-foreground border-border">
-                              {r.scStatus || "—"}
-                            </Badge>
-                          </td>
-                          <td className="px-2 py-2">
-                            <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${PAYMENT_COLORS[r.paymentStatus || ""] ?? PAYMENT_COLORS["Pending"]}`}>
-                              {r.paymentStatus || "Pending"}
-                            </Badge>
-                          </td>
-                          <td className="px-2 py-2 whitespace-nowrap text-muted-foreground">{r.erpDate || "—"}</td>
-                          <td className="px-2 py-2 whitespace-nowrap text-muted-foreground">{r.expectedPayment || "—"}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t-2 border-border bg-muted/30 font-semibold">
-                      <td className="px-2 py-2.5" colSpan={11}>Total ({children.data.length} SRF records)</td>
-                      <td className="px-2 py-2.5 text-right tabular-nums">
-                        {MYR(children.data.reduce((sum: number, r: any) => sum + (r.invoiceAmount ?? 0), 0))}
-                      </td>
-                      <td className="px-2 py-2.5 text-right tabular-nums">
-                        {MYR(children.data.reduce((sum: number, r: any) => sum + (r.cost ?? 0), 0))}
-                      </td>
-                      <td className="px-2 py-2.5 text-right tabular-nums">
-                        {MYR(children.data.reduce((sum: number, r: any) => sum + (r.totalCost ?? 0), 0))}
-                      </td>
-                      <td className="px-2 py-2.5 text-right tabular-nums text-emerald-700">
-                        {(() => {
-                          const totalInv = children.data.reduce((sum: number, r: any) => sum + (r.invoiceAmount ?? 0), 0);
-                          const totalCost = children.data.reduce((sum: number, r: any) => sum + (r.totalCost ?? 0), 0);
-                          return totalInv > 0 ? PCT((totalInv - totalCost) / totalInv) : "—";
-                        })()}
-                      </td>
-                      <td className="px-2 py-2.5" colSpan={4} />
-                    </tr>
-                  </tfoot>
+                  {(() => {
+                    const q = srfSearch.toLowerCase().trim();
+                    const rows = (children.data as ChildRecord[]).filter((r: any) => {
+                      if (!q) return true;
+                      const hay = [
+                        r.srfReference, r.description, r.quotationNo, r.poNo,
+                        r.invoiceNo, r.scStatus, r.paymentStatus,
+                      ].filter(Boolean).join(" ").toLowerCase();
+                      return hay.includes(q);
+                    });
+                    return (
+                      <>
+                        <tbody>
+                          {rows.map((r: any, idx: number) => {
+                            const docApp = docApprovalStatus(r);
+                            const docAppColor =
+                              docApp === "Completed" ? "bg-emerald-500/15 text-emerald-700 border-emerald-500/30" :
+                              docApp === "Approved" ? "bg-primary/15 text-primary border-primary/30" :
+                              docApp === "Pending" ? "bg-amber-500/15 text-amber-700 border-amber-500/30" :
+                              "bg-muted/40 text-muted-foreground border-border";
+                            const docSub = docSubmissionStatus(r);
+                            return (
+                              <tr
+                                key={r.id}
+                                className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors cursor-pointer"
+                                onClick={() => setLocation(`/contracts/${r.id}`)}
+                              >
+                                <td className="px-1.5 py-1 text-center tabular-nums text-muted-foreground">{idx + 1}</td>
+                                <td className="px-1.5 py-1 truncate font-medium text-primary">{r.srfReference || "—"}</td>
+                                <td className="px-1.5 py-1 truncate text-muted-foreground" title={r.description || ""}>{r.description || "—"}</td>
+                                <td className="px-1.5 py-1 truncate">{r.quotationNo || "—"}</td>
+                                <td className="px-1.5 py-1 text-right tabular-nums">{MYR(r.quotationValue)}</td>
+                                <td className="px-1.5 py-1 truncate">{r.poNo || "—"}</td>
+                                <td className="px-1.5 py-1 text-right tabular-nums">{MYR(r.poValue)}</td>
+                                <td className="px-1.5 py-1"><StageBadge r={r} /></td>
+                                <td className="px-1.5 py-1">
+                                  <Badge variant="outline" className={`text-[10px] px-1 py-0 ${docAppColor}`}>
+                                    {docApp}
+                                  </Badge>
+                                </td>
+                                <td className="px-1.5 py-1">
+                                  <Badge variant="outline" className={`text-[10px] px-1 py-0 ${docSub.variant}`}>
+                                    {docSub.label}
+                                  </Badge>
+                                </td>
+                                <td className="px-1.5 py-1 truncate">{r.invoiceNo || "—"}</td>
+                                <td className="px-1.5 py-1 text-right tabular-nums">{MYR(r.invoiceAmount)}</td>
+                                <td className="px-1.5 py-1 text-right tabular-nums">{MYR(r.cost)}</td>
+                                <td className="px-1.5 py-1 text-right tabular-nums">{MYR(r.totalCost)}</td>
+                                <td className={`px-1.5 py-1 text-right tabular-nums ${(r.margin ?? 0) >= 0 ? "text-emerald-600" : "text-red-500"}`}>
+                                  {PCT(r.margin)}
+                                </td>
+                                <td className="px-1.5 py-1">
+                                  <Badge variant="outline" className={`text-[10px] px-1 py-0 ${PAYMENT_COLORS[r.paymentStatus || ""] ?? PAYMENT_COLORS["Pending"]}`}>
+                                    {r.paymentStatus || "Pending"}
+                                  </Badge>
+                                </td>
+                                <td className="px-1.5 py-1 truncate text-muted-foreground">{r.expectedPayment || "—"}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                        <tfoot>
+                          <tr className="border-t-2 border-border bg-muted/30 font-semibold">
+                            <td className="px-1.5 py-2" colSpan={10}>Total ({rows.length} SRF records)</td>
+                            <td className="px-1.5 py-2 text-right tabular-nums">
+                              {MYR(rows.reduce((sum: number, r: any) => sum + (r.invoiceAmount ?? 0), 0))}
+                            </td>
+                            <td className="px-1.5 py-2 text-right tabular-nums">
+                              {MYR(rows.reduce((sum: number, r: any) => sum + (r.cost ?? 0), 0))}
+                            </td>
+                            <td className="px-1.5 py-2 text-right tabular-nums">
+                              {MYR(rows.reduce((sum: number, r: any) => sum + (r.totalCost ?? 0), 0))}
+                            </td>
+                            <td className="px-1.5 py-2 text-right tabular-nums text-emerald-700">
+                              {(() => {
+                                const totalInv = rows.reduce((sum: number, r: any) => sum + (r.invoiceAmount ?? 0), 0);
+                                const totalCost = rows.reduce((sum: number, r: any) => sum + (r.totalCost ?? 0), 0);
+                                return totalInv > 0 ? PCT((totalInv - totalCost) / totalInv) : "—";
+                              })()}
+                            </td>
+                            <td className="px-1.5 py-2" colSpan={3} />
+                          </tr>
+                        </tfoot>
+                      </>
+                    );
+                  })()}
                 </table>
               </div>
             )}
