@@ -43,6 +43,8 @@ export default function ProposalTable({ contractId, sorContractId, onTotalChange
   const [editingId, setEditingId] = useState<number | null>(null);
   const [qtyEditId, setQtyEditId] = useState<number | null>(null);
   const [qtyValue, setQtyValue] = useState("");
+  const [durEditId, setDurEditId] = useState<number | null>(null);
+  const [durValue, setDurValue] = useState("");
 
   const createP = useCreateProposal();
   const updateP = useUpdateProposal();
@@ -228,6 +230,23 @@ export default function ProposalTable({ contractId, sorContractId, onTotalChange
     }
   };
 
+  // Inline Duration edit
+  const startDurEdit = (row: any) => {
+    setDurEditId(row.id);
+    setDurValue(row.duration != null ? String(row.duration) : "1");
+  };
+  const saveDur = async (id: number) => {
+    const newDur = Number(durValue);
+    if (isNaN(newDur)) return;
+    try {
+      await updateP.mutateAsync({ id, data: { duration: String(newDur) } });
+      qc.invalidateQueries({ queryKey: getGetProposalsByContractQueryKey(contractId, { category }) });
+      setDurEditId(null);
+    } catch {
+      toast({ title: "Duration update failed", variant: "destructive" });
+    }
+  };
+
   const numCell = (n: number | string | null | undefined) => {
     if (n == null) return "—";
     const num = typeof n === "string" ? parseFloat(n) : n;
@@ -366,7 +385,26 @@ export default function ProposalTable({ contractId, sorContractId, onTotalChange
                           </td>
                           <td className="px-3 py-1.5 text-center">{row.uom || "—"}</td>
                           <td className="px-3 py-1.5 text-center tabular-nums">
-                            {row.duration != null ? `${numCell(row.duration)} ${row.durationUnit || ""}` : "—"}
+                            {durEditId === row.id ? (
+                              <Input
+                                type="number"
+                                step="0.01"
+                                autoFocus
+                                className="h-6 text-xs px-1 w-20 text-center mx-auto"
+                                value={durValue}
+                                onChange={e => setDurValue(e.target.value)}
+                                onBlur={() => saveDur(row.id)}
+                                onKeyDown={e => { if (e.key === "Enter") saveDur(row.id); }}
+                              />
+                            ) : (
+                              <span
+                                className="cursor-pointer hover:bg-primary/10 rounded px-1.5 py-0.5 inline-block tabular-nums"
+                                onClick={() => startDurEdit(row)}
+                                title="Click to edit duration"
+                              >
+                                {row.duration != null ? `${numCell(row.duration)} ${row.durationUnit || ""}` : "—"}
+                              </span>
+                            )}
                           </td>
                           <td className="px-3 py-1.5 text-right tabular-nums">{numCell(row.unitPrice)}</td>
                           <td className="px-3 py-1.5 text-right tabular-nums font-semibold">{numCell(row.totalAmount)}</td>
