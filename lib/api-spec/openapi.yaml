@@ -804,6 +804,8 @@ components:
           type: ["string", "null"]
         remarkPriority:
           type: ["string", "null"]
+        cancelled:
+          type: boolean
       required:
         - id
         - quotationNo
@@ -915,6 +917,8 @@ components:
           type: ["string", "null"]
         remarkPriority:
           type: ["string", "null"]
+        cancelled:
+          type: boolean
 
     DashboardSummary:
       type: object

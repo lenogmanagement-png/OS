@@ -114,6 +114,7 @@ export interface Contract {
   scStatus?: string | null;
   /** @nullable */
   remarkPriority?: string | null;
+  cancelled?: boolean;
 }
 
 export interface ContractBody {
@@ -207,6 +208,7 @@ export interface ContractBody {
   scStatus?: string | null;
   /** @nullable */
   remarkPriority?: string | null;
+  cancelled?: boolean;
 }
 
 export interface DashboardSummary {

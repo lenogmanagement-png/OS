@@ -36,6 +36,8 @@ export type StageInput = {
   // Stage 10 — optional remark & priority
   remark?: string | null;
   remarkPriority?: string | null;
+  // Lifecycle — manual cancellation flag
+  cancelled?: boolean | null;
 };
 
 const str = (v: unknown): boolean =>
@@ -109,4 +111,14 @@ export function totalCompletedStages(v: StageInput): number {
 
 export function isFullyComplete(v: StageInput): boolean {
   return completedStages(v) === REQUIRED_STAGES;
+}
+
+export type SrfStatus = "Ongoing" | "Closed" | "Cancelled";
+
+// Lifecycle status of an SRF: manual cancellation wins, otherwise a fully
+// complete SRF (all 9 required stages) is Closed, and anything else is Ongoing.
+export function srfStatus(v: StageInput): SrfStatus {
+  if (bool(v.cancelled)) return "Cancelled";
+  if (isFullyComplete(v)) return "Closed";
+  return "Ongoing";
 }

@@ -83,6 +83,7 @@ export const ListContractsResponseItem = zod.object({
   subTransmittal: zod.boolean().optional(),
   scStatus: zod.string().nullish(),
   remarkPriority: zod.string().nullish(),
+  cancelled: zod.boolean().optional(),
 });
 export const ListContractsResponse = zod.array(ListContractsResponseItem);
 
@@ -141,6 +142,7 @@ export const CreateContractBody = zod.object({
   subTransmittal: zod.boolean().optional(),
   scStatus: zod.string().nullish(),
   remarkPriority: zod.string().nullish(),
+  cancelled: zod.boolean().optional(),
 });
 
 /**
@@ -209,6 +211,7 @@ export const GetContractResponse = zod.object({
   subTransmittal: zod.boolean().optional(),
   scStatus: zod.string().nullish(),
   remarkPriority: zod.string().nullish(),
+  cancelled: zod.boolean().optional(),
 });
 
 /**
@@ -270,6 +273,7 @@ export const UpdateContractBody = zod.object({
   subTransmittal: zod.boolean().optional(),
   scStatus: zod.string().nullish(),
   remarkPriority: zod.string().nullish(),
+  cancelled: zod.boolean().optional(),
 });
 
 export const UpdateContractResponse = zod.object({
@@ -331,6 +335,7 @@ export const UpdateContractResponse = zod.object({
   subTransmittal: zod.boolean().optional(),
   scStatus: zod.string().nullish(),
   remarkPriority: zod.string().nullish(),
+  cancelled: zod.boolean().optional(),
 });
 
 /**
@@ -406,6 +411,7 @@ export const GetContractChildrenResponseItem = zod.object({
   subTransmittal: zod.boolean().optional(),
   scStatus: zod.string().nullish(),
   remarkPriority: zod.string().nullish(),
+  cancelled: zod.boolean().optional(),
 });
 export const GetContractChildrenResponse = zod.array(
   GetContractChildrenResponseItem,

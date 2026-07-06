@@ -92,6 +92,9 @@ export const contractsTable = pgTable("contracts", {
   // Stage 10 remark priority (optional stage)
   remarkPriority: text("remark_priority"), // None | Low | Medium | High
 
+  // SRF lifecycle — manually flagged cancellation (Ongoing/Closed are derived from stages)
+  cancelled: boolean("cancelled").notNull().default(false),
+
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

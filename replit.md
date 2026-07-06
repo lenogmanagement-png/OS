@@ -33,6 +33,8 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 - Dashboard with KPI cards and charts
 - Contract Record: master contracts, each with many SRF (Service Request Form) child records
 - SRF records move through a 10-stage workflow (see `src/lib/srf-stages.ts` — shared stage logic). Stages 1–9 are required and drive completion (`REQUIRED_STAGES`); an SRF is "done" once Stage 9 (Payment) is complete. Stage 10 (Remark & Priority) is optional (`TOTAL_STAGES` includes it) and never blocks completion or progress.
+- SRF lifecycle status is derived by `srfStatus(r)` in `src/lib/srf-stages.ts`: "Cancelled" (when `contracts.cancelled` is true) wins; otherwise "Closed" if fully complete, else "Ongoing". Cancelling is a soft flag toggled from the SRF editor header (Cancel/Reactivate) via a partial `{ cancelled }` PATCH, so incomplete SRFs can still be cancelled without passing full-form validation.
+- Individual contract page (`/contracts/:id`) has two data tabs: **Overview** — a Contract Details card (Contract Value, Contract Code, Contract Details, CTR Number, OPU/Plant, Start/End Date; Contract Code and CTR Number both map to `ctrNumber` as there is no separate code field) plus 10 rollup metric cards (Total PO Received, Invoiced, Pending SC, Payment Received, Cost, Overall Profit Margin, SRF Received/Ongoing/Closed/Cancelled). Money rollups exclude cancelled SRFs; the count cards include them. **Analysis** (`src/components/contract-analysis.tsx`) — 5 filters (location/year/month/job type/SRF status) driving 6 charts (SRF closure donut, SRF-by-job-type, PO vs Invoiced, net transaction, forecast, job-type trend), all computed client-side from the contract's SRF children.
 - Parent contracts carry a payment-term dropdown (30/45/60/90 days); on child SRF PATCH the server derives Stage 9 `expectedPayment = erpDate + parent.paymentTermDays` (read-only in the form). Changing a parent's term only re-derives a child on that child's next PATCH.
 - `contracts.mcsHasOt` is server-derived from the linked MCS/timesheet OT hours; it drives the Stage 7 OT-form requirement and is read-only in the form (stripped from create/update bodies).
 - Global search (Cmd/Ctrl+K command palette) across contracts and SRFs
@@ -55,6 +57,7 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 - `id`, `contractNumber`, `contractName`, `clientVendor`
 - `contractType`: revenue | cost | internal
 - `status`: active | pending | completed | cancelled | on_hold
+- `cancelled`: boolean (default false) — soft-cancel flag for SRF child records; drives `srfStatus` = "Cancelled" and excludes the SRF from Overview money rollups
 - `startDate`, `endDate`
 - `contractValue`, `budgetAmount`, `actualSpend`, `committedSpend`, `forecastedSpend`
 - `currency`, `department`, `projectCode`, `description`, `notes`

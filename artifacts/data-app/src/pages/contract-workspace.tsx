@@ -11,7 +11,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, FileText, ClipboardList, Plus,
   Users, ListChecks, Trash2, Pencil, X, Check,
-  LayoutGrid
+  LayoutGrid, BarChart3, DollarSign, Receipt, FileClock,
+  Wallet, Coins, Percent, Inbox, Loader, CheckCircle2, XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -21,12 +22,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { detectCurrentStage, completedStages, isFullyComplete, SRF_STAGES, TOTAL_STAGES, REQUIRED_STAGES } from "@/lib/srf-stages";
+import { detectCurrentStage, completedStages, isFullyComplete, srfStatus, SRF_STAGES, TOTAL_STAGES, REQUIRED_STAGES } from "@/lib/srf-stages";
 import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
 import ManpowerPlanner from "@/components/manpower-planner";
+import ContractAnalysis from "@/components/contract-analysis";
 
 const PARENT_TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
+  { id: "analysis", label: "Analysis", icon: BarChart3 },
   { id: "contract-records", label: "SRF List", icon: FileText },
   { id: "srf-board", label: "SRF Kanban", icon: LayoutGrid },
   { id: "manpower-planner", label: "Manpower Planner", icon: Users },
@@ -177,6 +180,38 @@ export default function ContractWorkspace() {
   const { data: sor, isLoading: sorLoading } = useGetSorByContract(id as number, {
     query: { enabled: !!id && !contract?.parentContractId, queryKey: ["sor", id] },
   });
+
+  // Aggregate rollups across all SRF children for the Overview metric cards.
+  const rollup = useMemo(() => {
+    const rows = (children.data ?? []) as any[];
+    // Money rollups exclude cancelled SRFs (their revenue/cost never realizes);
+    // the count cards below still tally every SRF including cancelled ones.
+    const active = rows.filter(r => srfStatus(r) !== "Cancelled");
+    const sum = (fn: (r: any) => number | null | undefined) =>
+      active.reduce((s, r) => s + (fn(r) ?? 0), 0);
+    const totalPo = sum(r => r.poValue);
+    const totalInvoiced = sum(r => r.invoiceAmount);
+    const pendingSc = active
+      .filter(r => r.scStatus !== "Submitted")
+      .reduce((s, r) => s + (r.invoiceAmount ?? 0), 0);
+    const paymentReceived = active
+      .filter(r => r.paymentStatus === "Paid")
+      .reduce((s, r) => s + (r.invoiceAmount ?? 0), 0);
+    const totalCost = sum(r => r.totalCost);
+    const margin = totalInvoiced > 0 ? (totalInvoiced - totalCost) / totalInvoiced : null;
+    let ongoing = 0, closed = 0, cancelled = 0;
+    for (const r of rows) {
+      const s = srfStatus(r);
+      if (s === "Ongoing") ongoing++;
+      else if (s === "Closed") closed++;
+      else cancelled++;
+    }
+    return {
+      totalPo, totalInvoiced, pendingSc, paymentReceived, totalCost, margin,
+      received: rows.length, ongoing, closed, cancelled,
+    };
+  }, [children.data]);
+
   // Redirect SRF records to the stage-based detail page (must be after all hooks)
   useEffect(() => {
     if (!isLoading && contract && contract.parentContractId) {
@@ -261,46 +296,60 @@ export default function ContractWorkspace() {
 
         {/* Overview */}
         <TabsContent value="overview" className="mt-4 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-card border rounded-lg p-4">
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Quotation Value</p>
-              <p className="text-lg font-bold mt-1">{MYR(c.quotationValue)}</p>
-              <p className="text-[10px] text-muted-foreground mt-0.5">PO: {c.poNo || "—"}</p>
-            </div>
-            <div className="bg-card border rounded-lg p-4">
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Invoice Amount</p>
-              <p className="text-lg font-bold mt-1">{MYR(c.invoiceAmount)}</p>
-              <p className="text-[10px] text-muted-foreground mt-0.5">Inv: {c.invoiceNo || "—"}</p>
-            </div>
-            <div className="bg-card border rounded-lg p-4">
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Profit / Margin</p>
-              <p className={`text-lg font-bold mt-1 ${(c.profit ?? 0) >= 0 ? "text-emerald-600" : "text-red-500"}`}>
-                {MYR(c.profit)}
-              </p>
-              <p className="text-[10px] text-muted-foreground mt-0.5">
-                {c.margin != null ? `${(c.margin * 100).toFixed(1)}%` : "—"}
-              </p>
-            </div>
-          </div>
+          {/* Contract Details */}
           <div className="bg-card border rounded-lg overflow-hidden">
             <div className="bg-muted/30 px-4 py-2.5 border-b">
               <h3 className="text-sm font-semibold">Contract Details</h3>
             </div>
             <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+              <Detail label="Contract Value" value={MYR(c.poValue ?? c.quotationValue ?? c.initialPoValue)} />
+              <Detail label="Contract Code" value={c.ctrNumber} />
+              <Detail label="Contract Details" value={c.description} />
               <Detail label="CTR Number" value={c.ctrNumber} />
-              <Detail label="Requester" value={c.requester} />
-              <Detail label="Plant" value={c.plant} />
-              <Detail label="SRF Reference" value={c.srfReference} />
-              <Detail label="SRF Date" value={c.srfDate} />
-              <Detail label="Date Start" value={c.dateStart} />
-              <Detail label="Date End" value={c.dateEnd} />
-              <Detail label="Job Completed" value={c.jobCompleted} />
-              <Detail label="MCS Doc Status" value={c.mcsDocStatus} />
-              <Detail label="CWC Approval" value={c.cwcApproval} />
-              <Detail label="SRF Submission" value={c.srfSubmission} />
-              <Detail label="Payment Status" value={c.paymentStatus} />
+              <Detail label="OPU / Plant" value={c.plant} />
+              <Detail label="Contract Start Date" value={c.dateStart} />
+              <Detail label="Contract End Date" value={c.dateEnd} />
             </div>
           </div>
+
+          {/* Financial rollups */}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            <MetricCard label="Total PO Value Received" value={MYR(rollup.totalPo)} icon={DollarSign} tone="primary" />
+            <MetricCard label="Total Invoiced" value={MYR(rollup.totalInvoiced)} icon={Receipt} tone="blue" />
+            <MetricCard label="Total Pending SC" value={MYR(rollup.pendingSc)} icon={FileClock} tone="amber" />
+            <MetricCard label="Total Payment Received" value={MYR(rollup.paymentReceived)} icon={Wallet} tone="emerald" />
+            <MetricCard label="Total Cost" value={MYR(rollup.totalCost)} icon={Coins} tone="rose" />
+            <MetricCard
+              label="Overall Profit Margin"
+              value={PCT(rollup.margin)}
+              icon={Percent}
+              tone={(rollup.margin ?? 0) >= 0 ? "emerald" : "rose"}
+            />
+          </div>
+
+          {/* SRF count rollups */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <MetricCard label="Total SRF Received" value={rollup.received} icon={Inbox} tone="primary" />
+            <MetricCard label="Total SRF Ongoing" value={rollup.ongoing} icon={Loader} tone="amber" />
+            <MetricCard label="Total SRF Closed" value={rollup.closed} icon={CheckCircle2} tone="emerald" />
+            <MetricCard label="Total SRF Cancelled" value={rollup.cancelled} icon={XCircle} tone="rose" />
+          </div>
+        </TabsContent>
+
+        {/* Analysis */}
+        <TabsContent value="analysis" className="mt-4">
+          {children.isLoading ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-72 w-full" />)}
+            </div>
+          ) : !children.data || children.data.length === 0 ? (
+            <div className="bg-card border rounded-lg p-10 text-center text-muted-foreground text-sm">
+              <BarChart3 className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
+              <p>No SRF records to analyze yet.</p>
+            </div>
+          ) : (
+            <ContractAnalysis records={children.data as any[]} />
+          )}
         </TabsContent>
 
         {/* Contract Records */}
@@ -529,6 +578,36 @@ function Detail({ label, value }: { label: string; value: string | null | undefi
     <div>
       <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">{label}</p>
       <p className="text-sm mt-0.5">{value || "—"}</p>
+    </div>
+  );
+}
+
+const METRIC_TONES: Record<string, { icon: string; bg: string }> = {
+  primary: { icon: "text-primary", bg: "bg-primary/10" },
+  blue: { icon: "text-blue-600", bg: "bg-blue-500/10" },
+  amber: { icon: "text-amber-600", bg: "bg-amber-500/10" },
+  emerald: { icon: "text-emerald-600", bg: "bg-emerald-500/10" },
+  rose: { icon: "text-rose-600", bg: "bg-rose-500/10" },
+};
+
+function MetricCard({
+  label, value, icon: Icon, tone = "primary",
+}: {
+  label: string;
+  value: string | number;
+  icon: React.ComponentType<{ className?: string }>;
+  tone?: keyof typeof METRIC_TONES;
+}) {
+  const t = METRIC_TONES[tone] ?? METRIC_TONES.primary;
+  return (
+    <div className="bg-card border rounded-lg p-3.5 flex flex-col gap-2">
+      <div className={`w-8 h-8 rounded-md flex items-center justify-center ${t.bg}`}>
+        <Icon className={`w-4 h-4 ${t.icon}`} />
+      </div>
+      <div>
+        <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold leading-tight">{label}</p>
+        <p className="text-lg font-bold mt-1 tabular-nums">{value}</p>
+      </div>
     </div>
   );
 }

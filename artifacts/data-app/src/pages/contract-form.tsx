@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Save, Trash, Check, ChevronRight,
-  Upload, X, FileText, Eye, Printer,
+  Upload, X, FileText, Eye, Printer, Ban, RotateCcw,
 } from "lucide-react";
 import { CWCCertificate, type CWCContract } from "@/components/cwc-certificate";
 import MCSEditor from "@/components/mcs-editor";
@@ -86,6 +86,8 @@ const schema = z.object({
   // Stage 10 (optional)
   remark:           z.string().optional().nullable(),
   remarkPriority:   z.string().optional().nullable(),
+  // Lifecycle
+  cancelled:        z.boolean().optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -110,6 +112,7 @@ const EMPTY: FormValues = {
   subInvoice: false, subSupportingDocs: false, subTransmittal: false,
   scStatus: "",
   remark: "", remarkPriority: "",
+  cancelled: false,
 };
 
 // ─── Options ───────────────────────────────────────────────────────────────────
@@ -789,6 +792,7 @@ export default function ContractForm() {
         subInvoice: record.subInvoice ?? false,
         subSupportingDocs: record.subSupportingDocs ?? false,
         subTransmittal: record.subTransmittal ?? false,
+        cancelled: record.cancelled ?? false,
       };
       reset(vals);
       const s = urlStage ? parseInt(urlStage) : NaN;
@@ -883,6 +887,20 @@ export default function ContractForm() {
     }
   };
 
+  const onToggleCancelled = async () => {
+    if (!id) return;
+    const next = !getValues("cancelled");
+    if (next && !confirm("Mark this SRF as cancelled? It will be excluded from ongoing work but kept for records.")) return;
+    try {
+      await updateMutation.mutateAsync({ id, data: { cancelled: next } as any });
+      setValue("cancelled", next, { shouldDirty: false });
+      toast({ title: next ? "SRF cancelled" : "SRF reactivated" });
+      invalidate(qc);
+    } catch {
+      toast({ title: "Update failed", variant: "destructive" });
+    }
+  };
+
   if (!isNew && isLoading) {
     return (
       <div className="p-6 space-y-4 max-w-5xl mx-auto">
@@ -906,8 +924,13 @@ export default function ContractForm() {
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
-            <h1 className="text-lg font-bold leading-none">
+            <h1 className="text-lg font-bold leading-none flex items-center gap-2">
               {isNew ? "New SRF Record" : `Editing: ${record?.ctrNumber ?? record?.srfReference ?? record?.quotationNo ?? "…"}`}
+              {vals.cancelled && (
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-red-500/15 text-red-600 border border-red-500/30">
+                  Cancelled
+                </span>
+              )}
             </h1>
             <p className="text-xs text-muted-foreground mt-0.5">
               {isNew ? "Fill in the details stage by stage" : "Click any stage to update its fields"}
@@ -915,6 +938,19 @@ export default function ContractForm() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {!isNew && !isParentRecord && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={updateMutation.isPending}
+              onClick={onToggleCancelled}
+              className={vals.cancelled ? "text-emerald-600 border-emerald-500/40 hover:bg-emerald-500/10" : "text-red-600 border-red-500/40 hover:bg-red-500/10"}
+            >
+              {vals.cancelled ? <RotateCcw className="w-3.5 h-3.5 mr-1" /> : <Ban className="w-3.5 h-3.5 mr-1" />}
+              {vals.cancelled ? "Reactivate" : "Cancel SRF"}
+            </Button>
+          )}
           {!isNew && (
             <Button type="button" variant="destructive" size="sm" disabled={deleteMutation.isPending} onClick={onDelete}>
               <Trash className="w-3.5 h-3.5 mr-1" /> Delete
