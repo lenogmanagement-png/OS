@@ -55,7 +55,13 @@ function currentStageName(row: typeof contractsTable.$inferSelect): string {
   for (const s of stages) {
     if (!s.check()) return s.short;
   }
-  return "Completed";
+  // All 9 required stages done. Stage 10 (Remark & Priority) is optional but
+  // should appear as the "current" stage when not yet filled, so "Completed"
+  // is only returned when Stage 10 is also done.
+  if (str(row.remark) || (str(row.remarkPriority) && row.remarkPriority !== "None")) {
+    return "Completed";
+  }
+  return "Remark";
 }
 
 function computeProfit(row: typeof contractsTable.$inferSelect) {

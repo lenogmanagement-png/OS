@@ -334,28 +334,6 @@ export interface ScheduleOfRateBody {
   otHourlySunday?: number | null;
 }
 
-export interface SrfLineItem {
-  id: number;
-  contractId: number;
-  sorId?: number | null;
-  description: string;
-  /** @nullable */
-  unit?: string | null;
-  quantity?: number | null;
-  rate?: number | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface SrfLineItemBody {
-  sorId?: number | null;
-  description: string;
-  /** @nullable */
-  unit?: string | null;
-  quantity?: number | null;
-  rate?: number | null;
-}
-
 export type ManpowerProposalCategory =
   (typeof ManpowerProposalCategory)[keyof typeof ManpowerProposalCategory];
 

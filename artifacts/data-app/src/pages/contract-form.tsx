@@ -15,6 +15,7 @@ import ProposalTable from "@/components/proposal-table";
 import {
   useGetContract, useCreateContract, useUpdateContract, useDeleteContract,
   getGetContractQueryKey, getListContractsQueryKey, getGetDashboardSummaryQueryKey,
+  useGetProposalsByContract, getGetProposalsByContractQueryKey,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -569,11 +570,12 @@ function Stage4({ register, control, up }: { register: Register; control: Contro
   );
 }
 
-function Stage5({ register, control, computed, up, contractId }: {
+function Stage5({ register, control, computed, up, contractId, quotationValue }: {
   register: Register; control: Control;
   computed: { totalCost: number | null; profit: number | null; margin: number | null };
   up: UploadProps;
   contractId?: number;
+  quotationValue?: number | null;
 }) {
   const fmt = (n: number | null, pct?: boolean) =>
     n == null ? "—" : pct
@@ -589,8 +591,9 @@ function Stage5({ register, control, computed, up, contractId }: {
       <Sel label="CWC Approval" name="cwcApproval" options={YES_NO} control={control} />
       <Inp label="Cost (MYR)" name="cost" register={register} type="number" placeholder="0.00" />
       <Inp label="Misc Cost Rate (e.g. 0.10 = 10%)" name="miscCost" register={register} type="number" placeholder="0.10" />
-      <div className="sm:col-span-2 grid grid-cols-3 gap-3 mt-1">
+      <div className="sm:col-span-2 grid grid-cols-4 gap-3 mt-1">
         {[
+          { label: "Final Claim Amount", val: fmt(quotationValue ?? null), color: "text-blue-600", desc: "Computed from SoR line items (Stage 2)" },
           { label: "Total Cost", val: fmt(computed.totalCost) },
           { label: "Profit", val: fmt(computed.profit), color: computed.profit != null ? (computed.profit >= 0 ? "text-emerald-600" : "text-red-500") : "" },
           { label: "Margin %", val: fmt(computed.margin, true), color: computed.margin != null ? (computed.margin >= 0 ? "text-emerald-600" : "text-red-500") : "" },
@@ -598,6 +601,7 @@ function Stage5({ register, control, computed, up, contractId }: {
           <div key={c.label} className="bg-muted/40 border border-border rounded-lg p-3 text-center">
             <p className="text-[10px] text-muted-foreground uppercase tracking-wide mb-1">{c.label}</p>
             <p className={`font-bold text-sm ${c.color ?? ""}`}>{c.val}</p>
+            {c.desc && <p className="text-[10px] text-muted-foreground mt-1">{c.desc}</p>}
           </div>
         ))}
       </div>
@@ -622,11 +626,14 @@ function Stage5CWC({ record }: { record?: CWCContract }) {
   );
 }
 
-function Stage6({ register, control, up, parentContractId, contractId }: {
+function Stage6({ register, control, up, parentContractId, contractId, quotationValue, setValue }: {
   register: Register; control: Control; up: UploadProps;
   parentContractId?: number | null; contractId?: number;
+  quotationValue?: number | null;
+  setValue?: (name: keyof FormValues, value: any, options?: any) => void;
 }) {
   const sorContractId = parentContractId || contractId;
+  const hasClaim = typeof quotationValue === "number" && quotationValue > 0;
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -635,7 +642,22 @@ function Stage6({ register, control, up, parentContractId, contractId }: {
         </div>
         <Inp label="Our Invoice No" name="invoiceNo" register={register} placeholder="e.g. INV-2404_0061" />
         <F label="Invoice Date"><Input className="h-9 text-sm" type="date" {...register("invoiceDate")} /></F>
-        <Inp label="Invoice Amount (MYR)" name="invoiceAmount" register={register} type="number" placeholder="0.00" />
+        <div className="sm:col-span-2 flex items-end gap-3">
+          <div className="flex-1">
+            <Inp label="Invoice Amount (MYR)" name="invoiceAmount" register={register} type="number" placeholder="0.00" />
+          </div>
+          {hasClaim && setValue && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setValue("invoiceAmount", quotationValue, { shouldDirty: true })}
+              className="mb-0.5 text-primary border-primary/40 hover:bg-primary/10"
+            >
+              Use Claim Amount (MYR {quotationValue.toLocaleString("en-MY", { minimumFractionDigits: 2 })}) — SoR
+            </Button>
+          )}
+        </div>
         <SrfUploadZone category="invoice" uploadLabel="Invoice Documents" {...up} />
       </div>
       {contractId && sorContractId ? (
@@ -1132,11 +1154,11 @@ export default function ContractForm() {
               {activeStage === 4 && <Stage4 register={register} control={control} up={makeUp("timesheet")} />}
               {activeStage === 5 && (
                 <>
-                  <Stage5 register={register} control={control} computed={computed} up={makeUp("technical")} contractId={contractId} />
+                  <Stage5 register={register} control={control} computed={computed} up={makeUp("technical")} contractId={contractId} quotationValue={vals.quotationValue} />
                   <Stage5CWC record={record} />
                 </>
               )}
-              {activeStage === 6 && <Stage6 register={register} control={control} up={makeUp("invoice")} contractId={contractId} parentContractId={vals.parentContractId} />}
+              {activeStage === 6 && <Stage6 register={register} control={control} up={makeUp("invoice")} contractId={contractId} parentContractId={vals.parentContractId} quotationValue={vals.quotationValue} setValue={setValue} />}
               {activeStage === 7 && <Stage7 control={control} type={vals.type} mcsHasOt={vals.mcsHasOt} />}
               {activeStage === 8 && <Stage8 control={control} contractId={contractId} />}
               {activeStage === 9 && <Stage9 register={register} control={control} expectedPayment={vals.expectedPayment} />}

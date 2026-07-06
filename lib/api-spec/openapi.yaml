@@ -462,105 +462,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /contracts/{id}/line-items:
-    get:
-      operationId: getLineItemsByContract
-      tags: [srf-line-items]
-      summary: List SRF quotation line items under a contract
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema:
-            type: integer
-      responses:
-        "200":
-          description: List of line items
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/SrfLineItem"
-    post:
-      operationId: createLineItem
-      tags: [srf-line-items]
-      summary: Add a quotation line item under a contract
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema:
-            type: integer
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SrfLineItemBody"
-      responses:
-        "201":
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SrfLineItem"
-        "400":
-          description: Invalid input
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-
-  /line-items/{id}:
-    patch:
-      operationId: updateLineItem
-      tags: [srf-line-items]
-      summary: Update a quotation line item
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema:
-            type: integer
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SrfLineItemBody"
-      responses:
-        "200":
-          description: Updated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SrfLineItem"
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-    delete:
-      operationId: deleteLineItem
-      tags: [srf-line-items]
-      summary: Delete a quotation line item
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema:
-            type: integer
-      responses:
-        "204":
-          description: Deleted
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
 
   /contracts/{id}/proposals:
     get:
@@ -1109,30 +1010,6 @@ components:
         otHourlyNormal: { type: number, nullable: true }
         otHourlySunday: { type: number, nullable: true }
       required: [itemDescription]
-
-    SrfLineItem:
-      type: object
-      properties:
-        id: { type: integer }
-        contractId: { type: integer }
-        sorId: { type: integer, nullable: true }
-        description: { type: string }
-        unit: { type: ["string", "null"] }
-        quantity: { type: number, nullable: true }
-        rate: { type: number, nullable: true }
-        createdAt: { type: string, format: date-time }
-        updatedAt: { type: string, format: date-time }
-      required: [id, contractId, description, createdAt, updatedAt]
-
-    SrfLineItemBody:
-      type: object
-      properties:
-        sorId: { type: integer, nullable: true }
-        description: { type: string }
-        unit: { type: ["string", "null"] }
-        quantity: { type: number, nullable: true }
-        rate: { type: number, nullable: true }
-      required: [description]
 
     ManpowerProposal:
       type: object
