@@ -53,6 +53,7 @@ function computeFields(row: typeof contractsTable.$inferSelect) {
   return {
     ...row,
     quotationValue:  toNumOrNull(row.quotationValue),
+    mcsClaimValue:   toNumOrNull(row.mcsClaimValue),
     initialPoValue:  toNumOrNull(row.initialPoValue),
     poValue:         toNumOrNull(row.poValue),
     invoiceAmount,

@@ -21,6 +21,8 @@ export const timesheetEntries = pgTable("timesheet_entries", {
   mcsSheetId: integer("mcs_sheet_id").notNull(),
   workerName: text("worker_name").notNull(),
   position: text("position"),
+  // Manual SoR line-item mapping for claim computation (null = fuzzy-match position)
+  sorItemId: integer("sor_item_id"),
   month: integer("month").notNull(),
   year: integer("year").notNull(),
   day1Normal: numeric("day1_normal", { precision: 5, scale: 2 }),

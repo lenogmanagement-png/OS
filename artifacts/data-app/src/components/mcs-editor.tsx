@@ -1,10 +1,12 @@
 import { useState, useRef, useCallback, useEffect, useMemo, Fragment } from "react";
-import { Upload, Loader2, Plus, Trash2, FileSpreadsheet, FileText, X, CheckCircle, AlertCircle } from "lucide-react";
+import { Upload, Loader2, Plus, Trash2, FileSpreadsheet, FileText, X, CheckCircle, AlertCircle, Calculator } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { useGetSorByContract, getGetSorByContractQueryKey, getGetContractQueryKey } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
 import * as XLSX from "xlsx";
 import lenogHeader from "@/assets/lenog-header.jpg";
 import lenogStamp from "@/assets/contractor-stamp.png";
@@ -19,10 +21,30 @@ interface WorkerRow {
   workerName: string;
   position: string;
   qty?: string;
+  sorItemId?: number | null;
   days: Record<number, DayData>;
 }
 
-const WORKER_SLOTS = 6;
+interface OcrDraft {
+  workerName: string;
+  position: string;
+  month: number;
+  year: number;
+  days: Record<number, { normal: number | null; ot: number | null; sunPh: number | null }>;
+}
+
+// Minimal Schedule-of-Rates shape used for claim computation and matching.
+type SorRow = {
+  id: number;
+  itemDescription: string;
+  hourlyNormal?: number | null;
+  dailyNormal?: number | null;
+  otHourlyNormal?: number | null;
+  otHourlySunday?: number | null;
+};
+
+const WORKER_SLOTS = 12;
+const MAX_WORKERS = 12;
 
 function emptyWorker(): WorkerRow {
   return { workerName: "", position: "", qty: "", days: {} };
@@ -58,7 +80,7 @@ function dayKey(d: number, type: "Normal" | "Ot" | "SunPh") {
 }
 
 function rowToApiBody(w: WorkerRow, month: number, year: number) {
-  const body: Record<string, unknown> = { workerName: w.workerName, position: w.position, month, year };
+  const body: Record<string, unknown> = { workerName: w.workerName, position: w.position, month, year, sorItemId: w.sorItemId ?? null };
   for (let d = 1; d <= 31; d++) {
     const day = w.days[d];
     body[dayKey(d, "Normal")] = day?.normal ?? null;
@@ -90,7 +112,57 @@ function apiToRow(entry: Record<string, unknown>, month: number, year: number): 
       };
     }
   }
-  return { id: entry["id"] as number | undefined, workerName: String(entry["workerName"] ?? ""), position: String(entry["position"] ?? ""), qty: "", days };
+  return {
+    id: entry["id"] as number | undefined,
+    workerName: String(entry["workerName"] ?? ""),
+    position: String(entry["position"] ?? ""),
+    qty: "",
+    sorItemId: entry["sorItemId"] != null ? Number(entry["sorItemId"]) : null,
+    days,
+  };
+}
+
+function num(v: unknown): number {
+  if (v == null || v === "") return 0;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+// Fuzzy-match a position string to a SoR row id. MUST mirror the server
+// `matchSorRow` fuzzy branch in artifacts/api-server/src/routes/timesheets.ts.
+function matchSorId(position: string, sorRows: SorRow[]): number | null {
+  const pos = (position ?? "").trim().toLowerCase();
+  if (!pos) return null;
+  const exact = sorRows.find((r) => r.itemDescription.trim().toLowerCase() === pos);
+  if (exact) return exact.id;
+  const partial = sorRows.find((r) => {
+    const it = r.itemDescription.trim().toLowerCase();
+    return it.length > 0 && (it.includes(pos) || pos.includes(it));
+  });
+  return partial?.id ?? null;
+}
+
+// Resolve the effective SoR row for a worker: explicit sorItemId first, then
+// fuzzy match by position. MUST mirror the server resolution order.
+function resolveSor(w: WorkerRow, sorRows: SorRow[]): SorRow | null {
+  if (w.sorItemId != null) {
+    const found = sorRows.find((r) => r.id === w.sorItemId);
+    if (found) return found;
+  }
+  const id = matchSorId(w.position, sorRows);
+  return id != null ? (sorRows.find((r) => r.id === id) ?? null) : null;
+}
+
+// Claim = workingDays*dailyNormal + normalHrs*hourlyNormal + otHrs*otHourlyNormal
+// + sunPhHrs*otHourlySunday. MUST mirror the server claim formula exactly.
+function workerClaim(sums: { workingDays: number; normal: number; ot: number; sunPh: number }, sor: SorRow | null): number {
+  if (!sor) return 0;
+  return (
+    sums.workingDays * num(sor.dailyNormal) +
+    sums.normal * num(sor.hourlyNormal) +
+    sums.ot * num(sor.otHourlyNormal) +
+    sums.sunPh * num(sor.otHourlySunday)
+  );
 }
 
 function sumWorker(w: WorkerRow) {
@@ -136,17 +208,25 @@ function MetaField({ label, value, onChange, type = "text", boldLabel = true, cl
   );
 }
 
-export default function MCSEditor({ contractId, initialMonth, initialYear, defaultTab = "upload" }: {
-  contractId?: number; initialMonth?: number; initialYear?: number; defaultTab?: "upload" | "mcs";
+export default function MCSEditor({ contractId, sorContractId, initialMonth, initialYear, defaultTab = "upload" }: {
+  contractId?: number; sorContractId?: number; initialMonth?: number; initialYear?: number; defaultTab?: "upload" | "mcs";
 }) {
   const { toast } = useToast();
+  const qc = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [ocrDraft, setOcrDraft] = useState<null | { workerName: string; position: string; month: number; year: number; days: Record<number, { normal: number | null; ot: number | null; sunPh: number | null }> }>(null);
+  const [ocrDrafts, setOcrDrafts] = useState<OcrDraft[]>([]);
+  const [selectedDraft, setSelectedDraft] = useState(0);
   const skipAutoLoadRef = useRef(false);
   const loadRequestIdRef = useRef(0);
+
+  // Schedule of Rates for the parent contract, used to derive the final claim.
+  const { data: sorData } = useGetSorByContract(sorContractId ?? 0, {
+    query: { queryKey: getGetSorByContractQueryKey(sorContractId ?? 0), enabled: !!sorContractId },
+  });
+  const sorRows: SorRow[] = useMemo(() => (sorData ?? []) as SorRow[], [sorData]);
 
   const now = new Date();
   const [month, setMonth] = useState(initialMonth ?? now.getMonth() + 1);
@@ -191,6 +271,26 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
     acc.workingDays += s.workingDays; acc.normal += s.normal; acc.ot += s.ot; acc.sunPh += s.sunPh;
     return acc;
   }, { workingDays: 0, normal: 0, ot: 0, sunPh: 0 }), [workers]);
+
+  const setWorkerSor = (idx: number, value: string) => {
+    setWorkers((prev) => prev.map((w, i) => (i === idx ? { ...w, sorItemId: value === "auto" ? null : Number(value) } : w)));
+  };
+
+  const claimRows = useMemo(() => {
+    return workers
+      .map((w, idx) => ({ w, idx }))
+      .filter(({ w }) => w.workerName.trim())
+      .map(({ w, idx }) => {
+        const sums = sumWorker(w);
+        const sor = resolveSor(w, sorRows);
+        const autoId = matchSorId(w.position, sorRows);
+        const autoName = autoId != null ? (sorRows.find((r) => r.id === autoId)?.itemDescription ?? "") : "";
+        const claim = workerClaim(sums, sor);
+        return { idx, workerName: w.workerName, sums, claim, autoName, selectValue: w.sorItemId != null ? String(w.sorItemId) : "auto" };
+      });
+  }, [workers, sorRows]);
+
+  const claimTotal = useMemo(() => Number(claimRows.reduce((sum, r) => sum + r.claim, 0).toFixed(2)), [claimRows]);
 
   const totalsRows = [
     { label: "TOTAL (HOURS)", value: grand.workingDays || 0 },
@@ -280,17 +380,22 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
       const res = await fetch("/api/timesheets/ocr", { method: "POST", body: fd });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "OCR failed");
-      const data = json.data;
+      const data = json.data as { month: number; year: number; workers?: OcrDraft[] };
+      const workersOut = Array.isArray(data.workers) ? data.workers : [];
       const totalDays = new Date(data.year, data.month, 0).getDate();
-      const draftDays: Record<number, { normal: number | null; ot: number | null; sunPh: number | null }> = {};
-      for (let d = 1; d <= totalDays; d++) {
-        const v = data.days?.[String(d)];
-        draftDays[d] = { normal: v?.normal ?? null, ot: v?.ot ?? null, sunPh: v?.sunPh ?? null };
-      }
-      setOcrDraft({ workerName: data.workerName || "", position: data.position || "", month: data.month, year: data.year, days: draftDays });
+      const newDrafts: OcrDraft[] = workersOut.map((w) => {
+        const draftDays: Record<number, { normal: number | null; ot: number | null; sunPh: number | null }> = {};
+        for (let d = 1; d <= totalDays; d++) {
+          const v = (w.days as Record<string, { normal: number | null; ot: number | null; sunPh: number | null }>)?.[String(d)];
+          draftDays[d] = { normal: v?.normal ?? null, ot: v?.ot ?? null, sunPh: v?.sunPh ?? null };
+        }
+        return { workerName: w.workerName || "", position: w.position || "", month: data.month, year: data.year, days: draftDays };
+      });
+      if (newDrafts.length === 0) throw new Error("No workers detected in the image");
+      setOcrDrafts((prev) => [...prev, ...newDrafts].slice(0, MAX_WORKERS));
       if (data.month) setMonth(data.month);
       if (data.year) setYear(data.year);
-      toast({ title: "OCR complete", description: `Extracted: ${data.workerName || "Unknown worker"}` });
+      toast({ title: "OCR complete", description: `Extracted ${newDrafts.length} worker(s)` });
     } catch (err: unknown) {
       toast({ title: "OCR failed", description: err instanceof Error ? err.message : "OCR failed", variant: "destructive" });
     } finally {
@@ -298,41 +403,60 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
     }
   }, [toast]);
 
+  const processFiles = useCallback((files: FileList | File[]) => {
+    for (const file of Array.from(files)) processFile(file);
+  }, [processFile]);
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) processFile(file);
+    if (e.target.files?.length) processFiles(e.target.files);
+    e.target.value = "";
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) processFile(file);
+    if (e.dataTransfer.files?.length) processFiles(e.dataTransfer.files);
   };
 
-  const addOcrToMCS = () => {
-    if (!ocrDraft) return;
-    const days: Record<number, DayData> = {};
-    const totalDays = new Date(ocrDraft.year, ocrDraft.month, 0).getDate();
-    for (let d = 1; d <= totalDays; d++) {
-      const v = ocrDraft.days[d];
-      const normal = v?.normal ?? null;
-      const dow = new Date(ocrDraft.year, ocrDraft.month - 1, d).getDay();
-      const wd = computeWorkingDay(normal, dow);
-      days[d] = { workingDay: wd, normal: wd ? null : normal, ot: v?.ot ?? null, sunPh: v?.sunPh ?? null };
-    }
-    const newWorker: WorkerRow = { workerName: ocrDraft.workerName || "", position: ocrDraft.position || "", qty: "", days };
-    setWorkers((prev) => {
-      const idx = prev.findIndex((w) => !w.workerName.trim());
-      const copy = prev.slice();
-      if (idx === -1) copy.push(newWorker); else copy[idx] = newWorker;
-      return padWorkers(copy);
+  const updateDraftField = (idx: number, field: "workerName" | "position", val: string) => {
+    setOcrDrafts((prev) => prev.map((d, i) => (i === idx ? { ...d, [field]: val } : d)));
+  };
+
+  const removeDraft = (idx: number) => {
+    setOcrDrafts((prev) => prev.filter((_, i) => i !== idx));
+    setSelectedDraft((s) => (s >= idx && s > 0 ? s - 1 : s));
+  };
+
+  const addAllOcrToMCS = () => {
+    if (ocrDrafts.length === 0) return;
+    const newWorkers: WorkerRow[] = ocrDrafts.map((draft) => {
+      const days: Record<number, DayData> = {};
+      const totalDays = new Date(draft.year, draft.month, 0).getDate();
+      for (let d = 1; d <= totalDays; d++) {
+        const v = draft.days[d];
+        const normal = v?.normal ?? null;
+        const dow = periodDateFor(d, draft.month, draft.year).getDay();
+        const wd = computeWorkingDay(normal, dow);
+        days[d] = { workingDay: wd, normal: wd ? null : normal, ot: v?.ot ?? null, sunPh: v?.sunPh ?? null };
+      }
+      const sorItemId = matchSorId(draft.position, sorRows);
+      return { workerName: draft.workerName || "", position: draft.position || "", qty: "", sorItemId, days };
     });
-    setOcrDraft(null);
+    setWorkers((prev) => {
+      const copy = prev.slice();
+      for (const nw of newWorkers) {
+        const idx = copy.findIndex((w) => !w.workerName.trim());
+        if (idx === -1) copy.push(nw); else copy[idx] = nw;
+      }
+      return padWorkers(copy.slice(0, MAX_WORKERS));
+    });
+    const count = ocrDrafts.length;
+    setOcrDrafts([]);
+    setSelectedDraft(0);
     setPreviewUrl(null);
     skipAutoLoadRef.current = true;
     setActiveTab("mcs");
-    toast({ title: "Added to MCS", description: `${ocrDraft.workerName} added to the sheet` });
+    toast({ title: "Added to MCS", description: `${count} worker(s) added to the sheet` });
   };
 
   const loadSheet = async () => {
@@ -389,6 +513,9 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
         }
       }
       setWorkers([...workers]);
+      // Server recomputes the read-only mcsClaimValue on each entry write; refresh
+      // the contract query so the Stage 5 card / Stage 6 button reflect the new claim.
+      if (contractId) await qc.invalidateQueries({ queryKey: getGetContractQueryKey(contractId) });
       toast({ title: "Saved", description: "MCS saved to database" });
     } catch {
       toast({ title: "Error", description: "Failed to save", variant: "destructive" });
@@ -401,6 +528,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
     const w = workers[idx];
     if (w.id && sheetId) {
       await fetch(`/api/mcs/${sheetId}/entries/${w.id}`, { method: "DELETE" });
+      if (contractId) await qc.invalidateQueries({ queryKey: getGetContractQueryKey(contractId) });
     }
     setWorkers((prev) => prev.map((row, i) => (i === idx ? emptyWorker() : row)));
   };
@@ -629,18 +757,18 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                 onDragLeave={() => setDragOver(false)}
                 onDrop={handleDrop}
               >
-                <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+                <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFileChange} />
                 {uploading ? (
                   <div className="flex flex-col items-center gap-3 text-primary">
                     <Loader2 className="w-10 h-10 animate-spin" />
                     <p className="font-medium">Reading timesheet with GPT-4o Vision…</p>
-                    <p className="text-xs text-muted-foreground">This takes 5–15 seconds</p>
+                    <p className="text-xs text-muted-foreground">This takes 5–15 seconds per image</p>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center gap-3 text-muted-foreground">
                     <Upload className="w-10 h-10" />
-                    <p className="font-medium text-foreground">Drop timesheet image here</p>
-                    <p className="text-sm">or click to browse — JPG, PNG, HEIC accepted</p>
+                    <p className="font-medium text-foreground">Drop timesheet image(s) here</p>
+                    <p className="text-sm">or click to browse — multiple files, up to {MAX_WORKERS} workers</p>
                   </div>
                 )}
               </div>
@@ -648,7 +776,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
               {previewUrl && (
                 <div className="relative rounded-lg overflow-hidden border border-border">
                   <img src={previewUrl} alt="Timesheet preview" className="w-full object-contain max-h-72" />
-                  <button type="button" onClick={() => { setPreviewUrl(null); setOcrDraft(null); }} className="absolute top-2 right-2 bg-black/60 text-white rounded-full p-1 hover:bg-black/80">
+                  <button type="button" onClick={() => setPreviewUrl(null)} className="absolute top-2 right-2 bg-black/60 text-white rounded-full p-1 hover:bg-black/80">
                     <X className="w-4 h-4" />
                   </button>
                 </div>
@@ -657,73 +785,99 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
 
             {/* OCR result editor */}
             <div>
-              {ocrDraft ? (
+              {ocrDrafts.length > 0 ? (
                 <div className="border border-border rounded-xl p-5 space-y-4">
-                  <div className="flex items-center gap-2 text-green-700 font-semibold">
-                    <CheckCircle className="w-5 h-5" />
-                    OCR Result — Edit before adding
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-green-700 font-semibold">
+                      <CheckCircle className="w-5 h-5" />
+                      OCR Result — {ocrDrafts.length} worker(s) detected
+                    </div>
+                    <span className="text-xs text-muted-foreground">Review &amp; edit before adding</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <Label className="text-xs text-muted-foreground">Worker Name</Label>
-                      <Input value={ocrDraft.workerName} onChange={(e) => setOcrDraft((prev) => prev ? { ...prev, workerName: e.target.value } : prev)} className="h-7 text-sm mt-1" />
-                    </div>
-                    <div>
-                      <Label className="text-xs text-muted-foreground">Position</Label>
-                      <Input value={ocrDraft.position} onChange={(e) => setOcrDraft((prev) => prev ? { ...prev, position: e.target.value } : prev)} className="h-7 text-sm mt-1" />
-                    </div>
-                    <div>
-                      <Label className="text-xs text-muted-foreground">Month / Year</Label>
-                      <p className="font-medium mt-1">{MONTHS[(ocrDraft.month ?? 1) - 1]} {ocrDraft.year}</p>
-                    </div>
-                    <div>
-                      <Label className="text-xs text-muted-foreground">Days with data</Label>
-                      <p className="font-medium mt-1">{Object.entries(ocrDraft.days).filter(([_, v]) => v.normal != null || v.ot != null || v.sunPh != null).length} worked / {new Date(ocrDraft.year, ocrDraft.month, 0).getDate()} total</p>
-                    </div>
+
+                  {/* Worker chips */}
+                  <div className="flex flex-wrap gap-2">
+                    {ocrDrafts.map((d, i) => (
+                      <button
+                        type="button"
+                        key={i}
+                        onClick={() => setSelectedDraft(i)}
+                        className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ${i === selectedDraft ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-muted"}`}
+                      >
+                        <span className="font-medium">{d.workerName || `Worker ${i + 1}`}</span>
+                        <span className="text-muted-foreground">{d.position ? `· ${d.position}` : ""}</span>
+                        <span onClick={(e) => { e.stopPropagation(); removeDraft(i); }} className="ml-1 rounded-full p-0.5 hover:bg-black/10" title="Remove worker"><X className="w-3 h-3" /></span>
+                      </button>
+                    ))}
                   </div>
-                  <div className="overflow-x-auto rounded border border-border max-h-80">
-                    <table className="text-xs w-full">
-                      <thead className="sticky top-0 z-10">
-                        <tr className="bg-muted"><th className="px-2 py-1 text-left">Day</th><th className="px-2 py-1">Normal</th><th className="px-2 py-1">OT</th><th className="px-2 py-1">Sun/PH</th></tr>
-                      </thead>
-                      <tbody>
-                        {(() => {
-                          const totalDays = new Date(ocrDraft.year, ocrDraft.month, 0).getDate();
-                          const DAY_NAMES = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-                          return Array.from({ length: totalDays }, (_, i) => {
-                            const d = i + 1;
-                            const dateObj = new Date(ocrDraft.year, (ocrDraft.month ?? 1) - 1, d);
-                            const dayName = DAY_NAMES[dateObj.getDay()];
-                            const fullDate = `${d} ${MONTHS[(ocrDraft.month ?? 1) - 1]} ${ocrDraft.year}`;
-                            const vals = ocrDraft.days[d];
-                            const hasData = vals && (vals.normal != null || vals.ot != null || vals.sunPh != null);
-                            const isWeekend = dayName === "Sun" || dayName === "Sat";
-                            const updateField = (field: "normal" | "ot" | "sunPh", raw: string) => {
-                              const num = raw === "" ? null : parseFloat(raw);
-                              setOcrDraft((prev) => {
-                                if (!prev) return prev;
-                                return { ...prev, days: { ...prev.days, [d]: { ...prev.days[d], [field]: isNaN(num as number) ? null : num } } };
-                              });
-                            };
-                            return (
-                              <tr key={d} className={`border-t border-border ${isWeekend ? "bg-rose-50/60" : !hasData ? "bg-muted/30" : ""}`}>
-                                <td className="px-2 py-0.5 font-medium whitespace-nowrap">
-                                  <span className={`inline-block w-8 text-[10px] font-semibold ${isWeekend ? "text-rose-600" : "text-muted-foreground"}`}>{dayName}</span>
-                                  <span>{fullDate}</span>
-                                </td>
-                                <td className="px-1 py-0.5"><Input type="number" min="0" max="24" step="0.5" value={vals?.normal ?? ""} onChange={(e) => updateField("normal", e.target.value)} className="h-5 w-12 text-center text-xs px-0.5 py-0" /></td>
-                                <td className="px-1 py-0.5"><Input type="number" min="0" max="24" step="0.5" value={vals?.ot ?? ""} onChange={(e) => updateField("ot", e.target.value)} className="h-5 w-12 text-center text-xs px-0.5 py-0" /></td>
-                                <td className="px-1 py-0.5"><Input type="number" min="0" max="24" step="0.5" value={vals?.sunPh ?? ""} onChange={(e) => updateField("sunPh", e.target.value)} className="h-5 w-12 text-center text-xs px-0.5 py-0" /></td>
-                              </tr>
-                            );
-                          });
-                        })()}
-                      </tbody>
-                    </table>
-                  </div>
+
+                  {ocrDrafts[selectedDraft] && (() => {
+                    const draft = ocrDrafts[selectedDraft];
+                    const totalDays = new Date(draft.year, draft.month, 0).getDate();
+                    const worked = Object.values(draft.days).filter((v) => v.normal != null || v.ot != null || v.sunPh != null).length;
+                    const DAY_NAMES = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+                    return (
+                      <>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <Label className="text-xs text-muted-foreground">Worker Name</Label>
+                            <Input value={draft.workerName} onChange={(e) => updateDraftField(selectedDraft, "workerName", e.target.value)} className="h-7 text-sm mt-1" />
+                          </div>
+                          <div>
+                            <Label className="text-xs text-muted-foreground">Position</Label>
+                            <Input value={draft.position} onChange={(e) => updateDraftField(selectedDraft, "position", e.target.value)} className="h-7 text-sm mt-1" />
+                          </div>
+                          <div>
+                            <Label className="text-xs text-muted-foreground">Month / Year</Label>
+                            <p className="font-medium mt-1">{MONTHS[(draft.month ?? 1) - 1]} {draft.year}</p>
+                          </div>
+                          <div>
+                            <Label className="text-xs text-muted-foreground">Days with data</Label>
+                            <p className="font-medium mt-1">{worked} worked / {totalDays} total</p>
+                          </div>
+                        </div>
+                        <div className="overflow-x-auto rounded border border-border max-h-80">
+                          <table className="text-xs w-full">
+                            <thead className="sticky top-0 z-10">
+                              <tr className="bg-muted"><th className="px-2 py-1 text-left">Day</th><th className="px-2 py-1">Normal</th><th className="px-2 py-1">OT</th><th className="px-2 py-1">Sun/PH</th></tr>
+                            </thead>
+                            <tbody>
+                              {Array.from({ length: totalDays }, (_, i) => {
+                                const d = i + 1;
+                                const dateObj = periodDateFor(d, draft.month ?? 1, draft.year);
+                                const dayName = DAY_NAMES[dateObj.getDay()];
+                                const fullDate = `${d} ${MONTHS[dateObj.getMonth()]} ${dateObj.getFullYear()}`;
+                                const vals = draft.days[d];
+                                const hasData = vals && (vals.normal != null || vals.ot != null || vals.sunPh != null);
+                                const isWeekend = dayName === "Sun" || dayName === "Sat";
+                                const updateField = (field: "normal" | "ot" | "sunPh", raw: string) => {
+                                  const parsed = raw === "" ? null : parseFloat(raw);
+                                  setOcrDrafts((prev) => prev.map((pd, pi) => (pi === selectedDraft
+                                    ? { ...pd, days: { ...pd.days, [d]: { ...pd.days[d], [field]: Number.isNaN(parsed as number) ? null : parsed } } }
+                                    : pd)));
+                                };
+                                return (
+                                  <tr key={d} className={`border-t border-border ${isWeekend ? "bg-rose-50/60" : !hasData ? "bg-muted/30" : ""}`}>
+                                    <td className="px-2 py-0.5 font-medium whitespace-nowrap">
+                                      <span className={`inline-block w-8 text-[10px] font-semibold ${isWeekend ? "text-rose-600" : "text-muted-foreground"}`}>{dayName}</span>
+                                      <span>{fullDate}</span>
+                                    </td>
+                                    <td className="px-1 py-0.5"><Input type="number" min="0" max="24" step="0.5" value={vals?.normal ?? ""} onChange={(e) => updateField("normal", e.target.value)} className="h-5 w-12 text-center text-xs px-0.5 py-0" /></td>
+                                    <td className="px-1 py-0.5"><Input type="number" min="0" max="24" step="0.5" value={vals?.ot ?? ""} onChange={(e) => updateField("ot", e.target.value)} className="h-5 w-12 text-center text-xs px-0.5 py-0" /></td>
+                                    <td className="px-1 py-0.5"><Input type="number" min="0" max="24" step="0.5" value={vals?.sunPh ?? ""} onChange={(e) => updateField("sunPh", e.target.value)} className="h-5 w-12 text-center text-xs px-0.5 py-0" /></td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    );
+                  })()}
+
                   <div className="flex gap-2 pt-2">
-                    <Button onClick={addOcrToMCS} className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"><Plus className="w-4 h-4 mr-1" /> Add to MCS</Button>
-                    <Button variant="outline" onClick={() => { setOcrDraft(null); setPreviewUrl(null); }}>Discard</Button>
+                    <Button onClick={addAllOcrToMCS} className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"><Plus className="w-4 h-4 mr-1" /> Add all to MCS ({ocrDrafts.length})</Button>
+                    <Button variant="outline" onClick={() => { setOcrDrafts([]); setSelectedDraft(0); setPreviewUrl(null); }}>Discard all</Button>
                   </div>
                 </div>
               ) : (
@@ -736,7 +890,7 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                 <p className="font-semibold text-foreground">Tips for best results</p>
                 <p>• Ensure the timesheet is flat, well-lit and in focus</p>
                 <p>• Full sheet in frame — include header with worker name</p>
-                <p>• Works with Lenog-style handwritten timesheets</p>
+                <p>• Upload several sheets — up to {MAX_WORKERS} workers accumulate here</p>
                 <p>• Review extracted data before adding to MCS</p>
               </div>
             </div>
@@ -977,6 +1131,65 @@ export default function MCSEditor({ contractId, initialMonth, initialYear, defau
                 </div>
               </div>
             </div>
+
+            {/* Claim Summary — cross-referenced with Schedule of Rates */}
+            {sorContractId ? (
+              <div className="border border-border rounded-lg bg-card p-4">
+                <div className="flex items-center gap-2 mb-3">
+                  <Calculator className="w-4 h-4 text-primary" />
+                  <h3 className="font-semibold text-sm">Final Claim — cross-referenced with Schedule of Rates</h3>
+                </div>
+                {sorRows.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No Schedule of Rates found for this contract. Add SoR items in Stage 2 to compute the final claim.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-border text-muted-foreground">
+                          <th className="px-2 py-1.5 text-left">Worker</th>
+                          <th className="px-2 py-1.5 text-left">SoR Item</th>
+                          <th className="px-2 py-1.5 text-right">Work Days</th>
+                          <th className="px-2 py-1.5 text-right">Normal Hrs</th>
+                          <th className="px-2 py-1.5 text-right">OT Hrs</th>
+                          <th className="px-2 py-1.5 text-right">Sun/PH Hrs</th>
+                          <th className="px-2 py-1.5 text-right">Claim (RM)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {claimRows.length === 0 ? (
+                          <tr><td colSpan={7} className="px-2 py-3 text-center text-muted-foreground">Add named workers to the timesheet to compute the claim.</td></tr>
+                        ) : claimRows.map((r) => (
+                          <tr key={r.idx} className="border-b border-border/60">
+                            <td className="px-2 py-1.5 font-medium whitespace-nowrap">{r.workerName}</td>
+                            <td className="px-2 py-1.5">
+                              <Select value={r.selectValue} onValueChange={(v) => setWorkerSor(r.idx, v)}>
+                                <SelectTrigger className="h-7 w-56 text-xs"><SelectValue placeholder="Auto (by position)" /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="auto">Auto (by position){r.autoName ? ` → ${r.autoName}` : " → no match"}</SelectItem>
+                                  {sorRows.map((s) => (<SelectItem key={s.id} value={String(s.id)}>{s.itemDescription}</SelectItem>))}
+                                </SelectContent>
+                              </Select>
+                            </td>
+                            <td className="px-2 py-1.5 text-right">{r.sums.workingDays || ""}</td>
+                            <td className="px-2 py-1.5 text-right">{r.sums.normal || ""}</td>
+                            <td className="px-2 py-1.5 text-right">{r.sums.ot || ""}</td>
+                            <td className="px-2 py-1.5 text-right">{r.sums.sunPh || ""}</td>
+                            <td className="px-2 py-1.5 text-right font-semibold">{r.claim > 0 ? r.claim.toFixed(2) : "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 border-border">
+                          <td colSpan={6} className="px-2 py-2 text-right font-bold">FINAL CLAIM AMOUNT</td>
+                          <td className="px-2 py-2 text-right font-bold text-primary text-sm whitespace-nowrap">RM {claimTotal.toFixed(2)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                    <p className="text-[11px] text-muted-foreground mt-2">Saved to the contract as the MCS claim value when you save the timesheet.</p>
+                  </div>
+                )}
+              </div>
+            ) : null}
           </div>
         )}
       </div>

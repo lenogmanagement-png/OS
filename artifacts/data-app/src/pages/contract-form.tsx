@@ -76,6 +76,8 @@ const schema = z.object({
   invoiceApproved:  z.boolean().optional(),
   // Server-derived (read-only in the form) — whether the linked MCS has OT hours
   mcsHasOt:         z.boolean().optional(),
+  // Server-derived (read-only in the form) — final MCS claim cross-referenced with SoR
+  mcsClaimValue:    z.coerce.number().optional().nullable(),
   // Stage 7 supporting documents checklist
   docTimesheet:     z.boolean().optional(),
   docAttendance:    z.boolean().optional(),
@@ -113,7 +115,7 @@ const EMPTY: FormValues = {
   cost: null, miscCost: null,
   erpDate: "", paymentStatus: "", expectedPayment: "",
   paymentTermDays: null,
-  mcsApproved: false, invoiceApproved: false, mcsHasOt: false,
+  mcsApproved: false, invoiceApproved: false, mcsHasOt: false, mcsClaimValue: null,
   docTimesheet: false, docAttendance: false, docOtForm: false,
   subSrfForm: false, subCwc: false, subMcs: false,
   subInvoice: false, subSupportingDocs: false, subTransmittal: false,
@@ -570,13 +572,15 @@ function Stage4({ register, control, up }: { register: Register; control: Contro
   );
 }
 
-function Stage5({ register, control, computed, up, contractId, quotationValue }: {
+function Stage5({ register, control, computed, up, contractId, parentContractId, mcsClaimValue }: {
   register: Register; control: Control;
   computed: { totalCost: number | null; profit: number | null; margin: number | null };
   up: UploadProps;
   contractId?: number;
-  quotationValue?: number | null;
+  parentContractId?: number | null;
+  mcsClaimValue?: number | null;
 }) {
+  const sorContractId = parentContractId || contractId;
   const fmt = (n: number | null, pct?: boolean) =>
     n == null ? "—" : pct
       ? (n * 100).toFixed(2) + "%"
@@ -593,7 +597,7 @@ function Stage5({ register, control, computed, up, contractId, quotationValue }:
       <Inp label="Misc Cost Rate (e.g. 0.10 = 10%)" name="miscCost" register={register} type="number" placeholder="0.10" />
       <div className="sm:col-span-2 grid grid-cols-4 gap-3 mt-1">
         {[
-          { label: "Final Claim Amount", val: fmt(quotationValue ?? null), color: "text-blue-600", desc: "Computed from SoR line items (Stage 2)" },
+          { label: "Final Claim Amount", val: fmt(mcsClaimValue ?? null), color: "text-blue-600", desc: "From MCS timesheet × Schedule of Rates" },
           { label: "Total Cost", val: fmt(computed.totalCost) },
           { label: "Profit", val: fmt(computed.profit), color: computed.profit != null ? (computed.profit >= 0 ? "text-emerald-600" : "text-red-500") : "" },
           { label: "Margin %", val: fmt(computed.margin, true), color: computed.margin != null ? (computed.margin >= 0 ? "text-emerald-600" : "text-red-500") : "" },
@@ -609,7 +613,7 @@ function Stage5({ register, control, computed, up, contractId, quotationValue }:
       {/* Embedded MCS Editor */}
       {contractId && (
         <div className="sm:col-span-2">
-          <MCSEditor contractId={contractId} />
+          <MCSEditor contractId={contractId} sorContractId={sorContractId ?? undefined} />
         </div>
       )}
 
@@ -626,14 +630,16 @@ function Stage5CWC({ record }: { record?: CWCContract }) {
   );
 }
 
-function Stage6({ register, control, up, parentContractId, contractId, quotationValue, setValue }: {
+function Stage6({ register, control, up, parentContractId, contractId, quotationValue, mcsClaimValue, setValue }: {
   register: Register; control: Control; up: UploadProps;
   parentContractId?: number | null; contractId?: number;
   quotationValue?: number | null;
+  mcsClaimValue?: number | null;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
 }) {
   const sorContractId = parentContractId || contractId;
   const hasClaim = typeof quotationValue === "number" && quotationValue > 0;
+  const hasMcsClaim = typeof mcsClaimValue === "number" && mcsClaimValue > 0;
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -646,6 +652,17 @@ function Stage6({ register, control, up, parentContractId, contractId, quotation
           <div className="flex-1">
             <Inp label="Invoice Amount (MYR)" name="invoiceAmount" register={register} type="number" placeholder="0.00" />
           </div>
+          {hasMcsClaim && setValue && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setValue("invoiceAmount", mcsClaimValue, { shouldDirty: true })}
+              className="mb-0.5 text-primary border-primary/40 hover:bg-primary/10"
+            >
+              Use MCS Claim (MYR {mcsClaimValue.toLocaleString("en-MY", { minimumFractionDigits: 2 })})
+            </Button>
+          )}
           {hasClaim && setValue && (
             <Button
               type="button"
@@ -893,6 +910,7 @@ export default function ContractForm() {
         mcsApproved: record.mcsApproved ?? false,
         invoiceApproved: record.invoiceApproved ?? false,
         mcsHasOt: record.mcsHasOt ?? false,
+        mcsClaimValue: record.mcsClaimValue ?? null,
         docTimesheet: record.docTimesheet ?? false,
         docAttendance: record.docAttendance ?? false,
         docOtForm: record.docOtForm ?? false,
@@ -909,6 +927,15 @@ export default function ContractForm() {
       setActiveStage(s >= 1 && s <= TOTAL_STAGES ? s : detectCurrentStage(vals));
     }
   }, [record, isNew, id, reset]);
+
+  // mcsClaimValue is server-derived and read-only; the reset above only seeds it
+  // once per record. After the MCS editor recomputes and persists it (and the
+  // contract query refetches), keep the form field in sync so the Stage 5 card and
+  // Stage 6 "Use MCS Claim" button reflect the latest value without clobbering edits.
+  const recordMcsClaim = record?.mcsClaimValue ?? null;
+  useEffect(() => {
+    if (!isNew) setValue("mcsClaimValue", recordMcsClaim);
+  }, [recordMcsClaim, isNew, setValue]);
 
   // New child SRF inherits the parent contract's CTR number (still editable).
   useEffect(() => {
@@ -958,8 +985,8 @@ export default function ContractForm() {
   const onSubmit = async (data: FormValues) => {
     try {
       let savedId: number;
-      // expectedPayment is server-derived; mcsHasOt is server-owned.
-      const { expectedPayment: _ep, mcsHasOt: _ot, ...clean } = data;
+      // expectedPayment is server-derived; mcsHasOt & mcsClaimValue are server-owned.
+      const { expectedPayment: _ep, mcsHasOt: _ot, mcsClaimValue: _cv, ...clean } = data;
       if (isNew) {
         const body = { ...clean, quotationNo: clean.quotationNo || `AUTO-${Date.now()}`, type: clean.type || "Daily Manpower" } as any;
         const result = await createMutation.mutateAsync({ data: body }) as { id: number };
@@ -1154,11 +1181,11 @@ export default function ContractForm() {
               {activeStage === 4 && <Stage4 register={register} control={control} up={makeUp("timesheet")} />}
               {activeStage === 5 && (
                 <>
-                  <Stage5 register={register} control={control} computed={computed} up={makeUp("technical")} contractId={contractId} quotationValue={vals.quotationValue} />
+                  <Stage5 register={register} control={control} computed={computed} up={makeUp("technical")} contractId={contractId} parentContractId={vals.parentContractId} mcsClaimValue={vals.mcsClaimValue} />
                   <Stage5CWC record={record} />
                 </>
               )}
-              {activeStage === 6 && <Stage6 register={register} control={control} up={makeUp("invoice")} contractId={contractId} parentContractId={vals.parentContractId} quotationValue={vals.quotationValue} setValue={setValue} />}
+              {activeStage === 6 && <Stage6 register={register} control={control} up={makeUp("invoice")} contractId={contractId} parentContractId={vals.parentContractId} quotationValue={vals.quotationValue} mcsClaimValue={vals.mcsClaimValue} setValue={setValue} />}
               {activeStage === 7 && <Stage7 control={control} type={vals.type} mcsHasOt={vals.mcsHasOt} />}
               {activeStage === 8 && <Stage8 control={control} contractId={contractId} />}
               {activeStage === 9 && <Stage9 register={register} control={control} expectedPayment={vals.expectedPayment} />}

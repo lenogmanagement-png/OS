@@ -35,6 +35,8 @@ export interface Contract {
   /** @nullable */
   quotationValue?: number | null;
   /** @nullable */
+  mcsClaimValue?: number | null;
+  /** @nullable */
   quotationDate?: string | null;
   /** @nullable */
   poNo?: string | null;

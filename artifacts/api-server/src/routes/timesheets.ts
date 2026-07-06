@@ -1,11 +1,14 @@
 import { Router } from "express";
 import multer from "multer";
 import { db } from "@workspace/db";
-import { mcsSheets, timesheetEntries, contractsTable } from "@workspace/db/schema";
+import { mcsSheets, timesheetEntries, contractsTable, scheduleOfRatesTable } from "@workspace/db/schema";
 import { eq, and, inArray } from "drizzle-orm";
 import OpenAI from "openai";
 
 const router = Router();
+
+// Maximum number of workers a single MCS timesheet supports.
+const MAX_WORKERS = 12;
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -20,20 +23,31 @@ function getOpenAI() {
 }
 
 const OCR_PROMPT = `You are analyzing a handwritten Lenog timesheet image.
-Your task is to extract attendance and hours data for each day row, one row at a time.
+A single timesheet image may contain MORE THAN ONE worker (up to ${MAX_WORKERS} workers).
+Extract every worker present, and for each worker extract attendance and hours data for each day row, one row at a time.
 
 Return ONLY valid JSON with no markdown, no explanation, no code fences:
 
 {
-  "workerName": "string",
-  "position": "string",
   "month": number (1-12),
   "year": number (e.g. 2026),
-  "days": {
-    "1": { "normal": number|null, "ot": number|null, "sunPh": number|null },
-    "2": { "normal": number|null, "ot": number|null, "sunPh": number|null }
-  }
+  "workers": [
+    {
+      "workerName": "string",
+      "position": "string",
+      "days": {
+        "1": { "normal": number|null, "ot": number|null, "sunPh": number|null },
+        "2": { "normal": number|null, "ot": number|null, "sunPh": number|null }
+      }
+    }
+  ]
 }
+
+WORKER RULES:
+- Include one object in "workers" for EACH distinct person on the sheet. Do NOT merge two people into one.
+- If only one worker is present, "workers" must still be an array with a single object.
+- Never return more than ${MAX_WORKERS} workers; if more are present, return the first ${MAX_WORKERS}.
+- "month" and "year" are shared across all workers on the sheet.
 
 CRITICAL READING RULES — read each row independently, do NOT carry values between rows:
 1. Each row represents ONE day. The day number is written on the LEFT of the row.
@@ -54,6 +68,35 @@ HOUR-SPLITTING RULES — when a timesheet shows ONLY a single total hours value 
 - Example: Sunday with 8 hours → normal=0, ot=0, sunPh=8
 - If the timesheet ALREADY has separate Normal/OT/Sun columns, read them directly without splitting.`;
 
+type OcrWorker = {
+  workerName: string;
+  position: string;
+  days: Record<string, { normal: number | null; ot: number | null; sunPh: number | null }>;
+};
+
+// Normalize the model output into { month, year, workers[] }, tolerating a
+// legacy single-worker object shape and capping at MAX_WORKERS.
+function normalizeOcr(parsed: Record<string, unknown>): { month: number; year: number; workers: OcrWorker[] } {
+  const month = Number(parsed["month"]) || 0;
+  const year = Number(parsed["year"]) || 0;
+  let workers: OcrWorker[] = [];
+  if (Array.isArray(parsed["workers"])) {
+    workers = (parsed["workers"] as Record<string, unknown>[]).map((w) => ({
+      workerName: String(w["workerName"] ?? ""),
+      position: String(w["position"] ?? ""),
+      days: (w["days"] ?? {}) as OcrWorker["days"],
+    }));
+  } else if (parsed["workerName"] != null || parsed["days"] != null) {
+    // Legacy single-worker shape
+    workers = [{
+      workerName: String(parsed["workerName"] ?? ""),
+      position: String(parsed["position"] ?? ""),
+      days: (parsed["days"] ?? {}) as OcrWorker["days"],
+    }];
+  }
+  return { month, year, workers: workers.slice(0, MAX_WORKERS) };
+}
+
 router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
   try {
     if (!req.file) {
@@ -66,7 +109,8 @@ router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
 
     const response = await openai.chat.completions.create({
       model: "gpt-4o",
-      max_tokens: 4000,
+      max_tokens: 16000,
+      response_format: { type: "json_object" },
       messages: [
         {
           role: "user",
@@ -90,8 +134,8 @@ router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
       return res.status(422).json({ error: "Could not parse OCR response", raw });
     }
 
-    const parsed = JSON.parse(jsonMatch[0]);
-    return res.json({ success: true, data: parsed });
+    const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
+    return res.json({ success: true, data: normalizeOcr(parsed) });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
@@ -175,6 +219,7 @@ router.post("/mcs/:sheetId/entries", async (req, res) => {
       mcsSheetId: sheetId,
       workerName: String(body["workerName"] ?? ""),
       position: body["position"] ? String(body["position"]) : null,
+      sorItemId: toIntOrNull(body["sorItemId"]),
       month: Number(body["month"]),
       year: Number(body["year"]),
       ...buildDayFields(body),
@@ -182,6 +227,7 @@ router.post("/mcs/:sheetId/entries", async (req, res) => {
 
     const [created] = await db.insert(timesheetEntries).values(entry).returning();
     await recomputeMcsHasOt(sheetId);
+    await recomputeMcsClaim(sheetId);
     return res.status(201).json(created);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Unknown error";
@@ -197,6 +243,7 @@ router.put("/mcs/:sheetId/entries/:entryId", async (req, res) => {
     const update = {
       workerName: String(body["workerName"] ?? ""),
       position: body["position"] ? String(body["position"]) : null,
+      sorItemId: toIntOrNull(body["sorItemId"]),
       ...buildDayFields(body),
     };
 
@@ -207,6 +254,7 @@ router.put("/mcs/:sheetId/entries/:entryId", async (req, res) => {
       .returning();
 
     await recomputeMcsHasOt(Number(req.params["sheetId"]));
+    await recomputeMcsClaim(Number(req.params["sheetId"]));
     return res.json(updated);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Unknown error";
@@ -219,6 +267,7 @@ router.delete("/mcs/:sheetId/entries/:entryId", async (req, res) => {
     const entryId = Number(req.params["entryId"]);
     await db.delete(timesheetEntries).where(eq(timesheetEntries.id, entryId));
     await recomputeMcsHasOt(Number(req.params["sheetId"]));
+    await recomputeMcsClaim(Number(req.params["sheetId"]));
     return res.json({ success: true });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Unknown error";
@@ -253,6 +302,140 @@ async function recomputeMcsHasOt(sheetId: number): Promise<void> {
       return false;
     });
     await db.update(contractsTable).set({ mcsHasOt: hasOt }).where(eq(contractsTable.id, contractId));
+  } catch {
+    // non-critical derivation
+  }
+}
+
+function toIntOrNull(v: unknown): number | null {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.trunc(n) : null;
+}
+
+function toNum(v: unknown): number {
+  if (v == null || v === "") return 0;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+// Resolve the calendar date for a 15th->14th billing period day number.
+// Days 15..31 belong to the start month; days 1..14 belong to the next month.
+// MUST mirror the client `periodDateFor` in mcs-editor.tsx.
+function periodDateFor(dayNum: number, startMonth: number, startYear: number): Date {
+  if (dayNum >= 15) return new Date(startYear, startMonth - 1, dayNum);
+  const nm = startMonth === 12 ? 1 : startMonth + 1;
+  const ny = startMonth === 12 ? startYear + 1 : startYear;
+  return new Date(ny, nm - 1, dayNum);
+}
+
+// MUST mirror the client `computeWorkingDay` in mcs-editor.tsx exactly, or the
+// persisted claim will diverge from the on-screen Claim Summary panel.
+function computeWorkingDay(normal: number | null, dayOfWeek: number): number | null {
+  if (normal == null || normal === 0) return null;
+  if (dayOfWeek === 0) return 0;
+  if (dayOfWeek === 6 && normal >= 6) return 1;
+  if (dayOfWeek >= 1 && dayOfWeek <= 5 && normal >= 8) return 1;
+  return null;
+}
+
+// Reduce one persisted timesheet entry into { workingDays, normal, ot, sunPh }.
+// Mirrors the client apiToRow + sumWorker so server and client agree.
+function sumEntry(entry: Record<string, unknown>): { workingDays: number; normal: number; ot: number; sunPh: number } {
+  let workingDays = 0, normal = 0, ot = 0, sunPh = 0;
+  const month = Number(entry["month"]);
+  const year = Number(entry["year"]);
+  for (let d = 1; d <= 31; d++) {
+    const n = entry[`day${d}Normal`];
+    const o = entry[`day${d}Ot`];
+    const s = entry[`day${d}SunPh`];
+    if (n == null && o == null && s == null) continue;
+    const normalRaw = n != null ? Number(n) : null;
+    const dow = periodDateFor(d, month, year).getDay();
+    const wd = computeWorkingDay(normalRaw, dow);
+    workingDays += wd ?? 0;
+    normal += wd ? 0 : (normalRaw ?? 0);
+    ot += o != null ? Number(o) : 0;
+    sunPh += s != null ? Number(s) : 0;
+  }
+  return { workingDays, normal, ot, sunPh };
+}
+
+// Pick the SoR row for an entry: explicit sorItemId first, else case-insensitive
+// fuzzy match of position -> itemDescription. MUST mirror the client matcher.
+function matchSorRow(
+  entry: Record<string, unknown>,
+  sorRows: (typeof scheduleOfRatesTable.$inferSelect)[],
+): (typeof scheduleOfRatesTable.$inferSelect) | null {
+  const explicit = toIntOrNull(entry["sorItemId"]);
+  if (explicit != null) {
+    const found = sorRows.find((r) => r.id === explicit);
+    if (found) return found;
+  }
+  const pos = String(entry["position"] ?? "").trim().toLowerCase();
+  if (!pos) return null;
+  const exact = sorRows.find((r) => r.itemDescription.trim().toLowerCase() === pos);
+  if (exact) return exact;
+  const partial = sorRows.find((r) => {
+    const it = r.itemDescription.trim().toLowerCase();
+    return it.length > 0 && (it.includes(pos) || pos.includes(it));
+  });
+  return partial ?? null;
+}
+
+// Recompute the MCS-derived final claim amount for a contract and persist it on
+// contracts.mcsClaimValue. Claim per worker = workingDays*dailyNormal +
+// normalHrs*hourlyNormal + otHrs*otHourlyNormal + sunPhHrs*otHourlySunday, using
+// the Schedule of Rates on the parent contract (or self if it is a parent).
+// Server-derived only — never set from the client. Non-critical: failures must
+// not break entry writes.
+async function recomputeMcsClaim(sheetId: number): Promise<void> {
+  try {
+    const [sheet] = await db.select().from(mcsSheets).where(eq(mcsSheets.id, sheetId));
+    if (!sheet?.contractId) return;
+    const contractId = sheet.contractId;
+
+    const [contract] = await db.select().from(contractsTable).where(eq(contractsTable.id, contractId));
+    if (!contract) return;
+    const sorContractId = contract.parentContractId ?? contractId;
+
+    const sorRows = await db
+      .select()
+      .from(scheduleOfRatesTable)
+      .where(eq(scheduleOfRatesTable.contractId, sorContractId))
+      .orderBy(scheduleOfRatesTable.createdAt);
+
+    const sheets = await db
+      .select({ id: mcsSheets.id })
+      .from(mcsSheets)
+      .where(eq(mcsSheets.contractId, contractId));
+    const sheetIds = sheets.map((s) => s.id);
+    if (sheetIds.length === 0) {
+      await db.update(contractsTable).set({ mcsClaimValue: null }).where(eq(contractsTable.id, contractId));
+      return;
+    }
+
+    const entries = await db
+      .select()
+      .from(timesheetEntries)
+      .where(inArray(timesheetEntries.mcsSheetId, sheetIds));
+
+    let total = 0;
+    for (const e of entries) {
+      const rec = e as Record<string, unknown>;
+      if (!String(rec["workerName"] ?? "").trim()) continue;
+      const sums = sumEntry(rec);
+      const sor = matchSorRow(rec, sorRows);
+      if (!sor) continue;
+      total +=
+        sums.workingDays * toNum(sor.dailyNormal) +
+        sums.normal * toNum(sor.hourlyNormal) +
+        sums.ot * toNum(sor.otHourlyNormal) +
+        sums.sunPh * toNum(sor.otHourlySunday);
+    }
+
+    const value = entries.length > 0 ? total.toFixed(2) : null;
+    await db.update(contractsTable).set({ mcsClaimValue: value }).where(eq(contractsTable.id, contractId));
   } catch {
     // non-critical derivation
   }

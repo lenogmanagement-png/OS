@@ -1,1 +1,9 @@
+- [MCS final-claim parity](mcs-claim-parity.md) — keep the client Claim Summary byte-identical to server-persisted contracts.mcs_claim_value (periodDateFor, single rounding, matching SoR orderBy, form reset-once caveat).
 - [Recharts screenshot animation](recharts-screenshot-animation.md) — charts show axes but no bars/lines in screenshots until you set `isAnimationActive={false}`.
+- [Contract filter key](contract-filter-key.md) — filter dashboard by stable business key (ctrNumber), never serial id.
+- [CWC print isolation](cwc-print-isolation.md) — how the CWC certificate prints cleanly / matches its PDF template; window.print gotchas.
+- [Drizzle numeric is string](drizzle-zod-numeric-is-string.md) — pg numeric(...) columns are JS strings in Drizzle; validate/convert at route boundaries.
+- [pnpm add rewrites workspace yaml](pnpm-add-rewrites-workspace-yaml.md) — avoid `pnpm add` for catalog deps; how to add a dep safely in this monorepo.
+- [shadcn command palette](shadcn-command-palette.md) — global search composes Dialog+Command directly; CommandDialog can't do server-side search.
+- [SRF workflow date chronology](srf-workflow-dates.md) — real-world ordering of SRF date fields for turnaround/duration metrics.
+- [Vite first-import dep-optimize crash](vite-first-import-dep-optimize.md) — transient "Invalid hook call"/null useState when a dep is rendered for the first time under Vite dev.

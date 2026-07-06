@@ -25,6 +25,8 @@ export const contractsTable = pgTable("contracts", {
   quotationNo: text("quotation_no").notNull(),
   quotationValue: numeric("quotation_value", { precision: 18, scale: 2 }),
   quotationDate: text("quotation_date"),
+  // MCS-derived final claim amount (server-derived from MCS hours × Schedule of Rates)
+  mcsClaimValue: numeric("mcs_claim_value", { precision: 18, scale: 2 }),
 
   // Purchase Order
   poNo: text("po_no"),
