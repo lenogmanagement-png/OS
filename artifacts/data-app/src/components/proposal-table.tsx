@@ -89,11 +89,11 @@ export default function ProposalTable({ contractId, sorContractId, onTotalChange
   }, [total]);
 
   const rateTypeOptions = [
-    { label: "Daily Normal", key: "daily", unit: "Day", defaultDuration: "26" },
-    { label: "Month", key: "monthly", unit: "Month", defaultDuration: "1" },
-    { label: "Hourly Normal", key: "hourly", unit: "Hours", defaultDuration: "1" },
-    { label: "OT Normal", key: "otHourly", unit: "Hours", defaultDuration: "2" },
-    { label: "OT Sun/PH", key: "otSunday", unit: "Hours", defaultDuration: "2" },
+    { label: "Daily Normal", key: "daily", unit: "Day", defaultDuration: "0" },
+    { label: "Month", key: "monthly", unit: "Month", defaultDuration: "0" },
+    { label: "Hourly Normal", key: "hourly", unit: "Hours", defaultDuration: "0" },
+    { label: "OT Normal", key: "otHourly", unit: "Hours", defaultDuration: "0" },
+    { label: "OT Sun/PH", key: "otSunday", unit: "Hours", defaultDuration: "0" },
   ];
 
   const autoPrice = (parentPosition: string, rateType: string) => {
@@ -160,7 +160,7 @@ export default function ProposalTable({ contractId, sorContractId, onTotalChange
 
   const emptyLine = {
     parentPosition: "", itemCode: "", rateType: "Daily Normal", qty: "1", uom: "Pax",
-    duration: "2", durationUnit: "Day", unitPrice: "",
+    duration: "0", durationUnit: "Day", unitPrice: "",
   };
   const [editForm, setEditForm] = useState<Record<string, string>>(emptyLine);
 
@@ -185,7 +185,7 @@ export default function ProposalTable({ contractId, sorContractId, onTotalChange
       rateType: row.rateType || "Daily Normal",
       qty: row.qty != null ? String(row.qty) : "1",
       uom: row.uom || "Pax",
-      duration: row.duration != null ? String(row.duration) : "2",
+      duration: row.duration != null ? String(row.duration) : "0",
       durationUnit: row.durationUnit || "Day",
       unitPrice: row.unitPrice != null ? String(row.unitPrice) : "",
     });
@@ -233,7 +233,7 @@ export default function ProposalTable({ contractId, sorContractId, onTotalChange
   // Inline Duration edit
   const startDurEdit = (row: any) => {
     setDurEditId(row.id);
-    setDurValue(row.duration != null ? String(row.duration) : "1");
+    setDurValue(row.duration != null ? String(row.duration) : "0");
   };
   const saveDur = async (id: number) => {
     const newDur = Number(durValue);
@@ -388,7 +388,7 @@ export default function ProposalTable({ contractId, sorContractId, onTotalChange
                             {durEditId === row.id ? (
                               <Input
                                 type="number"
-                                step="0.01"
+                                step="0.5"
                                 autoFocus
                                 className="h-6 text-xs px-1 w-20 text-center mx-auto"
                                 value={durValue}
