@@ -1,8 +1,8 @@
-import { ReactNode } from "react";
+import { ReactNode, useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import {
   LayoutDashboard, FileText, Clock, LayoutGrid, Workflow, History, Gauge,
-  Moon, Sun,
+  Moon, Sun, ChevronRight, Hash, ArrowLeft,
 } from "lucide-react";
 import {
   Sidebar,
@@ -15,10 +15,16 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
+  SidebarMenuSub,
+  SidebarMenuSubItem,
+  SidebarMenuSubButton,
 } from "@/components/ui/sidebar";
 import { GlobalSearch } from "@/components/global-search";
 import { useTheme } from "@/components/theme-provider";
 import logoUrl from "@assets/logo_lenog_1783142058982.jpeg";
+import { useQuery } from "@tanstack/react-query";
+import { getContract, getContractChildren } from "@workspace/api-client-react";
+import type { Contract } from "@workspace/api-client-react";
 
 type NavItem = { href: string; label: string; icon: typeof LayoutDashboard };
 
@@ -41,6 +47,219 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     ],
   },
 ];
+
+/* ─── Context-aware sidebar tree ───────────────────────────────────────────── */
+
+type Crumb = { label: string; href: string; indent: number; isActive: boolean; type: "top" | "contract" | "tab" | "srf" };
+
+function useContextCrumbs(location: string): Crumb[] {
+  // Match routes that need contextual tree:
+  // /contracts/:id        -> parent contract workspace
+  // /contracts/:id/edit   -> edit parent contract
+  // /contracts/:id?#tab   -> workspace with tab
+  // /contracts/new?parentId=X -> new SRF under parent
+  const m = location.match(/^\/contracts(?:\/)?(.+)$/);
+  if (!m) return [];
+  const rest = m[1];
+
+  // /contracts (list page) — no contextual tree needed
+  if (!rest) return [];
+
+  // /contracts/new
+  if (rest === "new") return [];
+
+  // Parse contract workspace or form paths
+  const parts = rest.split("/");
+  if (parts.length >= 1) {
+    const maybeId = parts[0];
+    const id = parseInt(maybeId, 10);
+    if (!isNaN(id)) {
+      // We are inside a contract/SRF context.
+      // Return a placeholder; actual labels fetched via query below.
+      return [{ label: "", href: `/contracts/${id}`, indent: 0, isActive: false, type: "contract" }];
+    }
+  }
+  return [];
+}
+
+function ContextTree({ location }: { location: string }) {
+  const baseCrumbs = useContextCrumbs(location);
+  const contractId = baseCrumbs[0]?.type === "contract" ? parseInt(baseCrumbs[0].href.replace("/contracts/", ""), 10) : null;
+
+  // Fetch the contract at this URL (could be parent or child SRF)
+  const contractQuery = useQuery<Contract>({
+    queryKey: ["sidebar-context", "contract", contractId],
+    queryFn: () => getContract(contractId as number),
+    enabled: !!contractId,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  // When viewing a child SRF, also fetch its parent for the tree label
+  const parentId = contractQuery.data?.parentContractId ?? null;
+  const parentQuery = useQuery<Contract>({
+    queryKey: ["sidebar-context", "parent", parentId],
+    queryFn: () => getContract(parentId as number),
+    enabled: !!parentId,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  // Fetch children for SRF list (only when on a parent contract page)
+  const childrenQuery = useQuery<Contract[]>({
+    queryKey: ["sidebar-context", "children", contractId],
+    queryFn: () => getContractChildren(contractId as number),
+    enabled: !!contractId && !contractQuery.data?.parentContractId,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const crumbs = useMemo((): Crumb[] => {
+    const result: Crumb[] = [];
+
+    // Parse the URL parts
+    const m = location.match(/^\/contracts(?:\/)?(.+)$/);
+    if (!m) return result;
+    const rest = m[1];
+    if (!rest || rest === "new") return result;
+
+    const parts = rest.split("/");
+    const rawId = parts[0];
+    const id = parseInt(rawId, 10);
+    if (isNaN(id)) return result;
+
+    const contract = contractQuery.data;
+    if (!contract) return result;
+
+    const isChildSrf = !!contract.parentContractId;
+    const parentId = isChildSrf ? contract.parentContractId : id;
+
+    // ── Level 1: Top nav item ──
+    result.push({
+      label: "Contract Record",
+      href: "/contracts",
+      indent: 0,
+      isActive: false,
+      type: "top",
+    });
+
+    // ── Level 2: Parent Contract ──
+    const parentContract = isChildSrf ? parentQuery.data : contract;
+    const parentLabel = parentContract
+      ? (parentContract.ctrNumber || parentContract.srfReference || `#${parentContract.id}`)
+      : (isChildSrf ? `#${parentId}` : (contract.ctrNumber || contract.srfReference || `#${id}`));
+
+    const parentHref = `/contracts/${parentId}`;
+    const onParent = location === parentHref || location.startsWith(`${parentHref}#`);
+
+    result.push({
+      label: parentLabel,
+      href: parentHref,
+      indent: 1,
+      isActive: onParent && !isChildSrf,
+      type: "contract",
+    });
+
+    // ── Level 3: Tab (only when on parent contract workspace, not edit/new) ──
+    if (!isChildSrf && !location.includes("/edit")) {
+      const hash = typeof window !== "undefined" ? window.location.hash.replace("#", "") : "";
+      const tabId = hash || "overview";
+      const tabNames: Record<string, string> = {
+        overview: "Overview",
+        analysis: "Analysis",
+        "contract-records": "SRF List",
+        "srf-board": "SRF Kanban",
+        "manpower-planner": "Manpower Planner",
+        manpower: "Active Manpower",
+        sor: "Schedule of Rate",
+      };
+      result.push({
+        label: tabNames[tabId] || tabId,
+        href: `${parentHref}#${tabId}`,
+        indent: 2,
+        isActive: true,
+        type: "tab",
+      });
+
+      // ── Level 4: SRF items (only when on SRF List tab) ──
+      if (tabId === "contract-records") {
+        const children = childrenQuery.data ?? [];
+        children.slice(0, 8).forEach((child) => {
+          const childHref = `/contracts/${child.id}`;
+          const childLabel = child.srfReference || child.quotationNo || `#${child.id}`;
+          result.push({
+            label: childLabel,
+            href: childHref,
+            indent: 3,
+            isActive: location === childHref,
+            type: "srf",
+          });
+        });
+        if (children.length > 8) {
+          result.push({
+            label: `+${children.length - 8} more…`,
+            href: `${parentHref}#contract-records`,
+            indent: 3,
+            isActive: false,
+            type: "srf",
+          });
+        }
+      }
+    }
+
+    // ── Level 3: Current child SRF (when viewing a child SRF) ──
+    if (isChildSrf) {
+      const srfLabel = contract.srfReference || contract.quotationNo || `#${contract.id}`;
+      result.push({
+        label: srfLabel,
+        href: `/contracts/${contract.id}`,
+        indent: 2,
+        isActive: true,
+        type: "srf",
+      });
+    }
+
+    return result;
+  }, [location, contractQuery.data, parentQuery.data, childrenQuery.data]);
+
+  if (crumbs.length === 0) return null;
+
+  return (
+    <SidebarGroup>
+      <SidebarGroupLabel className="text-sidebar-foreground/40 text-[9px] uppercase tracking-widest px-3 pb-1">
+        You are here
+      </SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu>
+          {crumbs.map((crumb, i) => (
+            <SidebarMenuItem key={`${crumb.href}-${i}`}>
+              <SidebarMenuButton
+                asChild
+                isActive={crumb.isActive}
+                className={`text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 text-[11px] ${
+                  crumb.indent === 0 ? "h-8 font-medium" : "h-6"
+                }`}
+                style={{ paddingLeft: `${8 + crumb.indent * 14}px` }}
+              >
+                <Link href={crumb.href}>
+                  {crumb.indent === 0 ? (
+                    <FileText className="w-3 h-3 shrink-0" />
+                  ) : crumb.type === "contract" ? (
+                    <Hash className="w-3 h-3 shrink-0 opacity-60" />
+                  ) : crumb.type === "tab" ? (
+                    <ChevronRight className="w-3 h-3 shrink-0 opacity-50" />
+                  ) : (
+                    <span className="w-3 h-3 shrink-0 inline-block" />
+                  )}
+                  <span className="truncate">{crumb.label}</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ))}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
+
+/* ─── Layout ─────────────────────────────────────────────────────────────────── */
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
@@ -93,6 +312,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 </SidebarGroupContent>
               </SidebarGroup>
             ))}
+
+            {/* Dynamic "You are here" tree */}
+            <ContextTree location={location} />
           </SidebarContent>
 
           <div className="mt-auto px-3 py-3 border-t border-sidebar-border">
