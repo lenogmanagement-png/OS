@@ -46,7 +46,7 @@ const schema = z.object({
   loaDate:          z.string().optional().nullable(),
   contractStartDate: z.string().optional().nullable(),
   contractEndDate:  z.string().optional().nullable(),
-  type:             z.string().min(1, "Type is required"),
+  type:             z.string().optional().nullable(),
   jobType:          z.string().optional().nullable(),
   section:          z.string().optional().nullable(),
   description:      z.string().optional().nullable(),
@@ -1068,10 +1068,6 @@ export default function ContractForm() {
             <div>
               <Inp label="CTR Number" name="ctrNumber" register={register} placeholder="e.g. CTR-00017475" required />
               {errors.ctrNumber && <p className="text-red-500 text-[11px] mt-1">{errors.ctrNumber.message}</p>}
-            </div>
-            <div>
-              <Sel label="Type" name="type" options={TYPES} control={control} required />
-              {errors.type && <p className="text-red-500 text-[11px] mt-1">{errors.type.message}</p>}
             </div>
             <div>
               <Inp label="Contract Reference" name="srfReference" register={register} placeholder="e.g. P1 02525" required />
