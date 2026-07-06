@@ -718,6 +718,12 @@ components:
           type: ["string", "null"]
         srfDate:
           type: ["string", "null"]
+        loaDate:
+          type: ["string", "null"]
+        contractStartDate:
+          type: ["string", "null"]
+        contractEndDate:
+          type: ["string", "null"]
         type:
           type: ["string", "null"]
         jobType:
@@ -730,6 +736,17 @@ components:
           type: ["string", "null"]
         dateEnd:
           type: ["string", "null"]
+        contractOwners:
+          type: ["array", "null"]
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              contact:
+                type: string
+              email:
+                type: string
         jobCompleted:
           type: ["string", "null"]
         tsFromWorker:
@@ -843,6 +860,12 @@ components:
           type: ["string", "null"]
         srfDate:
           type: ["string", "null"]
+        loaDate:
+          type: ["string", "null"]
+        contractStartDate:
+          type: ["string", "null"]
+        contractEndDate:
+          type: ["string", "null"]
         type:
           type: ["string", "null"]
         jobType:
@@ -855,6 +878,17 @@ components:
           type: ["string", "null"]
         dateEnd:
           type: ["string", "null"]
+        contractOwners:
+          type: ["array", "null"]
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              contact:
+                type: string
+              email:
+                type: string
         jobCompleted:
           type: ["string", "null"]
         tsFromWorker:

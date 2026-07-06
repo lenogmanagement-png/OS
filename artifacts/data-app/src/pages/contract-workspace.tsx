@@ -201,8 +201,8 @@ export default function ContractWorkspace() {
               <Detail label="Contract Details" value={c.description} />
               <Detail label="CTR Number" value={c.ctrNumber} />
               <Detail label="OPU / Plant" value={c.plant} />
-              <Detail label="Contract Start Date" value={c.dateStart} />
-              <Detail label="Contract End Date" value={c.dateEnd} />
+              <Detail label="Contract Start Date" value={c.contractStartDate ?? c.dateStart} />
+              <Detail label="Contract End Date" value={c.contractEndDate ?? c.dateEnd} />
             </div>
           </div>
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useMemo, useState, useCallback } from "react";
 import { useParams, useLocation, useSearch } from "wouter";
-import { useForm, Controller } from "react-hook-form";
+import { useForm, Controller, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
@@ -43,12 +43,17 @@ const schema = z.object({
   poDate:           z.string().optional().nullable(),
   srfReference:     z.string().min(1, "SRF Reference is required"),
   srfDate:          z.string().optional().nullable(),
+  loaDate:          z.string().optional().nullable(),
+  contractStartDate: z.string().optional().nullable(),
+  contractEndDate:  z.string().optional().nullable(),
   type:             z.string().min(1, "Type is required"),
   jobType:          z.string().optional().nullable(),
   section:          z.string().optional().nullable(),
   description:      z.string().optional().nullable(),
   dateStart:        z.string().optional().nullable(),
   dateEnd:          z.string().optional().nullable(),
+  // Parent contract owners
+  contractOwners:   z.array(z.object({ name: z.string().optional().nullable(), contact: z.string().optional().nullable(), email: z.string().optional().nullable() })).optional().nullable(),
   jobCompleted:     z.string().optional().nullable(),
   tsFromWorker:     z.string().optional().nullable(),
   mcsDocStatus:     z.string().optional().nullable(),
@@ -97,9 +102,10 @@ const EMPTY: FormValues = {
   plant: "", ctrNumber: "", requester: "", contractorName: "", subLocation: "",
   quotationNo: "", quotationValue: null, quotationDate: "",
   poNo: "", poFocal: "", initialPoValue: null, poValue: null, poDate: "",
-  srfReference: "", srfDate: "",
+  srfReference: "", srfDate: "", loaDate: "", contractStartDate: "", contractEndDate: "",
   type: "", jobType: "", section: "", description: "",
   dateStart: "", dateEnd: "",
+  contractOwners: [],
   jobCompleted: "", tsFromWorker: "",
   mcsDocStatus: "", cwcApproval: "", srfSubmission: "",
   invoiceNo: "", invoiceDate: "", scSubmissionDate: "", invoiceAmount: null,
@@ -212,6 +218,84 @@ function Chk({ label, name, control, hint }: {
         </span>
       </label>
     )} />
+  );
+}
+
+function ContractOwnersField({ control }: { control: Control }) {
+  const { fields, append, remove } = useFieldArray({ control, name: "contractOwners" });
+
+  const addOwner = () => append({ name: "", contact: "", email: "" });
+
+  return (
+    <F label="Contract Owner" col2={true}>
+      <div className="border border-border rounded-lg overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/50">
+            <tr>
+              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[40%]">Name</th>
+              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[30%]">Contact Number</th>
+              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[25%]">Email</th>
+              <th className="px-2 py-1.5 w-8"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {fields.length === 0 && (
+              <tr>
+                <td colSpan={4} className="px-3 py-3 text-center text-xs text-muted-foreground italic">
+                  No owners added. Click "+ Add Owner" below.
+                </td>
+              </tr>
+            )}
+            {fields.map((field, index) => (
+              <tr key={field.id} className="border-t border-border">
+                <td className="px-3 py-2">
+                  <Controller
+                    name={`contractOwners.${index}.name`}
+                    control={control}
+                    render={({ field: f }) => (
+                      <Input className="h-8 text-sm" placeholder="Owner name" value={f.value ?? ""} onChange={f.onChange} />
+                    )}
+                  />
+                </td>
+                <td className="px-3 py-2">
+                  <Controller
+                    name={`contractOwners.${index}.contact`}
+                    control={control}
+                    render={({ field: f }) => (
+                      <Input className="h-8 text-sm" placeholder="+60 12-345 6789" value={f.value ?? ""} onChange={f.onChange} />
+                    )}
+                  />
+                </td>
+                <td className="px-3 py-2">
+                  <Controller
+                    name={`contractOwners.${index}.email`}
+                    control={control}
+                    render={({ field: f }) => (
+                      <Input className="h-8 text-sm" placeholder="email@example.com" value={f.value ?? ""} onChange={f.onChange} />
+                    )}
+                  />
+                </td>
+                <td className="px-2 py-2">
+                  <button
+                    type="button"
+                    onClick={() => remove(index)}
+                    className="text-muted-foreground hover:text-red-500 transition-colors"
+                    title="Remove owner"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="px-3 py-2 border-t border-border bg-muted/20">
+          <Button type="button" variant="ghost" size="sm" onClick={addOwner} className="h-7 text-xs">
+            + Add Owner
+          </Button>
+        </div>
+      </div>
+    </F>
   );
 }
 
@@ -768,8 +852,12 @@ export default function ContractForm() {
         poFocal: record.poFocal ?? "",
         poDate: record.poDate ?? "",
         srfDate: record.srfDate ?? "",
+        loaDate: record.loaDate ?? "",
+        contractStartDate: record.contractStartDate ?? "",
+        contractEndDate: record.contractEndDate ?? "",
         dateStart: record.dateStart ?? "",
         dateEnd: record.dateEnd ?? "",
+        contractOwners: record.contractOwners ?? [],
         tsFromWorker: record.tsFromWorker ?? "",
         invoiceDate: record.invoiceDate ?? "",
         scSubmissionDate: record.scSubmissionDate ?? "",
@@ -986,18 +1074,16 @@ export default function ContractForm() {
               {errors.type && <p className="text-red-500 text-[11px] mt-1">{errors.type.message}</p>}
             </div>
             <div>
-              <Inp label="SRF Reference" name="srfReference" register={register} placeholder="e.g. P1 02525" required />
+              <Inp label="Contract Reference" name="srfReference" register={register} placeholder="e.g. P1 02525" required />
               {errors.srfReference && <p className="text-red-500 text-[11px] mt-1">{errors.srfReference.message}</p>}
             </div>
-            <Inp label="Requester" name="requester" register={register} placeholder="Requester name" />
-            <Inp label="Contractor Name" name="contractorName" register={register} placeholder="e.g. LENOG SDN BHD" />
             <Inp label="Sub Location" name="subLocation" register={register} placeholder="e.g. Area 3" />
-            <Sel label="Section" name="section" options={SECTIONS} control={control} />
-            <Sel label="Job Type" name="jobType" options={JOB_TYPES} control={control} />
             <Sel label="Payment Term (days)" name="paymentTermDays" options={PAYMENT_TERMS} control={control} />
-            <F label="SRF Date"><Input className="h-9 text-sm" type="date" {...register("srfDate")} /></F>
-            <F label="Date Start"><Input className="h-9 text-sm" type="date" {...register("dateStart")} /></F>
-            <F label="Date End"><Input className="h-9 text-sm" type="date" {...register("dateEnd")} /></F>
+            <F label="LOA Date"><Input className="h-9 text-sm" type="date" {...register("loaDate")} /></F>
+            <F label="Contract Start Date"><Input className="h-9 text-sm" type="date" {...register("contractStartDate")} /></F>
+            <F label="Contract End Date"><Input className="h-9 text-sm" type="date" {...register("contractEndDate")} /></F>
+            {/* Contract Owners (parent only) */}
+            <ContractOwnersField control={control} />
             <F label="Description" col2={true}>
               <Textarea className="text-sm resize-none" rows={3} {...register("description")} placeholder="Job description…" />
             </F>

@@ -1,4 +1,4 @@
-import { pgTable, text, serial, integer, timestamp, numeric, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, timestamp, numeric, boolean, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -14,6 +14,12 @@ export const contractsTable = pgTable("contracts", {
   ctrNumber: text("ctr_number"),
   requester: text("requester"),
   contractorName: text("contractor_name"),
+  // Contract owners (parent contracts only) — [{ name, contact, email }]
+  contractOwners: jsonb("contract_owners").$type<{ name: string; contact: string; email: string }[] | null>(),
+  // Contract dates (parent contracts) — LOA Date, Contract Start/End Date
+  loaDate: text("loa_date"),
+  contractStartDate: text("contract_start_date"),
+  contractEndDate: text("contract_end_date"),
 
   // Quotation
   quotationNo: text("quotation_no").notNull(),

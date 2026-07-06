@@ -13,6 +13,12 @@ export interface ErrorResponse {
   error: string;
 }
 
+export type ContractContractOwnersItem = {
+  name?: string;
+  contact?: string;
+  email?: string;
+};
+
 export interface Contract {
   id: number;
   /** @nullable */
@@ -43,6 +49,12 @@ export interface Contract {
   /** @nullable */
   srfDate?: string | null;
   /** @nullable */
+  loaDate?: string | null;
+  /** @nullable */
+  contractStartDate?: string | null;
+  /** @nullable */
+  contractEndDate?: string | null;
+  /** @nullable */
   type?: string | null;
   /** @nullable */
   jobType?: string | null;
@@ -54,6 +66,8 @@ export interface Contract {
   dateStart?: string | null;
   /** @nullable */
   dateEnd?: string | null;
+  /** @nullable */
+  contractOwners?: ContractContractOwnersItem[] | null;
   /** @nullable */
   jobCompleted?: string | null;
   /** @nullable */
@@ -117,6 +131,12 @@ export interface Contract {
   cancelled?: boolean;
 }
 
+export type ContractBodyContractOwnersItem = {
+  name?: string;
+  contact?: string;
+  email?: string;
+};
+
 export interface ContractBody {
   /** @nullable */
   parentContractId?: number | null;
@@ -146,6 +166,12 @@ export interface ContractBody {
   /** @nullable */
   srfDate?: string | null;
   /** @nullable */
+  loaDate?: string | null;
+  /** @nullable */
+  contractStartDate?: string | null;
+  /** @nullable */
+  contractEndDate?: string | null;
+  /** @nullable */
   type?: string | null;
   /** @nullable */
   jobType?: string | null;
@@ -157,6 +183,8 @@ export interface ContractBody {
   dateStart?: string | null;
   /** @nullable */
   dateEnd?: string | null;
+  /** @nullable */
+  contractOwners?: ContractBodyContractOwnersItem[] | null;
   /** @nullable */
   jobCompleted?: string | null;
   /** @nullable */

@@ -40,12 +40,24 @@ export const ListContractsResponseItem = zod.object({
   poDate: zod.string().nullish(),
   srfReference: zod.string().nullish(),
   srfDate: zod.string().nullish(),
+  loaDate: zod.string().nullish(),
+  contractStartDate: zod.string().nullish(),
+  contractEndDate: zod.string().nullish(),
   type: zod.string().nullish(),
   jobType: zod.string().nullish(),
   section: zod.string().nullish(),
   description: zod.string().nullish(),
   dateStart: zod.string().nullish(),
   dateEnd: zod.string().nullish(),
+  contractOwners: zod
+    .array(
+      zod.object({
+        name: zod.string().optional(),
+        contact: zod.string().optional(),
+        email: zod.string().optional(),
+      }),
+    )
+    .nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -105,12 +117,24 @@ export const CreateContractBody = zod.object({
   poDate: zod.string().nullish(),
   srfReference: zod.string().nullish(),
   srfDate: zod.string().nullish(),
+  loaDate: zod.string().nullish(),
+  contractStartDate: zod.string().nullish(),
+  contractEndDate: zod.string().nullish(),
   type: zod.string().nullish(),
   jobType: zod.string().nullish(),
   section: zod.string().nullish(),
   description: zod.string().nullish(),
   dateStart: zod.string().nullish(),
   dateEnd: zod.string().nullish(),
+  contractOwners: zod
+    .array(
+      zod.object({
+        name: zod.string().optional(),
+        contact: zod.string().optional(),
+        email: zod.string().optional(),
+      }),
+    )
+    .nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -168,12 +192,24 @@ export const GetContractResponse = zod.object({
   poDate: zod.string().nullish(),
   srfReference: zod.string().nullish(),
   srfDate: zod.string().nullish(),
+  loaDate: zod.string().nullish(),
+  contractStartDate: zod.string().nullish(),
+  contractEndDate: zod.string().nullish(),
   type: zod.string().nullish(),
   jobType: zod.string().nullish(),
   section: zod.string().nullish(),
   description: zod.string().nullish(),
   dateStart: zod.string().nullish(),
   dateEnd: zod.string().nullish(),
+  contractOwners: zod
+    .array(
+      zod.object({
+        name: zod.string().optional(),
+        contact: zod.string().optional(),
+        email: zod.string().optional(),
+      }),
+    )
+    .nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -236,12 +272,24 @@ export const UpdateContractBody = zod.object({
   poDate: zod.string().nullish(),
   srfReference: zod.string().nullish(),
   srfDate: zod.string().nullish(),
+  loaDate: zod.string().nullish(),
+  contractStartDate: zod.string().nullish(),
+  contractEndDate: zod.string().nullish(),
   type: zod.string().nullish(),
   jobType: zod.string().nullish(),
   section: zod.string().nullish(),
   description: zod.string().nullish(),
   dateStart: zod.string().nullish(),
   dateEnd: zod.string().nullish(),
+  contractOwners: zod
+    .array(
+      zod.object({
+        name: zod.string().optional(),
+        contact: zod.string().optional(),
+        email: zod.string().optional(),
+      }),
+    )
+    .nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -292,12 +340,24 @@ export const UpdateContractResponse = zod.object({
   poDate: zod.string().nullish(),
   srfReference: zod.string().nullish(),
   srfDate: zod.string().nullish(),
+  loaDate: zod.string().nullish(),
+  contractStartDate: zod.string().nullish(),
+  contractEndDate: zod.string().nullish(),
   type: zod.string().nullish(),
   jobType: zod.string().nullish(),
   section: zod.string().nullish(),
   description: zod.string().nullish(),
   dateStart: zod.string().nullish(),
   dateEnd: zod.string().nullish(),
+  contractOwners: zod
+    .array(
+      zod.object({
+        name: zod.string().optional(),
+        contact: zod.string().optional(),
+        email: zod.string().optional(),
+      }),
+    )
+    .nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -368,12 +428,24 @@ export const GetContractChildrenResponseItem = zod.object({
   poDate: zod.string().nullish(),
   srfReference: zod.string().nullish(),
   srfDate: zod.string().nullish(),
+  loaDate: zod.string().nullish(),
+  contractStartDate: zod.string().nullish(),
+  contractEndDate: zod.string().nullish(),
   type: zod.string().nullish(),
   jobType: zod.string().nullish(),
   section: zod.string().nullish(),
   description: zod.string().nullish(),
   dateStart: zod.string().nullish(),
   dateEnd: zod.string().nullish(),
+  contractOwners: zod
+    .array(
+      zod.object({
+        name: zod.string().optional(),
+        contact: zod.string().optional(),
+        email: zod.string().optional(),
+      }),
+    )
+    .nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
