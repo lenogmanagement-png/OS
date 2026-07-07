@@ -12,6 +12,10 @@ import proposalRouter from "./manpowerProposals";
 import activityRouter from "./activity";
 import srfManpowerRouter from "./srfManpower";
 import hseManpowerRouter from "./hseManpower";
+import uaucRouter from "./uauc";
+import safeManhoursRouter from "./safeManhours";
+import hseWeeklyActivitiesRouter from "./hseWeeklyActivities";
+import inspectionScheduleRouter from "./inspectionSchedule";
 import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -35,5 +39,9 @@ router.use(proposalRouter);
 router.use(activityRouter);
 router.use(srfManpowerRouter);
 router.use(hseManpowerRouter);
+router.use(uaucRouter);
+router.use(safeManhoursRouter);
+router.use(hseWeeklyActivitiesRouter);
+router.use(inspectionScheduleRouter);
 
 export default router;

@@ -19,6 +19,10 @@ import DigitalWorkflow from "@/pages/digital-workflow";
 import ActivityPage from "@/pages/activity";
 import Performance from "@/pages/performance";
 import HseManpowerPage from "@/pages/hse-manpower";
+import UaucPage from "@/pages/uauc";
+import SafeManhoursPage from "@/pages/hse-safe-manhours";
+import HseWeeklyActivityPage from "@/pages/hse-weekly-activity";
+import InspectionSchedulePage from "@/pages/inspection-schedule";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -43,14 +47,14 @@ function PublicRouter() {
 }
 
 // Routes that require role = super_admin on top of being signed in.
-function SuperAdminRoute({ component: Component }: { component: () => React.JSX.Element }) {
+function SuperAdminRoute({ component: Component }: { component: () => JSX.Element }) {
   const { user } = useAuth();
   if (user?.role !== "super_admin") return <NotFound />;
   return <Component />;
 }
 
 // HSE is a sub-department of Operation — restricted to that department, super admin always allowed.
-function OperationRoute({ component: Component }: { component: () => React.JSX.Element }) {
+function OperationRoute({ component: Component }: { component: () => JSX.Element }) {
   const { user } = useAuth();
   const allowed = user?.role === "super_admin" || (user?.companyType === "lenog" && user?.department === "Operation");
   if (!allowed) return <NotFound />;
@@ -76,6 +80,18 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/hse/manpower">
           <OperationRoute component={HseManpowerPage} />
+        </Route>
+        <Route path="/hse/uauc">
+          <OperationRoute component={UaucPage} />
+        </Route>
+        <Route path="/hse/safe-manhours">
+          <OperationRoute component={SafeManhoursPage} />
+        </Route>
+        <Route path="/hse/weekly-activity">
+          <OperationRoute component={HseWeeklyActivityPage} />
+        </Route>
+        <Route path="/hse/inspections">
+          <OperationRoute component={InspectionSchedulePage} />
         </Route>
         {/* Signed-in users hitting /login, /register etc. just land on the dashboard. */}
         <Route path="/login"><Redirect to="/" /></Route>
