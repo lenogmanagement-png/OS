@@ -9,7 +9,7 @@ const HUBS = [
   { href: "/", label: "Dashboard", desc: "KPIs, charts & pending claims", icon: LayoutDashboard },
   { href: "/contracts", label: "Contract Record", desc: "Master contracts & their SRFs", icon: FileText },
   { href: "/board", label: "Workflow Board", desc: "SRFs grouped by current stage", icon: LayoutGrid },
-  { href: "/timesheet-mcs", label: "Timesheet & MCS", desc: "Worker timesheets & MCS docs", icon: Clock },
+  { href: "/timesheet-mcs", label: "Timesheet & Manpower Control Sheet", desc: "Worker timesheets & Manpower Control Sheet docs", icon: Clock },
   { href: "/activity", label: "Activity Log", desc: "Every change across the system", icon: History },
 ];
 

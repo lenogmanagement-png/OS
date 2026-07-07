@@ -74,9 +74,9 @@ const schema = z.object({
   // Stage 5 / 6 approval gates
   mcsApproved:      z.boolean().optional(),
   invoiceApproved:  z.boolean().optional(),
-  // Server-derived (read-only in the form) — whether the linked MCS has OT hours
+  // Server-derived (read-only in the form) — whether the linked Manpower Control Sheet has OT hours
   mcsHasOt:         z.boolean().optional(),
-  // Server-derived (read-only in the form) — final MCS claim cross-referenced with SoR
+  // Server-derived (read-only in the form) — final Manpower Control Sheet claim cross-referenced with SoR
   mcsClaimValue:    z.coerce.number().optional().nullable(),
   // Stage 7 supporting documents checklist
   docTimesheet:     z.boolean().optional(),
@@ -437,7 +437,7 @@ async function printAllDocuments(contractId: number) {
 
   const CATEGORY_LABEL: Record<string, string> = {
     srf: "SRF Form", quotation: "Quotation", po: "Purchase Order",
-    timesheet: "Timesheet / DO / DN", technical: "MCS / CWC Docs", invoice: "Invoice",
+    timesheet: "Timesheet / DO / DN", technical: "Manpower Control Sheet / CWC Docs", invoice: "Invoice",
   };
 
   const items = attachments.map(a => {
@@ -582,15 +582,15 @@ function Stage5({ register, control, computed, contractId, parentContractId, mcs
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div className="sm:col-span-2">
-        <Chk label="MCS Approved" name="mcsApproved" control={control} hint="Marks Stage 5 complete" />
+        <Chk label="Manpower Control Sheet Approved" name="mcsApproved" control={control} hint="Marks Stage 5 complete" />
       </div>
-      <Sel label="MCS Doc Status" name="mcsDocStatus" options={MCS_STATUSES} control={control} />
+      <Sel label="Manpower Control Sheet Doc Status" name="mcsDocStatus" options={MCS_STATUSES} control={control} />
       <Sel label="CWC Approval" name="cwcApproval" options={YES_NO} control={control} />
       <Inp label="Cost (MYR)" name="cost" register={register} type="number" placeholder="0.00" />
       <Inp label="Misc Cost Rate (e.g. 0.10 = 10%)" name="miscCost" register={register} type="number" placeholder="0.10" />
       <div className="sm:col-span-2 grid grid-cols-4 gap-3 mt-1">
         {[
-          { label: "Final Claim Amount", val: fmt(mcsClaimValue ?? null), color: "text-blue-600", desc: "From MCS timesheet × Schedule of Rates" },
+          { label: "Final Claim Amount", val: fmt(mcsClaimValue ?? null), color: "text-blue-600", desc: "From Manpower Control Sheet timesheet × Schedule of Rates" },
           { label: "Total Cost", val: fmt(computed.totalCost) },
           { label: "Profit", val: fmt(computed.profit), color: computed.profit != null ? (computed.profit >= 0 ? "text-emerald-600" : "text-red-500") : "" },
           { label: "Margin %", val: fmt(computed.margin, true), color: computed.margin != null ? (computed.margin >= 0 ? "text-emerald-600" : "text-red-500") : "" },
@@ -603,7 +603,7 @@ function Stage5({ register, control, computed, contractId, parentContractId, mcs
         ))}
       </div>
 
-      {/* Embedded MCS Editor */}
+      {/* Embedded Manpower Control Sheet Editor */}
       {contractId && (
         <div className="sm:col-span-2">
           <MCSEditor contractId={contractId} sorContractId={sorContractId ?? undefined} />
@@ -667,7 +667,7 @@ function Stage6({ register, control, parentContractId, contractId, quotationValu
               onClick={() => setValue("invoiceAmount", mcsClaimValue, { shouldDirty: true })}
               className="mb-0.5 text-primary border-primary/40 hover:bg-primary/10"
             >
-              Use MCS Claim (MYR {mcsClaimValue.toLocaleString("en-MY", { minimumFractionDigits: 2 })})
+              Use Manpower Control Sheet Claim (MYR {mcsClaimValue.toLocaleString("en-MY", { minimumFractionDigits: 2 })})
             </Button>
           )}
           {hasClaim && setValue && (
@@ -702,19 +702,19 @@ function Stage7({ control, type, mcsHasOt }: {
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
         Confirm the supporting documents collected for this SRF. Attendance sheets are required for
-        Monthly Manpower jobs; the OT form is required when the linked MCS contains overtime hours.
+        Monthly Manpower jobs; the OT form is required when the linked Manpower Control Sheet contains overtime hours.
       </p>
       <Chk label="Timesheet collected" name="docTimesheet" control={control} hint="Worker timesheet / DO / DN" />
       <Chk label="Attendance sheet collected" name="docAttendance" control={control}
         hint={monthly ? "Required for Monthly Manpower" : "Not required for this job type"} />
       <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/40 border border-border">
-        <span className="text-xs text-muted-foreground">MCS overtime detected:</span>
+        <span className="text-xs text-muted-foreground">Manpower Control Sheet overtime detected:</span>
         <span className={`text-xs font-semibold ${mcsHasOt ? "text-amber-600" : "text-muted-foreground"}`}>
           {mcsHasOt ? "Yes — OT form required" : "No"}
         </span>
       </div>
       <Chk label="OT form collected" name="docOtForm" control={control}
-        hint={mcsHasOt ? "Required — MCS has OT hours" : "Not required (no OT in MCS)"} />
+        hint={mcsHasOt ? "Required — Manpower Control Sheet has OT hours" : "Not required (no OT in Manpower Control Sheet)"} />
     </div>
   );
 }
@@ -736,7 +736,7 @@ function Stage8({ control, contractId }: { control: Control; contractId?: number
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <Chk label="SRF Form" name="subSrfForm" control={control} />
           <Chk label="CWC" name="subCwc" control={control} />
-          <Chk label="MCS" name="subMcs" control={control} />
+          <Chk label="Manpower Control Sheet" name="subMcs" control={control} />
           <Chk label="Invoice" name="subInvoice" control={control} />
           <Chk label="Supporting Docs" name="subSupportingDocs" control={control} />
           <Chk label="Transmittal" name="subTransmittal" control={control} />
@@ -756,7 +756,7 @@ function Stage8({ control, contractId }: { control: Control; contractId?: number
             {printing ? "Preparing…" : "Print All Attached Documents"}
           </Button>
           <p className="text-[11px] text-muted-foreground mt-2">
-            Opens a print-ready page with all documents (SRF form, quotation, PO, timesheets, MCS/CWC, invoice) grouped by category.
+            Opens a print-ready page with all documents (SRF form, quotation, PO, timesheets, Manpower Control Sheet/CWC, invoice) grouped by category.
           </p>
         </div>
       )}
@@ -935,9 +935,9 @@ export default function ContractForm() {
   }, [record, isNew, id, reset]);
 
   // mcsClaimValue is server-derived and read-only; the reset above only seeds it
-  // once per record. After the MCS editor recomputes and persists it (and the
+  // once per record. After the Manpower Control Sheet editor recomputes and persists it (and the
   // contract query refetches), keep the form field in sync so the Stage 5 card and
-  // Stage 6 "Use MCS Claim" button reflect the latest value without clobbering edits.
+  // Stage 6 "Use Manpower Control Sheet Claim" button reflect the latest value without clobbering edits.
   const recordMcsClaim = record?.mcsClaimValue ?? null;
   useEffect(() => {
     if (!isNew) setValue("mcsClaimValue", recordMcsClaim);

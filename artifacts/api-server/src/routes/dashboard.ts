@@ -46,7 +46,7 @@ function currentStageName(row: typeof contractsTable.$inferSelect): string {
     { name: "Quotation", short: "Quotation", check: () => str(row.quotationNo) && truthyNum(row.quotationValue) },
     { name: "Purchase Order", short: "PO", check: () => str(row.poNo) && truthyNum(row.poValue) },
     { name: "Job Progress", short: "Job", check: () => row.jobCompleted === "Yes" },
-    { name: "MCS Approval", short: "MCS", check: () => bool(row.mcsApproved) },
+    { name: "Manpower Control Sheet Approval", short: "MCS", check: () => bool(row.mcsApproved) },
     { name: "Invoice Approval", short: "Invoice", check: () => bool(row.invoiceApproved) },
     { name: "Supporting Documents", short: "Docs", check: () => bool(row.docTimesheet) && (row.type !== "Monthly Manpower" || bool(row.docAttendance)) && (!bool(row.mcsHasOt) || bool(row.docOtForm)) },
     { name: "Submission", short: "Submission", check: () => bool(row.subSrfForm) && bool(row.subCwc) && bool(row.subMcs) && bool(row.subInvoice) && bool(row.subSupportingDocs) && bool(row.subTransmittal) },

@@ -349,7 +349,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
   useEffect(() => { workersRef.current = workers; }, [workers]);
 
   // Reset sheet only when period or contract changes — NOT on tab switches.
-  // Switching to the OCR tab must not wipe the in-memory MCS grid.
+  // Switching to the OCR tab must not wipe the in-memory Manpower Control Sheet grid.
   useEffect(() => {
     if (!skipAutoLoadRef.current) {
       setSheetId(null);
@@ -362,7 +362,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [month, year, contractId]);
 
-  // When switching TO the MCS tab, auto-load from server only if memory is empty.
+  // When switching TO the Manpower Control Sheet tab, auto-load from server only if memory is empty.
   useEffect(() => {
     if (activeTab !== "mcs" || !contractId) return;
     const hasData = workersRef.current.some((w) => w.workerName.trim());
@@ -399,7 +399,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
       if (requestId !== loadRequestIdRef.current) return;
       setWorkers(padWorkers(entries.map((e) => apiToRow(e, m, y))));
     } catch {
-      toast({ title: "Error", description: "Failed to load MCS sheet", variant: "destructive" });
+      toast({ title: "Error", description: "Failed to load Manpower Control Sheet", variant: "destructive" });
     } finally {
       setLoadingSheet(false);
     }
@@ -496,7 +496,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
     skipAutoLoadRef.current = true;
     setActiveTab("mcs");
     setShowClaim(true);
-    toast({ title: "Added to MCS", description: `${count} worker(s) added to the sheet` });
+    toast({ title: "Added to Manpower Control Sheet", description: `${count} worker(s) added to the sheet` });
   };
 
   const loadSheet = async () => {
@@ -522,7 +522,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
       const entries: Record<string, unknown>[] = await er.json();
       setWorkers(padWorkers(entries.map((e) => apiToRow(e, month, year))));
     } catch {
-      toast({ title: "Error", description: "Failed to load MCS sheet", variant: "destructive" });
+      toast({ title: "Error", description: "Failed to load Manpower Control Sheet", variant: "destructive" });
     } finally {
       setLoadingSheet(false);
     }
@@ -556,7 +556,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
       // Server recomputes the read-only mcsClaimValue on each entry write; refresh
       // the contract query so the Stage 5 card / Stage 6 button reflect the new claim.
       if (contractId) await qc.invalidateQueries({ queryKey: getGetContractQueryKey(contractId) });
-      toast({ title: "Saved", description: "MCS saved to database" });
+      toast({ title: "Saved", description: "Manpower Control Sheet saved to database" });
     } catch {
       toast({ title: "Error", description: "Failed to save", variant: "destructive" });
     } finally {
@@ -573,7 +573,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
       setWorkers(emptyWorkers());
       setClaimOverrides({});
       if (contractId) await qc.invalidateQueries({ queryKey: getGetContractQueryKey(contractId) });
-      toast({ title: "Cleared", description: "MCS sheet discarded" });
+      toast({ title: "Cleared", description: "Manpower Control Sheet discarded" });
     } catch {
       toast({ title: "Error", description: "Failed to clear sheet", variant: "destructive" });
     } finally {
@@ -640,8 +640,8 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
     rows.push(["", "", "", "TOTAL SUN & PH (HOURS)", grand.sunPh]);
     const ws = XLSX.utils.aoa_to_sheet(rows);
     ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } }];
-    XLSX.utils.book_append_sheet(wb, ws, "MCS");
-    XLSX.writeFile(wb, `MCS_${MON_ABBR[month - 1]}${MON_ABBR[nextMonth - 1]}_${year}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, ws, "Manpower Control Sheet");
+    XLSX.writeFile(wb, `Manpower_Control_Sheet_${MON_ABBR[month - 1]}${MON_ABBR[nextMonth - 1]}_${year}.xlsx`);
     toast({ title: "Exported", description: "Excel downloaded" });
   };
 
@@ -949,7 +949,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
                   })()}
 
                   <div className="flex gap-2 pt-2">
-                    <Button onClick={addAllOcrToMCS} className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"><Plus className="w-4 h-4 mr-1" /> Add all to MCS ({ocrDrafts.length})</Button>
+                    <Button onClick={addAllOcrToMCS} className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"><Plus className="w-4 h-4 mr-1" /> Add all to Manpower Control Sheet ({ocrDrafts.length})</Button>
                     <Button variant="outline" onClick={() => { setOcrDrafts([]); setSelectedDraft(0); setPreviewUrl(null); }}>Discard all</Button>
                   </div>
                 </div>
@@ -964,7 +964,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
                 <p>• Ensure the timesheet is flat, well-lit and in focus</p>
                 <p>• Full sheet in frame — include header with worker name</p>
                 <p>• Upload several sheets — up to {MAX_WORKERS} workers accumulate here</p>
-                <p>• Review extracted data before adding to MCS</p>
+                <p>• Review extracted data before adding to Manpower Control Sheet</p>
               </div>
             </div>
           </div>
@@ -1002,7 +1002,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
               <Button variant="outline" onClick={exportExcel} className="gap-2"><FileSpreadsheet className="w-4 h-4" /> Export Excel</Button>
               <Button variant="outline" onClick={exportPDF} className="gap-2"><FileText className="w-4 h-4" /> Export PDF</Button>
               <Button onClick={saveSheet} disabled={saving} className="bg-primary text-primary-foreground hover:bg-primary/90 gap-2">
-                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Save MCS
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Save Manpower Control Sheet
               </Button>
               <Button variant="destructive" onClick={clearSheet} disabled={saving || !sheetId} className="gap-2">
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />} Clear
@@ -1368,7 +1368,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
                         </tr>
                       </tfoot>
                     </table>
-                    <p className="text-[11px] text-muted-foreground mt-2">Saved to the contract as the MCS claim value when you save the timesheet.</p>
+                    <p className="text-[11px] text-muted-foreground mt-2">Saved to the contract as the Manpower Control Sheet claim value when you save the timesheet.</p>
                   </div>
                 )}
               </div>

@@ -35,7 +35,7 @@ export default function TimesheetMCS() {
 
       <div className="mb-5 flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Timesheet OCR &amp; MCS</h1>
+          <h1 className="text-2xl font-bold text-foreground">Timesheet OCR &amp; Manpower Control Sheet</h1>
           <p className="text-sm text-muted-foreground mt-1">Upload a handwritten Lenog timesheet — GPT-4o extracts worker data into the Daily Manpower Timesheet</p>
         </div>
 

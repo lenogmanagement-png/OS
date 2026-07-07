@@ -7,7 +7,7 @@ import OpenAI from "openai";
 
 const router = Router();
 
-// Maximum number of workers a single MCS timesheet supports.
+// Maximum number of workers a single Manpower Control Sheet supports.
 const MAX_WORKERS = 12;
 
 const upload = multer({
@@ -272,7 +272,7 @@ router.delete("/mcs/:sheetId", async (req, res) => {
     await db.delete(timesheetEntries).where(eq(timesheetEntries.mcsSheetId, sheetId));
     await db.delete(mcsSheets).where(eq(mcsSheets.id, sheetId));
     if (contractId) {
-      // clear server-derived fields since the MCS is gone
+      // clear server-derived fields since the Manpower Control Sheet is gone
       await db.update(contractsTable)
         .set({ mcsClaimValue: null, mcsHasOt: false })
         .where(eq(contractsTable.id, contractId));
@@ -297,7 +297,7 @@ router.delete("/mcs/:sheetId/entries/:entryId", async (req, res) => {
   }
 });
 
-// Recompute whether the SRF's MCS contains any OT hours and persist it on the
+// Recompute whether the SRF's Manpower Control Sheet contains any OT hours and persist it on the
 // contract. Drives the Stage 7 "OT form" requirement. Server-derived only —
 // never set from the client. Non-critical: failures must not break entry writes.
 async function recomputeMcsHasOt(sheetId: number): Promise<void> {
@@ -405,7 +405,7 @@ function matchSorRow(
   return partial ?? null;
 }
 
-// Recompute the MCS-derived final claim amount for a contract and persist it on
+// Recompute the Manpower Control Sheet-derived final claim amount for a contract and persist it on
 // contracts.mcsClaimValue. Claim per worker = workingDays*dailyNormal +
 // normalHrs*hourlyNormal + otHrs*otHourlyNormal + sunPhHrs*otHourlySunday, using
 // the Schedule of Rates on the parent contract (or self if it is a parent).

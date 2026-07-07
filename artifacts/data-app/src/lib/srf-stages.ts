@@ -18,7 +18,7 @@ export type StageInput = {
   // Stage 5 / 6 — server-derived approvals
   mcsApproved?: boolean | null;
   invoiceApproved?: boolean | null;
-  // Stage 7 — supporting documents (mcsHasOt is server-derived from the MCS)
+  // Stage 7 — supporting documents (mcsHasOt is server-derived from the Manpower Control Sheet)
   mcsHasOt?: boolean | null;
   docTimesheet?: boolean | null;
   docAttendance?: boolean | null;
@@ -63,7 +63,7 @@ export const SRF_STAGES: Stage[] = [
     isDone: (v) => str(v.poNo) && truthyNum(v.poValue) },
   { id: 4, name: "Job Progress", short: "Job", desc: "Job completion",
     isDone: (v) => v.jobCompleted === "Yes" },
-  { id: 5, name: "MCS Approval", short: "MCS", desc: "Monthly cost summary approved",
+  { id: 5, name: "Manpower Control Sheet Approval", short: "MCS", desc: "Monthly cost summary approved",
     isDone: (v) => bool(v.mcsApproved) },
   { id: 6, name: "Invoice Approval", short: "Invoice", desc: "Invoice approved",
     isDone: (v) => bool(v.invoiceApproved) },
@@ -72,7 +72,7 @@ export const SRF_STAGES: Stage[] = [
       bool(v.docTimesheet) &&
       (v.type !== "Monthly Manpower" || bool(v.docAttendance)) &&
       (!bool(v.mcsHasOt) || bool(v.docOtForm)) },
-  { id: 8, name: "Submission", short: "Submission", desc: "SRF, CWC, MCS, invoice, docs & transmittal",
+  { id: 8, name: "Submission", short: "Submission", desc: "SRF, CWC, Manpower Control Sheet, invoice, docs & transmittal",
     isDone: (v) =>
       bool(v.subSrfForm) && bool(v.subCwc) && bool(v.subMcs) &&
       bool(v.subInvoice) && bool(v.subSupportingDocs) && bool(v.subTransmittal) },

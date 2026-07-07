@@ -36,7 +36,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { href: "/", label: "Dashboard", icon: LayoutDashboard },
       { href: "/contracts", label: "Contract Record", icon: FileText },
       { href: "/board", label: "Workflow Board", icon: LayoutGrid },
-      { href: "/timesheet-mcs", label: "Timesheet & MCS", icon: Clock },
+      { href: "/timesheet-mcs", label: "Timesheet & Manpower Control Sheet", icon: Clock },
       { href: "/performance", label: "Performance", icon: Gauge },
     ],
   },

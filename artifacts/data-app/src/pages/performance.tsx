@@ -274,7 +274,7 @@ export default function Performance() {
         <div className="bg-card border border-border rounded-lg p-4 relative overflow-hidden flex flex-col justify-between h-[84px]">
           <div className="absolute left-0 top-0 bottom-0 w-[3px] bg-primary rounded-l-lg" />
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">MCS Completion Rate</span>
+            <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Manpower Control Sheet Completion Rate</span>
             <FileCheck2 className="h-3.5 w-3.5 text-muted-foreground/60" />
           </div>
           {isLoading ? <Skeleton className="h-6 w-16 mt-1" /> : (
@@ -422,7 +422,7 @@ export default function Performance() {
           <b>SRF T/A</b> = SRF date → Invoice date. <b>Service Conf.</b> = Job End → SC submission.
           <b> Invoice T/A</b> = Job End → Invoice date. <b>Payment</b> = Invoice date → ERP date.
           Records are grouped by invoice month (or SRF/creation month as fallback).{" "}
-          <b>MCS</b> shows the share of SRFs with a signed/approved MCS doc, and{" "}
+          <b>Manpower Control Sheet</b> shows the share of SRFs with a signed/approved Manpower Control Sheet doc, and{" "}
           <b>CWC</b> the share with CWC approval — these are captured as statuses, not dates, so their approval
           <em> speed</em> isn&apos;t tracked yet. Costing uses total cost (incl. misc %), and margin = profit ÷ invoiced.
         </p>
