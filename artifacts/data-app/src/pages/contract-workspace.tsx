@@ -12,7 +12,7 @@ import {
   ArrowLeft, FileText, ClipboardList, Plus,
   Users, ListChecks, Trash2, Pencil, X, Check,
   LayoutGrid, BarChart3, DollarSign, Receipt, FileClock,
-  Wallet, Coins, Percent, Inbox, Loader, CheckCircle2, XCircle,
+  Wallet, Coins, Percent, Inbox, Loader, CheckCircle2, XCircle, Clock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +27,7 @@ import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
 import ManpowerPlanner from "@/components/manpower-planner";
 import ContractAnalysis from "@/components/contract-analysis";
 import SrfList, { type ChildRecord as SrfChildRecord } from "@/components/srf-list";
+import MCSEditor from "@/components/mcs-editor";
 
 const PARENT_TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
@@ -35,6 +36,7 @@ const PARENT_TABS = [
   { id: "srf-board", label: "SRF Kanban", icon: LayoutGrid },
   { id: "manpower-planner", label: "Manpower Planner", icon: Users },
   { id: "manpower", label: "Active Manpower", icon: Users },
+  { id: "mcs", label: "Manpower Control Sheet", icon: Clock },
   { id: "sor", label: "Schedule of Rate", icon: ListChecks },
 ] as const;
 type TabId = typeof PARENT_TABS[number]["id"];
@@ -200,6 +202,7 @@ export default function ContractWorkspace() {
               <Detail label="Contract Code" value={c.ctrNumber} />
               <Detail label="Contract Details" value={c.description} />
               <Detail label="CTR Number" value={c.ctrNumber} />
+              <Detail label="Client" value={c.client} />
               <Detail label="OPU / Plant" value={c.plant} />
               <Detail label="Contract Start Date" value={c.contractStartDate ?? c.dateStart} />
               <Detail label="Contract End Date" value={c.contractEndDate ?? c.dateEnd} />
@@ -359,6 +362,11 @@ export default function ContractWorkspace() {
         {/* Active Manpower Tab */}
         <TabsContent value="manpower" className="mt-4">
           <ManpowerTable contractId={id as number} data={manpower ?? []} isLoading={mpLoading} sorData={sor ?? []} />
+        </TabsContent>
+
+        {/* Manpower Control Sheet Tab */}
+        <TabsContent value="mcs" className="mt-4">
+          <McsSummaryPanel contractId={id as number} srfs={(children.data ?? []) as SrfRecord[]} />
         </TabsContent>
 
         {/* Schedule of Rate Tab */}
@@ -674,6 +682,89 @@ function ManpowerTable({ contractId, data, isLoading, sorData }: { contractId: n
 }
 
 /* ───────── Schedule of Rate Table ───────── */
+function McsSummaryPanel({ contractId, srfs }: { contractId: number; srfs: SrfRecord[] }) {
+  const { toast } = useToast();
+  const [, setLocation] = useLocation();
+  const [sheets, setSheets] = useState<Record<number, { hasSheet: boolean; claimValue?: number | null; month?: number; year?: number }>>({});
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (srfs.length === 0) return;
+    let active = true;
+    setLoading(true);
+    Promise.all(
+      srfs.map((srf) =>
+        fetch(`/api/mcs?contractId=${srf.id}`)
+          .then((r) => (r.ok ? r.json() : []))
+          .then((list: any[]) => {
+            const sheet = list[0];
+            return { id: srf.id, hasSheet: !!sheet, claimValue: sheet ? sheet.contractId ? undefined : undefined : undefined, month: sheet?.month, year: sheet?.year };
+          })
+          .catch(() => ({ id: srf.id, hasSheet: false }))
+      )
+    ).then((results) => {
+      if (!active) return;
+      const map: Record<number, any> = {};
+      for (const r of results) map[r.id] = r;
+      setSheets(map);
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, [srfs]);
+
+  if (srfs.length === 0) {
+    return (
+      <div className="bg-card border rounded-lg p-10 text-center text-muted-foreground text-sm">
+        <Clock className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
+        <p>No SRFs yet. Create an SRF first to add Manpower Control Sheets.</p>
+        <Button variant="outline" className="mt-4" onClick={() => setLocation(`/contracts/new?parentId=${contractId}`)}>
+          <Plus className="w-4 h-4 mr-1" /> New SRF
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-muted-foreground">
+          Manpower Control Sheets are maintained per SRF. Select an SRF to view or edit its sheet.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {srfs.map((srf) => {
+          const info = sheets[srf.id];
+          const hasSheet = info?.hasSheet ?? false;
+          return (
+            <div key={srf.id} className="bg-card border rounded-lg p-4 space-y-3 hover:shadow-sm transition-shadow">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="text-sm font-semibold">{srf.srfReference || `SRF #${srf.id}`}</p>
+                  <p className="text-xs text-muted-foreground line-clamp-1">{srf.description || "No description"}</p>
+                </div>
+                <Badge variant={hasSheet ? "default" : "outline"} className={hasSheet ? "bg-emerald-600" : ""}>
+                  {hasSheet ? "Sheet present" : "No sheet"}
+                </Badge>
+              </div>
+              {info?.month && (
+                <p className="text-xs text-muted-foreground">
+                  Period: {info.month}/{info.year}
+                </p>
+              )}
+              <div className="pt-2 border-t border-border">
+                <Button size="sm" variant="outline" className="w-full gap-2" onClick={() => setLocation(`/contracts/${srf.id}/edit?stage=5`)}>
+                  <Clock className="w-4 h-4" />
+                  {hasSheet ? "Open Sheet" : "Create Sheet"}
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function SorTable({ contractId, data, isLoading }: { contractId: number; data: any[]; isLoading: boolean }) {
   const qc = useQueryClient();
   const { toast } = useToast();

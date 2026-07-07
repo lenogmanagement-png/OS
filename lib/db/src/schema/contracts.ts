@@ -14,6 +14,7 @@ export const contractsTable = pgTable("contracts", {
   ctrNumber: text("ctr_number"),
   requester: text("requester"),
   contractorName: text("contractor_name"),
+  client: text("client"),
   // Contract owners (parent contracts only) — [{ name, contact, email }]
   contractOwners: jsonb("contract_owners").$type<{ name: string; contact: string; email: string }[] | null>(),
   // Contract dates (parent contracts) — LOA Date, Contract Start/End Date

@@ -33,6 +33,7 @@ const schema = z.object({
   ctrNumber:        z.string().min(1, "CTR Number is required"),
   requester:        z.string().optional().nullable(),
   contractorName:   z.string().optional().nullable(),
+  client:           z.string().optional().nullable(),
   subLocation:      z.string().optional().nullable(),
   quotationNo:      z.string().optional().nullable(),
   quotationValue:   z.coerce.number().optional().nullable(),
@@ -507,6 +508,7 @@ function Stage1({ register, control, errors, isParent }: {
       </div>
       <Inp label="Requester" name="requester" register={register} placeholder="Requester name" />
       <Inp label="Contractor Name" name="contractorName" register={register} placeholder="e.g. LENOG SDN BHD" />
+      <Inp label="Client" name="client" register={register} placeholder="e.g. PETRONAS" />
       <Inp label="Sub Location" name="subLocation" register={register} placeholder="e.g. Area 3" />
       <Sel label="Section" name="section" options={SECTIONS} control={control} />
       <Sel label="Job Type" name="jobType" options={JOB_TYPES} control={control} />
@@ -622,7 +624,7 @@ function Stage5CWC({ record }: { record?: CWCContract }) {
   );
 }
 
-function buildCwcRecord(record: FormValues & { mcsClaimValue?: number | null }): CWCContract {
+function buildCwcRecord(record: FormValues & { mcsClaimValue?: number | null; client?: string | null }): CWCContract {
   return {
     srfReference: record.srfReference,
     description: record.description,
@@ -634,6 +636,7 @@ function buildCwcRecord(record: FormValues & { mcsClaimValue?: number | null }):
     invoiceAmount: record.invoiceAmount,
     quotationValue: record.quotationValue,
     contractorName: record.contractorName,
+    client: record.client,
   };
 }
 

@@ -163,24 +163,14 @@ router.get("/mcs", async (req, res) => {
 
 router.post("/mcs", async (req, res) => {
   try {
-    const { month, year, contractId, title } = req.body as {
+    const body = req.body as {
       month: number; year: number; contractId?: number; title?: string;
+      dateFrom?: string; dateTo?: string;
     };
+    const { month, year, contractId, title, dateFrom, dateTo } = body;
 
     if (!month || !year) {
       return res.status(400).json({ error: "month and year are required" });
-    }
-
-    const existing = await db.select().from(mcsSheets).where(
-      and(
-        eq(mcsSheets.month, month),
-        eq(mcsSheets.year, year),
-        contractId ? eq(mcsSheets.contractId, contractId) : eq(mcsSheets.month, month),
-      )
-    );
-
-    if (existing.length > 0) {
-      return res.json(existing[0]);
     }
 
     const [sheet] = await db.insert(mcsSheets).values({
@@ -188,9 +178,27 @@ router.post("/mcs", async (req, res) => {
       year,
       contractId: contractId ?? null,
       title: title ?? null,
+      dateFrom: dateFrom ?? null,
+      dateTo: dateTo ?? null,
     }).returning();
 
     return res.status(201).json(sheet);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    return res.status(500).json({ error: msg });
+  }
+});
+
+router.patch("/mcs/:sheetId", async (req, res) => {
+  try {
+    const sheetId = Number(req.params["sheetId"]);
+    const body = req.body as Record<string, unknown>;
+    const updates: Record<string, unknown> = {};
+    if (body["dateFrom"] !== undefined) updates.dateFrom = body["dateFrom"] ? String(body["dateFrom"]) : null;
+    if (body["dateTo"] !== undefined) updates.dateTo = body["dateTo"] ? String(body["dateTo"]) : null;
+    if (body["title"] !== undefined) updates.title = body["title"] ? String(body["title"]) : null;
+    const [updated] = await db.update(mcsSheets).set(updates).where(eq(mcsSheets.id, sheetId)).returning();
+    return res.json(updated);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
@@ -306,7 +314,7 @@ async function recomputeMcsHasOt(sheetId: number): Promise<void> {
     if (!sheet?.contractId) return;
     const contractId = sheet.contractId;
     const sheets = await db
-      .select({ id: mcsSheets.id })
+      .select({ id: mcsSheets.id, dateFrom: mcsSheets.dateFrom })
       .from(mcsSheets)
       .where(eq(mcsSheets.contractId, contractId));
     const sheetIds = sheets.map((s) => s.id);
@@ -341,10 +349,16 @@ function toNum(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-// Resolve the calendar date for a 15th->14th billing period day number.
-// Days 15..31 belong to the start month; days 1..14 belong to the next month.
+// Resolve the calendar date for a billing period day number.
+// Default (fixed period): days 15..31 belong to start month; days 1..14 to next month.
+// When dateFrom is provided (flexible period), day 1 = dateFrom, day N = dateFrom + (N-1).
 // MUST mirror the client `periodDateFor` in mcs-editor.tsx.
-function periodDateFor(dayNum: number, startMonth: number, startYear: number): Date {
+function periodDateFor(dayNum: number, startMonth: number, startYear: number, dateFrom?: string | null): Date {
+  if (dateFrom) {
+    const base = new Date(dateFrom + "T00:00:00");
+    base.setDate(base.getDate() + (dayNum - 1));
+    return base;
+  }
   if (dayNum >= 15) return new Date(startYear, startMonth - 1, dayNum);
   const nm = startMonth === 12 ? 1 : startMonth + 1;
   const ny = startMonth === 12 ? startYear + 1 : startYear;
@@ -363,7 +377,7 @@ function computeWorkingDay(normal: number | null, dayOfWeek: number): number | n
 
 // Reduce one persisted timesheet entry into { workingDays, normal, ot, sunPh }.
 // Mirrors the client apiToRow + sumWorker so server and client agree.
-function sumEntry(entry: Record<string, unknown>): { workingDays: number; normal: number; ot: number; sunPh: number } {
+function sumEntry(entry: Record<string, unknown>, dateFrom?: string | null): { workingDays: number; normal: number; ot: number; sunPh: number } {
   let workingDays = 0, normal = 0, ot = 0, sunPh = 0;
   const month = Number(entry["month"]);
   const year = Number(entry["year"]);
@@ -373,7 +387,7 @@ function sumEntry(entry: Record<string, unknown>): { workingDays: number; normal
     const s = entry[`day${d}SunPh`];
     if (n == null && o == null && s == null) continue;
     const normalRaw = n != null ? Number(n) : null;
-    const dow = periodDateFor(d, month, year).getDay();
+    const dow = periodDateFor(d, month, year, dateFrom).getDay();
     const wd = computeWorkingDay(normalRaw, dow);
     workingDays += wd ?? 0;
     normal += wd ? 0 : (normalRaw ?? 0);
@@ -428,7 +442,7 @@ async function recomputeMcsClaim(sheetId: number): Promise<void> {
       .orderBy(scheduleOfRatesTable.createdAt);
 
     const sheets = await db
-      .select({ id: mcsSheets.id })
+      .select({ id: mcsSheets.id, dateFrom: mcsSheets.dateFrom })
       .from(mcsSheets)
       .where(eq(mcsSheets.contractId, contractId));
     const sheetIds = sheets.map((s) => s.id);
@@ -442,11 +456,18 @@ async function recomputeMcsClaim(sheetId: number): Promise<void> {
       .from(timesheetEntries)
       .where(inArray(timesheetEntries.mcsSheetId, sheetIds));
 
+    // Build a map of each entry's own sheet dateFrom so multi-sheet contracts
+    // with different ranges compute correctly.
+    const dateFromBySheetId = new Map<number, string | null>();
+    for (const s of sheets) dateFromBySheetId.set(s.id, s.dateFrom ?? null);
+
     let total = 0;
     for (const e of entries) {
       const rec = e as Record<string, unknown>;
       if (!String(rec["workerName"] ?? "").trim()) continue;
-      const sums = sumEntry(rec);
+      const entrySheetId = Number(rec["mcsSheetId"]);
+      const entryDateFrom = dateFromBySheetId.get(entrySheetId) ?? null;
+      const sums = sumEntry(rec, entryDateFrom);
       const sor = matchSorRow(rec, sorRows);
       if (!sor) continue;
       total +=

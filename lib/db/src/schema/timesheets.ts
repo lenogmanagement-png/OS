@@ -7,6 +7,9 @@ export const mcsSheets = pgTable("mcs_sheets", {
   contractId: integer("contract_id"),
   month: integer("month").notNull(),
   year: integer("year").notNull(),
+  // Flexible date range (YYYY-MM-DD). When set, they override the fixed 15th–14th period.
+  dateFrom: text("date_from"),
+  dateTo: text("date_to"),
   title: text("title"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),

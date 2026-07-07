@@ -601,6 +601,8 @@ components:
           type: ["string", "null"]
         contractorName:
           type: ["string", "null"]
+        client:
+          type: ["string", "null"]
         quotationNo:
           type: string
         quotationValue:
@@ -744,6 +746,8 @@ components:
         requester:
           type: ["string", "null"]
         contractorName:
+          type: ["string", "null"]
+        client:
           type: ["string", "null"]
         quotationNo:
           type: string

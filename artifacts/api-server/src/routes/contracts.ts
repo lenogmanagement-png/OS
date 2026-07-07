@@ -113,7 +113,8 @@ router.get("/contracts", async (req, res): Promise<void> => {
         OR ${ilike(contractsTable.description, `%${search}%`)}
         OR ${ilike(contractsTable.srfReference, `%${search}%`)}
         OR ${ilike(contractsTable.invoiceNo, `%${search}%`)}
-        OR ${ilike(contractsTable.requester, `%${search}%`)})`
+        OR ${ilike(contractsTable.requester, `%${search}%`)}
+        OR ${ilike(contractsTable.client, `%${search}%`)})`
     );
   }
 
@@ -186,6 +187,7 @@ router.get("/search", async (req, res): Promise<void> => {
         ilike(contractsTable.srfReference, like),
         ilike(contractsTable.poNo, like),
         ilike(contractsTable.requester, like),
+        ilike(contractsTable.client, like),
       ),
     )
     .orderBy(desc(contractsTable.updatedAt))

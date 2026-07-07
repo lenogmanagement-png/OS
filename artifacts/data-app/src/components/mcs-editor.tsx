@@ -61,9 +61,15 @@ function padWorkers(list: WorkerRow[], n = WORKER_SLOTS): WorkerRow[] {
   return out;
 }
 
-// Resolve the calendar date for a 15th->14th billing period day number.
-// Days 15..31 belong to the start month; days 1..14 belong to the next month.
-function periodDateFor(dayNum: number, startMonth: number, startYear: number): Date {
+// Resolve the calendar date for a billing period day number.
+// Default (fixed): days 15..31 belong to start month; days 1..14 to next month.
+// When dateFrom is provided (flexible), day 1 = dateFrom, day N = dateFrom + (N-1).
+function periodDateFor(dayNum: number, startMonth: number, startYear: number, dateFrom?: string | null): Date {
+  if (dateFrom) {
+    const base = new Date(dateFrom + "T00:00:00");
+    base.setDate(base.getDate() + (dayNum - 1));
+    return base;
+  }
   if (dayNum >= 15) return new Date(startYear, startMonth - 1, dayNum);
   const nm = startMonth === 12 ? 1 : startMonth + 1;
   const ny = startMonth === 12 ? startYear + 1 : startYear;
@@ -97,7 +103,7 @@ function rowToApiBody(w: WorkerRow, month: number, year: number) {
   return body;
 }
 
-function apiToRow(entry: Record<string, unknown>, month: number, year: number): WorkerRow {
+function apiToRow(entry: Record<string, unknown>, month: number, year: number, dateFrom?: string | null): WorkerRow {
   const days: Record<number, DayData> = {};
   for (let d = 1; d <= 31; d++) {
     const n = entry[dayKey(d, "Normal")];
@@ -105,7 +111,7 @@ function apiToRow(entry: Record<string, unknown>, month: number, year: number): 
     const s = entry[dayKey(d, "SunPh")];
     if (n != null || o != null || s != null) {
       const normal = n != null ? Number(n) : null;
-      const dow = periodDateFor(d, month, year).getDay();
+      const dow = periodDateFor(d, month, year, dateFrom).getDay();
       const wd = computeWorkingDay(normal, dow);
       days[d] = {
         workingDay: wd,
@@ -241,6 +247,9 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
   const now = new Date();
   const [month, setMonth] = useState(initialMonth ?? now.getMonth() + 1);
   const [year, setYear] = useState(initialYear ?? now.getFullYear());
+  // Flexible date range overrides the fixed 15th–14th period.
+  const [dateFrom, setDateFrom] = useState<string>("");
+  const [dateTo, setDateTo] = useState<string>("");
   const [sheetId, setSheetId] = useState<number | null>(null);
   const [workers, setWorkers] = useState<WorkerRow[]>(emptyWorkers());
   // Ref to workers so effects can check memory state without adding workers as a dep.
@@ -264,10 +273,22 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
   const nextYear = month === 12 ? year + 1 : year;
   const monthLabel = `${MONTHS[month - 1].toUpperCase()} - ${MONTHS[nextMonth - 1].toUpperCase()}`;
   const yearLabel = nextYear === year ? String(year) : `${year} - ${nextYear}`;
+  const hasCustomRange = !!dateFrom && !!dateTo;
 
-  // Billing period columns: 15th of start month -> 14th of next month.
+  // Billing period columns. Uses custom range if dateFrom/dateTo set, else 15th–14th.
   const periodDays = useMemo(() => {
     const arr: { day: number; label: string; dow: string; isSun: boolean }[] = [];
+    if (hasCustomRange && dateFrom) {
+      const base = new Date(dateFrom + "T00:00:00");
+      const end = new Date(dateTo + "T00:00:00");
+      let d = 1;
+      for (let cur = new Date(base); cur <= end && d <= 31; cur.setDate(cur.getDate() + 1)) {
+        const dt = new Date(cur);
+        arr.push({ day: d, label: `${dt.getDate()}-${MON_ABBR[dt.getMonth()]}`, dow: DOW_LETTER[dt.getDay()], isSun: dt.getDay() === 0 });
+        d++;
+      }
+      return arr;
+    }
     const lastStart = new Date(year, month, 0).getDate();
     for (let d = 15; d <= lastStart; d++) {
       const dt = new Date(year, month - 1, d);
@@ -278,7 +299,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
       arr.push({ day: d, label: `${d}-${MON_ABBR[nextMonth - 1]}`, dow: DOW_LETTER[dt.getDay()], isSun: dt.getDay() === 0 });
     }
     return arr;
-  }, [month, year, nextMonth, nextYear]);
+  }, [month, year, nextMonth, nextYear, dateFrom, dateTo, hasCustomRange]);
 
   const grand = useMemo(() => workers.reduce((acc, w) => {
     const s = sumWorker(w);
@@ -339,6 +360,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
           srfNo: (c.srfReference as string) || m.srfNo,
           poNo: (c.poNo as string) || m.poNo,
           project: (c.description as string) || m.project,
+          client: (c.client as string) || m.client,
         }));
       })
       .catch(() => {});
@@ -381,12 +403,16 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
       const sheets = await res.json();
       if (requestId !== loadRequestIdRef.current) return;
       let sid: number;
+      let sheetDateFrom: string | null = null;
       if (sheets.length > 0) {
         sid = sheets[0].id;
+        sheetDateFrom = sheets[0].dateFrom ?? null;
+        if (sheets[0].dateFrom) setDateFrom(sheets[0].dateFrom);
+        if (sheets[0].dateTo) setDateTo(sheets[0].dateTo);
       } else {
         const cr = await fetch("/api/mcs", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ month: m, year: y, contractId: cid }),
+          body: JSON.stringify({ month: m, year: y, contractId: cid, ...(hasCustomRange ? { dateFrom, dateTo } : {}) }),
         });
         if (requestId !== loadRequestIdRef.current) return;
         const sh = await cr.json();
@@ -397,7 +423,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
       if (requestId !== loadRequestIdRef.current) return;
       const entries: Record<string, unknown>[] = await er.json();
       if (requestId !== loadRequestIdRef.current) return;
-      setWorkers(padWorkers(entries.map((e) => apiToRow(e, m, y))));
+      setWorkers(padWorkers(entries.map((e) => apiToRow(e, m, y, sheetDateFrom))));
     } catch {
       toast({ title: "Error", description: "Failed to load Manpower Control Sheet", variant: "destructive" });
     } finally {
@@ -474,7 +500,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
       for (let d = 1; d <= totalDays; d++) {
         const v = draft.days[d];
         const normal = v?.normal ?? null;
-        const dow = periodDateFor(d, draft.month, draft.year).getDay();
+        const dow = periodDateFor(d, draft.month, draft.year, dateFrom || null).getDay();
         const wd = computeWorkingDay(normal, dow);
         days[d] = { workingDay: wd, normal: wd ? null : normal, ot: v?.ot ?? null, sunPh: v?.sunPh ?? null };
       }
@@ -506,13 +532,17 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
       const res = await fetch(`/api/mcs?month=${month}&year=${year}${contractFilter}`);
       const sheets = await res.json();
       let sid: number;
+      let sheetDateFrom: string | null = null;
       if (sheets.length > 0) {
         sid = sheets[0].id;
         setSheetId(sid);
+        sheetDateFrom = sheets[0].dateFrom ?? null;
+        if (sheets[0].dateFrom) setDateFrom(sheets[0].dateFrom);
+        if (sheets[0].dateTo) setDateTo(sheets[0].dateTo);
       } else {
         const cr = await fetch("/api/mcs", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ month, year, ...(contractId ? { contractId } : {}) }),
+          body: JSON.stringify({ month, year, ...(contractId ? { contractId } : {}), ...(hasCustomRange ? { dateFrom, dateTo } : {}) }),
         });
         const sh = await cr.json();
         sid = sh.id;
@@ -520,7 +550,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
       }
       const er = await fetch(`/api/mcs/${sid}/entries`);
       const entries: Record<string, unknown>[] = await er.json();
-      setWorkers(padWorkers(entries.map((e) => apiToRow(e, month, year))));
+      setWorkers(padWorkers(entries.map((e) => apiToRow(e, month, year, sheetDateFrom))));
     } catch {
       toast({ title: "Error", description: "Failed to load Manpower Control Sheet", variant: "destructive" });
     } finally {
@@ -535,11 +565,14 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
       if (!sid) {
         const res = await fetch("/api/mcs", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ month, year, ...(contractId ? { contractId } : {}) }),
+          body: JSON.stringify({ month, year, ...(contractId ? { contractId } : {}), ...(hasCustomRange ? { dateFrom, dateTo } : {}) }),
         });
         const sh = await res.json();
         sid = sh.id;
         setSheetId(sid);
+      } else if (hasCustomRange) {
+        // Persist date range changes on existing sheet
+        await fetch(`/api/mcs/${sid}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dateFrom, dateTo }) });
       }
       for (const w of workers) {
         if (!w.workerName.trim()) continue;
@@ -600,7 +633,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
       const dd = { ...(w.days[day] ?? { workingDay: null, normal: null, ot: null, sunPh: null }) };
       const num = val === "" ? null : Number(val);
       if (num != null && Number.isNaN(num)) return w;
-      const dow = periodDateFor(day, month, year).getDay();
+      const dow = periodDateFor(day, month, year, dateFrom || null).getDay();
       if (type === "normal") {
         if (num != null && dow >= 1 && dow <= 5 && num >= 8) { dd.workingDay = 1; dd.normal = null; }
         else if (num != null && dow === 6 && num >= 6) { dd.workingDay = 1; dd.normal = null; }
@@ -992,8 +1025,20 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
                   </SelectContent>
                 </Select>
               </div>
+              <div>
+                <Label className="text-xs mb-1 block">Date from</Label>
+                <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-40 text-xs" />
+              </div>
+              <div>
+                <Label className="text-xs mb-1 block">Date to</Label>
+                <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-40 text-xs" />
+              </div>
               <div className="text-xs text-muted-foreground pb-2">
-                Period: <span className="font-semibold text-foreground">15 {MON_ABBR[month - 1]} – 14 {MON_ABBR[nextMonth - 1]} {yearLabel}</span>
+                Period: <span className="font-semibold text-foreground">
+                  {hasCustomRange && dateFrom && dateTo
+                    ? `${new Date(dateFrom).getDate()} ${MON_ABBR[new Date(dateFrom).getMonth()]} – ${new Date(dateTo).getDate()} ${MON_ABBR[new Date(dateTo).getMonth()]} ${new Date(dateTo).getFullYear()}`
+                    : `15 ${MON_ABBR[month - 1]} – 14 ${MON_ABBR[nextMonth - 1]} ${yearLabel}`}
+                </span>
               </div>
               <Button variant="outline" onClick={loadSheet} disabled={loadingSheet}>
                 {loadingSheet ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : null} Load Sheet
