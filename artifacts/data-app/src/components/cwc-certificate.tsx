@@ -74,14 +74,14 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
         <table className="w-full border-collapse text-[12px]">
           <tbody>
             <tr className="bg-gray-200">
-              <td className="border-r border-b border-black px-2 py-1 font-bold w-[18%]">SRF NO.</td>
-              <td className="border-r border-b border-black px-2 py-1 font-bold">DESCRIPTION OF WORK</td>
-              <td className="border-b border-black px-2 py-1 font-bold w-[26%]">DATE OF COMPLETION</td>
+              <td className="border-r border-b border-black px-2 py-1 font-bold w-[18%] text-center">SRF NO.</td>
+              <td className="border-r border-b border-black px-2 py-1 font-bold text-center">DESCRIPTION OF WORK</td>
+              <td className="border-b border-black px-2 py-1 font-bold w-[26%] text-center">DATE OF COMPLETION</td>
             </tr>
             <tr>
-              <td className="border-r border-b border-black px-2 py-2 align-top h-12">{blank(srfNo)}</td>
-              <td className="border-r border-b border-black px-2 py-2 align-top">{blank(desc)}</td>
-              <td className="border-b border-black px-2 py-2 align-top">{blank(dateComplete)}</td>
+              <td className="border-r border-b border-black px-2 py-2 align-middle text-center h-12">{blank(srfNo)}</td>
+              <td className="border-r border-b border-black px-2 py-2 align-middle text-center">{blank(desc)}</td>
+              <td className="border-b border-black px-2 py-2 align-middle text-center">{blank(dateComplete)}</td>
             </tr>
           </tbody>
         </table>
