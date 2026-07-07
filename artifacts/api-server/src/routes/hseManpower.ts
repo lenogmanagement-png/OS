@@ -1,0 +1,110 @@
+import { Router, type IRouter, type Response } from "express";
+import { eq, desc, sql } from "drizzle-orm";
+import { db, hseManpowerTable, insertHseManpowerSchema } from "@workspace/db";
+import { requireOperationOrSuperAdmin } from "../middlewares/auth";
+import { logger } from "../lib/logger";
+
+const router: IRouter = Router();
+
+router.use("/hse/manpower", requireOperationOrSuperAdmin);
+
+// PIMS validity is the earliest of these five specific dates only —
+// the other five certificate dates are independent and never roll in.
+const PIMS_FIELDS = ["ogspValidity", "cidbValidity", "medicalValidity", "eVettingValidity", "safetyBriefingValidity"] as const;
+
+function withPimsValidity<T extends Record<string, unknown>>(row: T): T & { pimsValidity: string | null } {
+  const dates = PIMS_FIELDS.map((f) => row[f] as string | null).filter((d): d is string => Boolean(d));
+  const pimsValidity = dates.length === PIMS_FIELDS.length
+    ? dates.reduce((earliest, d) => (d < earliest ? d : earliest))
+    : null; // incomplete — one or more of the five required dates is missing
+  return { ...row, pimsValidity };
+}
+
+/** Verify the hse_manpower table exists; return a graceful 503 if not. */
+async function ensureTable(res: Response): Promise<boolean> {
+  try {
+    await db.execute(sql`SELECT 1 FROM hse_manpower LIMIT 1`);
+    return true;
+  } catch (err: any) {
+    if (err?.code === "42P01") { // relation does not exist
+      logger.warn("hse_manpower table missing — schema not yet applied to this database");
+      res.status(503).json({ error: "HSE module not ready. Please re-publish the app." });
+      return false;
+    }
+    throw err;
+  }
+}
+
+router.get("/hse/manpower", async (_req, res): Promise<void> => {
+  if (!(await ensureTable(res))) return;
+  const rows = await db.select().from(hseManpowerTable).orderBy(desc(hseManpowerTable.createdAt));
+  res.json(rows.map(withPimsValidity));
+});
+
+router.get("/hse/manpower/:id", async (req, res): Promise<void> => {
+  if (!(await ensureTable(res))) return;
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [row] = await db.select().from(hseManpowerTable).where(eq(hseManpowerTable.id, id));
+  if (!row) {
+    res.status(404).json({ error: "Record not found" });
+    return;
+  }
+  res.json(withPimsValidity(row));
+});
+
+router.post("/hse/manpower", async (req, res): Promise<void> => {
+  if (!(await ensureTable(res))) return;
+  const parsed = insertHseManpowerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const [created] = await db.insert(hseManpowerTable).values(parsed.data).returning();
+  res.status(201).json(withPimsValidity(created));
+});
+
+router.patch("/hse/manpower/:id", async (req, res): Promise<void> => {
+  if (!(await ensureTable(res))) return;
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+
+  const [existing] = await db.select().from(hseManpowerTable).where(eq(hseManpowerTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "Record not found" });
+    return;
+  }
+
+  const merged = { ...existing, ...req.body };
+  const parsed = insertHseManpowerSchema.safeParse(merged);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const [updated] = await db
+    .update(hseManpowerTable)
+    .set(parsed.data)
+    .where(eq(hseManpowerTable.id, id))
+    .returning();
+  res.json(withPimsValidity(updated));
+});
+
+router.delete("/hse/manpower/:id", async (req, res): Promise<void> => {
+  if (!(await ensureTable(res))) return;
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  await db.delete(hseManpowerTable).where(eq(hseManpowerTable.id, id));
+  res.status(204).end();
+});
+
+export default router;

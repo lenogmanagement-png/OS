@@ -11,6 +11,7 @@ import sorRouter from "./scheduleOfRates";
 import proposalRouter from "./manpowerProposals";
 import activityRouter from "./activity";
 import srfManpowerRouter from "./srfManpower";
+import hseManpowerRouter from "./hseManpower";
 import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -33,5 +34,6 @@ router.use(sorRouter);
 router.use(proposalRouter);
 router.use(activityRouter);
 router.use(srfManpowerRouter);
+router.use(hseManpowerRouter);
 
 export default router;

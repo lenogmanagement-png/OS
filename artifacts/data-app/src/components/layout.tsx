@@ -2,7 +2,7 @@ import { ReactNode, useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import {
   LayoutDashboard, FileText, Clock, LayoutGrid, Workflow, History, Gauge,
-  Moon, Sun, ChevronRight, Hash, ArrowLeft, ShieldCheck, LogOut,
+  Moon, Sun, ChevronRight, Hash, ArrowLeft, ShieldCheck, LogOut, ShieldAlert,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import {
@@ -314,6 +314,30 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 </SidebarGroupContent>
               </SidebarGroup>
             ))}
+
+            {(user?.role === "super_admin" || (user?.companyType === "lenog" && user?.department === "Operation")) && (
+              <SidebarGroup>
+                <SidebarGroupLabel className="text-sidebar-foreground/40 text-[9px] uppercase tracking-widest px-3 pb-1">
+                  HSE
+                </SidebarGroupLabel>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        asChild
+                        isActive={isActive("/hse/manpower")}
+                        className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
+                      >
+                        <Link href="/hse/manpower">
+                          <ShieldAlert className="w-3.5 h-3.5" />
+                          <span>Manpower Entry Monitoring</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            )}
 
             {user?.role === "super_admin" && (
               <SidebarGroup>

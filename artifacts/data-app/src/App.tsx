@@ -18,6 +18,7 @@ import Board from "@/pages/board";
 import DigitalWorkflow from "@/pages/digital-workflow";
 import ActivityPage from "@/pages/activity";
 import Performance from "@/pages/performance";
+import HseManpowerPage from "@/pages/hse-manpower";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -48,6 +49,14 @@ function SuperAdminRoute({ component: Component }: { component: () => React.JSX.
   return <Component />;
 }
 
+// HSE is a sub-department of Operation — restricted to that department, super admin always allowed.
+function OperationRoute({ component: Component }: { component: () => React.JSX.Element }) {
+  const { user } = useAuth();
+  const allowed = user?.role === "super_admin" || (user?.companyType === "lenog" && user?.department === "Operation");
+  if (!allowed) return <NotFound />;
+  return <Component />;
+}
+
 function AuthenticatedRouter() {
   return (
     <AppLayout>
@@ -64,6 +73,9 @@ function AuthenticatedRouter() {
         <Route path="/performance" component={Performance} />
         <Route path="/admin/users">
           <SuperAdminRoute component={AdminUsers} />
+        </Route>
+        <Route path="/hse/manpower">
+          <OperationRoute component={HseManpowerPage} />
         </Route>
         {/* Signed-in users hitting /login, /register etc. just land on the dashboard. */}
         <Route path="/login"><Redirect to="/" /></Route>

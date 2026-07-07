@@ -58,6 +58,17 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 - Passwords hashed with Node's built-in `scrypt` (`lib/db/src/auth/password.ts`) — no bcrypt/argon2 dependency was added, to avoid native bindings in the `linux-x64`-only esbuild bundle.
 - Not yet built: password reset/forgot-password flow, email notifications on approval/rejection, promoting a user to super admin, per-role data scoping (every approved user currently has identical access regardless of department or client/manpower affiliation).
 
+### HSE Module (`artifacts/api-server/src/routes/hseManpower.ts`, `pages/hse-manpower.tsx`)
+- HSE is a sub department of Operation, not a registration option of its own. Access is gated on `role = super_admin` or `companyType = lenog` and `department = Operation`, enforced both server side (`requireOperationOrSuperAdmin` in `middlewares/auth.ts`) and in the nav/route guard on the frontend (`OperationRoute` in `App.tsx`).
+- First sub module built: **Manpower Plant Entry Monitoring** (`hse_manpower` table). Deliberately not linked to the existing `manpower`/`srfManpower`/`contracts` tables, `contractAttachedTo` is a free text field, not a foreign key, per an explicit decision to keep this registry independent of Operation's contract data.
+- `specification` (`plant_entry` | `wah` | `confined_space` | `all`) determines which of the five independent certificate validity dates are required: `all` requires Work Leader, Receiving Authority, Confined Space, WAH, and SHOC; `wah` requires only WAH; `confined_space` requires only Confined Space; `plant_entry` requires none of them.
+- **PIMS validity is never stored.** It is computed on every read as the earliest of `ogspValidity`, `cidbValidity`, `medicalValidity`, `eVettingValidity`, `safetyBriefingValidity` (see `withPimsValidity` in the route file, mirrored by `getExpiryStatus`/PIMS logic in `lib/hse-api.ts` on the frontend). If any of those five is missing, PIMS validity returns `null` rather than a wrong/partial date.
+- Work Leader, Receiving Authority, Confined Space, WAH, and SHOC validity dates are independent of PIMS and of each other, each only tracks whether that one specific certificate is still usable.
+- Still to build, in the order given: HSE Statistics (UAUC submission record only, no classification/workflow requested yet), Safe Manhours (cumulative, company wide and per contract, manually entered monthly), HSE Weekly Activity Schedule (planner grid plus list view), Inspection Schedule, Open Action Item agenda including Balance of Consequences (tracked as open/closed status only, not a merit/demerit points ledger, since points scales are client defined and not something this system needs to calculate), Internal Training Planning.
+- BOC (Balance of Consequence) is a client issued CAPA for HSE non compliance on site — this system only needs to record the submission and whether it has been resolved, not compute or store points.
+- UAUC (Unsafe Act Unsafe Condition) is a self service incident report — this system only needs to record the submission itself, no severity classification or corrective action workflow was requested.
+- This module has no OpenAPI/Orval codegen entry yet, same deviation as the auth system, `lib/hse-api.ts` is a hand written fetch client. Worth reconciling with the generated `api-client-react` pipeline once the module set stabilizes.
+
 ## Database Schema
 
 ### `activity_log` table (`lib/db/src/schema/activityLog.ts`)

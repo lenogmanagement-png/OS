@@ -54,4 +54,22 @@ export const requireSuperAdmin: RequestHandler = (req, res, next) => {
   next();
 };
 
+// HSE is a sub-department of Operation. Everyone else stays out, super
+// admin always has access regardless of their own department.
+export const requireOperationOrSuperAdmin: RequestHandler = (req, res, next) => {
+  if (!req.user) {
+    res.status(401).json({ error: "Not authenticated" });
+    return;
+  }
+  if (req.user.role === "super_admin") {
+    next();
+    return;
+  }
+  if (req.user.companyType !== "lenog" || req.user.department !== "Operation") {
+    res.status(403).json({ error: "This module is restricted to the Operation department" });
+    return;
+  }
+  next();
+};
+
 export const SESSION_COOKIE_NAME = SESSION_COOKIE;

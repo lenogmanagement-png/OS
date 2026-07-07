@@ -1,0 +1,257 @@
+import { useState } from "react";
+import { useForm, Controller } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Plus, Pencil, Trash2, ShieldAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
+import { useToast } from "@/hooks/use-toast";
+import {
+  listHseManpower,
+  createHseManpower,
+  updateHseManpower,
+  deleteHseManpower,
+  getExpiryStatus,
+  EXPIRY_STATUS_LABEL,
+  SPECIFICATION_LABEL,
+  type HseManpower,
+  type HseSpecification,
+  type ExpiryStatus,
+} from "@/lib/hse-api";
+
+const SPECIFICATIONS: HseSpecification[] = ["plant_entry", "wah", "confined_space", "all"];
+
+const formSchema = z
+  .object({
+    name: z.string().min(1, "Required"),
+    nric: z.string().min(1, "Required"),
+    phone: z.string().min(1, "Required"),
+    contractAttachedTo: z.string().optional().nullable(),
+    position: z.string().min(1, "Required"),
+    specification: z.enum(["plant_entry", "wah", "confined_space", "all"]),
+    ogspValidity: z.string().optional().nullable(),
+    cidbValidity: z.string().optional().nullable(),
+    medicalValidity: z.string().optional().nullable(),
+    eVettingValidity: z.string().optional().nullable(),
+    safetyBriefingValidity: z.string().optional().nullable(),
+    workLeaderValidity: z.string().optional().nullable(),
+    receivingAuthorityValidity: z.string().optional().nullable(),
+    confinedSpaceValidity: z.string().optional().nullable(),
+    wahValidity: z.string().optional().nullable(),
+    shocValidity: z.string().optional().nullable(),
+  })
+  .superRefine((val, ctx) => {
+    const need = (field: keyof typeof val, label: string) => {
+      if (!val[field]) ctx.addIssue({ code: "custom", path: [field], message: `${label} is required for this specification` });
+    };
+    if (val.specification === "wah" || val.specification === "all") need("wahValidity", "WAH validity");
+    if (val.specification === "confined_space" || val.specification === "all") need("confinedSpaceValidity", "Confined Space validity");
+    if (val.specification === "all") {
+      need("workLeaderValidity", "Work Leader validity");
+      need("receivingAuthorityValidity", "Receiving Authority validity");
+      need("shocValidity", "SHOC validity");
+    }
+  });
+
+type FormValues = z.infer<typeof formSchema>;
+
+const EMPTY_FORM: FormValues = {
+  name: "", nric: "", phone: "", contractAttachedTo: "", position: "",
+  specification: "plant_entry",
+  ogspValidity: "", cidbValidity: "", medicalValidity: "", eVettingValidity: "", safetyBriefingValidity: "",
+  workLeaderValidity: "", receivingAuthorityValidity: "", confinedSpaceValidity: "", wahValidity: "", shocValidity: "",
+};
+
+function StatusBadge({ date }: { date: string | null }) {
+  const status: ExpiryStatus = getExpiryStatus(date);
+  const variant = status === "expired" ? "destructive" : status === "expiring_soon" ? "secondary" : status === "valid" ? "default" : "outline";
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span className="text-xs">{date ?? "—"}</span>
+      {date && <Badge variant={variant} className="w-fit text-[10px]">{EXPIRY_STATUS_LABEL[status]}</Badge>}
+    </div>
+  );
+}
+
+function ManpowerFormFields({ register, watch, control, errors }: { register: ReturnType<typeof useForm<FormValues>>["register"]; watch: ReturnType<typeof useForm<FormValues>>["watch"]; control: ReturnType<typeof useForm<FormValues>>["control"]; errors: ReturnType<typeof useForm<FormValues>>["formState"]["errors"] }) {
+  const specification = watch("specification");
+  const showWah = specification === "wah" || specification === "all";
+  const showConfinedSpace = specification === "confined_space" || specification === "all";
+  const showAllExtras = specification === "all";
+
+  const field = (label: string, name: keyof FormValues, type: "text" | "date" = "text") => (
+    <div className="space-y-1.5">
+      <Label htmlFor={name}>{label}</Label>
+      <Input id={name} type={type} {...register(name as any)} />
+      {errors[name] && <p className="text-xs text-destructive">{errors[name]?.message as string}</p>}
+    </div>
+  );
+
+  return (
+    <div className="grid grid-cols-2 gap-4 py-2">
+      {field("Full name", "name")}
+      {field("NRIC", "nric")}
+      {field("Phone number", "phone")}
+      {field("Contract attached to", "contractAttachedTo")}
+      {field("Position", "position")}
+
+      <div className="space-y-1.5">
+        <Label>Specification</Label>
+        <Controller
+          control={control}
+          name="specification"
+          render={({ field }) => (
+            <Select value={field.value} onValueChange={field.onChange}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {SPECIFICATIONS.map((s) => <SelectItem key={s} value={s}>{SPECIFICATION_LABEL[s]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+        />
+      </div>
+
+      <div className="col-span-2 border-t pt-3 mt-1">
+        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">PIMS inputs (earliest of these five becomes the PIMS validity)</p>
+      </div>
+      {field("OGSP validity", "ogspValidity", "date")}
+      {field("CIDB validity", "cidbValidity", "date")}
+      {field("Medical validity", "medicalValidity", "date")}
+      {field("E-Vetting validity", "eVettingValidity", "date")}
+      {field("Safety Briefing validity", "safetyBriefingValidity", "date")}
+
+      <div className="col-span-2 border-t pt-3 mt-1">
+        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">Independent certificates (not part of PIMS)</p>
+      </div>
+      {showAllExtras && field("Work Leader validity", "workLeaderValidity", "date")}
+      {showAllExtras && field("Receiving Authority validity", "receivingAuthorityValidity", "date")}
+      {showConfinedSpace && field("Confined Space validity", "confinedSpaceValidity", "date")}
+      {showWah && field("WAH validity", "wahValidity", "date")}
+      {showAllExtras && field("SHOC validity", "shocValidity", "date")}
+    </div>
+  );
+}
+
+export default function HseManpowerPage() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<HseManpower | null>(null);
+
+  const { data: records, isLoading } = useQuery({ queryKey: ["hse-manpower"], queryFn: listHseManpower });
+
+  const { register, control, handleSubmit, watch, reset, formState: { errors } } = useForm<FormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: EMPTY_FORM,
+  });
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["hse-manpower"] });
+
+  const createMutation = useMutation({
+    mutationFn: (values: FormValues) => createHseManpower(values as any),
+    onSuccess: () => { invalidate(); setDialogOpen(false); toast({ title: "Manpower registered" }); },
+    onError: (err: unknown) => toast({ title: "Failed to save", description: String(err), variant: "destructive" }),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: (values: FormValues) => updateHseManpower(editing!.id, values as any),
+    onSuccess: () => { invalidate(); setDialogOpen(false); toast({ title: "Record updated" }); },
+    onError: (err: unknown) => toast({ title: "Failed to update", description: String(err), variant: "destructive" }),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => deleteHseManpower(id),
+    onSuccess: () => { invalidate(); toast({ title: "Record removed" }); },
+    onError: (err: unknown) => toast({ title: "Failed to remove", description: String(err), variant: "destructive" }),
+  });
+
+  function openCreate() {
+    setEditing(null);
+    reset(EMPTY_FORM);
+    setDialogOpen(true);
+  }
+
+  function openEdit(record: HseManpower) {
+    setEditing(record);
+    reset({ ...EMPTY_FORM, ...record });
+    setDialogOpen(true);
+  }
+
+  function onSubmit(values: FormValues) {
+    if (editing) updateMutation.mutate(values);
+    else createMutation.mutate(values);
+  }
+
+  return (
+    <div className="p-6 space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold flex items-center gap-2"><ShieldAlert className="h-5 w-5" /> Manpower Plant Entry Monitoring</h1>
+          <p className="text-muted-foreground">HSE registry of manpower certification and access validity.</p>
+        </div>
+        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+          <DialogTrigger asChild>
+            <Button onClick={openCreate}><Plus className="h-4 w-4 mr-1" /> Register manpower</Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>{editing ? "Edit manpower record" : "Register manpower"}</DialogTitle>
+            </DialogHeader>
+            <form onSubmit={handleSubmit(onSubmit)}>
+              <ManpowerFormFields register={register} watch={watch} control={control} errors={errors} />
+              <DialogFooter>
+                <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
+                  {editing ? "Save changes" : "Register"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      <div className="border rounded-lg overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Name</TableHead>
+              <TableHead>NRIC</TableHead>
+              <TableHead>Position</TableHead>
+              <TableHead>Contract</TableHead>
+              <TableHead>Specification</TableHead>
+              <TableHead>PIMS validity</TableHead>
+              <TableHead className="w-20"></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
+            {!isLoading && records?.length === 0 && (
+              <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">No manpower registered yet.</TableCell></TableRow>
+            )}
+            {records?.map((r) => (
+              <TableRow key={r.id}>
+                <TableCell className="font-medium">{r.name}</TableCell>
+                <TableCell>{r.nric}</TableCell>
+                <TableCell>{r.position}</TableCell>
+                <TableCell>{r.contractAttachedTo || "—"}</TableCell>
+                <TableCell>{SPECIFICATION_LABEL[r.specification]}</TableCell>
+                <TableCell><StatusBadge date={r.pimsValidity} /></TableCell>
+                <TableCell>
+                  <div className="flex gap-1">
+                    <Button size="icon" variant="ghost" onClick={() => openEdit(r)}><Pencil className="h-3.5 w-3.5" /></Button>
+                    <Button size="icon" variant="ghost" onClick={() => deleteMutation.mutate(r.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}

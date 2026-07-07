@@ -9,3 +9,4 @@ export * from "./activityLog";
 export * from "./users";
 export * from "./sessions";
 export * from "./srfLineItems";
+export * from "./hseManpower";
