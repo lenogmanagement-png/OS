@@ -94,4 +94,11 @@ export function adminRejectUser(id: number) {
   return request<PublicUser>(`/api/admin/users/${id}/reject`, { method: "PATCH" });
 }
 
+export function adminResetPassword(id: number, password: string) {
+  return request<PublicUser>(`/api/admin/users/${id}/reset-password`, {
+    method: "PATCH",
+    body: JSON.stringify({ password }),
+  });
+}
+
 export { AuthApiError };

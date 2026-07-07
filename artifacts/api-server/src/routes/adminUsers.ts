@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, desc } from "drizzle-orm";
-import { db, usersTable } from "@workspace/db";
+import { db, usersTable, hashPassword } from "@workspace/db";
 import { requireAuth, requireSuperAdmin } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -64,6 +64,37 @@ router.patch("/admin/users/:id/reject", async (req, res): Promise<void> => {
   const [updated] = await db
     .update(usersTable)
     .set({ status: "rejected", approvedBy: req.user!.id, approvedAt: new Date() })
+    .where(eq(usersTable.id, id))
+    .returning();
+
+  res.json(toPublicUser(updated));
+});
+
+// Reset a user's password (super admin only).
+router.patch("/admin/users/:id/reset-password", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid user id" });
+    return;
+  }
+
+  const newPassword = typeof req.body?.password === "string" ? req.body.password.trim() : "";
+  if (newPassword.length < 8) {
+    res.status(400).json({ error: "Password must be at least 8 characters" });
+    return;
+  }
+
+  const [existing] = await db.select().from(usersTable).where(eq(usersTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+
+  const passwordHash = await hashPassword(newPassword);
+
+  const [updated] = await db
+    .update(usersTable)
+    .set({ passwordHash })
     .where(eq(usersTable.id, id))
     .returning();
 
