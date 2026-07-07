@@ -219,15 +219,16 @@ export default function InspectionSchedulePage() {
               <TableHead>Contract</TableHead>
               <TableHead>Work activity</TableHead>
               <TableHead>Result</TableHead>
+              <TableHead>Case</TableHead>
               <TableHead>Corrective due</TableHead>
               <TableHead>Preventive due</TableHead>
               <TableHead className="w-16"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
             {!isLoading && inspections?.length === 0 && (
-              <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">No inspections recorded yet.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">No inspections recorded yet.</TableCell></TableRow>
             )}
             {inspections?.map((r) => (
               <TableRow key={r.id}>
@@ -235,6 +236,9 @@ export default function InspectionSchedulePage() {
                 <TableCell>{r.ctrNumber || `#${r.contractId}`}</TableCell>
                 <TableCell>{r.workActivity}</TableCell>
                 <TableCell><Badge variant={r.result === "pass" ? "default" : "destructive"} className="capitalize">{r.result}</Badge></TableCell>
+                <TableCell>
+                  {r.caseStatus ? <Badge variant={r.caseStatus === "open" ? "secondary" : "default"} className="capitalize">{r.caseStatus}</Badge> : <span className="text-xs text-muted-foreground">—</span>}
+                </TableCell>
                 <TableCell>{r.correctiveActionDueDate ?? "—"}</TableCell>
                 <TableCell>{r.preventiveActionDueDate ?? "—"}</TableCell>
                 <TableCell><Button size="icon" variant="ghost" onClick={() => openEdit(r)}><Pencil className="h-3.5 w-3.5" /></Button></TableCell>

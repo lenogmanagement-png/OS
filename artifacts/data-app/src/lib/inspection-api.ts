@@ -14,6 +14,8 @@ export interface InspectionRecord {
   correctiveActionDueDate: string | null;
   preventiveAction: string | null;
   preventiveActionDueDate: string | null;
+  caseStatus: "open" | "closed" | null;
+  caseClosedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

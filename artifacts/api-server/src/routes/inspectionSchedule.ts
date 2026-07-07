@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, desc } from "drizzle-orm";
-import { db, inspectionScheduleTable, insertInspectionScheduleSchema, contractsTable } from "@workspace/db";
+import { db, inspectionScheduleTable, insertInspectionScheduleSchema, contractsTable, openActionItemsTable } from "@workspace/db";
 import { requireOperationOrSuperAdmin } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -23,6 +23,8 @@ router.get("/hse/inspections", async (_req, res): Promise<void> => {
       correctiveActionDueDate: inspectionScheduleTable.correctiveActionDueDate,
       preventiveAction: inspectionScheduleTable.preventiveAction,
       preventiveActionDueDate: inspectionScheduleTable.preventiveActionDueDate,
+      caseStatus: inspectionScheduleTable.caseStatus,
+      caseClosedAt: inspectionScheduleTable.caseClosedAt,
       createdAt: inspectionScheduleTable.createdAt,
       updatedAt: inspectionScheduleTable.updatedAt,
     })
@@ -53,7 +55,25 @@ router.post("/hse/inspections", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const [created] = await db.insert(inspectionScheduleTable).values(parsed.data).returning();
+
+  const values = parsed.data.result === "fail" ? { ...parsed.data, caseStatus: "open" as const } : parsed.data;
+  const [created] = await db.insert(inspectionScheduleTable).values(values).returning();
+
+  // Auto-export to Open Action Item on fail — corrective/preventive
+  // fields are copied in at creation time, this does not sync further.
+  if (created.result === "fail") {
+    await db.insert(openActionItemsTable).values({
+      sourceType: "inspection",
+      sourceInspectionId: created.id,
+      title: `Inspection failed — ${created.workActivity}`,
+      description: created.finding,
+      correctiveAction: created.correctiveActionImmediate!,
+      correctiveActionDueDate: created.correctiveActionDueDate!,
+      preventiveAction: created.preventiveAction,
+      preventiveActionDueDate: created.preventiveActionDueDate,
+    });
+  }
+
   res.status(201).json(created);
 });
 
@@ -74,11 +94,34 @@ router.patch("/hse/inspections/:id", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+
+  // caseStatus is server-managed: never overwritten by the edit form.
+  // A pass-to-fail transition with no existing case opens one and
+  // exports it, same as a brand-new failed inspection would.
+  const values = { ...parsed.data, caseStatus: existing.caseStatus, caseClosedAt: existing.caseClosedAt };
+  if (parsed.data.result === "fail" && !existing.caseStatus) {
+    values.caseStatus = "open";
+  }
+
   const [updated] = await db
     .update(inspectionScheduleTable)
-    .set(parsed.data)
+    .set(values)
     .where(eq(inspectionScheduleTable.id, id))
     .returning();
+
+  if (updated.result === "fail" && !existing.caseStatus) {
+    await db.insert(openActionItemsTable).values({
+      sourceType: "inspection",
+      sourceInspectionId: updated.id,
+      title: `Inspection failed — ${updated.workActivity}`,
+      description: updated.finding,
+      correctiveAction: updated.correctiveActionImmediate!,
+      correctiveActionDueDate: updated.correctiveActionDueDate!,
+      preventiveAction: updated.preventiveAction,
+      preventiveActionDueDate: updated.preventiveActionDueDate,
+    });
+  }
+
   res.json(updated);
 });
 

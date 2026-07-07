@@ -36,12 +36,14 @@ router.post("/hse/safe-manhours", async (req, res): Promise<void> => {
     return;
   }
 
+  // Drizzle numeric columns expect string values; coerce before insert.
+  const values = { ...parsed.data, manhours: String(parsed.data.manhours) };
   const [saved] = await db
     .insert(safeManhoursTable)
-    .values(parsed.data)
+    .values(values)
     .onConflictDoUpdate({
       target: [safeManhoursTable.contractId, safeManhoursTable.year, safeManhoursTable.month],
-      set: { manhours: parsed.data.manhours, updatedAt: sql`now()` },
+      set: { manhours: values.manhours, updatedAt: sql`now()` },
     })
     .returning();
 

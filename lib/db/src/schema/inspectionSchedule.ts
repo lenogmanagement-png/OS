@@ -7,9 +7,12 @@ import { z } from "zod/v4";
 // references the real contracts table, same pattern as safe_manhours.
 //
 // result: "pass" | "fail". On fail, corrective action, preventive
-// action, and both due dates are required. When Open Action Item is
-// built, a failed inspection becomes the source of an entry there —
-// these fields are not expected to be duplicated once that exists.
+// action, and both due dates are required, AND an Open Action Item is
+// automatically created referencing this record (sourceType "inspection").
+// caseStatus tracks that linkage from this side: "open" while the case
+// is unresolved, "closed" once the linked Open Action Item is closed —
+// closing happens in Open Action Item and cascades back here, it is
+// never set directly from the Inspection Schedule form.
 export const inspectionScheduleTable = pgTable("inspection_schedule", {
   id: serial("id").primaryKey(),
   contractId: integer("contract_id").notNull(),
@@ -27,12 +30,15 @@ export const inspectionScheduleTable = pgTable("inspection_schedule", {
   preventiveAction: text("preventive_action"),
   preventiveActionDueDate: date("preventive_action_due_date"),
 
+  caseStatus: text("case_status"), // null when result is "pass" — no case exists; "open" | "closed" when "fail"
+  caseClosedAt: timestamp("case_closed_at", { withTimezone: true }),
+
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
 export const insertInspectionScheduleSchema = createInsertSchema(inspectionScheduleTable)
-  .omit({ id: true, createdAt: true, updatedAt: true })
+  .omit({ id: true, caseStatus: true, caseClosedAt: true, createdAt: true, updatedAt: true })
   .extend({ result: z.enum(["pass", "fail"]) })
   .superRefine((val, ctx) => {
     if (val.result === "fail") {

@@ -16,6 +16,8 @@ import uaucRouter from "./uauc";
 import safeManhoursRouter from "./safeManhours";
 import hseWeeklyActivitiesRouter from "./hseWeeklyActivities";
 import inspectionScheduleRouter from "./inspectionSchedule";
+import bocReportsRouter from "./bocReports";
+import openActionItemsRouter from "./openActionItems";
 import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -43,5 +45,7 @@ router.use(uaucRouter);
 router.use(safeManhoursRouter);
 router.use(hseWeeklyActivitiesRouter);
 router.use(inspectionScheduleRouter);
+router.use(bocReportsRouter);
+router.use(openActionItemsRouter);
 
 export default router;

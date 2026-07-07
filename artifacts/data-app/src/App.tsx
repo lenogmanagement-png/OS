@@ -23,6 +23,8 @@ import UaucPage from "@/pages/uauc";
 import SafeManhoursPage from "@/pages/hse-safe-manhours";
 import HseWeeklyActivityPage from "@/pages/hse-weekly-activity";
 import InspectionSchedulePage from "@/pages/inspection-schedule";
+import BocPage from "@/pages/boc";
+import OpenActionItemsPage from "@/pages/open-action-items";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -47,14 +49,14 @@ function PublicRouter() {
 }
 
 // Routes that require role = super_admin on top of being signed in.
-function SuperAdminRoute({ component: Component }: { component: () => JSX.Element }) {
+function SuperAdminRoute({ component: Component }: { component: () => React.JSX.Element }) {
   const { user } = useAuth();
   if (user?.role !== "super_admin") return <NotFound />;
   return <Component />;
 }
 
 // HSE is a sub-department of Operation — restricted to that department, super admin always allowed.
-function OperationRoute({ component: Component }: { component: () => JSX.Element }) {
+function OperationRoute({ component: Component }: { component: () => React.JSX.Element }) {
   const { user } = useAuth();
   const allowed = user?.role === "super_admin" || (user?.companyType === "lenog" && user?.department === "Operation");
   if (!allowed) return <NotFound />;
@@ -92,6 +94,12 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/hse/inspections">
           <OperationRoute component={InspectionSchedulePage} />
+        </Route>
+        <Route path="/hse/boc">
+          <OperationRoute component={BocPage} />
+        </Route>
+        <Route path="/hse/open-action-items">
+          <OperationRoute component={OpenActionItemsPage} />
         </Route>
         {/* Signed-in users hitting /login, /register etc. just land on the dashboard. */}
         <Route path="/login"><Redirect to="/" /></Route>
