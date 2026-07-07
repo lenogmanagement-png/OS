@@ -108,8 +108,10 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
   let pendingPaymentAmount = 0;
   let completedSrfCount = 0;
   let pendingSrfCount = 0;
+  let totalContracts = 0;
 
   for (const r of rows) {
+    if (r.parentContractId == null) totalContracts++;
     totalQuotationValue += toNum(r.quotationValue);
     totalPoValue += toNum(r.poValue);
     const { totalCost, invoiceAmount, profit, margin } = computeProfit(r);
@@ -141,6 +143,7 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
     pendingPaymentAmount: +pendingPaymentAmount.toFixed(2),
     completedSrfCount,
     pendingSrfCount,
+    totalContracts,
   });
 });
 

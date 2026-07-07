@@ -38,6 +38,7 @@ function buildQs(params: Record<string, string>) {
 
 type SummaryData = {
   totalRecords: number;
+  totalContracts: number;
   totalQuotationValue: number;
   totalPoValue: number;
   totalInvoiced: number;
@@ -213,8 +214,9 @@ export default function Dashboard() {
       </div>
 
       {/* KPI Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <KpiCard label="Total SRFs" value={s ? String(s.totalRecords) : "—"} accent="text-primary" />
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <KpiCard label="Total Contracts" value={s ? String(s.totalContracts) : "—"} accent="text-primary" />
+        <KpiCard label="Total SRFs" value={s ? String(s.totalRecords - (s.totalContracts ?? 0)) : "—"} />
         <KpiCard label="Total Invoiced" value={s ? MYR(s.totalInvoiced) : "—"} />
         <KpiCard
           label="Total Profit"
