@@ -88,14 +88,13 @@ export const TOTAL_STAGES = SRF_STAGES.length;
 // Required stages only (1–9) — the denominator for progress & completion.
 export const REQUIRED_STAGES = SRF_STAGES.filter((s) => !s.optional).length;
 
-// The first not-yet-complete required stage (1..9). Returns REQUIRED_STAGES (9)
-// when every required stage is complete. The optional Stage 10 is skipped.
+// The first not-yet-complete stage (1..10), including the optional Stage 10.
+// Returns TOTAL_STAGES (10) only when every stage is complete.
 export function detectCurrentStage(v: StageInput): number {
   for (const s of SRF_STAGES) {
-    if (s.optional) continue;
     if (!s.isDone(v)) return s.id;
   }
-  return REQUIRED_STAGES;
+  return TOTAL_STAGES;
 }
 
 // Number of completed required stages (0..9), used for completion logic.
