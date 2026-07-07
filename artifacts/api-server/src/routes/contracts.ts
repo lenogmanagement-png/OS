@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, ilike, and, or, sql, desc, isNotNull } from "drizzle-orm";
+import { eq, ilike, and, or, sql, desc, isNotNull, ne } from "drizzle-orm";
 import { db, contractsTable, activityLogTable, srfManpowerTable } from "@workspace/db";
 import {
   CreateContractBody,
@@ -91,7 +91,19 @@ router.get("/contracts", async (req, res): Promise<void> => {
     ? qp.data
     : { paymentStatus: undefined, type: undefined, section: undefined, search: undefined };
 
-  const conditions: any[] = [sql`${contractsTable.parentContractId} IS NULL`];
+  // Check if production has any records with parent_contract_id set (dev mode).
+  // If not, we group by ctr_number so each CTR becomes a "parent".
+  const [parentCheck] = await db
+    .select({ count: sql<number>`COUNT(*)` })
+    .from(contractsTable)
+    .where(isNotNull(contractsTable.parentContractId));
+
+  const hasHierarchy = (parentCheck?.count ?? 0) > 0;
+
+  const conditions: any[] = [];
+  if (hasHierarchy) {
+    conditions.push(sql`${contractsTable.parentContractId} IS NULL`);
+  }
   if (paymentStatus) conditions.push(eq(contractsTable.paymentStatus, paymentStatus));
   if (type)          conditions.push(eq(contractsTable.type, type));
   if (section)       conditions.push(eq(contractsTable.section, section));
@@ -105,21 +117,54 @@ router.get("/contracts", async (req, res): Promise<void> => {
     );
   }
 
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
   const rows = await db
     .select()
     .from(contractsTable)
-    .where(and(...conditions))
+    .where(whereClause)
     .orderBy(desc(contractsTable.ctrNumber));
+
+  if (!hasHierarchy) {
+    // Production mode: de-duplicate by ctr_number, keep the first record per CTR.
+    const seen = new Map<string, typeof rows[number]>();
+    for (const r of rows) {
+      const key = r.ctrNumber || `id-${r.id}`;
+      if (!seen.has(key)) seen.set(key, r);
+    }
+    res.json(ListContractsResponse.parse([...seen.values()].map(computeFields)));
+    return;
+  }
 
   res.json(ListContractsResponse.parse(rows.map(computeFields)));
 });
 
 // All SRF child records across every parent contract (for the workflow board)
 router.get("/contracts/srfs", async (_req, res): Promise<void> => {
+  // Check if production uses hierarchy or flat model.
+  const [parentCheck] = await db
+    .select({ count: sql<number>`COUNT(*)` })
+    .from(contractsTable)
+    .where(isNotNull(contractsTable.parentContractId));
+
+  const hasHierarchy = (parentCheck?.count ?? 0) > 0;
+
+  if (hasHierarchy) {
+    const rows = await db
+      .select()
+      .from(contractsTable)
+      .where(isNotNull(contractsTable.parentContractId))
+      .orderBy(desc(contractsTable.updatedAt));
+    res.json(rows.map(computeFields));
+    return;
+  }
+
+  // Production flat model: every record is an SRF, there are no parent records.
+  // Return all records that have a ctr_number (most do).
   const rows = await db
     .select()
     .from(contractsTable)
-    .where(isNotNull(contractsTable.parentContractId))
+    .where(sql`${contractsTable.ctrNumber} IS NOT NULL`)
     .orderBy(desc(contractsTable.updatedAt));
   res.json(rows.map(computeFields));
 });
@@ -166,11 +211,50 @@ router.get("/contracts/:id/children", async (req, res): Promise<void> => {
     res.status(400).json({ error: params.error.message });
     return;
   }
-  const rows = await db
-    .select()
+
+  // Detect whether the database uses the hierarchy model (dev) or flat model (production).
+  const [parentCheck] = await db
+    .select({ count: sql<number>`COUNT(*)` })
     .from(contractsTable)
-    .where(eq(contractsTable.parentContractId, params.data.id))
-    .orderBy(contractsTable.createdAt);
+    .where(isNotNull(contractsTable.parentContractId));
+
+  const hasHierarchy = (parentCheck?.count ?? 0) > 0;
+
+  let rows: typeof contractsTable.$inferSelect[];
+
+  if (hasHierarchy) {
+    // Dev hierarchy model: children via parentContractId.
+    rows = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.parentContractId, params.data.id))
+      .orderBy(contractsTable.createdAt);
+  } else {
+    // Production flat model: get the parent record, then find children by ctr_number.
+    const [parent] = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.id, params.data.id));
+
+    if (!parent) {
+      res.status(404).json({ error: "Record not found" });
+      return;
+    }
+
+    if (parent.ctrNumber) {
+      rows = await db
+        .select()
+        .from(contractsTable)
+        .where(and(
+          eq(contractsTable.ctrNumber, parent.ctrNumber),
+          ne(contractsTable.id, parent.id)
+        ))
+        .orderBy(contractsTable.createdAt);
+    } else {
+      rows = [];
+    }
+  }
+
   res.json(ListContractsResponse.parse(rows.map(computeFields)));
 });
 
