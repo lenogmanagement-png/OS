@@ -297,7 +297,11 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
         const autoId = matchSorId(w.position, sorRows);
         const autoName = autoId != null ? (sorRows.find((r) => r.id === autoId)?.itemDescription ?? "") : "";
         const claim = workerClaim(sums, sor);
-        return { idx, workerName: w.workerName, sums, claim, autoName, selectValue: w.sorItemId != null ? String(w.sorItemId) : "auto" };
+        const rateLabel = sor
+          ? (sor.hourlyNormal ? `RM ${num(sor.hourlyNormal).toFixed(2)}/hr` : sor.dailyNormal ? `RM ${num(sor.dailyNormal).toFixed(2)}/day` : "—")
+          : "—";
+        const periodLabel = `${MONTHS[(month - 1) % 12].slice(0, 3)} ${year}`;
+        return { idx, workerName: w.workerName, sums, claim, autoName, selectValue: w.sorItemId != null ? String(w.sorItemId) : "auto", rateLabel, sor, periodLabel };
       });
   }, [workers, sorRows]);
 
@@ -1222,6 +1226,8 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
                         <tr className="border-b border-border text-muted-foreground">
                           <th className="px-2 py-1.5 text-left">Worker</th>
                           <th className="px-2 py-1.5 text-left">SoR Item</th>
+                          <th className="px-2 py-1.5 text-right">Period</th>
+                          <th className="px-2 py-1.5 text-right">Rate</th>
                           <th className="px-2 py-1.5 text-right">Work Days</th>
                           <th className="px-2 py-1.5 text-right">Normal Hrs</th>
                           <th className="px-2 py-1.5 text-right">OT Hrs</th>
@@ -1231,7 +1237,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
                       </thead>
                       <tbody>
                         {claimRows.length === 0 ? (
-                          <tr><td colSpan={7} className="px-2 py-3 text-center text-muted-foreground">Add named workers to the timesheet to compute the claim.</td></tr>
+                          <tr><td colSpan={9} className="px-2 py-3 text-center text-muted-foreground">Add named workers to the timesheet to compute the claim.</td></tr>
                         ) : claimRows.map((r) => (
                           <tr key={r.idx} className="border-b border-border/60">
                             <td className="px-2 py-1.5 font-medium whitespace-nowrap">{r.workerName}</td>
@@ -1244,6 +1250,8 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
                                 </SelectContent>
                               </Select>
                             </td>
+                            <td className="px-2 py-1.5 text-right whitespace-nowrap text-muted-foreground">{r.periodLabel}</td>
+                            <td className="px-2 py-1.5 text-right whitespace-nowrap" title={r.sor ? r.sor.itemDescription : ""}>{r.rateLabel}</td>
                             <td className="px-2 py-1.5 text-right">{r.sums.workingDays || ""}</td>
                             <td className="px-2 py-1.5 text-right">{r.sums.normal || ""}</td>
                             <td className="px-2 py-1.5 text-right">{r.sums.ot || ""}</td>
@@ -1254,7 +1262,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
                       </tbody>
                       <tfoot>
                         <tr className="border-t-2 border-border">
-                          <td colSpan={6} className="px-2 py-2 text-right font-bold">FINAL CLAIM AMOUNT</td>
+                          <td colSpan={8} className="px-2 py-2 text-right font-bold">FINAL CLAIM AMOUNT</td>
                           <td className="px-2 py-2 text-right font-bold text-primary text-sm whitespace-nowrap">RM {claimTotal.toFixed(2)}</td>
                         </tr>
                       </tfoot>
