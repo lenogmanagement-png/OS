@@ -247,6 +247,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
   const workersRef = useRef<WorkerRow[]>(emptyWorkers());
   const [activeTab, setActiveTab] = useState<"upload" | "mcs">(defaultTab);
   const [showClaim, setShowClaim] = useState(false);
+  const [claimOverrides, setClaimOverrides] = useState<Record<string, number>>({});
   const [loadingSheet, setLoadingSheet] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
@@ -304,17 +305,23 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
         const otn = num(sor?.otHourlyNormal);
         const ots = num(sor?.otHourlySunday);
         const mn = num(sor?.monthlyRate);
-        const subRows: { label: string; rate: string; count: number; value: number }[] = [
-          { label: "Month", rate: mn > 0 ? `RM${mn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: mn > 0 ? 1 : 0, value: mn },
-          { label: "Normal Days", rate: dn > 0 ? `RM${dn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: sums.workingDays, value: sums.workingDays * dn },
-          { label: "Normal Hours", rate: hn > 0 ? `RM${hn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: sums.normal, value: sums.normal * hn },
-          { label: "Normal OT Hours", rate: otn > 0 ? `RM${otn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: sums.ot, value: sums.ot * otn },
-          { label: "Sun/PH OT Hours", rate: ots > 0 ? `RM${ots.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: sums.sunPh, value: sums.sunPh * ots },
+        const defaults = [mn > 0 ? 1 : 0, sums.workingDays, sums.normal, sums.ot, sums.sunPh];
+        const keys = [`${idx}-0`, `${idx}-1`, `${idx}-2`, `${idx}-3`, `${idx}-4`];
+        const counts = defaults.map((d, i) => {
+          const k = keys[i];
+          return k in claimOverrides ? claimOverrides[k] : d;
+        });
+        const subRows: { label: string; rate: string; count: number; value: number; key: string }[] = [
+          { label: "Month", rate: mn > 0 ? `RM${mn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: counts[0], value: counts[0] * mn, key: keys[0] },
+          { label: "Normal Days", rate: dn > 0 ? `RM${dn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: counts[1], value: counts[1] * dn, key: keys[1] },
+          { label: "Normal Hours", rate: hn > 0 ? `RM${hn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: counts[2], value: counts[2] * hn, key: keys[2] },
+          { label: "Normal OT Hours", rate: otn > 0 ? `RM${otn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: counts[3], value: counts[3] * otn, key: keys[3] },
+          { label: "Sun/PH OT Hours", rate: ots > 0 ? `RM${ots.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: counts[4], value: counts[4] * ots, key: keys[4] },
         ];
         const workerTotal = subRows.reduce((s, r) => s + r.value, 0);
         return { idx, workerName: w.workerName, position: w.position, autoName, selectValue, sor, subRows, workerTotal };
       });
-  }, [workers, sorRows]);
+  }, [workers, sorRows, claimOverrides]);
 
   const claimTotal = useMemo(() => Number(claimRows.reduce((sum, r) => sum + r.workerTotal, 0).toFixed(2)), [claimRows]);
 
@@ -1303,7 +1310,19 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
                                   )}
                                   <td className="px-2 py-1 text-left border border-border">{sub.label}</td>
                                   <td className="px-2 py-1 text-right border border-border">{sub.rate}</td>
-                                  <td className="px-2 py-1 text-right border border-border">{sub.count || 0}</td>
+                                  <td className="px-2 py-0 text-right border border-border">
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      value={sub.count}
+                                      onChange={(e) => {
+                                        const val = parseFloat(e.target.value);
+                                        setClaimOverrides((prev) => ({ ...prev, [sub.key]: Number.isNaN(val) ? 0 : val }));
+                                      }}
+                                      className="w-20 text-right bg-transparent outline-none text-xs py-1 px-1 focus:bg-primary/10 rounded"
+                                    />
+                                  </td>
                                   <td className="px-2 py-1 text-right font-medium border border-border">RM {sub.value.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                                 </tr>
                               );
