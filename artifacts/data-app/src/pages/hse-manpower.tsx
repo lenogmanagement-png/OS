@@ -183,7 +183,13 @@ export default function HseManpowerPage() {
     setDialogOpen(true);
   }
 
-  function onSubmit(values: FormValues) {
+  function onSubmit(raw: FormValues) {
+    // Strip empty strings so optional date fields become null/undefined
+    // (PostgreSQL date columns reject "", only accept null or a valid date)
+    const values = Object.fromEntries(
+      Object.entries(raw).map(([k, v]) => [k, v === "" ? null : v])
+    ) as FormValues;
+
     if (editing) updateMutation.mutate(values);
     else createMutation.mutate(values);
   }
