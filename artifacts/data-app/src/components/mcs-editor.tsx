@@ -246,6 +246,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
   // Ref to workers so effects can check memory state without adding workers as a dep.
   const workersRef = useRef<WorkerRow[]>(emptyWorkers());
   const [activeTab, setActiveTab] = useState<"upload" | "mcs">(defaultTab);
+  const [showClaim, setShowClaim] = useState(false);
   const [loadingSheet, setLoadingSheet] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
@@ -297,13 +298,25 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
         const sor = resolveSor(w, sorRows);
         const autoId = matchSorId(w.position, sorRows);
         const autoName = autoId != null ? (sorRows.find((r) => r.id === autoId)?.itemDescription ?? "") : "";
-        const claim = workerClaim(sums, sor);
-        const monthlyRate = sor ? num(sor.monthlyRate) : 0;
-        return { idx, workerName: w.workerName, sums, claim, autoName, selectValue: w.sorItemId != null ? String(w.sorItemId) : "auto", monthlyRate, sor };
+        const selectValue = w.sorItemId != null ? String(w.sorItemId) : "auto";
+        const dn = num(sor?.dailyNormal);
+        const hn = num(sor?.hourlyNormal);
+        const otn = num(sor?.otHourlyNormal);
+        const ots = num(sor?.otHourlySunday);
+        const mn = num(sor?.monthlyRate);
+        const subRows: { label: string; rate: string; count: number; value: number }[] = [
+          { label: "Month", rate: mn > 0 ? `RM${mn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: mn > 0 ? 1 : 0, value: mn },
+          { label: "Normal Days", rate: dn > 0 ? `RM${dn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: sums.workingDays, value: sums.workingDays * dn },
+          { label: "Normal Hours", rate: hn > 0 ? `RM${hn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: sums.normal, value: sums.normal * hn },
+          { label: "Normal OT Hours", rate: otn > 0 ? `RM${otn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: sums.ot, value: sums.ot * otn },
+          { label: "Sun/PH OT Hours", rate: ots > 0 ? `RM${ots.toLocaleString("en-MY", { minimumFractionDigits: 2 })}` : "", count: sums.sunPh, value: sums.sunPh * ots },
+        ];
+        const workerTotal = subRows.reduce((s, r) => s + r.value, 0);
+        return { idx, workerName: w.workerName, position: w.position, autoName, selectValue, sor, subRows, workerTotal };
       });
   }, [workers, sorRows]);
 
-  const claimTotal = useMemo(() => Number(claimRows.reduce((sum, r) => sum + r.claim, 0).toFixed(2)), [claimRows]);
+  const claimTotal = useMemo(() => Number(claimRows.reduce((sum, r) => sum + r.workerTotal, 0).toFixed(2)), [claimRows]);
 
   // Pre-fill letterhead metadata from the contract.
   useEffect(() => {
@@ -475,6 +488,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
     setPreviewUrl(null);
     skipAutoLoadRef.current = true;
     setActiveTab("mcs");
+    setShowClaim(true);
     toast({ title: "Added to MCS", description: `${count} worker(s) added to the sheet` });
   };
 
@@ -968,6 +982,15 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
               </Button>
             </div>
 
+            {/* Toggle Final Claim panel */}
+            {sorContractId && !showClaim && (
+              <div className="flex justify-end">
+                <Button variant="outline" size="sm" onClick={() => setShowClaim(true)} className="gap-2">
+                  <Calculator className="w-4 h-4" /> Show Final Claim
+                </Button>
+              </div>
+            )}
+
             {/* Page 1 always shown; page 2 only when workers 7–12 are filled */}
             {Array.from({ length: workers.slice(WORKERS_PER_PAGE).some((w) => w.workerName.trim()) ? 2 : 1 }, (_, pageIdx) => pageIdx).map((pageIdx) => {
               const start = pageIdx * WORKERS_PER_PAGE;
@@ -1195,7 +1218,7 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
             })}
 
             {/* Claim Summary — cross-referenced with Schedule of Rates */}
-            {sorContractId ? (
+            {sorContractId && showClaim ? (
               <div className="border border-border rounded-lg bg-card p-4">
                 <div className="flex flex-wrap items-center gap-2 mb-3">
                   <Calculator className="w-4 h-4 text-primary" />
@@ -1219,47 +1242,90 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
                   <p className="text-sm text-muted-foreground">No Schedule of Rates found for this contract. Add SoR items in Stage 2 to compute the final claim.</p>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
+                    <table className="w-full text-xs border border-border">
                       <thead>
-                        <tr className="border-b border-border text-muted-foreground">
-                          <th className="px-2 py-1.5 text-left">Worker</th>
-                          <th className="px-2 py-1.5 text-left">SoR Item</th>
-                          <th className="px-2 py-1.5 text-right">Work Days</th>
-                          <th className="px-2 py-1.5 text-right">Normal Hrs</th>
-                          <th className="px-2 py-1.5 text-right">OT Hrs</th>
-                          <th className="px-2 py-1.5 text-right">Sun/PH Hrs</th>
-                          <th className="px-2 py-1.5 text-right">Month Amount (RM)</th>
-                          <th className="px-2 py-1.5 text-right">Claim (RM)</th>
+                        <tr className="bg-primary/10 text-foreground">
+                          <th className="px-2 py-1 text-center border border-border">No</th>
+                          <th className="px-2 py-1 text-left border border-border">Worker Name</th>
+                          <th className="px-2 py-1 text-left border border-border">SoR Position</th>
+                          <th className="px-2 py-1 text-left border border-border">Line Item</th>
+                          <th className="px-2 py-1 text-right border border-border">Line Item Rate</th>
+                          <th className="px-2 py-1 text-right border border-border">Count</th>
+                          <th className="px-2 py-1 text-right border border-border">Value (Line Item Rate × Count)</th>
                         </tr>
                       </thead>
                       <tbody>
                         {claimRows.length === 0 ? (
-                          <tr><td colSpan={8} className="px-2 py-3 text-center text-muted-foreground">Add named workers to the timesheet to compute the claim.</td></tr>
-                        ) : claimRows.map((r) => (
-                          <tr key={r.idx} className="border-b border-border/60">
-                            <td className="px-2 py-1.5 font-medium whitespace-nowrap">{r.workerName}</td>
-                            <td className="px-2 py-1.5">
-                              <Select value={r.selectValue} onValueChange={(v) => setWorkerSor(r.idx, v)}>
-                                <SelectTrigger className="h-7 w-56 text-xs"><SelectValue placeholder="Auto (by position)" /></SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="auto">Auto (by position){r.autoName ? ` → ${r.autoName}` : " → no match"}</SelectItem>
-                                  {sorRows.map((s) => (<SelectItem key={s.id} value={String(s.id)}>{s.itemDescription}</SelectItem>))}
-                                </SelectContent>
-                              </Select>
-                            </td>
-                            <td className="px-2 py-1.5 text-right">{r.sums.workingDays || ""}</td>
-                            <td className="px-2 py-1.5 text-right">{r.sums.normal || ""}</td>
-                            <td className="px-2 py-1.5 text-right">{r.sums.ot || ""}</td>
-                            <td className="px-2 py-1.5 text-right">{r.sums.sunPh || ""}</td>
-                            <td className="px-2 py-1.5 text-right font-semibold">{r.monthlyRate > 0 ? r.monthlyRate.toFixed(2) : "—"}</td>
-                            <td className="px-2 py-1.5 text-right font-semibold">{r.claim > 0 ? r.claim.toFixed(2) : "—"}</td>
-                          </tr>
-                        ))}
+                          <tr><td colSpan={7} className="px-2 py-3 text-center text-muted-foreground border border-border">Add named workers to the timesheet to compute the claim.</td></tr>
+                        ) : claimRows.flatMap((r, ri) => {
+                          const rows: React.ReactNode[] = [];
+                          const sorName = r.sor ? r.sor.itemDescription : (r.autoName || r.position || "—");
+                          const hasSubRows = r.subRows.some((s) => s.rate);
+                          if (!hasSubRows) {
+                            rows.push(
+                              <tr key={`${r.idx}-0`} className="border-b border-border/40">
+                                <td className="px-2 py-1 text-center border border-border align-top">{ri + 1}</td>
+                                <td className="px-2 py-1 font-medium whitespace-nowrap border border-border align-top">{r.workerName}</td>
+                                <td className="px-2 py-1 border border-border align-top">
+                                  <Select value={r.selectValue} onValueChange={(v) => setWorkerSor(r.idx, v)}>
+                                    <SelectTrigger className="h-6 w-48 text-xs"><SelectValue placeholder="Auto (by position)" /></SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="auto">Auto (by position){r.autoName ? ` → ${r.autoName}` : " → no match"}</SelectItem>
+                                      {sorRows.map((s) => (<SelectItem key={s.id} value={String(s.id)}>{s.itemDescription}</SelectItem>))}
+                                    </SelectContent>
+                                  </Select>
+                                </td>
+                                <td className="px-2 py-1 text-center text-muted-foreground border border-border" colSpan={3}>No SoR rates mapped</td>
+                                <td className="px-2 py-1 text-right font-semibold border border-border">—</td>
+                              </tr>
+                            );
+                          } else {
+                            r.subRows.forEach((sub, si) => {
+                              if (!sub.rate) return;
+                              const isFirst = si === r.subRows.findIndex((s) => s.rate);
+                              const isLast = si === r.subRows.length - 1;
+                              rows.push(
+                                <tr key={`${r.idx}-${si}`} className={isLast ? "border-b border-border" : "border-b border-border/30"}>
+                                  {isFirst && (
+                                    <>
+                                      <td rowSpan={r.subRows.filter((s) => s.rate).length} className="px-2 py-1 text-center border border-border align-middle">{ri + 1}</td>
+                                      <td rowSpan={r.subRows.filter((s) => s.rate).length} className="px-2 py-1 font-medium whitespace-nowrap border border-border align-middle">{r.workerName}</td>
+                                      <td rowSpan={r.subRows.filter((s) => s.rate).length} className="px-2 py-1 border border-border align-middle">
+                                        <Select value={r.selectValue} onValueChange={(v) => setWorkerSor(r.idx, v)}>
+                                          <SelectTrigger className="h-6 w-48 text-xs"><SelectValue placeholder="Auto (by position)" /></SelectTrigger>
+                                          <SelectContent>
+                                            <SelectItem value="auto">Auto (by position){r.autoName ? ` → ${r.autoName}` : " → no match"}</SelectItem>
+                                            {sorRows.map((s) => (<SelectItem key={s.id} value={String(s.id)}>{s.itemDescription}</SelectItem>))}
+                                          </SelectContent>
+                                        </Select>
+                                      </td>
+                                    </>
+                                  )}
+                                  <td className="px-2 py-1 text-left border border-border">{sub.label}</td>
+                                  <td className="px-2 py-1 text-right border border-border">{sub.rate}</td>
+                                  <td className="px-2 py-1 text-right border border-border">{sub.count || 0}</td>
+                                  <td className="px-2 py-1 text-right font-medium border border-border">RM {sub.value.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                                </tr>
+                              );
+                              if (isLast) {
+                                rows.push(
+                                  <tr key={`${r.idx}-tot`} className="bg-primary/5 border-b border-border font-semibold">
+                                    <td className="px-2 py-1 text-right border border-border" colSpan={4}>Total</td>
+                                    <td className="px-2 py-1 text-right border border-border" />
+                                    <td className="px-2 py-1 text-right border border-border">RM {r.workerTotal.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                                  </tr>
+                                );
+                              }
+                            });
+                          }
+                          return rows;
+                        })}
                       </tbody>
                       <tfoot>
-                        <tr className="border-t-2 border-border">
-                          <td colSpan={7} className="px-2 py-2 text-right font-bold">FINAL CLAIM AMOUNT</td>
-                          <td className="px-2 py-2 text-right font-bold text-primary text-sm whitespace-nowrap">RM {claimTotal.toFixed(2)}</td>
+                        <tr className="bg-primary/10 font-bold">
+                          <td colSpan={5} className="px-2 py-2 text-right border border-border">FINAL CLAIM AMOUNT</td>
+                          <td className="px-2 py-2 text-right border border-border" />
+                          <td className="px-2 py-2 text-right text-primary text-sm whitespace-nowrap border border-border">RM {claimTotal.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                         </tr>
                       </tfoot>
                     </table>
