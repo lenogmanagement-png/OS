@@ -42,7 +42,7 @@ function PublicRouter() {
 }
 
 // Routes that require role = super_admin on top of being signed in.
-function SuperAdminRoute({ component: Component }: { component: () => JSX.Element }) {
+function SuperAdminRoute({ component: Component }: { component: () => React.JSX.Element }) {
   const { user } = useAuth();
   if (user?.role !== "super_admin") return <NotFound />;
   return <Component />;
