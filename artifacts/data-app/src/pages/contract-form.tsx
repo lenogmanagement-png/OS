@@ -487,8 +487,8 @@ ${items}
 }
 
 // ─── Stage content panels ──────────────────────────────────────────────────────
-function Stage1({ register, control, errors, up, isParent }: {
-  register: Register; control: Control; errors: Errors; up: UploadProps; isParent: boolean;
+function Stage1({ register, control, errors, isParent }: {
+  register: Register; control: Control; errors: Errors; isParent: boolean;
 }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -517,7 +517,6 @@ function Stage1({ register, control, errors, up, isParent }: {
       <F label="Description" col2={true}>
         <Textarea className="text-sm resize-none" rows={3} {...register("description")} placeholder="Job description…" />
       </F>
-      <SrfUploadZone category="srf" uploadLabel="SRF Form Attachments" {...up} />
     </div>
   );
 }
@@ -544,7 +543,7 @@ function Stage2({ register, contractId, parentContractId, onTotalChange }: {
   );
 }
 
-function Stage3({ register, up }: { register: Register; up: UploadProps }) {
+function Stage3({ register }: { register: Register }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <Inp label="PO No" name="poNo" register={register} placeholder="e.g. 3400548549" />
@@ -552,19 +551,17 @@ function Stage3({ register, up }: { register: Register; up: UploadProps }) {
       <Inp label="Initial PO Value (MYR)" name="initialPoValue" register={register} type="number" placeholder="0.00" />
       <Inp label="PO Value (MYR)" name="poValue" register={register} type="number" placeholder="0.00" />
       <F label="PO Date"><Input className="h-9 text-sm" type="date" {...register("poDate")} /></F>
-      <SrfUploadZone category="po" uploadLabel="Purchase Order Documents" {...up} />
     </div>
   );
 }
 
-function Stage4({ register, control, up }: { register: Register; control: Control; up: UploadProps }) {
+function Stage4({ register, control }: { register: Register; control: Control }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <Sel label="Job Completed" name="jobCompleted" options={YES_NO} control={control} />
       <F label="TS From Worker (Date)">
         <Input className="h-9 text-sm" type="date" {...register("tsFromWorker")} />
       </F>
-      <SrfUploadZone category="timesheet" uploadLabel="Timesheet / Delivery Order / Delivery Note" {...up} />
     </div>
   );
 }
@@ -1184,10 +1181,10 @@ export default function ContractForm() {
               </div>
 
               {/* Stage fields */}
-              {activeStage === 1 && <Stage1 register={register} control={control} errors={errors} up={makeUp("srf")} isParent={isParentRecord} />}
+              {activeStage === 1 && <Stage1 register={register} control={control} errors={errors} isParent={isParentRecord} />}
               {activeStage === 2 && <Stage2 register={register} contractId={contractId} parentContractId={vals.parentContractId} onTotalChange={(t) => setValue("quotationValue", t, { shouldDirty: false })} />}
-              {activeStage === 3 && <Stage3 register={register} up={makeUp("po")} />}
-              {activeStage === 4 && <Stage4 register={register} control={control} up={makeUp("timesheet")} />}
+              {activeStage === 3 && <Stage3 register={register} />}
+              {activeStage === 4 && <Stage4 register={register} control={control} />}
               {activeStage === 5 && (
                 <>
                   <Stage5 register={register} control={control} computed={computed} contractId={contractId} parentContractId={vals.parentContractId} mcsClaimValue={vals.mcsClaimValue} />
