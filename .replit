@@ -37,8 +37,3 @@ channel = "stable-25_05"
 [userenv]
 
 [userenv.development]
-SUPER_ADMIN_FIRST_NAME = "Muhammad Fa'iq Aim"
-SUPER_ADMIN_LAST_NAME = "Bin Jusnih"
-SUPER_ADMIN_EMAIL = "faiq@lenog.com.my"
-SUPER_ADMIN_PHONE = "+60 13-855 1499"
-SUPER_ADMIN_PASSWORD = "LenogOps--12345"
