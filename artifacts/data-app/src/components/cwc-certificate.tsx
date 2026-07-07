@@ -36,7 +36,7 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
 
   const srfNo = c.srfReference || "—";
   const desc = c.description || "—";
-  const dateComplete = formatMYDate(c.dateEnd ?? c.tsFromWorker);
+  const dateComplete = formatMYDate(c.tsFromWorker ?? c.dateEnd);
   const ctrNo = c.ctrNumber || "—";
   const poNo = c.poNo || "—";
   const finalValue =
@@ -263,7 +263,7 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
           <div className="space-y-0.5">
             <p className="text-[10px] uppercase text-muted-foreground font-semibold">Date of Completion</p>
             <p className="font-medium">{dateComplete}</p>
-            <p className="text-[10px] text-muted-foreground">Source: Date End / TS from Worker</p>
+            <p className="text-[10px] text-muted-foreground">Source: TS from Worker / Date End</p>
           </div>
           <div className="space-y-0.5">
             <p className="text-[10px] uppercase text-muted-foreground font-semibold">Contract No.</p>
