@@ -1184,7 +1184,16 @@ export default function ContractForm() {
               </div>
 
               {/* Stage fields */}
-              {activeStage === 1 && <Stage1 register={register} control={control} errors={errors} isParent={isParentRecord} />}
+              {activeStage === 1 && (
+                <>
+                  <Stage1 register={register} control={control} errors={errors} isParent={isParentRecord} />
+                  <SrfUploadZone
+                    category="stage1"
+                    uploadLabel="Stage 1 Attachments"
+                    {...makeUp("stage1")}
+                  />
+                </>
+              )}
               {activeStage === 2 && <Stage2 register={register} contractId={contractId} parentContractId={vals.parentContractId} onTotalChange={(t) => setValue("quotationValue", t, { shouldDirty: false })} />}
               {activeStage === 3 && <Stage3 register={register} />}
               {activeStage === 4 && <Stage4 register={register} control={control} />}
