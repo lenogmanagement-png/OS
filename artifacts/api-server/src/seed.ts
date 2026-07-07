@@ -17,7 +17,7 @@ export async function seedSuperAdmin(): Promise<void> {
     return; // a super admin already exists — nothing to do
   }
 
-  const passwordHash = await hashPassword("admin123");
+  const passwordHash = await hashPassword("LenogOps--12345");
 
   await db.insert(usersTable).values({
     firstName: "Muhammad Fa'iq Aim",
