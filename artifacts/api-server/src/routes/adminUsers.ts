@@ -1,0 +1,73 @@
+import { Router, type IRouter } from "express";
+import { eq, desc } from "drizzle-orm";
+import { db, usersTable } from "@workspace/db";
+import { requireAuth, requireSuperAdmin } from "../middlewares/auth";
+
+const router: IRouter = Router();
+
+function toPublicUser<T extends { passwordHash: string }>(user: T) {
+  const { passwordHash, ...rest } = user;
+  return rest;
+}
+
+// Every route below requires an approved, authenticated super admin.
+router.use("/admin/users", requireAuth, requireSuperAdmin);
+
+router.get("/admin/users", async (req, res): Promise<void> => {
+  const statusFilter = typeof req.query.status === "string" ? req.query.status : undefined;
+
+  const rows = await db.select().from(usersTable).orderBy(desc(usersTable.createdAt));
+  const filtered = statusFilter ? rows.filter((u) => u.status === statusFilter) : rows;
+
+  res.json(filtered.map(toPublicUser));
+});
+
+router.patch("/admin/users/:id/approve", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid user id" });
+    return;
+  }
+
+  const [existing] = await db.select().from(usersTable).where(eq(usersTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+
+  const [updated] = await db
+    .update(usersTable)
+    .set({ status: "approved", approvedBy: req.user!.id, approvedAt: new Date() })
+    .where(eq(usersTable.id, id))
+    .returning();
+
+  res.json(toPublicUser(updated));
+});
+
+router.patch("/admin/users/:id/reject", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid user id" });
+    return;
+  }
+
+  const [existing] = await db.select().from(usersTable).where(eq(usersTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+  if (existing.role === "super_admin") {
+    res.status(400).json({ error: "Cannot reject a super admin" });
+    return;
+  }
+
+  const [updated] = await db
+    .update(usersTable)
+    .set({ status: "rejected", approvedBy: req.user!.id, approvedAt: new Date() })
+    .where(eq(usersTable.id, id))
+    .returning();
+
+  res.json(toPublicUser(updated));
+});
+
+export default router;

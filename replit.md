@@ -48,6 +48,16 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 - Routes: `/api/contracts` (CRUD), `/api/contracts/srfs` (all SRF children), `/api/search?q=`, `/api/activity?limit=`, `/api/dashboard/summary`, `/api/dashboard/by-status`, `/api/dashboard/by-type`, `/api/dashboard/variance-trend`, `/api/dashboard/top-contracts`
 - Contract/SRF create/update/delete write entries to the `activity_log` table (actor is null/"System" — no auth)
 
+### Authentication (`artifacts/api-server/src/routes/auth.ts`, `adminUsers.ts`)
+- Self-service registration (`POST /api/auth/register`): collects first/last name, `companyType` (lenog | other), `department` (lenog only — Operation/Finance/Project/Sales/Technical) or `companyName` (other only), email, phone, and a self-chosen password. Always created with `status = "pending"`, no session issued.
+- Login (`POST /api/auth/login`): verifies credentials first with a generic "Invalid email or password" (never reveals whether the email exists). Once credentials are valid, reveals the account's own status — `pending` and `rejected` return a status string with no session/cookie; only `status = "approved"` creates a session and sets the cookie.
+- Sessions are opaque random tokens stored in the `sessions` table (not JWT), set as an httpOnly cookie, 7-day expiry. `attachUser` middleware (`middlewares/auth.ts`) resolves the cookie to `req.user` on every request; `requireAuth` gates on `status = "approved"`, `requireSuperAdmin` additionally gates on `role = "super_admin"`.
+- All API routes except `/api/health` and `/api/auth/*` require an approved session (enforced centrally in `routes/index.ts`, not per-route).
+- Admin approval UI at `/admin/users` (super admin only, hidden from the nav for everyone else): cards per user, expandable for full details, Approve/Reject actions for pending requests. Backed by `GET/PATCH /api/admin/users`.
+- First super admin is bootstrapped via `pnpm --filter @workspace/scripts run seed:admin` (`scripts/src/seed-super-admin.ts`) — there is no in-app path to create the first super admin, by design.
+- Passwords hashed with Node's built-in `scrypt` (`lib/db/src/auth/password.ts`) — no bcrypt/argon2 dependency was added, to avoid native bindings in the `linux-x64`-only esbuild bundle.
+- Not yet built: password reset/forgot-password flow, email notifications on approval/rejection, promoting a user to super admin, per-role data scoping (every approved user currently has identical access regardless of department or client/manpower affiliation).
+
 ## Database Schema
 
 ### `activity_log` table (`lib/db/src/schema/activityLog.ts`)

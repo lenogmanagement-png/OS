@@ -1,9 +1,14 @@
-import { Switch, Route, Router as WouterRouter } from "wouter";
+import { Switch, Route, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import { AppLayout } from "@/components/layout";
+import { AuthProvider, useAuth } from "@/components/auth-provider";
+import Login from "@/pages/login";
+import Register from "@/pages/register";
+import AccountStatus from "@/pages/account-status";
+import AdminUsers from "@/pages/admin-users";
 import Dashboard from "@/pages/dashboard";
 import ContractsList from "@/pages/contracts-list";
 import ContractForm from "@/pages/contract-form";
@@ -22,7 +27,28 @@ const queryClient = new QueryClient({
   },
 });
 
-function Router() {
+// Routes reachable without a signed-in session.
+function PublicRouter() {
+  return (
+    <Switch>
+      <Route path="/login" component={Login} />
+      <Route path="/register" component={Register} />
+      <Route path="/account-status" component={AccountStatus} />
+      <Route>
+        <Redirect to="/login" />
+      </Route>
+    </Switch>
+  );
+}
+
+// Routes that require role = super_admin on top of being signed in.
+function SuperAdminRoute({ component: Component }: { component: () => JSX.Element }) {
+  const { user } = useAuth();
+  if (user?.role !== "super_admin") return <NotFound />;
+  return <Component />;
+}
+
+function AuthenticatedRouter() {
   return (
     <AppLayout>
       <Switch>
@@ -36,10 +62,27 @@ function Router() {
         <Route path="/activity" component={ActivityPage} />
         <Route path="/timesheet-mcs" component={TimesheetMCS} />
         <Route path="/performance" component={Performance} />
+        <Route path="/admin/users">
+          <SuperAdminRoute component={AdminUsers} />
+        </Route>
+        {/* Signed-in users hitting /login, /register etc. just land on the dashboard. */}
+        <Route path="/login"><Redirect to="/" /></Route>
+        <Route path="/register"><Redirect to="/" /></Route>
+        <Route path="/account-status"><Redirect to="/" /></Route>
         <Route component={NotFound} />
       </Switch>
     </AppLayout>
   );
+}
+
+function RootRouter() {
+  const { status } = useAuth();
+
+  if (status === "checking") {
+    return <div className="min-h-screen flex items-center justify-center text-muted-foreground">Loading…</div>;
+  }
+
+  return status === "signed-in" ? <AuthenticatedRouter /> : <PublicRouter />;
 }
 
 function App() {
@@ -47,7 +90,9 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <Router />
+          <AuthProvider>
+            <RootRouter />
+          </AuthProvider>
         </WouterRouter>
         <Toaster />
       </TooltipProvider>

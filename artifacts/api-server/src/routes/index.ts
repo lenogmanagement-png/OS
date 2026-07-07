@@ -1,5 +1,7 @@
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
+import authRouter from "./auth";
+import adminUsersRouter from "./adminUsers";
 import contractsRouter from "./contracts";
 import dashboardRouter from "./dashboard";
 import attachmentsRouter from "./attachments";
@@ -9,10 +11,19 @@ import sorRouter from "./scheduleOfRates";
 import proposalRouter from "./manpowerProposals";
 import activityRouter from "./activity";
 import srfManpowerRouter from "./srfManpower";
+import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
+// Public — no session required.
 router.use(healthRouter);
+router.use(authRouter);
+
+// Everything below requires an approved, authenticated user.
+// (adminUsersRouter layers requireSuperAdmin on top of this internally.)
+router.use(requireAuth);
+
+router.use(adminUsersRouter);
 router.use(contractsRouter);
 router.use(dashboardRouter);
 router.use(attachmentsRouter);

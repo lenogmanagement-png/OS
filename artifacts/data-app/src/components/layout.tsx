@@ -2,8 +2,9 @@ import { ReactNode, useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import {
   LayoutDashboard, FileText, Clock, LayoutGrid, Workflow, History, Gauge,
-  Moon, Sun, ChevronRight, Hash, ArrowLeft,
+  Moon, Sun, ChevronRight, Hash, ArrowLeft, ShieldCheck, LogOut,
 } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
 import {
   Sidebar,
   SidebarContent,
@@ -264,6 +265,7 @@ function ContextTree({ location }: { location: string }) {
 export function AppLayout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const { theme, toggleTheme } = useTheme();
+  const { user, logout } = useAuth();
   const isActive = (href: string) =>
     href === "/" ? location === "/" : location.startsWith(href);
 
@@ -313,6 +315,30 @@ export function AppLayout({ children }: { children: ReactNode }) {
               </SidebarGroup>
             ))}
 
+            {user?.role === "super_admin" && (
+              <SidebarGroup>
+                <SidebarGroupLabel className="text-sidebar-foreground/40 text-[9px] uppercase tracking-widest px-3 pb-1">
+                  Admin
+                </SidebarGroupLabel>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        asChild
+                        isActive={isActive("/admin/users")}
+                        className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
+                      >
+                        <Link href="/admin/users">
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>Users</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            )}
+
             {/* Dynamic "You are here" tree */}
             <ContextTree location={location} />
           </SidebarContent>
@@ -353,6 +379,20 @@ export function AppLayout({ children }: { children: ReactNode }) {
             >
               {theme === "light" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
             </button>
+            {user && (
+              <div className="flex items-center gap-2 pl-2 ml-1 border-l border-border">
+                <span className="text-xs text-muted-foreground hidden sm:block">
+                  {user.firstName} {user.lastName}
+                </span>
+                <button
+                  onClick={() => logout()}
+                  className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                  title="Sign out"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
           </header>
 
           <main className="flex-1 overflow-y-auto bg-background">

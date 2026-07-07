@@ -6,3 +6,6 @@ export * from "./scheduleOfRates";
 export * from "./manpowerProposals";
 export * from "./srfManpower";
 export * from "./activityLog";
+export * from "./users";
+export * from "./sessions";
+export * from "./srfLineItems";

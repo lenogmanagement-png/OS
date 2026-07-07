@@ -1,0 +1,4 @@
+id,contract_id,sor_id,description,unit,quantity,rate,created_at,updated_at
+4,885,17,Painting Inspector,Day,1.00,475.00,2026-07-04 10:13:43.650005+00,2026-07-04 10:13:55.037+00
+7,825,3,Instrument Technician,Day,1.00,170.00,2026-07-04 12:46:22.857877+00,2026-07-04 12:46:22.857877+00
+8,864,2,Electrical Technician,Day,1.00,165.00,2026-07-04 12:47:46.350917+00,2026-07-04 12:47:46.350917+00
