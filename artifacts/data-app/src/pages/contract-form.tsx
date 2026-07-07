@@ -625,6 +625,21 @@ function Stage5CWC({ record }: { record?: CWCContract }) {
   );
 }
 
+function buildCwcRecord(record: FormValues & { mcsClaimValue?: number | null }): CWCContract {
+  return {
+    srfReference: record.srfReference,
+    description: record.description,
+    dateEnd: record.dateEnd,
+    tsFromWorker: record.tsFromWorker,
+    ctrNumber: record.ctrNumber,
+    poNo: record.poNo,
+    mcsClaimValue: record.mcsClaimValue,
+    invoiceAmount: record.invoiceAmount,
+    quotationValue: record.quotationValue,
+    contractorName: record.contractorName,
+  };
+}
+
 function Stage6({ register, control, parentContractId, contractId, quotationValue, mcsClaimValue, setValue }: {
   register: Register; control: Control;
   parentContractId?: number | null; contractId?: number;
@@ -1176,7 +1191,7 @@ export default function ContractForm() {
               {activeStage === 5 && (
                 <>
                   <Stage5 register={register} control={control} computed={computed} contractId={contractId} parentContractId={vals.parentContractId} mcsClaimValue={vals.mcsClaimValue} />
-                  <Stage5CWC record={record} />
+                  <Stage5CWC record={buildCwcRecord(vals)} />
                 </>
               )}
               {activeStage === 6 && <Stage6 register={register} control={control} contractId={contractId} parentContractId={vals.parentContractId} quotationValue={vals.quotationValue} mcsClaimValue={vals.mcsClaimValue} setValue={setValue} />}

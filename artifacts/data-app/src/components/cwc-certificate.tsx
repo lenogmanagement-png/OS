@@ -12,6 +12,7 @@ export type CWCContract = {
   ctrNumber?: string | null;
   poNo?: string | null;
   invoiceAmount?: number | null;
+  mcsClaimValue?: number | null;
   quotationValue?: number | null;
   contractorName?: string | null;
 };
@@ -37,7 +38,10 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
   const dateComplete = formatMYDate(c.dateEnd ?? c.tsFromWorker);
   const ctrNo = c.ctrNumber || "—";
   const poNo = c.poNo || "—";
-  const finalValue = c.invoiceAmount != null ? MYR(c.invoiceAmount) : (c.quotationValue != null ? MYR(c.quotationValue) : "—");
+  const finalValue =
+    c.mcsClaimValue != null ? MYR(c.mcsClaimValue) :
+    c.invoiceAmount != null ? MYR(c.invoiceAmount) :
+    c.quotationValue != null ? MYR(c.quotationValue) : "—";
   const contractor = c.contractorName || "—";
   const blank = (v: string) => (v === "—" ? "" : v);
 

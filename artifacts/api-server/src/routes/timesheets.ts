@@ -262,6 +262,28 @@ router.put("/mcs/:sheetId/entries/:entryId", async (req, res) => {
   }
 });
 
+// DELETE a whole sheet + all its entries (user-initiated clear/discard)
+router.delete("/mcs/:sheetId", async (req, res) => {
+  try {
+    const sheetId = Number(req.params["sheetId"]);
+    // grab contractId before deleting so we can clear derived fields afterwards
+    const [sheet] = await db.select().from(mcsSheets).where(eq(mcsSheets.id, sheetId));
+    const contractId = sheet?.contractId;
+    await db.delete(timesheetEntries).where(eq(timesheetEntries.mcsSheetId, sheetId));
+    await db.delete(mcsSheets).where(eq(mcsSheets.id, sheetId));
+    if (contractId) {
+      // clear server-derived fields since the MCS is gone
+      await db.update(contractsTable)
+        .set({ mcsClaimValue: null, mcsHasOt: false })
+        .where(eq(contractsTable.id, contractId));
+    }
+    return res.json({ success: true });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    return res.status(500).json({ error: msg });
+  }
+});
+
 router.delete("/mcs/:sheetId/entries/:entryId", async (req, res) => {
   try {
     const entryId = Number(req.params["entryId"]);

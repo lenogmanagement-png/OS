@@ -564,6 +564,23 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
     }
   };
 
+  const clearSheet = async () => {
+    if (!sheetId) return;
+    setSaving(true);
+    try {
+      await fetch(`/api/mcs/${sheetId}`, { method: "DELETE" });
+      setSheetId(null);
+      setWorkers(emptyWorkers());
+      setClaimOverrides({});
+      if (contractId) await qc.invalidateQueries({ queryKey: getGetContractQueryKey(contractId) });
+      toast({ title: "Cleared", description: "MCS sheet discarded" });
+    } catch {
+      toast({ title: "Error", description: "Failed to clear sheet", variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const deleteWorker = async (idx: number) => {
     const w = workers[idx];
     if (w.id && sheetId) {
@@ -986,6 +1003,9 @@ export default function MCSEditor({ contractId, sorContractId, initialMonth, ini
               <Button variant="outline" onClick={exportPDF} className="gap-2"><FileText className="w-4 h-4" /> Export PDF</Button>
               <Button onClick={saveSheet} disabled={saving} className="bg-primary text-primary-foreground hover:bg-primary/90 gap-2">
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Save MCS
+              </Button>
+              <Button variant="destructive" onClick={clearSheet} disabled={saving || !sheetId} className="gap-2">
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />} Clear
               </Button>
             </div>
 
