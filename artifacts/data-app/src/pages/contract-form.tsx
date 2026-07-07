@@ -624,7 +624,7 @@ function Stage5CWC({ record }: { record?: CWCContract }) {
   );
 }
 
-function buildCwcRecord(record: FormValues & { mcsClaimValue?: number | null; client?: string | null }): CWCContract {
+function buildCwcRecord(record: FormValues & { mcsClaimValue?: number | null }): CWCContract {
   return {
     srfReference: record.srfReference,
     description: record.description,
@@ -636,7 +636,6 @@ function buildCwcRecord(record: FormValues & { mcsClaimValue?: number | null; cl
     invoiceAmount: record.invoiceAmount,
     quotationValue: record.quotationValue,
     contractorName: record.contractorName,
-    client: record.client,
   };
 }
 

@@ -15,7 +15,6 @@ export type CWCContract = {
   mcsClaimValue?: number | null;
   quotationValue?: number | null;
   contractorName?: string | null;
-  client?: string | null;
 };
 
 const MYR = (n: number | null | undefined) =>
@@ -44,7 +43,6 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
     c.invoiceAmount != null ? MYR(c.invoiceAmount) :
     c.quotationValue != null ? MYR(c.quotationValue) : "—";
   const contractor = c.contractorName || "—";
-  const clientName = c.client || "—";
   const blank = (v: string) => (v === "—" ? "" : v);
 
   const checklistItems = [
@@ -115,12 +113,6 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
               <div className="flex items-end gap-1 flex-1">
                 <span className="whitespace-nowrap">(iv)* Final Value (RM):</span>
                 <span className="border-b border-black flex-1 px-1 font-semibold">{blank(finalValue)}</span>
-              </div>
-            </div>
-            <div className="flex gap-8">
-              <div className="flex items-end gap-1 flex-1">
-                <span className="whitespace-nowrap">(v)* Client:</span>
-                <span className="border-b border-black flex-1 px-1 font-semibold">{blank(clientName)}</span>
               </div>
             </div>
           </div>
