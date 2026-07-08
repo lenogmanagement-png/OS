@@ -38,4 +38,30 @@ app.use(attachUser);
 
 app.use("/api", router);
 
+// Catches anything thrown or rejected inside a route handler that wasn't
+// already turned into a res.status(...).json(...) response. Without this,
+// Express 5 falls back to its own default error page, which returns HTML,
+// not JSON — the frontend's fetch wrapper can't parse that, so every
+// unhandled exception here (DB constraint errors, bad field access, etc.)
+// showed up in the UI as a bare "Request failed (500)" with the real
+// cause visible only in server logs. This puts the real message in the
+// JSON response body too, so it reaches the toast the user actually sees.
+app.use(
+  (
+    err: unknown,
+    req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction,
+  ) => {
+    logger.error(
+      { err, url: req.url, method: req.method },
+      "Unhandled route error",
+    );
+    if (res.headersSent) return;
+    const message =
+      err instanceof Error ? err.message : "Internal server error";
+    res.status(500).json({ error: message });
+  },
+);
+
 export default app;

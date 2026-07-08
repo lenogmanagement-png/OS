@@ -6,144 +6,267 @@ import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import {
-  ArrowLeft, Save, Trash, Check, ChevronRight,
-  Upload, X, FileText, Eye, Printer, Ban, RotateCcw,
+  ArrowLeft,
+  Save,
+  Trash,
+  Check,
+  ChevronRight,
+  Upload,
+  X,
+  FileText,
+  Eye,
+  Printer,
+  Ban,
+  RotateCcw,
 } from "lucide-react";
 import { CWCCertificate, type CWCContract } from "@/components/cwc-certificate";
 import MCSEditor from "@/components/mcs-editor";
 import ProposalTable from "@/components/proposal-table";
 import {
-  useGetContract, useCreateContract, useUpdateContract, useDeleteContract,
-  getGetContractQueryKey, getListContractsQueryKey, getGetDashboardSummaryQueryKey,
-  useGetProposalsByContract, getGetProposalsByContractQueryKey,
+  useGetContract,
+  useCreateContract,
+  useUpdateContract,
+  useDeleteContract,
+  getGetContractQueryKey,
+  getGetDashboardSummaryQueryKey,
+  useGetProposalsByContract,
+  getGetProposalsByContractQueryKey,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SRF_STAGES as STAGES, detectCurrentStage, totalCompletedStages, isFullyComplete, TOTAL_STAGES } from "@/lib/srf-stages";
+import {
+  SRF_STAGES as STAGES,
+  detectCurrentStage,
+  totalCompletedStages,
+  isFullyComplete,
+  TOTAL_STAGES,
+} from "@/lib/srf-stages";
 
 // ─── Schema ────────────────────────────────────────────────────────────────────
 const schema = z.object({
   parentContractId: z.coerce.number().optional().nullable(),
-  plant:            z.string().optional().nullable(),
-  ctrNumber:        z.string().min(1, "CTR Number is required"),
-  requester:        z.string().optional().nullable(),
-  contractorName:   z.string().optional().nullable(),
-  client:           z.string().optional().nullable(),
-  subLocation:      z.string().optional().nullable(),
-  quotationNo:      z.string().optional().nullable(),
-  quotationValue:   z.coerce.number().optional().nullable(),
-  quotationDate:    z.string().optional().nullable(),
-  poNo:             z.string().optional().nullable(),
-  poFocal:          z.string().optional().nullable(),
-  initialPoValue:   z.coerce.number().optional().nullable(),
-  poValue:          z.coerce.number().optional().nullable(),
-  poDate:           z.string().optional().nullable(),
-  srfReference:     z.string().min(1, "SRF Reference is required"),
-  srfDate:          z.string().optional().nullable(),
-  loaDate:          z.string().optional().nullable(),
+  plant: z.string().optional().nullable(),
+  ctrNumber: z.string().min(1, "CTR Number is required"),
+  requester: z.string().optional().nullable(),
+  contractorName: z.string().optional().nullable(),
+  client: z.string().optional().nullable(),
+  subLocation: z.string().optional().nullable(),
+  quotationNo: z.string().optional().nullable(),
+  quotationValue: z.coerce.number().optional().nullable(),
+  quotationDate: z.string().optional().nullable(),
+  poNo: z.string().optional().nullable(),
+  poFocal: z.string().optional().nullable(),
+  initialPoValue: z.coerce.number().optional().nullable(),
+  poValue: z.coerce.number().optional().nullable(),
+  poDate: z.string().optional().nullable(),
+  srfReference: z.string().min(1, "SRF Reference is required"),
+  srfDate: z.string().optional().nullable(),
+  loaDate: z.string().optional().nullable(),
   contractStartDate: z.string().optional().nullable(),
-  contractEndDate:  z.string().optional().nullable(),
-  type:             z.string().optional().nullable(),
-  jobType:          z.string().optional().nullable(),
-  section:          z.string().optional().nullable(),
-  description:      z.string().optional().nullable(),
-  dateStart:        z.string().optional().nullable(),
-  dateEnd:          z.string().optional().nullable(),
+  contractEndDate: z.string().optional().nullable(),
+  type: z.string().optional().nullable(),
+  jobType: z.string().optional().nullable(),
+  section: z.string().optional().nullable(),
+  description: z.string().optional().nullable(),
+  dateStart: z.string().optional().nullable(),
+  dateEnd: z.string().optional().nullable(),
   // Parent contract owners
-  contractOwners:   z.array(z.object({ name: z.string().optional().nullable(), contact: z.string().optional().nullable(), email: z.string().optional().nullable() })).optional().nullable(),
-  jobCompleted:     z.string().optional().nullable(),
-  tsFromWorker:     z.string().optional().nullable(),
-  mcsDocStatus:     z.string().optional().nullable(),
-  cwcApproval:      z.string().optional().nullable(),
-  srfSubmission:    z.string().optional().nullable(),
-  invoiceNo:        z.string().optional().nullable(),
-  invoiceDate:      z.string().optional().nullable(),
+  contractOwners: z
+    .array(
+      z.object({
+        name: z.string().optional().nullable(),
+        contact: z.string().optional().nullable(),
+        email: z.string().optional().nullable(),
+      }),
+    )
+    .optional()
+    .nullable(),
+  jobCompleted: z.string().optional().nullable(),
+  tsFromWorker: z.string().optional().nullable(),
+  mcsDocStatus: z.string().optional().nullable(),
+  cwcApproval: z.string().optional().nullable(),
+  srfSubmission: z.string().optional().nullable(),
+  invoiceNo: z.string().optional().nullable(),
+  invoiceDate: z.string().optional().nullable(),
   scSubmissionDate: z.string().optional().nullable(),
-  invoiceAmount:    z.coerce.number().optional().nullable(),
-  cost:             z.coerce.number().optional().nullable(),
-  miscCost:         z.coerce.number().optional().nullable(),
-  erpDate:          z.string().optional().nullable(),
-  paymentStatus:    z.string().optional().nullable(),
-  expectedPayment:  z.string().optional().nullable(),
+  invoiceAmount: z.coerce.number().optional().nullable(),
+  cost: z.coerce.number().optional().nullable(),
+  miscCost: z.coerce.number().optional().nullable(),
+  erpDate: z.string().optional().nullable(),
+  paymentStatus: z.string().optional().nullable(),
+  expectedPayment: z.string().optional().nullable(),
   // Parent contract payment term (drives Stage 9 expected payment)
-  paymentTermDays:  z.coerce.number().optional().nullable(),
+  paymentTermDays: z.coerce.number().optional().nullable(),
   // Stage 5 / 6 approval gates
-  mcsApproved:      z.boolean().optional(),
-  invoiceApproved:  z.boolean().optional(),
+  mcsApproved: z.boolean().optional(),
+  invoiceApproved: z.boolean().optional(),
   // Server-derived (read-only in the form) — whether the linked Manpower Control Sheet has OT hours
-  mcsHasOt:         z.boolean().optional(),
+  mcsHasOt: z.boolean().optional(),
   // Server-derived (read-only in the form) — final Manpower Control Sheet claim cross-referenced with SoR
-  mcsClaimValue:    z.coerce.number().optional().nullable(),
+  mcsClaimValue: z.coerce.number().optional().nullable(),
   // Stage 7 supporting documents checklist
-  docTimesheet:     z.boolean().optional(),
-  docAttendance:    z.boolean().optional(),
-  docOtForm:        z.boolean().optional(),
+  docTimesheet: z.boolean().optional(),
+  docAttendance: z.boolean().optional(),
+  docOtForm: z.boolean().optional(),
   // Stage 8 submission checklist
-  subSrfForm:       z.boolean().optional(),
-  subCwc:           z.boolean().optional(),
-  subMcs:           z.boolean().optional(),
-  subInvoice:       z.boolean().optional(),
+  subSrfForm: z.boolean().optional(),
+  subCwc: z.boolean().optional(),
+  subMcs: z.boolean().optional(),
+  subInvoice: z.boolean().optional(),
   subSupportingDocs: z.boolean().optional(),
-  subTransmittal:   z.boolean().optional(),
+  subTransmittal: z.boolean().optional(),
   // Stage 9 service confirmation
-  scStatus:         z.string().optional().nullable(),
+  scStatus: z.string().optional().nullable(),
   // Stage 10 (optional)
-  remark:           z.string().optional().nullable(),
-  remarkPriority:   z.string().optional().nullable(),
+  remark: z.string().optional().nullable(),
+  remarkPriority: z.string().optional().nullable(),
   // Lifecycle
-  cancelled:        z.boolean().optional(),
+  cancelled: z.boolean().optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
 
 const EMPTY: FormValues = {
   parentContractId: null,
-  plant: "", ctrNumber: "", requester: "", contractorName: "", subLocation: "",
-  quotationNo: "", quotationValue: null, quotationDate: "",
-  poNo: "", poFocal: "", initialPoValue: null, poValue: null, poDate: "",
-  srfReference: "", srfDate: "", loaDate: "", contractStartDate: "", contractEndDate: "",
-  type: "", jobType: "", section: "", description: "",
-  dateStart: "", dateEnd: "",
+  plant: "",
+  ctrNumber: "",
+  requester: "",
+  contractorName: "",
+  subLocation: "",
+  quotationNo: "",
+  quotationValue: null,
+  quotationDate: "",
+  poNo: "",
+  poFocal: "",
+  initialPoValue: null,
+  poValue: null,
+  poDate: "",
+  srfReference: "",
+  srfDate: "",
+  loaDate: "",
+  contractStartDate: "",
+  contractEndDate: "",
+  type: "",
+  jobType: "",
+  section: "",
+  description: "",
+  dateStart: "",
+  dateEnd: "",
   contractOwners: [],
-  jobCompleted: "", tsFromWorker: "",
-  mcsDocStatus: "", cwcApproval: "", srfSubmission: "",
-  invoiceNo: "", invoiceDate: "", scSubmissionDate: "", invoiceAmount: null,
-  cost: null, miscCost: null,
-  erpDate: "", paymentStatus: "", expectedPayment: "",
+  jobCompleted: "",
+  tsFromWorker: "",
+  mcsDocStatus: "",
+  cwcApproval: "",
+  srfSubmission: "",
+  invoiceNo: "",
+  invoiceDate: "",
+  scSubmissionDate: "",
+  invoiceAmount: null,
+  cost: null,
+  miscCost: null,
+  erpDate: "",
+  paymentStatus: "",
+  expectedPayment: "",
   paymentTermDays: null,
-  mcsApproved: false, invoiceApproved: false, mcsHasOt: false, mcsClaimValue: null,
-  docTimesheet: false, docAttendance: false, docOtForm: false,
-  subSrfForm: false, subCwc: false, subMcs: false,
-  subInvoice: false, subSupportingDocs: false, subTransmittal: false,
+  mcsApproved: false,
+  invoiceApproved: false,
+  mcsHasOt: false,
+  mcsClaimValue: null,
+  docTimesheet: false,
+  docAttendance: false,
+  docOtForm: false,
+  subSrfForm: false,
+  subCwc: false,
+  subMcs: false,
+  subInvoice: false,
+  subSupportingDocs: false,
+  subTransmittal: false,
   scStatus: "",
-  remark: "", remarkPriority: "",
+  remark: "",
+  remarkPriority: "",
   cancelled: false,
 };
 
 // ─── Options ───────────────────────────────────────────────────────────────────
-const JOB_TYPES      = ["E-Work", "LAP", "Pitstop", "Shutdown", "Turnaround", "Unplanned"];
-const TYPES          = ["Daily Manpower", "Monthly Manpower", "Material Supply", "Project/Other Services"];
-const SECTIONS       = [
-  "Admin","CCA","Civil","Electrical","GP","HSE","Instrument","Insulation",
-  "MTCE","Mech","Mechanical","Operation","P&S","Painting","Reliability",
-  "Rotating","Scaffolding","TACS","TSD","Warehouse","Workshop","Others",
+const JOB_TYPES = [
+  "E-Work",
+  "LAP",
+  "Pitstop",
+  "Shutdown",
+  "Turnaround",
+  "Unplanned",
 ];
-const MCS_STATUSES   = ["Signed", "Pending Approval", "Approved"];
-const SRF_STATUSES   = ["Completed", "Invoiced", "Pending Invoice", "Pending Finance's Creation", "Cancelled"];
+const TYPES = [
+  "Daily Manpower",
+  "Monthly Manpower",
+  "Material Supply",
+  "Project/Other Services",
+];
+const SECTIONS = [
+  "Admin",
+  "CCA",
+  "Civil",
+  "Electrical",
+  "GP",
+  "HSE",
+  "Instrument",
+  "Insulation",
+  "MTCE",
+  "Mech",
+  "Mechanical",
+  "Operation",
+  "P&S",
+  "Painting",
+  "Reliability",
+  "Rotating",
+  "Scaffolding",
+  "TACS",
+  "TSD",
+  "Warehouse",
+  "Workshop",
+  "Others",
+];
+const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
+const SRF_STATUSES = [
+  "Completed",
+  "Invoiced",
+  "Pending Invoice",
+  "Pending Finance's Creation",
+  "Cancelled",
+];
 const PAYMENT_STATUSES = ["Paid", "Processing", "Payment", "Pending"];
-const SC_STATUSES    = ["Yet to Submit", "Submitted", "Pending Documents"];
-const PRIORITIES     = ["None", "Low", "Medium", "High"];
-const PAYMENT_TERMS  = ["30", "45", "60", "90"];
-const YES_NO         = ["Yes", "No"];
+const SC_STATUSES = ["Yet to Submit", "Submitted", "Pending Documents"];
+const PRIORITIES = ["None", "Low", "Medium", "High"];
+const PAYMENT_TERMS = ["30", "45", "60", "90"];
+const YES_NO = ["Yes", "No"];
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
+// Catches every cache entry for contract/SRF data, regardless of which page created
+// it or what shape its query key has (generated `/api/contracts...` keys, and the
+// ad hoc ["srfs", "board"] / ["srfs", "performance"] / ["contracts", "list"] keys
+// used by board.tsx and performance.tsx). A save or delete anywhere must invalidate
+// all of these, or a page reading through a different key shows stale/deleted rows.
 function invalidate(qc: ReturnType<typeof useQueryClient>) {
-  qc.invalidateQueries({ queryKey: getListContractsQueryKey() });
+  qc.invalidateQueries({
+    predicate: (query) => {
+      const key0 = query.queryKey[0];
+      return (
+        typeof key0 === "string" &&
+        (key0.includes("contract") || key0 === "srfs")
+      );
+    },
+  });
   qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
   qc.invalidateQueries({ queryKey: ["dashboard", "pending-claims"] });
 }
@@ -154,79 +277,173 @@ function fmtSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-async function uploadFiles(contractId: number, files: File[], category: string) {
+async function uploadFiles(
+  contractId: number,
+  files: File[],
+  category: string,
+) {
   if (!files.length) return;
   const fd = new FormData();
-  files.forEach(f => fd.append("files", f));
+  files.forEach((f) => fd.append("files", f));
   fd.append("category", category);
-  await fetch(`/api/contracts/${contractId}/attachments`, { method: "POST", body: fd });
+  await fetch(`/api/contracts/${contractId}/attachments`, {
+    method: "POST",
+    body: fd,
+  });
 }
 
-type Control  = ReturnType<typeof useForm<FormValues>>["control"];
+type Control = ReturnType<typeof useForm<FormValues>>["control"];
 type Register = ReturnType<typeof useForm<FormValues>>["register"];
-type Errors   = ReturnType<typeof useForm<FormValues>>["formState"]["errors"];
+type Errors = ReturnType<typeof useForm<FormValues>>["formState"]["errors"];
 
-type Attachment = { id: number; originalName: string; mimeType: string | null; fileSize: number | null; category: string | null; };
-type UploadProps = { contractId?: number; pendingFiles: File[]; onPendingFilesChange: (files: File[]) => void; };
+type Attachment = {
+  id: number;
+  originalName: string;
+  mimeType: string | null;
+  fileSize: number | null;
+  category: string | null;
+};
+type UploadProps = {
+  contractId?: number;
+  pendingFiles: File[];
+  onPendingFilesChange: (files: File[]) => void;
+};
 
 // ─── Field wrappers ────────────────────────────────────────────────────────────
-function F({ label, children, col2, required }: { label: string; children: React.ReactNode; col2?: boolean; required?: boolean }) {
+function F({
+  label,
+  children,
+  col2,
+  required,
+}: {
+  label: string;
+  children: React.ReactNode;
+  col2?: boolean;
+  required?: boolean;
+}) {
   return (
     <div className={col2 ? "sm:col-span-2" : ""}>
       <Label className="text-xs text-muted-foreground mb-1 block">
-        {label}{required && <span className="text-red-500 ml-0.5">*</span>}
+        {label}
+        {required && <span className="text-red-500 ml-0.5">*</span>}
       </Label>
       {children}
     </div>
   );
 }
 
-function Sel({ label, name, options, control, required }: {
-  label: string; name: keyof FormValues; options: string[]; control: Control; required?: boolean;
+function Sel({
+  label,
+  name,
+  options,
+  control,
+  required,
+}: {
+  label: string;
+  name: keyof FormValues;
+  options: string[];
+  control: Control;
+  required?: boolean;
 }) {
   return (
     <F label={label} required={required}>
-      <Controller name={name} control={control} render={({ field }) => (
-        <Select value={field.value?.toString() ?? ""} onValueChange={v => field.onChange(v === "__none__" ? null : v)}>
-          <SelectTrigger className="h-9 text-sm"><SelectValue placeholder={`Select ${label}`} /></SelectTrigger>
-          <SelectContent>
-            {!required && <SelectItem value="__none__">— None —</SelectItem>}
-            {options.map(o => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      )} />
+      <Controller
+        name={name}
+        control={control}
+        render={({ field }) => (
+          <Select
+            value={field.value?.toString() ?? ""}
+            onValueChange={(v) => field.onChange(v === "__none__" ? null : v)}
+          >
+            <SelectTrigger className="h-9 text-sm">
+              <SelectValue placeholder={`Select ${label}`} />
+            </SelectTrigger>
+            <SelectContent>
+              {!required && <SelectItem value="__none__">— None —</SelectItem>}
+              {options.map((o) => (
+                <SelectItem key={o} value={o}>
+                  {o}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      />
     </F>
   );
 }
 
-function Inp({ label, name, register, type = "text", placeholder, col2, required }: {
-  label: string; name: keyof FormValues; register: Register; type?: string; placeholder?: string; col2?: boolean; required?: boolean;
+function Inp({
+  label,
+  name,
+  register,
+  type = "text",
+  placeholder,
+  col2,
+  required,
+}: {
+  label: string;
+  name: keyof FormValues;
+  register: Register;
+  type?: string;
+  placeholder?: string;
+  col2?: boolean;
+  required?: boolean;
 }) {
   return (
     <F label={label} col2={col2} required={required}>
-      <Input className="h-9 text-sm" type={type} step={type === "number" ? "0.01" : undefined} placeholder={placeholder} {...register(name)} />
+      <Input
+        className="h-9 text-sm"
+        type={type}
+        step={type === "number" ? "0.01" : undefined}
+        placeholder={placeholder}
+        {...register(name)}
+      />
     </F>
   );
 }
 
-function Chk({ label, name, control, hint }: {
-  label: string; name: keyof FormValues; control: Control; hint?: string;
+function Chk({
+  label,
+  name,
+  control,
+  hint,
+}: {
+  label: string;
+  name: keyof FormValues;
+  control: Control;
+  hint?: string;
 }) {
   return (
-    <Controller name={name} control={control} render={({ field }) => (
-      <label className="flex items-start gap-2.5 px-3 py-2.5 rounded-lg border border-border hover:bg-muted/40 cursor-pointer transition-colors">
-        <Checkbox checked={!!field.value} onCheckedChange={c => field.onChange(c === true)} className="mt-0.5" />
-        <span className="min-w-0">
-          <span className="text-sm font-medium text-foreground block leading-tight">{label}</span>
-          {hint && <span className="text-[11px] text-muted-foreground">{hint}</span>}
-        </span>
-      </label>
-    )} />
+    <Controller
+      name={name}
+      control={control}
+      render={({ field }) => (
+        <label className="flex items-start gap-2.5 px-3 py-2.5 rounded-lg border border-border hover:bg-muted/40 cursor-pointer transition-colors">
+          <Checkbox
+            checked={!!field.value}
+            onCheckedChange={(c) => field.onChange(c === true)}
+            className="mt-0.5"
+          />
+          <span className="min-w-0">
+            <span className="text-sm font-medium text-foreground block leading-tight">
+              {label}
+            </span>
+            {hint && (
+              <span className="text-[11px] text-muted-foreground">{hint}</span>
+            )}
+          </span>
+        </label>
+      )}
+    />
   );
 }
 
 function ContractOwnersField({ control }: { control: Control }) {
-  const { fields, append, remove } = useFieldArray({ control, name: "contractOwners" });
+  const { fields, append, remove } = useFieldArray({
+    control,
+    name: "contractOwners",
+  });
 
   const addOwner = () => append({ name: "", contact: "", email: "" });
 
@@ -236,16 +453,25 @@ function ContractOwnersField({ control }: { control: Control }) {
         <table className="w-full text-sm">
           <thead className="bg-muted/50">
             <tr>
-              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[40%]">Name</th>
-              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[30%]">Contact Number</th>
-              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[25%]">Email</th>
+              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[40%]">
+                Name
+              </th>
+              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[30%]">
+                Contact Number
+              </th>
+              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[25%]">
+                Email
+              </th>
               <th className="px-2 py-1.5 w-8"></th>
             </tr>
           </thead>
           <tbody>
             {fields.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-3 py-3 text-center text-xs text-muted-foreground italic">
+                <td
+                  colSpan={4}
+                  className="px-3 py-3 text-center text-xs text-muted-foreground italic"
+                >
                   No owners added. Click "+ Add Owner" below.
                 </td>
               </tr>
@@ -257,7 +483,12 @@ function ContractOwnersField({ control }: { control: Control }) {
                     name={`contractOwners.${index}.name`}
                     control={control}
                     render={({ field: f }) => (
-                      <Input className="h-8 text-sm" placeholder="Owner name" value={f.value ?? ""} onChange={f.onChange} />
+                      <Input
+                        className="h-8 text-sm"
+                        placeholder="Owner name"
+                        value={f.value ?? ""}
+                        onChange={f.onChange}
+                      />
                     )}
                   />
                 </td>
@@ -266,7 +497,12 @@ function ContractOwnersField({ control }: { control: Control }) {
                     name={`contractOwners.${index}.contact`}
                     control={control}
                     render={({ field: f }) => (
-                      <Input className="h-8 text-sm" placeholder="+60 12-345 6789" value={f.value ?? ""} onChange={f.onChange} />
+                      <Input
+                        className="h-8 text-sm"
+                        placeholder="+60 12-345 6789"
+                        value={f.value ?? ""}
+                        onChange={f.onChange}
+                      />
                     )}
                   />
                 </td>
@@ -275,7 +511,12 @@ function ContractOwnersField({ control }: { control: Control }) {
                     name={`contractOwners.${index}.email`}
                     control={control}
                     render={({ field: f }) => (
-                      <Input className="h-8 text-sm" placeholder="email@example.com" value={f.value ?? ""} onChange={f.onChange} />
+                      <Input
+                        className="h-8 text-sm"
+                        placeholder="email@example.com"
+                        value={f.value ?? ""}
+                        onChange={f.onChange}
+                      />
                     )}
                   />
                 </td>
@@ -294,7 +535,13 @@ function ContractOwnersField({ control }: { control: Control }) {
           </tbody>
         </table>
         <div className="px-3 py-2 border-t border-border bg-muted/20">
-          <Button type="button" variant="ghost" size="sm" onClick={addOwner} className="h-7 text-xs">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={addOwner}
+            className="h-7 text-xs"
+          >
             + Add Owner
           </Button>
         </div>
@@ -304,8 +551,15 @@ function ContractOwnersField({ control }: { control: Control }) {
 }
 
 // ─── Upload Zone ───────────────────────────────────────────────────────────────
-function SrfUploadZone({ category, uploadLabel, contractId, pendingFiles, onPendingFilesChange }: UploadProps & {
-  category: string; uploadLabel: string;
+function SrfUploadZone({
+  category,
+  uploadLabel,
+  contractId,
+  pendingFiles,
+  onPendingFilesChange,
+}: UploadProps & {
+  category: string;
+  uploadLabel: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -315,74 +569,127 @@ function SrfUploadZone({ category, uploadLabel, contractId, pendingFiles, onPend
   const refresh = useCallback(() => {
     if (!contractId) return;
     setLoading(true);
-    fetch(`/api/contracts/${contractId}/attachments?category=${encodeURIComponent(category)}`)
-      .then(r => r.json())
-      .then(d => setExisting(Array.isArray(d) ? d : []))
+    fetch(
+      `/api/contracts/${contractId}/attachments?category=${encodeURIComponent(category)}`,
+    )
+      .then((r) => r.json())
+      .then((d) => setExisting(Array.isArray(d) ? d : []))
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [contractId, category]);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
 
-  const addFiles = useCallback((newFiles: File[]) => {
-    const unique = newFiles.filter(f => !pendingFiles.some(p => p.name === f.name && p.size === f.size));
-    if (unique.length > 0) onPendingFilesChange([...pendingFiles, ...unique]);
-  }, [pendingFiles, onPendingFilesChange]);
+  const addFiles = useCallback(
+    (newFiles: File[]) => {
+      const unique = newFiles.filter(
+        (f) =>
+          !pendingFiles.some((p) => p.name === f.name && p.size === f.size),
+      );
+      if (unique.length > 0) onPendingFilesChange([...pendingFiles, ...unique]);
+    },
+    [pendingFiles, onPendingFilesChange],
+  );
 
   useEffect(() => {
     const handler = (e: ClipboardEvent) => {
       const files = Array.from(e.clipboardData?.files ?? []);
-      if (files.length > 0) { e.preventDefault(); addFiles(files); }
+      if (files.length > 0) {
+        e.preventDefault();
+        addFiles(files);
+      }
     };
     window.addEventListener("paste", handler);
     return () => window.removeEventListener("paste", handler);
   }, [addFiles]);
 
-  const onDrop = (e: React.DragEvent) => { e.preventDefault(); setIsDragging(false); addFiles(Array.from(e.dataTransfer.files)); };
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    addFiles(Array.from(e.dataTransfer.files));
+  };
 
   const deleteExisting = async (attId: number) => {
     await fetch(`/api/attachments/${attId}`, { method: "DELETE" });
-    setExisting(prev => prev.filter(a => a.id !== attId));
+    setExisting((prev) => prev.filter((a) => a.id !== attId));
   };
 
   const viewFile = (attId: number, name: string) => {
-    window.open(`/api/attachments/${attId}/file`, "_blank", `noopener,noreferrer,width=900,height=700,title=${encodeURIComponent(name)}`);
+    window.open(
+      `/api/attachments/${attId}/file`,
+      "_blank",
+      `noopener,noreferrer,width=900,height=700,title=${encodeURIComponent(name)}`,
+    );
   };
 
   return (
     <div className="sm:col-span-2 space-y-3 pt-2 border-t border-border mt-2">
-      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide pt-1">{uploadLabel}</p>
+      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide pt-1">
+        {uploadLabel}
+      </p>
 
       {/* Drop zone */}
       <div
-        onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={onDrop}
         onClick={() => inputRef.current?.click()}
         className={`border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition-colors select-none ${
-          isDragging ? "border-primary bg-primary/5" : "border-border hover:border-primary/50 hover:bg-muted/30"
+          isDragging
+            ? "border-primary bg-primary/5"
+            : "border-border hover:border-primary/50 hover:bg-muted/30"
         }`}
       >
         <Upload className="w-5 h-5 mx-auto mb-1.5 text-muted-foreground" />
         <p className="text-sm text-muted-foreground">
-          Drag & drop, <span className="text-primary font-medium">click to browse</span>, or paste (Ctrl+V)
+          Drag & drop,{" "}
+          <span className="text-primary font-medium">click to browse</span>, or
+          paste (Ctrl+V)
         </p>
-        <p className="text-[11px] text-muted-foreground mt-0.5">PDF, images, Word, Excel — up to 20 MB each</p>
-        <input ref={inputRef} type="file" multiple className="hidden"
-          onChange={e => { addFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+        <p className="text-[11px] text-muted-foreground mt-0.5">
+          PDF, images, Word, Excel — up to 20 MB each
+        </p>
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            addFiles(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
+        />
       </div>
 
       {/* Pending (queued) files */}
       {pendingFiles.length > 0 && (
         <div className="space-y-1.5">
-          <p className="text-[11px] font-semibold text-amber-600 uppercase tracking-wide">Queued — uploads on Save</p>
+          <p className="text-[11px] font-semibold text-amber-600 uppercase tracking-wide">
+            Queued — uploads on Save
+          </p>
           {pendingFiles.map((f, i) => (
-            <div key={i} className="flex items-center gap-2.5 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg">
+            <div
+              key={i}
+              className="flex items-center gap-2.5 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg"
+            >
               <FileText className="w-4 h-4 text-amber-500 shrink-0" />
               <span className="text-xs flex-1 min-w-0 truncate">{f.name}</span>
-              <span className="text-[10px] text-muted-foreground shrink-0">{fmtSize(f.size)}</span>
-              <button type="button" onClick={e => { e.stopPropagation(); onPendingFilesChange(pendingFiles.filter((_, j) => j !== i)); }}
-                className="shrink-0 text-muted-foreground hover:text-destructive transition-colors">
+              <span className="text-[10px] text-muted-foreground shrink-0">
+                {fmtSize(f.size)}
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPendingFilesChange(pendingFiles.filter((_, j) => j !== i));
+                }}
+                className="shrink-0 text-muted-foreground hover:text-destructive transition-colors"
+              >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -393,32 +700,63 @@ function SrfUploadZone({ category, uploadLabel, contractId, pendingFiles, onPend
       {/* Uploaded files */}
       {contractId && (loading || existing.length > 0) && (
         <div className="space-y-1.5">
-          <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Uploaded Files</p>
-          {loading
-            ? <p className="text-xs text-muted-foreground">Loading…</p>
-            : existing.map(a => {
+          <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
+            Uploaded Files
+          </p>
+          {loading ? (
+            <p className="text-xs text-muted-foreground">Loading…</p>
+          ) : (
+            existing.map((a) => {
               const isImage = a.mimeType?.startsWith("image/");
               const url = `/api/attachments/${a.id}/file`;
               return (
-                <div key={a.id} className="flex items-center gap-2.5 px-3 py-2 bg-muted/30 border border-border rounded-lg">
-                  {isImage
-                    ? <img src={url} alt={a.originalName} className="w-8 h-8 object-cover rounded shrink-0 border border-border" />
-                    : <FileText className="w-4 h-4 text-primary shrink-0" />}
-                  <span className="text-xs flex-1 min-w-0 truncate text-foreground">{a.originalName}</span>
-                  {a.fileSize && <span className="text-[10px] text-muted-foreground shrink-0">{fmtSize(a.fileSize)}</span>}
-                  <button type="button" title="View file"
-                    onClick={e => { e.stopPropagation(); viewFile(a.id, a.originalName); }}
-                    className="shrink-0 text-muted-foreground hover:text-primary transition-colors p-0.5">
+                <div
+                  key={a.id}
+                  className="flex items-center gap-2.5 px-3 py-2 bg-muted/30 border border-border rounded-lg"
+                >
+                  {isImage ? (
+                    <img
+                      src={url}
+                      alt={a.originalName}
+                      className="w-8 h-8 object-cover rounded shrink-0 border border-border"
+                    />
+                  ) : (
+                    <FileText className="w-4 h-4 text-primary shrink-0" />
+                  )}
+                  <span className="text-xs flex-1 min-w-0 truncate text-foreground">
+                    {a.originalName}
+                  </span>
+                  {a.fileSize && (
+                    <span className="text-[10px] text-muted-foreground shrink-0">
+                      {fmtSize(a.fileSize)}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    title="View file"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      viewFile(a.id, a.originalName);
+                    }}
+                    className="shrink-0 text-muted-foreground hover:text-primary transition-colors p-0.5"
+                  >
                     <Eye className="w-3.5 h-3.5" />
                   </button>
-                  <button type="button" title="Delete file"
-                    onClick={e => { e.stopPropagation(); deleteExisting(a.id); }}
-                    className="shrink-0 text-muted-foreground hover:text-destructive transition-colors p-0.5">
+                  <button
+                    type="button"
+                    title="Delete file"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteExisting(a.id);
+                    }}
+                    className="shrink-0 text-muted-foreground hover:text-destructive transition-colors p-0.5"
+                  >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               );
-            })}
+            })
+          )}
         </div>
       )}
     </div>
@@ -434,25 +772,34 @@ async function printAllDocuments(contractId: number) {
     return;
   }
   const win = window.open("", "_blank");
-  if (!win) { alert("Please allow popups to use the print function."); return; }
+  if (!win) {
+    alert("Please allow popups to use the print function.");
+    return;
+  }
 
   const CATEGORY_LABEL: Record<string, string> = {
-    srf: "SRF Form", quotation: "Quotation", po: "Purchase Order",
-    timesheet: "Timesheet / DO / DN", technical: "Manpower Control Sheet / CWC Docs", invoice: "Invoice",
+    srf: "SRF Form",
+    quotation: "Quotation",
+    po: "Purchase Order",
+    timesheet: "Timesheet / DO / DN",
+    technical: "Manpower Control Sheet / CWC Docs",
+    invoice: "Invoice",
   };
 
-  const items = attachments.map(a => {
-    const url = `/api/attachments/${a.id}/file`;
-    const catLabel = CATEGORY_LABEL[a.category ?? "srf"] ?? (a.category ?? "");
-    const title = `[${catLabel}] ${a.originalName}`;
-    if (a.mimeType?.startsWith("image/")) {
-      return `<div class="doc-item"><h3>${title}</h3><img src="${url}" /></div>`;
-    }
-    if (a.mimeType === "application/pdf") {
-      return `<div class="doc-item"><h3>${title}</h3><embed src="${url}" type="application/pdf" width="100%" height="900"/></div>`;
-    }
-    return `<div class="doc-item"><h3>${title}</h3><p class="link-only"><a href="${url}" target="_blank">Open: ${a.originalName}</a></p></div>`;
-  }).join("\n");
+  const items = attachments
+    .map((a) => {
+      const url = `/api/attachments/${a.id}/file`;
+      const catLabel = CATEGORY_LABEL[a.category ?? "srf"] ?? a.category ?? "";
+      const title = `[${catLabel}] ${a.originalName}`;
+      if (a.mimeType?.startsWith("image/")) {
+        return `<div class="doc-item"><h3>${title}</h3><img src="${url}" /></div>`;
+      }
+      if (a.mimeType === "application/pdf") {
+        return `<div class="doc-item"><h3>${title}</h3><embed src="${url}" type="application/pdf" width="100%" height="900"/></div>`;
+      }
+      return `<div class="doc-item"><h3>${title}</h3><p class="link-only"><a href="${url}" target="_blank">Open: ${a.originalName}</a></p></div>`;
+    })
+    .join("\n");
 
   win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8">
 <title>SRF Documents — Contract #${contractId}</title>
@@ -488,57 +835,169 @@ ${items}
 }
 
 // ─── Stage content panels ──────────────────────────────────────────────────────
-function Stage1({ register, control, errors, isParent }: {
-  register: Register; control: Control; errors: Errors; isParent: boolean;
+function Stage1({
+  register,
+  control,
+  errors,
+  isParent,
+}: {
+  register: Register;
+  control: Control;
+  errors: Errors;
+  isParent: boolean;
 }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <Inp label="Plant" name="plant" register={register} placeholder="e.g. P1" />
+      <Inp
+        label="Plant"
+        name="plant"
+        register={register}
+        placeholder="e.g. P1"
+      />
       <div>
-        <Inp label="CTR Number" name="ctrNumber" register={register} placeholder="e.g. CTR-00017475" required />
-        {errors.ctrNumber && <p className="text-red-500 text-[11px] mt-1">{errors.ctrNumber.message}</p>}
+        <Inp
+          label="CTR Number"
+          name="ctrNumber"
+          register={register}
+          placeholder="e.g. CTR-00017475"
+          required
+        />
+        {errors.ctrNumber && (
+          <p className="text-red-500 text-[11px] mt-1">
+            {errors.ctrNumber.message}
+          </p>
+        )}
       </div>
       <div>
-        <Sel label="Type" name="type" options={TYPES} control={control} required />
-        {errors.type && <p className="text-red-500 text-[11px] mt-1">{errors.type.message}</p>}
+        <Sel
+          label="Type"
+          name="type"
+          options={TYPES}
+          control={control}
+          required
+        />
+        {errors.type && (
+          <p className="text-red-500 text-[11px] mt-1">{errors.type.message}</p>
+        )}
       </div>
       <div>
-        <Inp label="SRF Reference" name="srfReference" register={register} placeholder="e.g. P1 02525" required />
-        {errors.srfReference && <p className="text-red-500 text-[11px] mt-1">{errors.srfReference.message}</p>}
+        <Inp
+          label="SRF Reference"
+          name="srfReference"
+          register={register}
+          placeholder="e.g. P1 02525"
+          required
+        />
+        {errors.srfReference && (
+          <p className="text-red-500 text-[11px] mt-1">
+            {errors.srfReference.message}
+          </p>
+        )}
       </div>
-      <Inp label="Requester" name="requester" register={register} placeholder="Requester name" />
-      <Inp label="Contractor Name" name="contractorName" register={register} placeholder="e.g. LENOG SDN BHD" />
-      <Inp label="Client" name="client" register={register} placeholder="e.g. PETRONAS" />
-      <Inp label="Sub Location" name="subLocation" register={register} placeholder="e.g. Area 3" />
-      <Sel label="Section" name="section" options={SECTIONS} control={control} />
-      <Sel label="Job Type" name="jobType" options={JOB_TYPES} control={control} />
-      {isParent && <Sel label="Payment Term (days)" name="paymentTermDays" options={PAYMENT_TERMS} control={control} />}
-      <F label="SRF Date"><Input className="h-9 text-sm" type="date" {...register("srfDate")} /></F>
-      <F label="Date Start"><Input className="h-9 text-sm" type="date" {...register("dateStart")} /></F>
-      <F label="Date End"><Input className="h-9 text-sm" type="date" {...register("dateEnd")} /></F>
+      <Inp
+        label="Requester"
+        name="requester"
+        register={register}
+        placeholder="Requester name"
+      />
+      <Inp
+        label="Contractor Name"
+        name="contractorName"
+        register={register}
+        placeholder="e.g. LENOG SDN BHD"
+      />
+      <Inp
+        label="Client"
+        name="client"
+        register={register}
+        placeholder="e.g. PETRONAS"
+      />
+      <Inp
+        label="Sub Location"
+        name="subLocation"
+        register={register}
+        placeholder="e.g. Area 3"
+      />
+      <Sel
+        label="Section"
+        name="section"
+        options={SECTIONS}
+        control={control}
+      />
+      <Sel
+        label="Job Type"
+        name="jobType"
+        options={JOB_TYPES}
+        control={control}
+      />
+      {isParent && (
+        <Sel
+          label="Payment Term (days)"
+          name="paymentTermDays"
+          options={PAYMENT_TERMS}
+          control={control}
+        />
+      )}
+      <F label="SRF Date">
+        <Input className="h-9 text-sm" type="date" {...register("srfDate")} />
+      </F>
+      <F label="Date Start">
+        <Input className="h-9 text-sm" type="date" {...register("dateStart")} />
+      </F>
+      <F label="Date End">
+        <Input className="h-9 text-sm" type="date" {...register("dateEnd")} />
+      </F>
       <F label="Description" col2={true}>
-        <Textarea className="text-sm resize-none" rows={3} {...register("description")} placeholder="Job description…" />
+        <Textarea
+          className="text-sm resize-none"
+          rows={3}
+          {...register("description")}
+          placeholder="Job description…"
+        />
       </F>
     </div>
   );
 }
 
-function Stage2({ register, contractId, parentContractId, onTotalChange }: {
-  register: Register; contractId?: number; parentContractId?: number | null;
+function Stage2({
+  register,
+  contractId,
+  parentContractId,
+  onTotalChange,
+}: {
+  register: Register;
+  contractId?: number;
+  parentContractId?: number | null;
   onTotalChange?: (total: number) => void;
 }) {
   const sorContractId = parentContractId || contractId;
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Inp label="Quotation No (QT)" name="quotationNo" register={register} placeholder="e.g. QT-2404_0173" />
-        <F label="Quotation Date"><Input className="h-9 text-sm" type="date" {...register("quotationDate")} /></F>
+        <Inp
+          label="Quotation No (QT)"
+          name="quotationNo"
+          register={register}
+          placeholder="e.g. QT-2404_0173"
+        />
+        <F label="Quotation Date">
+          <Input
+            className="h-9 text-sm"
+            type="date"
+            {...register("quotationDate")}
+          />
+        </F>
       </div>
       {contractId && sorContractId ? (
-        <ProposalTable contractId={contractId} sorContractId={sorContractId} onTotalChange={onTotalChange} />
+        <ProposalTable
+          contractId={contractId}
+          sorContractId={sorContractId}
+          onTotalChange={onTotalChange}
+        />
       ) : (
         <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
-          Save this SRF first, then add quotation line items from the parent contract's Schedule of Rates.
+          Save this SRF first, then add quotation line items from the parent
+          contract's Schedule of Rates.
         </div>
       )}
     </div>
@@ -548,59 +1007,173 @@ function Stage2({ register, contractId, parentContractId, onTotalChange }: {
 function Stage3({ register }: { register: Register }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <Inp label="PO No" name="poNo" register={register} placeholder="e.g. 3400548549" />
-      <Inp label="PO Focal" name="poFocal" register={register} placeholder="PO focal person" />
-      <Inp label="Initial PO Value (MYR)" name="initialPoValue" register={register} type="number" placeholder="0.00" />
-      <Inp label="PO Value (MYR)" name="poValue" register={register} type="number" placeholder="0.00" />
-      <F label="PO Date"><Input className="h-9 text-sm" type="date" {...register("poDate")} /></F>
-    </div>
-  );
-}
-
-function Stage4({ register, control }: { register: Register; control: Control }) {
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <Sel label="Job Completed" name="jobCompleted" options={YES_NO} control={control} />
-      <F label="TS From Worker (Date)">
-        <Input className="h-9 text-sm" type="date" {...register("tsFromWorker")} />
+      <Inp
+        label="PO No"
+        name="poNo"
+        register={register}
+        placeholder="e.g. 3400548549"
+      />
+      <Inp
+        label="PO Focal"
+        name="poFocal"
+        register={register}
+        placeholder="PO focal person"
+      />
+      <Inp
+        label="Initial PO Value (MYR)"
+        name="initialPoValue"
+        register={register}
+        type="number"
+        placeholder="0.00"
+      />
+      <Inp
+        label="PO Value (MYR)"
+        name="poValue"
+        register={register}
+        type="number"
+        placeholder="0.00"
+      />
+      <F label="PO Date">
+        <Input className="h-9 text-sm" type="date" {...register("poDate")} />
       </F>
     </div>
   );
 }
 
-function Stage5({ register, control, computed, contractId, parentContractId, mcsClaimValue }: {
-  register: Register; control: Control;
-  computed: { totalCost: number | null; profit: number | null; margin: number | null };
+function Stage4({
+  register,
+  control,
+}: {
+  register: Register;
+  control: Control;
+}) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <Sel
+        label="Job Completed"
+        name="jobCompleted"
+        options={YES_NO}
+        control={control}
+      />
+      <F label="TS From Worker (Date)">
+        <Input
+          className="h-9 text-sm"
+          type="date"
+          {...register("tsFromWorker")}
+        />
+      </F>
+    </div>
+  );
+}
+
+function Stage5({
+  register,
+  control,
+  computed,
+  contractId,
+  parentContractId,
+  mcsClaimValue,
+}: {
+  register: Register;
+  control: Control;
+  computed: {
+    totalCost: number | null;
+    profit: number | null;
+    margin: number | null;
+  };
   contractId?: number;
   parentContractId?: number | null;
   mcsClaimValue?: number | null;
 }) {
   const sorContractId = parentContractId || contractId;
   const fmt = (n: number | null, pct?: boolean) =>
-    n == null ? "—" : pct
-      ? (n * 100).toFixed(2) + "%"
-      : "MYR " + n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    n == null
+      ? "—"
+      : pct
+        ? (n * 100).toFixed(2) + "%"
+        : "MYR " +
+          n.toLocaleString("en-MY", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div className="sm:col-span-2">
-        <Chk label="Manpower Control Sheet Approved" name="mcsApproved" control={control} hint="Marks Stage 5 complete" />
+        <Chk
+          label="Manpower Control Sheet Approved"
+          name="mcsApproved"
+          control={control}
+          hint="Marks Stage 5 complete"
+        />
       </div>
-      <Sel label="Manpower Control Sheet Doc Status" name="mcsDocStatus" options={MCS_STATUSES} control={control} />
-      <Sel label="CWC Approval" name="cwcApproval" options={YES_NO} control={control} />
-      <Inp label="Cost (MYR)" name="cost" register={register} type="number" placeholder="0.00" />
-      <Inp label="Misc Cost Rate (e.g. 0.10 = 10%)" name="miscCost" register={register} type="number" placeholder="0.10" />
+      <Sel
+        label="Manpower Control Sheet Doc Status"
+        name="mcsDocStatus"
+        options={MCS_STATUSES}
+        control={control}
+      />
+      <Sel
+        label="CWC Approval"
+        name="cwcApproval"
+        options={YES_NO}
+        control={control}
+      />
+      <Inp
+        label="Cost (MYR)"
+        name="cost"
+        register={register}
+        type="number"
+        placeholder="0.00"
+      />
+      <Inp
+        label="Misc Cost Rate (e.g. 0.10 = 10%)"
+        name="miscCost"
+        register={register}
+        type="number"
+        placeholder="0.10"
+      />
       <div className="sm:col-span-2 grid grid-cols-4 gap-3 mt-1">
         {[
-          { label: "Final Claim Amount", val: fmt(mcsClaimValue ?? null), color: "text-blue-600", desc: "From Manpower Control Sheet timesheet × Schedule of Rates" },
+          {
+            label: "Final Claim Amount",
+            val: fmt(mcsClaimValue ?? null),
+            color: "text-blue-600",
+            desc: "From Manpower Control Sheet timesheet × Schedule of Rates",
+          },
           { label: "Total Cost", val: fmt(computed.totalCost) },
-          { label: "Profit", val: fmt(computed.profit), color: computed.profit != null ? (computed.profit >= 0 ? "text-emerald-600" : "text-red-500") : "" },
-          { label: "Margin %", val: fmt(computed.margin, true), color: computed.margin != null ? (computed.margin >= 0 ? "text-emerald-600" : "text-red-500") : "" },
-        ].map(c => (
-          <div key={c.label} className="bg-muted/40 border border-border rounded-lg p-3 text-center">
-            <p className="text-[10px] text-muted-foreground uppercase tracking-wide mb-1">{c.label}</p>
+          {
+            label: "Profit",
+            val: fmt(computed.profit),
+            color:
+              computed.profit != null
+                ? computed.profit >= 0
+                  ? "text-emerald-600"
+                  : "text-red-500"
+                : "",
+          },
+          {
+            label: "Margin %",
+            val: fmt(computed.margin, true),
+            color:
+              computed.margin != null
+                ? computed.margin >= 0
+                  ? "text-emerald-600"
+                  : "text-red-500"
+                : "",
+          },
+        ].map((c) => (
+          <div
+            key={c.label}
+            className="bg-muted/40 border border-border rounded-lg p-3 text-center"
+          >
+            <p className="text-[10px] text-muted-foreground uppercase tracking-wide mb-1">
+              {c.label}
+            </p>
             <p className={`font-bold text-sm ${c.color ?? ""}`}>{c.val}</p>
-            {c.desc && <p className="text-[10px] text-muted-foreground mt-1">{c.desc}</p>}
+            {c.desc && (
+              <p className="text-[10px] text-muted-foreground mt-1">{c.desc}</p>
+            )}
           </div>
         ))}
       </div>
@@ -608,10 +1181,12 @@ function Stage5({ register, control, computed, contractId, parentContractId, mcs
       {/* Embedded Manpower Control Sheet Editor */}
       {contractId && (
         <div className="sm:col-span-2">
-          <MCSEditor contractId={contractId} sorContractId={sorContractId ?? undefined} />
+          <MCSEditor
+            contractId={contractId}
+            sorContractId={sorContractId ?? undefined}
+          />
         </div>
       )}
-
     </div>
   );
 }
@@ -624,7 +1199,9 @@ function Stage5CWC({ record }: { record?: CWCContract }) {
   );
 }
 
-function buildCwcRecord(record: FormValues & { mcsClaimValue?: number | null }): CWCContract {
+function buildCwcRecord(
+  record: FormValues & { mcsClaimValue?: number | null },
+): CWCContract {
   return {
     srfReference: record.srfReference,
     description: record.description,
@@ -639,9 +1216,19 @@ function buildCwcRecord(record: FormValues & { mcsClaimValue?: number | null }):
   };
 }
 
-function Stage6({ register, control, parentContractId, contractId, quotationValue, mcsClaimValue, setValue }: {
-  register: Register; control: Control;
-  parentContractId?: number | null; contractId?: number;
+function Stage6({
+  register,
+  control,
+  parentContractId,
+  contractId,
+  quotationValue,
+  mcsClaimValue,
+  setValue,
+}: {
+  register: Register;
+  control: Control;
+  parentContractId?: number | null;
+  contractId?: number;
   quotationValue?: number | null;
   mcsClaimValue?: number | null;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
@@ -653,23 +1240,51 @@ function Stage6({ register, control, parentContractId, contractId, quotationValu
     <div className="space-y-5">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="sm:col-span-2">
-          <Chk label="Invoice Approved" name="invoiceApproved" control={control} hint="Marks Stage 6 complete" />
+          <Chk
+            label="Invoice Approved"
+            name="invoiceApproved"
+            control={control}
+            hint="Marks Stage 6 complete"
+          />
         </div>
-        <Inp label="Our Invoice No" name="invoiceNo" register={register} placeholder="e.g. INV-2404_0061" />
-        <F label="Invoice Date"><Input className="h-9 text-sm" type="date" {...register("invoiceDate")} /></F>
+        <Inp
+          label="Our Invoice No"
+          name="invoiceNo"
+          register={register}
+          placeholder="e.g. INV-2404_0061"
+        />
+        <F label="Invoice Date">
+          <Input
+            className="h-9 text-sm"
+            type="date"
+            {...register("invoiceDate")}
+          />
+        </F>
         <div className="sm:col-span-2 flex items-end gap-3">
           <div className="flex-1">
-            <Inp label="Invoice Amount (MYR)" name="invoiceAmount" register={register} type="number" placeholder="0.00" />
+            <Inp
+              label="Invoice Amount (MYR)"
+              name="invoiceAmount"
+              register={register}
+              type="number"
+              placeholder="0.00"
+            />
           </div>
           {hasMcsClaim && setValue && (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setValue("invoiceAmount", mcsClaimValue, { shouldDirty: true })}
+              onClick={() =>
+                setValue("invoiceAmount", mcsClaimValue, { shouldDirty: true })
+              }
               className="mb-0.5 text-primary border-primary/40 hover:bg-primary/10"
             >
-              Use Manpower Control Sheet Claim (MYR {mcsClaimValue.toLocaleString("en-MY", { minimumFractionDigits: 2 })})
+              Use Manpower Control Sheet Claim (MYR{" "}
+              {mcsClaimValue.toLocaleString("en-MY", {
+                minimumFractionDigits: 2,
+              })}
+              )
             </Button>
           )}
           {hasClaim && setValue && (
@@ -677,51 +1292,100 @@ function Stage6({ register, control, parentContractId, contractId, quotationValu
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setValue("invoiceAmount", quotationValue, { shouldDirty: true })}
+              onClick={() =>
+                setValue("invoiceAmount", quotationValue, { shouldDirty: true })
+              }
               className="mb-0.5 text-primary border-primary/40 hover:bg-primary/10"
             >
-              Use Claim Amount (MYR {quotationValue.toLocaleString("en-MY", { minimumFractionDigits: 2 })}) — SoR
+              Use Claim Amount (MYR{" "}
+              {quotationValue.toLocaleString("en-MY", {
+                minimumFractionDigits: 2,
+              })}
+              ) — SoR
             </Button>
           )}
         </div>
       </div>
       {contractId && sorContractId ? (
-        <ProposalTable contractId={contractId} sorContractId={sorContractId} variant="invoice" />
+        <ProposalTable
+          contractId={contractId}
+          sorContractId={sorContractId}
+          variant="invoice"
+        />
       ) : (
         <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
-          Save this SRF first, then add invoice line items from the parent contract's Schedule of Rates.
+          Save this SRF first, then add invoice line items from the parent
+          contract's Schedule of Rates.
         </div>
       )}
     </div>
   );
 }
 
-function Stage7({ control, type, mcsHasOt }: {
-  control: Control; type?: string | null; mcsHasOt?: boolean | null;
+function Stage7({
+  control,
+  type,
+  mcsHasOt,
+}: {
+  control: Control;
+  type?: string | null;
+  mcsHasOt?: boolean | null;
 }) {
   const monthly = type === "Monthly Manpower";
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        Confirm the supporting documents collected for this SRF. Attendance sheets are required for
-        Monthly Manpower jobs; the OT form is required when the linked Manpower Control Sheet contains overtime hours.
+        Confirm the supporting documents collected for this SRF. Attendance
+        sheets are required for Monthly Manpower jobs; the OT form is required
+        when the linked Manpower Control Sheet contains overtime hours.
       </p>
-      <Chk label="Timesheet collected" name="docTimesheet" control={control} hint="Worker timesheet / DO / DN" />
-      <Chk label="Attendance sheet collected" name="docAttendance" control={control}
-        hint={monthly ? "Required for Monthly Manpower" : "Not required for this job type"} />
+      <Chk
+        label="Timesheet collected"
+        name="docTimesheet"
+        control={control}
+        hint="Worker timesheet / DO / DN"
+      />
+      <Chk
+        label="Attendance sheet collected"
+        name="docAttendance"
+        control={control}
+        hint={
+          monthly
+            ? "Required for Monthly Manpower"
+            : "Not required for this job type"
+        }
+      />
       <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/40 border border-border">
-        <span className="text-xs text-muted-foreground">Manpower Control Sheet overtime detected:</span>
-        <span className={`text-xs font-semibold ${mcsHasOt ? "text-amber-600" : "text-muted-foreground"}`}>
+        <span className="text-xs text-muted-foreground">
+          Manpower Control Sheet overtime detected:
+        </span>
+        <span
+          className={`text-xs font-semibold ${mcsHasOt ? "text-amber-600" : "text-muted-foreground"}`}
+        >
           {mcsHasOt ? "Yes — OT form required" : "No"}
         </span>
       </div>
-      <Chk label="OT form collected" name="docOtForm" control={control}
-        hint={mcsHasOt ? "Required — Manpower Control Sheet has OT hours" : "Not required (no OT in Manpower Control Sheet)"} />
+      <Chk
+        label="OT form collected"
+        name="docOtForm"
+        control={control}
+        hint={
+          mcsHasOt
+            ? "Required — Manpower Control Sheet has OT hours"
+            : "Not required (no OT in Manpower Control Sheet)"
+        }
+      />
     </div>
   );
 }
 
-function Stage8({ control, contractId }: { control: Control; contractId?: number }) {
+function Stage8({
+  control,
+  contractId,
+}: {
+  control: Control;
+  contractId?: number;
+}) {
   const [printing, setPrinting] = useState(false);
   const handlePrint = async () => {
     if (!contractId) return;
@@ -732,21 +1396,34 @@ function Stage8({ control, contractId }: { control: Control; contractId?: number
 
   return (
     <div className="space-y-4">
-      <Sel label="SRF Submission Status" name="srfSubmission" options={SRF_STATUSES} control={control} />
+      <Sel
+        label="SRF Submission Status"
+        name="srfSubmission"
+        options={SRF_STATUSES}
+        control={control}
+      />
       <div>
-        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Submission Checklist</p>
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
+          Submission Checklist
+        </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <Chk label="SRF Form" name="subSrfForm" control={control} />
           <Chk label="CWC" name="subCwc" control={control} />
           <Chk label="Manpower Control Sheet" name="subMcs" control={control} />
           <Chk label="Invoice" name="subInvoice" control={control} />
-          <Chk label="Supporting Docs" name="subSupportingDocs" control={control} />
+          <Chk
+            label="Supporting Docs"
+            name="subSupportingDocs"
+            control={control}
+          />
           <Chk label="Transmittal" name="subTransmittal" control={control} />
         </div>
       </div>
       {contractId && (
         <div className="pt-2 border-t border-border mt-2">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">Print Package</p>
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+            Print Package
+          </p>
           <Button
             type="button"
             variant="outline"
@@ -758,7 +1435,9 @@ function Stage8({ control, contractId }: { control: Control; contractId?: number
             {printing ? "Preparing…" : "Print All Attached Documents"}
           </Button>
           <p className="text-[11px] text-muted-foreground mt-2">
-            Opens a print-ready page with all documents (SRF form, quotation, PO, timesheets, Manpower Control Sheet/CWC, invoice) grouped by category.
+            Opens a print-ready page with all documents (SRF form, quotation,
+            PO, timesheets, Manpower Control Sheet/CWC, invoice) grouped by
+            category.
           </p>
         </div>
       )}
@@ -766,35 +1445,82 @@ function Stage8({ control, contractId }: { control: Control; contractId?: number
   );
 }
 
-function Stage9({ register, control, expectedPayment }: {
-  register: Register; control: Control; expectedPayment?: string | null;
+function Stage9({
+  register,
+  control,
+  expectedPayment,
+}: {
+  register: Register;
+  control: Control;
+  expectedPayment?: string | null;
 }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <Sel label="Service Confirmation Status" name="scStatus" options={SC_STATUSES} control={control} />
+      <Sel
+        label="Service Confirmation Status"
+        name="scStatus"
+        options={SC_STATUSES}
+        control={control}
+      />
       <F label="SC Submission Date">
-        <Input className="h-9 text-sm" type="date" {...register("scSubmissionDate")} />
+        <Input
+          className="h-9 text-sm"
+          type="date"
+          {...register("scSubmissionDate")}
+        />
       </F>
-      <F label="ERP Date"><Input className="h-9 text-sm" type="date" {...register("erpDate")} /></F>
-      <Sel label="Payment Status" name="paymentStatus" options={PAYMENT_STATUSES} control={control} />
+      <F label="ERP Date">
+        <Input className="h-9 text-sm" type="date" {...register("erpDate")} />
+      </F>
+      <Sel
+        label="Payment Status"
+        name="paymentStatus"
+        options={PAYMENT_STATUSES}
+        control={control}
+      />
       <F label="Expected Payment Date">
-        <Input className="h-9 text-sm bg-muted/50 cursor-not-allowed" type="date" value={expectedPayment ?? ""} readOnly disabled />
-        <p className="text-[11px] text-muted-foreground mt-1">Auto-calculated on save from ERP date + parent payment term.</p>
+        <Input
+          className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+          type="date"
+          value={expectedPayment ?? ""}
+          readOnly
+          disabled
+        />
+        <p className="text-[11px] text-muted-foreground mt-1">
+          Auto-calculated on save from ERP date + parent payment term.
+        </p>
       </F>
     </div>
   );
 }
 
-function Stage10({ register, control }: { register: Register; control: Control }) {
+function Stage10({
+  register,
+  control,
+}: {
+  register: Register;
+  control: Control;
+}) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <Sel label="Priority" name="remarkPriority" options={PRIORITIES} control={control} />
+      <Sel
+        label="Priority"
+        name="remarkPriority"
+        options={PRIORITIES}
+        control={control}
+      />
       <div className="hidden sm:block" />
       <F label="Remarks" col2={true}>
-        <Textarea className="text-sm resize-none" rows={4} {...register("remark")} placeholder="Any additional remarks…" />
+        <Textarea
+          className="text-sm resize-none"
+          rows={4}
+          {...register("remark")}
+          placeholder="Any additional remarks…"
+        />
       </F>
       <p className="sm:col-span-2 text-[11px] text-muted-foreground">
-        This stage is optional — it never blocks completion. An SRF is considered complete once Stage 9 (Payment) is done.
+        This stage is optional — it never blocks completion. An SRF is
+        considered complete once Stage 9 (Payment) is done.
       </p>
     </div>
   );
@@ -803,8 +1529,14 @@ function Stage10({ register, control }: { register: Register; control: Control }
 // ─── Stage Navigator ───────────────────────────────────────────────────────────
 type StageStatus = "done" | "current" | "pending" | "optional";
 
-function StageNav({ active, stageStatuses, onSelect }: {
-  active: number; stageStatuses: StageStatus[]; onSelect: (id: number) => void;
+function StageNav({
+  active,
+  stageStatuses,
+  onSelect,
+}: {
+  active: number;
+  stageStatuses: StageStatus[];
+  onSelect: (id: number) => void;
 }) {
   return (
     <nav className="flex flex-col gap-1">
@@ -812,23 +1544,43 @@ function StageNav({ active, stageStatuses, onSelect }: {
         const status = stageStatuses[i];
         const isActive = s.id === active;
         return (
-          <button key={s.id} type="button" onClick={() => onSelect(s.id)}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-all ${isActive ? "bg-primary/10 border border-primary/20" : "hover:bg-muted border border-transparent"}`}>
-            <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-xs font-bold transition-colors ${
-              status === "done" ? "bg-primary text-primary-foreground"
-                : status === "current" ? "bg-primary/15 border-2 border-primary text-primary"
-                : status === "optional" ? "bg-muted border-2 border-dashed border-border text-muted-foreground"
-                : "bg-muted border-2 border-border text-muted-foreground"
-            }`}>
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => onSelect(s.id)}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-all ${isActive ? "bg-primary/10 border border-primary/20" : "hover:bg-muted border border-transparent"}`}
+          >
+            <div
+              className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-xs font-bold transition-colors ${
+                status === "done"
+                  ? "bg-primary text-primary-foreground"
+                  : status === "current"
+                    ? "bg-primary/15 border-2 border-primary text-primary"
+                    : status === "optional"
+                      ? "bg-muted border-2 border-dashed border-border text-muted-foreground"
+                      : "bg-muted border-2 border-border text-muted-foreground"
+              }`}
+            >
               {status === "done" ? <Check className="w-3.5 h-3.5" /> : s.id}
             </div>
             <div className="flex-1 min-w-0">
-              <p className={`text-sm font-medium leading-none truncate ${isActive ? "text-primary" : status === "pending" || status === "optional" ? "text-muted-foreground" : "text-foreground"}`}>
-                {s.name}{s.optional && <span className="ml-1 text-[10px] font-normal text-muted-foreground">(optional)</span>}
+              <p
+                className={`text-sm font-medium leading-none truncate ${isActive ? "text-primary" : status === "pending" || status === "optional" ? "text-muted-foreground" : "text-foreground"}`}
+              >
+                {s.name}
+                {s.optional && (
+                  <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+                    (optional)
+                  </span>
+                )}
               </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{s.desc}</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
+                {s.desc}
+              </p>
             </div>
-            {isActive && <ChevronRight className="w-3.5 h-3.5 text-primary shrink-0" />}
+            {isActive && (
+              <ChevronRight className="w-3.5 h-3.5 text-primary shrink-0" />
+            )}
           </button>
         );
       })}
@@ -854,16 +1606,30 @@ export default function ContractForm() {
     const s = urlStage ? parseInt(urlStage) : NaN;
     return s >= 1 && s <= TOTAL_STAGES ? s : 1;
   });
-  const [pendingByCategory, setPendingByCategory] = useState<Record<string, File[]>>({});
+  // Once the user opens Stage 5, keep MCSEditor mounted (just hidden) on later stage
+  // switches instead of unmounting it — see the render block below for why.
+  const visitedStage5 = useRef(activeStage === 5);
+  useEffect(() => {
+    if (activeStage === 5) visitedStage5.current = true;
+  }, [activeStage]);
+  const [pendingByCategory, setPendingByCategory] = useState<
+    Record<string, File[]>
+  >({});
 
   const { data: record, isLoading } = useGetContract(id as number, {
-    query: { enabled: !isNew && !!id, queryKey: getGetContractQueryKey(id as number) },
+    query: {
+      enabled: !isNew && !!id,
+      queryKey: getGetContractQueryKey(id as number),
+    },
   });
 
   // For a brand-new child SRF, load the parent contract so Stage 1 can inherit its CTR number.
   const parentNum = parentId ? Number(parentId) : null;
   const { data: parentContract } = useGetContract(parentNum as number, {
-    query: { enabled: isNew && !!parentNum, queryKey: getGetContractQueryKey(parentNum as number) },
+    query: {
+      enabled: isNew && !!parentNum,
+      queryKey: getGetContractQueryKey(parentNum as number),
+    },
   });
   const ctrInherited = useRef(false);
 
@@ -871,8 +1637,19 @@ export default function ContractForm() {
   const updateMutation = useUpdateContract();
   const deleteMutation = useDeleteContract();
 
-  const { register, control, handleSubmit, watch, reset, setValue, getValues, formState: { errors, isSubmitting } } =
-    useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: EMPTY });
+  const {
+    register,
+    control,
+    handleSubmit,
+    watch,
+    reset,
+    setValue,
+    getValues,
+    formState: { errors, isSubmitting },
+  } = useForm<FormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: EMPTY,
+  });
 
   const initializedFor = useRef<number | null | "new">(null);
 
@@ -886,7 +1663,8 @@ export default function ContractForm() {
     } else if (record && !isNew && initializedFor.current !== id) {
       initializedFor.current = id;
       const vals: FormValues = {
-        ...EMPTY, ...record,
+        ...EMPTY,
+        ...record,
         parentContractId: record.parentContractId ?? null,
         ctrNumber: record.ctrNumber ?? "",
         contractorName: record.contractorName ?? "",
@@ -932,7 +1710,9 @@ export default function ContractForm() {
       };
       reset(vals);
       const s = urlStage ? parseInt(urlStage) : NaN;
-      setActiveStage(s >= 1 && s <= TOTAL_STAGES ? s : detectCurrentStage(vals));
+      setActiveStage(
+        s >= 1 && s <= TOTAL_STAGES ? s : detectCurrentStage(vals),
+      );
     }
   }, [record, isNew, id, reset]);
 
@@ -949,17 +1729,18 @@ export default function ContractForm() {
   useEffect(() => {
     if (isNew && parentContract && !ctrInherited.current) {
       ctrInherited.current = true;
-      if (!getValues("ctrNumber")) setValue("ctrNumber", parentContract.ctrNumber ?? "");
+      if (!getValues("ctrNumber"))
+        setValue("ctrNumber", parentContract.ctrNumber ?? "");
     }
   }, [isNew, parentContract, getValues, setValue]);
 
   const costVal = watch("cost");
   const miscVal = watch("miscCost");
-  const invVal  = watch("invoiceAmount");
+  const invVal = watch("invoiceAmount");
   const computed = useMemo(() => {
     const cost = Number(costVal) || 0;
     const misc = Number(miscVal) || 0;
-    const inv  = Number(invVal) || 0;
+    const inv = Number(invVal) || 0;
     const totalCost = cost > 0 ? cost * (1 + misc) : null;
     const profit = totalCost !== null && inv > 0 ? inv - totalCost : null;
     const margin = profit !== null && inv > 0 ? profit / inv : null;
@@ -972,10 +1753,18 @@ export default function ContractForm() {
     const statuses: StageStatus[] = [];
     let foundCurrent = false;
     for (const s of STAGES) {
-      if (s.optional) { statuses.push(s.isDone(vals) ? "done" : "optional"); continue; }
-      if (s.isDone(vals)) { statuses.push("done"); }
-      else if (!foundCurrent) { statuses.push("current"); foundCurrent = true; }
-      else { statuses.push("pending"); }
+      if (s.optional) {
+        statuses.push(s.isDone(vals) ? "done" : "optional");
+        continue;
+      }
+      if (s.isDone(vals)) {
+        statuses.push("done");
+      } else if (!foundCurrent) {
+        statuses.push("current");
+        foundCurrent = true;
+      } else {
+        statuses.push("pending");
+      }
     }
     return statuses;
   }, [vals]);
@@ -983,21 +1772,33 @@ export default function ContractForm() {
   const srfComplete = useMemo(() => isFullyComplete(vals), [vals]);
 
   // Helper to build UploadProps for a given category
-  const contractId = isNew ? undefined : id ?? undefined;
+  const contractId = isNew ? undefined : (id ?? undefined);
   const makeUp = (cat: string): UploadProps => ({
     contractId,
     pendingFiles: pendingByCategory[cat] ?? [],
-    onPendingFilesChange: (files) => setPendingByCategory(prev => ({ ...prev, [cat]: files })),
+    onPendingFilesChange: (files) =>
+      setPendingByCategory((prev) => ({ ...prev, [cat]: files })),
   });
 
   const onSubmit = async (data: FormValues) => {
     try {
       let savedId: number;
       // expectedPayment is server-derived; mcsHasOt & mcsClaimValue are server-owned.
-      const { expectedPayment: _ep, mcsHasOt: _ot, mcsClaimValue: _cv, ...clean } = data;
+      const {
+        expectedPayment: _ep,
+        mcsHasOt: _ot,
+        mcsClaimValue: _cv,
+        ...clean
+      } = data;
       if (isNew) {
-        const body = { ...clean, quotationNo: clean.quotationNo || `AUTO-${Date.now()}`, type: clean.type || "Daily Manpower" } as any;
-        const result = await createMutation.mutateAsync({ data: body }) as { id: number };
+        const body = {
+          ...clean,
+          quotationNo: clean.quotationNo || `AUTO-${Date.now()}`,
+          type: clean.type || "Daily Manpower",
+        } as any;
+        const result = (await createMutation.mutateAsync({ data: body })) as {
+          id: number;
+        };
         savedId = result.id;
       } else {
         const body = { ...clean, type: clean.type || "Daily Manpower" } as any;
@@ -1014,7 +1815,9 @@ export default function ContractForm() {
       if (isNew) {
         if (parentId) setLocation(`/contracts/${parentId}`);
         else setLocation("/contracts");
-      } else { setLocation(`/contracts/${savedId}`); return; }
+        return;
+      }
+      // Existing record: stay on the edit page after saving, don't navigate away.
     } catch {
       toast({ title: "Save failed", variant: "destructive" });
     }
@@ -1035,9 +1838,18 @@ export default function ContractForm() {
   const onToggleCancelled = async () => {
     if (!id) return;
     const next = !getValues("cancelled");
-    if (next && !confirm("Mark this SRF as cancelled? It will be excluded from ongoing work but kept for records.")) return;
+    if (
+      next &&
+      !confirm(
+        "Mark this SRF as cancelled? It will be excluded from ongoing work but kept for records.",
+      )
+    )
+      return;
     try {
-      await updateMutation.mutateAsync({ id, data: { cancelled: next } as any });
+      await updateMutation.mutateAsync({
+        id,
+        data: { cancelled: next } as any,
+      });
       setValue("cancelled", next, { shouldDirty: false });
       toast({ title: next ? "SRF cancelled" : "SRF reactivated" });
       invalidate(qc);
@@ -1049,29 +1861,39 @@ export default function ContractForm() {
   if (!isNew && isLoading) {
     return (
       <div className="p-6 space-y-4 max-w-5xl mx-auto">
-        {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-24 w-full rounded-xl" />
+        ))}
       </div>
     );
   }
 
-  const currentStageName = STAGES.find(s => s.id === activeStage)?.name ?? "";
+  const currentStageName = STAGES.find((s) => s.id === activeStage)?.name ?? "";
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="p-5 max-w-5xl mx-auto">
       {/* Header */}
       <div className="flex items-center justify-between gap-3 mb-5">
         <div className="flex items-center gap-2.5">
-          <button type="button" onClick={() => {
-            const parentId = record?.parentContractId ?? (isNew ? searchParams.get("parentId") : null);
-            if (parentId) setLocation(`/contracts/${parentId}`);
-            else setLocation("/contracts");
-          }} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
+          <button
+            type="button"
+            onClick={() => {
+              const parentId =
+                record?.parentContractId ??
+                (isNew ? searchParams.get("parentId") : null);
+              if (parentId) setLocation(`/contracts/${parentId}`);
+              else setLocation("/contracts");
+            }}
+            className="p-1.5 rounded-lg hover:bg-muted transition-colors"
+          >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
             <h1 className="text-lg font-bold leading-none flex items-center gap-2">
               {isNew
-                ? parentId ? "New SRF Record" : "New Contract"
+                ? parentId
+                  ? "New SRF Record"
+                  : "New Contract"
                 : isParentRecord
                   ? `Edit Contract: ${record?.ctrNumber ?? record?.srfReference ?? "…"}`
                   : `Editing: ${record?.ctrNumber ?? record?.srfReference ?? record?.quotationNo ?? "…"}`}
@@ -1083,7 +1905,9 @@ export default function ContractForm() {
             </h1>
             <p className="text-xs text-muted-foreground mt-0.5">
               {isNew
-                ? parentId ? "Fill in the details stage by stage" : "Fill in the contract header details"
+                ? parentId
+                  ? "Fill in the details stage by stage"
+                  : "Fill in the contract header details"
                 : isParentRecord
                   ? "Update contract header details"
                   : "Click any stage to update its fields"}
@@ -1098,18 +1922,37 @@ export default function ContractForm() {
               size="sm"
               disabled={updateMutation.isPending}
               onClick={onToggleCancelled}
-              className={vals.cancelled ? "text-emerald-600 border-emerald-500/40 hover:bg-emerald-500/10" : "text-red-600 border-red-500/40 hover:bg-red-500/10"}
+              className={
+                vals.cancelled
+                  ? "text-emerald-600 border-emerald-500/40 hover:bg-emerald-500/10"
+                  : "text-red-600 border-red-500/40 hover:bg-red-500/10"
+              }
             >
-              {vals.cancelled ? <RotateCcw className="w-3.5 h-3.5 mr-1" /> : <Ban className="w-3.5 h-3.5 mr-1" />}
+              {vals.cancelled ? (
+                <RotateCcw className="w-3.5 h-3.5 mr-1" />
+              ) : (
+                <Ban className="w-3.5 h-3.5 mr-1" />
+              )}
               {vals.cancelled ? "Reactivate" : "Cancel SRF"}
             </Button>
           )}
           {!isNew && (
-            <Button type="button" variant="destructive" size="sm" disabled={deleteMutation.isPending} onClick={onDelete}>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={deleteMutation.isPending}
+              onClick={onDelete}
+            >
               <Trash className="w-3.5 h-3.5 mr-1" /> Delete
             </Button>
           )}
-          <Button type="submit" size="sm" disabled={isSubmitting} className="bg-primary hover:bg-primary/90">
+          <Button
+            type="submit"
+            size="sm"
+            disabled={isSubmitting}
+            className="bg-primary hover:bg-primary/90"
+          >
             <Save className="w-3.5 h-3.5 mr-1" />
             {isSubmitting ? "Saving…" : "Save All"}
           </Button>
@@ -1121,24 +1964,82 @@ export default function ContractForm() {
         <div className="bg-card border border-border rounded-xl p-5">
           <h2 className="font-semibold text-sm mb-4">Contract Details</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Inp label="Plant" name="plant" register={register} placeholder="e.g. P1" />
+            <Inp
+              label="Plant"
+              name="plant"
+              register={register}
+              placeholder="e.g. P1"
+            />
             <div>
-              <Inp label="CTR Number" name="ctrNumber" register={register} placeholder="e.g. CTR-00017475" required />
-              {errors.ctrNumber && <p className="text-red-500 text-[11px] mt-1">{errors.ctrNumber.message}</p>}
+              <Inp
+                label="CTR Number"
+                name="ctrNumber"
+                register={register}
+                placeholder="e.g. CTR-00017475"
+                required
+              />
+              {errors.ctrNumber && (
+                <p className="text-red-500 text-[11px] mt-1">
+                  {errors.ctrNumber.message}
+                </p>
+              )}
             </div>
             <div>
-              <Inp label="Contract Reference" name="srfReference" register={register} placeholder="e.g. P1 02525" required />
-              {errors.srfReference && <p className="text-red-500 text-[11px] mt-1">{errors.srfReference.message}</p>}
+              <Inp
+                label="Contract Reference"
+                name="srfReference"
+                register={register}
+                placeholder="e.g. P1 02525"
+                required
+              />
+              {errors.srfReference && (
+                <p className="text-red-500 text-[11px] mt-1">
+                  {errors.srfReference.message}
+                </p>
+              )}
             </div>
-            <Inp label="Sub Location" name="subLocation" register={register} placeholder="e.g. Area 3" />
-            <Sel label="Payment Term (days)" name="paymentTermDays" options={PAYMENT_TERMS} control={control} />
-            <F label="LOA Date"><Input className="h-9 text-sm" type="date" {...register("loaDate")} /></F>
-            <F label="Contract Start Date"><Input className="h-9 text-sm" type="date" {...register("contractStartDate")} /></F>
-            <F label="Contract End Date"><Input className="h-9 text-sm" type="date" {...register("contractEndDate")} /></F>
+            <Inp
+              label="Sub Location"
+              name="subLocation"
+              register={register}
+              placeholder="e.g. Area 3"
+            />
+            <Sel
+              label="Payment Term (days)"
+              name="paymentTermDays"
+              options={PAYMENT_TERMS}
+              control={control}
+            />
+            <F label="LOA Date">
+              <Input
+                className="h-9 text-sm"
+                type="date"
+                {...register("loaDate")}
+              />
+            </F>
+            <F label="Contract Start Date">
+              <Input
+                className="h-9 text-sm"
+                type="date"
+                {...register("contractStartDate")}
+              />
+            </F>
+            <F label="Contract End Date">
+              <Input
+                className="h-9 text-sm"
+                type="date"
+                {...register("contractEndDate")}
+              />
+            </F>
             {/* Contract Owners (parent only) */}
             <ContractOwnersField control={control} />
             <F label="Description" col2={true}>
-              <Textarea className="text-sm resize-none" rows={3} {...register("description")} placeholder="Job description…" />
+              <Textarea
+                className="text-sm resize-none"
+                rows={3}
+                {...register("description")}
+                placeholder="Job description…"
+              />
             </F>
           </div>
         </div>
@@ -1148,16 +2049,28 @@ export default function ContractForm() {
           {/* Stage navigator */}
           <div className="w-56 shrink-0">
             <div className="bg-card border border-border rounded-xl p-3 sticky top-4">
-              <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest px-3 pb-2">Stages</p>
-              <StageNav active={activeStage} stageStatuses={stageStatuses} onSelect={setActiveStage} />
+              <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest px-3 pb-2">
+                Stages
+              </p>
+              <StageNav
+                active={activeStage}
+                stageStatuses={stageStatuses}
+                onSelect={setActiveStage}
+              />
               <div className="mt-3 px-3 pt-3 border-t border-border">
                 <div className="flex justify-between text-[11px] text-muted-foreground mb-1">
                   <span>Progress</span>
-                  <span>{totalCompleted} / {TOTAL_STAGES}</span>
+                  <span>
+                    {totalCompleted} / {TOTAL_STAGES}
+                  </span>
                 </div>
                 <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                  <div className="h-full bg-primary rounded-full transition-all"
-                    style={{ width: `${srfComplete ? 100 : (totalCompleted / TOTAL_STAGES) * 100}%` }} />
+                  <div
+                    className="h-full bg-primary rounded-full transition-all"
+                    style={{
+                      width: `${srfComplete ? 100 : (totalCompleted / TOTAL_STAGES) * 100}%`,
+                    }}
+                  />
                 </div>
               </div>
             </div>
@@ -1169,10 +2082,16 @@ export default function ContractForm() {
               {/* Stage header */}
               <div className="flex items-center justify-between mb-5">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold shrink-0">{activeStage}</div>
+                  <div className="w-7 h-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold shrink-0">
+                    {activeStage}
+                  </div>
                   <div>
-                    <h2 className="font-semibold text-sm leading-none">{currentStageName}</h2>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">{STAGES.find(s => s.id === activeStage)?.desc}</p>
+                    <h2 className="font-semibold text-sm leading-none">
+                      {currentStageName}
+                    </h2>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      {STAGES.find((s) => s.id === activeStage)?.desc}
+                    </p>
                   </div>
                 </div>
                 {stageStatuses[activeStage - 1] === "done" && (
@@ -1185,7 +2104,12 @@ export default function ContractForm() {
               {/* Stage fields */}
               {activeStage === 1 && (
                 <>
-                  <Stage1 register={register} control={control} errors={errors} isParent={isParentRecord} />
+                  <Stage1
+                    register={register}
+                    control={control}
+                    errors={errors}
+                    isParent={isParentRecord}
+                  />
                   <SrfUploadZone
                     category="stage1"
                     uploadLabel="Stage 1 Attachments"
@@ -1193,36 +2117,99 @@ export default function ContractForm() {
                   />
                 </>
               )}
-              {activeStage === 2 && <Stage2 register={register} contractId={contractId} parentContractId={vals.parentContractId} onTotalChange={(t) => setValue("quotationValue", t, { shouldDirty: false })} />}
-              {activeStage === 3 && <Stage3 register={register} />}
-              {activeStage === 4 && <Stage4 register={register} control={control} />}
-              {activeStage === 5 && (
-                <>
-                  <Stage5 register={register} control={control} computed={computed} contractId={contractId} parentContractId={vals.parentContractId} mcsClaimValue={vals.mcsClaimValue} />
-                  <Stage5CWC record={buildCwcRecord(vals)} />
-                </>
+              {activeStage === 2 && (
+                <Stage2
+                  register={register}
+                  contractId={contractId}
+                  parentContractId={vals.parentContractId}
+                  onTotalChange={(t) =>
+                    setValue("quotationValue", t, { shouldDirty: false })
+                  }
+                />
               )}
-              {activeStage === 6 && <Stage6 register={register} control={control} contractId={contractId} parentContractId={vals.parentContractId} quotationValue={vals.quotationValue} mcsClaimValue={vals.mcsClaimValue} setValue={setValue} />}
-              {activeStage === 7 && <Stage7 control={control} type={vals.type} mcsHasOt={vals.mcsHasOt} />}
-              {activeStage === 8 && <Stage8 control={control} contractId={contractId} />}
-              {activeStage === 9 && <Stage9 register={register} control={control} expectedPayment={vals.expectedPayment} />}
-              {activeStage === 10 && <Stage10 register={register} control={control} />}
+              {activeStage === 3 && <Stage3 register={register} />}
+              {activeStage === 4 && (
+                <Stage4 register={register} control={control} />
+              )}
+              {/* Stage 5 stays mounted once first visited (instead of unmounting like the other
+                  stages) because MCSEditor keeps its Manpower Control Sheet grid in local
+                  component state, not in the shared react-hook-form state like every other
+                  stage. Unmounting it on stage switch was silently discarding unsaved MCS
+                  entries the moment the user navigated to a different stage. */}
+              {(activeStage === 5 || visitedStage5.current) && (
+                <div className={activeStage === 5 ? "" : "hidden"}>
+                  <Stage5
+                    register={register}
+                    control={control}
+                    computed={computed}
+                    contractId={contractId}
+                    parentContractId={vals.parentContractId}
+                    mcsClaimValue={vals.mcsClaimValue}
+                  />
+                  <Stage5CWC record={buildCwcRecord(vals)} />
+                </div>
+              )}
+              {activeStage === 6 && (
+                <Stage6
+                  register={register}
+                  control={control}
+                  contractId={contractId}
+                  parentContractId={vals.parentContractId}
+                  quotationValue={vals.quotationValue}
+                  mcsClaimValue={vals.mcsClaimValue}
+                  setValue={setValue}
+                />
+              )}
+              {activeStage === 7 && (
+                <Stage7
+                  control={control}
+                  type={vals.type}
+                  mcsHasOt={vals.mcsHasOt}
+                />
+              )}
+              {activeStage === 8 && (
+                <Stage8 control={control} contractId={contractId} />
+              )}
+              {activeStage === 9 && (
+                <Stage9
+                  register={register}
+                  control={control}
+                  expectedPayment={vals.expectedPayment}
+                />
+              )}
+              {activeStage === 10 && (
+                <Stage10 register={register} control={control} />
+              )}
 
               {/* Footer */}
               <div className="flex items-center justify-between mt-6 pt-4 border-t border-border">
-                <button type="button" disabled={activeStage === 1}
+                <button
+                  type="button"
+                  disabled={activeStage === 1}
                   className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40"
-                  onClick={() => activeStage > 1 && setActiveStage(s => s - 1)}>
+                  onClick={() =>
+                    activeStage > 1 && setActiveStage((s) => s - 1)
+                  }
+                >
                   ← Previous
                 </button>
                 {activeStage < TOTAL_STAGES ? (
-                  <button type="button" onClick={() => setActiveStage(s => s + 1)}
-                    className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                  <button
+                    type="button"
+                    onClick={() => setActiveStage((s) => s + 1)}
+                    className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                  >
                     Next stage <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 ) : (
-                  <Button type="submit" size="sm" disabled={isSubmitting} className="bg-primary hover:bg-primary/90">
-                    <Save className="w-3.5 h-3.5 mr-1" />{isSubmitting ? "Saving…" : "Save Record"}
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={isSubmitting}
+                    className="bg-primary hover:bg-primary/90"
+                  >
+                    <Save className="w-3.5 h-3.5 mr-1" />
+                    {isSubmitting ? "Saving…" : "Save Record"}
                   </Button>
                 )}
               </div>
