@@ -46,6 +46,7 @@ app.use("/api", router);
 // showed up in the UI as a bare "Request failed (500)" with the real
 // cause visible only in server logs. This puts the real message in the
 // JSON response body too, so it reaches the toast the user actually sees.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 app.use(
   (
     err: unknown,
@@ -58,8 +59,15 @@ app.use(
       "Unhandled route error",
     );
     if (res.headersSent) return;
+    // Drizzle wraps DB errors in a generic "Failed query: ... params: ..." message
+    // and puts the actual Postgres reason (constraint violation, bad type, etc.)
+    // on `.cause`. Without this, the toast shows the query instead of the reason.
+    const cause =
+      err instanceof Error && err.cause instanceof Error
+        ? err.cause.message
+        : null;
     const message =
-      err instanceof Error ? err.message : "Internal server error";
+      cause || (err instanceof Error ? err.message : "Internal server error");
     res.status(500).json({ error: message });
   },
 );
