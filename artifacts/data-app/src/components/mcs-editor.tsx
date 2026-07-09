@@ -994,28 +994,27 @@ export default function MCSEditor({
     if (!sheetId) return;
     setAcceptingClaim(true);
     try {
-      // One line per worker per rate variant that's actually in use (count > 0),
-      // matching what the invoice document groups by worker name.
+      // One line per worker per rate variant, including zero-count ones —
+      // matches the quotation document's pattern of always listing all 5
+      // rate rows per position, showing "-" for the ones not actually used.
       const lines = claimRows.flatMap((r) =>
-        r.subRows
-          .filter((s) => s.count > 0)
-          .map((s) => {
-            const mapped = RATE_TYPE_MAP[s.label] ?? {
-              rateType: s.label,
-              durationUnit: "",
-            };
-            return {
-              workerName: r.workerName,
-              parentPosition:
-                r.sor?.itemDescription || r.autoName || r.position || "",
-              rateType: mapped.rateType,
-              qty: 1,
-              uom: "Pax",
-              duration: s.count,
-              durationUnit: mapped.durationUnit,
-              unitPrice: s.rateNum,
-            };
-          }),
+        r.subRows.map((s) => {
+          const mapped = RATE_TYPE_MAP[s.label] ?? {
+            rateType: s.label,
+            durationUnit: "",
+          };
+          return {
+            workerName: r.workerName,
+            parentPosition:
+              r.sor?.itemDescription || r.autoName || r.position || "",
+            rateType: mapped.rateType,
+            qty: 1,
+            uom: "Pax",
+            duration: s.count,
+            durationUnit: mapped.durationUnit,
+            unitPrice: s.rateNum,
+          };
+        }),
       );
 
       const res = await fetch(`/api/mcs/${sheetId}/accept-claim`, {
@@ -1889,7 +1888,7 @@ export default function MCSEditor({
                             <col style={{ width: 96 }} />
                             <col style={{ width: 26 }} />
                             {periodDays.map((_, i) => (
-                              <col key={i} style={{ width: 16 }} />
+                              <col key={i} style={{ width: 18 }} />
                             ))}
                             <col style={{ width: 44 }} />
                             <col style={{ width: 44 }} />
@@ -1936,9 +1935,9 @@ export default function MCSEditor({
                               {periodDays.map((pd, i) => (
                                 <th
                                   key={i}
-                                  className={`border border-black p-0 h-[46px] align-bottom ${pd.isSun ? "bg-gray-200" : ""}`}
+                                  className={`border border-black p-0 h-[56px] align-bottom ${pd.isSun ? "bg-gray-200" : ""}`}
                                 >
-                                  <span className="inline-block [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-[7px] leading-none">
+                                  <span className="inline-block [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-[9px] leading-none">
                                     {pd.label}
                                   </span>
                                 </th>
