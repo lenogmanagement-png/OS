@@ -16,3 +16,4 @@ export * from "./hseWeeklyActivities";
 export * from "./inspectionSchedule";
 export * from "./bocReports";
 export * from "./openActionItems";
+export * from "./contacts";

@@ -18,6 +18,7 @@ import hseWeeklyActivitiesRouter from "./hseWeeklyActivities";
 import inspectionScheduleRouter from "./inspectionSchedule";
 import bocReportsRouter from "./bocReports";
 import openActionItemsRouter from "./openActionItems";
+import contactsRouter from "./contacts";
 import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -47,5 +48,6 @@ router.use(hseWeeklyActivitiesRouter);
 router.use(inspectionScheduleRouter);
 router.use(bocReportsRouter);
 router.use(openActionItemsRouter);
+router.use(contactsRouter);
 
 export default router;

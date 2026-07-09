@@ -18,6 +18,7 @@ import Board from "@/pages/board";
 import DigitalWorkflow from "@/pages/digital-workflow";
 import ActivityPage from "@/pages/activity";
 import Performance from "@/pages/performance";
+import ContactDepository from "@/pages/contact-depository";
 import HseManpowerPage from "@/pages/hse-manpower";
 import UaucPage from "@/pages/uauc";
 import SafeManhoursPage from "@/pages/hse-safe-manhours";
@@ -49,16 +50,26 @@ function PublicRouter() {
 }
 
 // Routes that require role = super_admin on top of being signed in.
-function SuperAdminRoute({ component: Component }: { component: () => React.JSX.Element }) {
+function SuperAdminRoute({
+  component: Component,
+}: {
+  component: () => React.JSX.Element;
+}) {
   const { user } = useAuth();
   if (user?.role !== "super_admin") return <NotFound />;
   return <Component />;
 }
 
 // HSE is a sub-department of Operation — restricted to that department, super admin always allowed.
-function OperationRoute({ component: Component }: { component: () => React.JSX.Element }) {
+function OperationRoute({
+  component: Component,
+}: {
+  component: () => React.JSX.Element;
+}) {
   const { user } = useAuth();
-  const allowed = user?.role === "super_admin" || (user?.companyType === "lenog" && user?.department === "Operation");
+  const allowed =
+    user?.role === "super_admin" ||
+    (user?.companyType === "lenog" && user?.department === "Operation");
   if (!allowed) return <NotFound />;
   return <Component />;
 }
@@ -77,6 +88,7 @@ function AuthenticatedRouter() {
         <Route path="/activity" component={ActivityPage} />
         <Route path="/timesheet-mcs" component={TimesheetMCS} />
         <Route path="/performance" component={Performance} />
+        <Route path="/contact-depository" component={ContactDepository} />
         <Route path="/admin/users">
           <SuperAdminRoute component={AdminUsers} />
         </Route>
@@ -102,9 +114,15 @@ function AuthenticatedRouter() {
           <OperationRoute component={OpenActionItemsPage} />
         </Route>
         {/* Signed-in users hitting /login, /register etc. just land on the dashboard. */}
-        <Route path="/login"><Redirect to="/" /></Route>
-        <Route path="/register"><Redirect to="/" /></Route>
-        <Route path="/account-status"><Redirect to="/" /></Route>
+        <Route path="/login">
+          <Redirect to="/" />
+        </Route>
+        <Route path="/register">
+          <Redirect to="/" />
+        </Route>
+        <Route path="/account-status">
+          <Redirect to="/" />
+        </Route>
         <Route component={NotFound} />
       </Switch>
     </AppLayout>
@@ -115,7 +133,11 @@ function RootRouter() {
   const { status } = useAuth();
 
   if (status === "checking") {
-    return <div className="min-h-screen flex items-center justify-center text-muted-foreground">Loading…</div>;
+    return (
+      <div className="min-h-screen flex items-center justify-center text-muted-foreground">
+        Loading…
+      </div>
+    );
   }
 
   return status === "signed-in" ? <AuthenticatedRouter /> : <PublicRouter />;

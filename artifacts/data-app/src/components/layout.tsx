@@ -15,6 +15,7 @@ import {
   ShieldAlert,
   Briefcase,
   Settings,
+  Contact,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import {
@@ -72,6 +73,7 @@ const HSE_ITEMS: NavItem[] = [
 const SYSTEM_ITEMS: NavItem[] = [
   { href: "/workflow", label: "Digital Workflow", icon: Workflow },
   { href: "/activity", label: "Activity Log", icon: History },
+  { href: "/contact-depository", label: "Contact Depository", icon: Contact },
 ];
 
 const ADMIN_ITEMS: NavItem[] = [
