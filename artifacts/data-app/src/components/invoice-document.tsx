@@ -1,0 +1,386 @@
+import { Button } from "@/components/ui/button";
+import { Printer } from "lucide-react";
+import { printArea } from "@/lib/print-utils";
+import lenogHeader from "@/assets/lenog-header.jpg";
+import contractorSignature from "@/assets/contractor-signature.png";
+import {
+  useGetContract,
+  useGetProposalsByContract,
+  getGetContractQueryKey,
+  getGetProposalsByContractQueryKey,
+} from "@workspace/api-client-react";
+
+type ProposalRow = {
+  id: number;
+  parentPosition?: string | null;
+  position: string;
+  workerName?: string | null;
+  itemCode?: string | null;
+  rateType?: string | null;
+  qty?: number | null;
+  uom?: string | null;
+  duration?: number | null;
+  durationUnit?: string | null;
+  unitPrice?: number | null;
+  totalAmount?: number | null;
+};
+
+const ITEMS_PER_PAGE = 6;
+
+const money = (n: number | null | undefined) =>
+  n == null ? "-" : n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function formatInvoiceDate(value: string | null | undefined): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return value;
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function chunk<T>(arr: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
+
+export type InvoiceDocumentProps = {
+  contractId?: number;
+  parentContractId?: number | null;
+  invoiceNo?: string | null;
+  invoiceDate?: string | null;
+  srfReference?: string | null;
+  poNo?: string | null;
+  description?: string | null;
+  // Reuses the same "Attention To" captured in Stage 2 for the Quotation —
+  // there's no separate invoice-specific attention field, the contact is
+  // normally the same person for both documents on one SRF.
+  quotationAttention?: string | null;
+};
+
+export function InvoiceDocument({
+  contractId,
+  parentContractId,
+  invoiceNo,
+  invoiceDate,
+  srfReference,
+  poNo,
+  description,
+  quotationAttention,
+}: InvoiceDocumentProps) {
+  const { data: parentContract } = useGetContract(parentContractId as number, {
+    query: {
+      enabled: !!parentContractId,
+      queryKey: getGetContractQueryKey(parentContractId as number),
+    },
+  });
+
+  const { data: proposals } = useGetProposalsByContract(
+    contractId as number,
+    { category: "invoice" },
+    {
+      query: {
+        enabled: !!contractId,
+        queryKey: getGetProposalsByContractQueryKey(contractId as number, { category: "invoice" }),
+      },
+    },
+  );
+
+  const rows: ProposalRow[] = proposals ?? [];
+
+  // One numbered "ITEM" row per named worker (falls back to position if a
+  // line has no worker name, e.g. one added manually rather than synced
+  // from the MCS Final Claim), with its rate variants listed underneath —
+  // matches the template's "(NAME: ...)" grouping exactly.
+  const groups = (() => {
+    const map = new Map<string, ProposalRow[]>();
+    for (const row of rows) {
+      const key = row.workerName || row.parentPosition || row.position || "(item)";
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(row);
+    }
+    return Array.from(map.entries());
+  })();
+
+  const pages = chunk(groups, ITEMS_PER_PAGE);
+  const grandTotal = rows.reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
+  const contractNo = parentContract?.ctrNumber || "";
+  const dateStr = formatInvoiceDate(invoiceDate);
+
+  const docContent = (
+    <>
+      {pages.length === 0 ? (
+        <InvoicePage
+          pageIndex={0}
+          isLastPage
+          groups={[]}
+          startingItemNumber={1}
+          invoiceNo={invoiceNo}
+          dateStr={dateStr}
+          srfReference={srfReference}
+          poNo={poNo}
+          quotationAttention={quotationAttention}
+          description={description}
+          contractNo={contractNo}
+          grandTotal={grandTotal}
+        />
+      ) : (
+        pages.map((pageGroups, pageIndex) => {
+          const startingItemNumber = pages.slice(0, pageIndex).reduce((sum, p) => sum + p.length, 0) + 1;
+          return (
+            <InvoicePage
+              key={pageIndex}
+              pageIndex={pageIndex}
+              isLastPage={pageIndex === pages.length - 1}
+              groups={pageGroups}
+              startingItemNumber={startingItemNumber}
+              invoiceNo={invoiceNo}
+              dateStr={dateStr}
+              srfReference={srfReference}
+              poNo={poNo}
+              quotationAttention={quotationAttention}
+              description={description}
+              contractNo={contractNo}
+              grandTotal={grandTotal}
+            />
+          );
+        })
+      )}
+    </>
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-card border rounded-lg overflow-hidden">
+        <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center justify-between">
+          <h3 className="text-sm font-semibold">Invoice</h3>
+          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => printArea("invoice")}>
+            <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+          </Button>
+        </div>
+        <div className="p-4 bg-muted/50 space-y-6">
+          <div className="invoice-print-area">{docContent}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InvoicePage({
+  pageIndex,
+  isLastPage,
+  groups,
+  startingItemNumber,
+  invoiceNo,
+  dateStr,
+  srfReference,
+  poNo,
+  quotationAttention,
+  description,
+  contractNo,
+  grandTotal,
+}: {
+  pageIndex: number;
+  isLastPage: boolean;
+  groups: [string, ProposalRow[]][];
+  startingItemNumber: number;
+  invoiceNo?: string | null;
+  dateStr: string;
+  srfReference?: string | null;
+  poNo?: string | null;
+  quotationAttention?: string | null;
+  description?: string | null;
+  contractNo: string;
+  grandTotal: number;
+}) {
+  return (
+    <div className="bg-white text-black mx-auto max-w-[820px] p-6 print:p-0 print:max-w-none print:w-full [font-family:Arial,Helvetica,sans-serif] text-[12px] leading-tight print:break-after-page last:print:break-after-auto">
+      <img src={lenogHeader} alt="Lenog" className="w-full h-auto block" />
+
+      {/* Client block + Invoice meta table */}
+      <div className="flex justify-between mt-3 gap-6">
+        <div className="max-w-[55%]">
+          <p className="font-bold">PETRONAS CHEMICALS METHANOL SDN BHD</p>
+          <p>Kawasan Perindustrian Rancha-Rancha,</p>
+          <p>P.O. Box 80079,</p>
+          <p>87010, Federal Territory Labuan</p>
+        </div>
+        <table className="text-[12px]">
+          <tbody>
+            <tr>
+              <td className="pr-2 font-semibold whitespace-nowrap">Invoice</td>
+              <td className="pr-1">:</td>
+              <td className="font-bold">{invoiceNo || ""}</td>
+            </tr>
+            <tr>
+              <td className="pr-2 font-semibold whitespace-nowrap">Your Ref</td>
+              <td className="pr-1">:</td>
+              <td></td>
+            </tr>
+            <tr>
+              <td className="pr-2 font-semibold whitespace-nowrap">From</td>
+              <td className="pr-1">:</td>
+              <td></td>
+            </tr>
+            <tr>
+              <td className="pr-2 font-semibold whitespace-nowrap">SRF No</td>
+              <td className="pr-1">:</td>
+              <td>{srfReference || ""}</td>
+            </tr>
+            <tr>
+              <td className="pr-2 font-semibold whitespace-nowrap">PO No</td>
+              <td className="pr-1">:</td>
+              <td>{poNo || ""}</td>
+            </tr>
+            <tr>
+              <td className="pr-2 font-semibold whitespace-nowrap">Date</td>
+              <td className="pr-1">:</td>
+              <td>{dateStr}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p className="mt-2">Attn : {quotationAttention || ""}</p>
+
+      {pageIndex === 0 ? (
+        <>
+          <p className="mt-2 font-bold">
+            Subject: {(description || "").toUpperCase()}
+          </p>
+          <div className="flex justify-between items-start mt-2">
+            <p>We are please to submit our invoice as follows:</p>
+            <p className="font-bold whitespace-nowrap ml-4">Contract No: {contractNo}</p>
+          </div>
+        </>
+      ) : (
+        <p className="mt-2 italic text-[11px]">…continued from page {pageIndex}</p>
+      )}
+
+      {/* Item table */}
+      <table className="w-full border-collapse mt-2 text-[11px]">
+        <thead>
+          <tr>
+            <th className="border border-black px-1 py-1 w-8">ITEM</th>
+            <th className="border border-black px-1 py-1 w-16">CODE</th>
+            <th className="border border-black px-1 py-1">DESCRIPTION</th>
+            <th className="border border-black px-1 py-1 w-12">QTY</th>
+            <th className="border border-black px-1 py-1 w-14">UOM</th>
+            <th className="border border-black px-1 py-1 w-20">
+              DURATION
+              <br />
+              (DAYS/HOURS)
+            </th>
+            <th className="border border-black px-1 py-1 w-20">
+              UNIT PRICE
+              <br />
+              (RM)
+            </th>
+            <th className="border border-black px-1 py-1 w-20">
+              TOTAL
+              <br />
+              (RM)
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.length === 0 ? (
+            <tr>
+              <td colSpan={8} className="border border-black px-2 py-4 text-center text-muted-foreground">
+                No invoice line items yet — these sync automatically when the MCS Final Claim is accepted in Stage 5.
+              </td>
+            </tr>
+          ) : (
+            groups.map(([worker, groupRows], gi) => (
+              <InvoiceItemGroup key={worker} itemNumber={startingItemNumber + gi} worker={worker} rows={groupRows} />
+            ))
+          )}
+        </tbody>
+        {isLastPage && groups.length > 0 && (
+          <tfoot>
+            <tr>
+              <td colSpan={7} className="border border-black px-2 py-1 text-right font-bold">
+                TOTAL (RM)
+              </td>
+              <td className="border border-black px-2 py-1 text-right font-bold">{money(grandTotal)}</td>
+            </tr>
+          </tfoot>
+        )}
+      </table>
+
+      {isLastPage && (
+        <div className="mt-4 text-[11px] space-y-1">
+          <p>
+            <span className="font-semibold">Payment Term:</span> 30 Days upon issuance of invoice
+          </p>
+          <p>
+            <span className="font-semibold">Validity Term:</span> 30 days valid from date of issuance
+          </p>
+          <p className="font-semibold">Notes: -</p>
+          <ol className="list-decimal pl-5 space-y-0.5">
+            <li>
+              All cheques should be crossed and made payable to LENOG SDN BHD
+              <br />
+              <span className="font-semibold">Bank: CIMB BANK BERHAD</span>
+              <br />
+              <span className="font-semibold">Account: 8605434807</span>
+            </li>
+            <li>Goods or services completed are neither returnable nor refundable. Otherwised a cancellation fee of 20% on purchase price will be imposed.</li>
+          </ol>
+
+          <div className="grid grid-cols-2 gap-8 mt-4">
+            <div>
+              <p>Yours Faithfully,</p>
+              <div className="relative h-16">
+                <img src={contractorSignature} alt="Signature" className="absolute bottom-0 left-0 h-14 object-contain" />
+              </div>
+              <p className="border-t border-black pt-1 inline-block min-w-[180px]">Jason Ng</p>
+            </div>
+            <div>
+              <p>Received by,</p>
+              <div className="h-16" />
+              <p className="border-t border-black pt-1 inline-block min-w-[180px]">&nbsp;</p>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InvoiceItemGroup({ itemNumber, worker, rows }: { itemNumber: number; worker: string; rows: ProposalRow[] }) {
+  const position = rows[0]?.parentPosition || rows[0]?.position || "";
+  const hasWorkerName = !!rows[0]?.workerName;
+  return (
+    <>
+      <tr>
+        <td className="border border-black px-1 py-1 text-center align-top" rowSpan={rows.length + 1}>
+          {itemNumber}
+        </td>
+        <td className="border border-black px-1 py-1" colSpan={7}>
+          {hasWorkerName && <span className="font-bold block">(NAME: {worker.toUpperCase()})</span>}
+          <span className="font-bold">{position}</span>
+        </td>
+      </tr>
+      {rows.map((row) => {
+        const dur = Number(row.duration) || 0;
+        const total = Number(row.totalAmount) || 0;
+        return (
+          <tr key={row.id}>
+            <td className="border border-black px-1 py-1">{row.itemCode || ""}</td>
+            <td className="border border-black px-1 py-1">
+              {position} ({row.rateType || ""})
+            </td>
+            <td className="border border-black px-1 py-1 text-center">{row.qty ?? ""}</td>
+            <td className="border border-black px-1 py-1 text-center">{row.uom || ""}</td>
+            <td className="border border-black px-1 py-1 text-center">{dur > 0 ? `${dur} ${row.durationUnit || ""}` : ""}</td>
+            <td className="border border-black px-1 py-1 text-right">{money(row.unitPrice)}</td>
+            <td className="border border-black px-1 py-1 text-right">{total > 0 ? money(total) : "-"}</td>
+          </tr>
+        );
+      })}
+    </>
+  );
+}

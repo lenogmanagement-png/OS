@@ -5,6 +5,7 @@ import {
   mcsSheets,
   timesheetEntries,
   contractsTable,
+  manpowerProposalsTable,
 } from "@workspace/db/schema";
 import { eq, and, inArray } from "drizzle-orm";
 import OpenAI from "openai";
@@ -347,6 +348,106 @@ router.delete("/mcs/:sheetId/entries/:entryId", async (req, res) => {
   }
 });
 
+// Shape of one Final Claim breakdown row sent from the MCS editor when
+// accepting — one per worker per rate type (Daily Normal / Month / Hourly
+// Normal / OT Normal / OT Sun/PH), matching what the Final Claim panel
+// already computed and the user reviewed before clicking Accept.
+type McsSyncLine = {
+  workerName: string;
+  parentPosition: string;
+  itemCode?: string | null;
+  rateType: string;
+  qty: number;
+  uom: string;
+  duration: number;
+  durationUnit: string;
+  unitPrice: number;
+};
+
+// Invoice line items auto-sync from the MCS Final Claim every time it's
+// accepted, EXCEPT lines the user has directly edited through the Invoice
+// Line Items table (Stage 6), which are matched by (workerName, rateType)
+// and protected from being overwritten. Auto-synced rows whose worker/rate
+// type no longer appears in the new claim (e.g. a worker was removed) are
+// deleted — but only if they were never manually edited.
+async function syncInvoiceLinesFromMcs(
+  contractId: number,
+  lines: McsSyncLine[],
+): Promise<void> {
+  const existing = await db
+    .select()
+    .from(manpowerProposalsTable)
+    .where(
+      and(
+        eq(manpowerProposalsTable.contractId, contractId),
+        eq(manpowerProposalsTable.category, "invoice"),
+      ),
+    );
+
+  const existingByKey = new Map<string, (typeof existing)[number]>();
+  for (const row of existing) {
+    existingByKey.set(`${row.workerName ?? ""}::${row.rateType ?? ""}`, row);
+  }
+
+  const seenKeys = new Set<string>();
+  for (const line of lines) {
+    const key = `${line.workerName}::${line.rateType}`;
+    seenKeys.add(key);
+    const match = existingByKey.get(key);
+    const totalAmount = (line.qty * line.duration * line.unitPrice).toFixed(2);
+
+    if (match) {
+      if (match.isManuallyEdited) continue; // protected — leave it exactly as the user set it
+      await db
+        .update(manpowerProposalsTable)
+        .set({
+          parentPosition: line.parentPosition,
+          itemCode: line.itemCode ?? null,
+          qty: String(line.qty),
+          uom: line.uom,
+          duration: String(line.duration),
+          durationUnit: line.durationUnit,
+          unitPrice: String(line.unitPrice),
+          totalAmount,
+          position: line.parentPosition,
+          contractItem: line.parentPosition,
+          contractItemRate: String(line.unitPrice),
+        })
+        .where(eq(manpowerProposalsTable.id, match.id));
+    } else {
+      await db.insert(manpowerProposalsTable).values({
+        contractId,
+        category: "invoice",
+        workerName: line.workerName,
+        parentPosition: line.parentPosition,
+        itemCode: line.itemCode ?? null,
+        rateType: line.rateType,
+        qty: String(line.qty),
+        uom: line.uom,
+        duration: String(line.duration),
+        durationUnit: line.durationUnit,
+        unitPrice: String(line.unitPrice),
+        totalAmount,
+        isManuallyEdited: false,
+        position: line.parentPosition,
+        contractItem: line.parentPosition,
+        contractItemRate: String(line.unitPrice),
+      });
+    }
+  }
+
+  // Remove auto-synced rows that no longer correspond to any current claim
+  // line (e.g. the worker or that rate variant was removed from the MCS).
+  for (const row of existing) {
+    const key = `${row.workerName ?? ""}::${row.rateType ?? ""}`;
+    if (!seenKeys.has(key) && !row.isManuallyEdited) {
+      await db
+        .delete(manpowerProposalsTable)
+        .where(eq(manpowerProposalsTable.id, row.id));
+    }
+  }
+}
+
 // Explicitly accept a reviewed Final Claim total from the MCS "Final Claim"
 // panel and persist it as contracts.mcsClaimValue. This is the ONLY way that
 // field gets set — entry writes no longer auto-recompute it — because the
@@ -354,10 +455,13 @@ router.delete("/mcs/:sheetId/entries/:entryId", async (req, res) => {
 // browser; accepting is how the reviewed number (overrides included) reaches
 // the database. The client sends the total it's showing rather than us
 // recomputing server-side, since the override values were never persisted.
+// It also carries the per-worker breakdown so Stage 6's invoice line items
+// can auto-sync in the same action — see syncInvoiceLinesFromMcs above.
 router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
   try {
     const sheetId = Number(req.params["sheetId"]);
-    const rawValue = (req.body as Record<string, unknown>)["value"];
+    const body = req.body as Record<string, unknown>;
+    const rawValue = body["value"];
     const value = typeof rawValue === "number" ? rawValue : Number(rawValue);
     if (!Number.isFinite(value) || value < 0) {
       return res
@@ -377,6 +481,27 @@ router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
       .set({ mcsClaimValue: value.toFixed(2) })
       .where(eq(contractsTable.id, sheet.contractId))
       .returning({ mcsClaimValue: contractsTable.mcsClaimValue });
+
+    const rawLines = body["lines"];
+    if (Array.isArray(rawLines)) {
+      const lines: McsSyncLine[] = rawLines
+        .filter(
+          (l): l is Record<string, unknown> => !!l && typeof l === "object",
+        )
+        .map((l) => ({
+          workerName: String(l["workerName"] ?? ""),
+          parentPosition: String(l["parentPosition"] ?? ""),
+          itemCode: l["itemCode"] != null ? String(l["itemCode"]) : null,
+          rateType: String(l["rateType"] ?? ""),
+          qty: Number(l["qty"]) || 0,
+          uom: String(l["uom"] ?? "Pax"),
+          duration: Number(l["duration"]) || 0,
+          durationUnit: String(l["durationUnit"] ?? ""),
+          unitPrice: Number(l["unitPrice"]) || 0,
+        }))
+        .filter((l) => l.workerName.trim() && l.rateType.trim());
+      await syncInvoiceLinesFromMcs(sheet.contractId, lines);
+    }
 
     return res.json({ mcsClaimValue: updated?.mcsClaimValue ?? null });
   } catch (err: unknown) {

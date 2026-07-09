@@ -23,6 +23,7 @@ import { CWCCertificate, type CWCContract } from "@/components/cwc-certificate";
 import MCSEditor from "@/components/mcs-editor";
 import ProposalTable from "@/components/proposal-table";
 import { QuotationDocument } from "@/components/quotation-document";
+import { InvoiceDocument } from "@/components/invoice-document";
 import {
   useGetContract,
   useCreateContract,
@@ -1256,6 +1257,12 @@ function Stage6({
   quotationValue,
   mcsClaimValue,
   setValue,
+  invoiceNo,
+  invoiceDate,
+  srfReference,
+  poNo,
+  description,
+  quotationAttention,
 }: {
   register: Register;
   control: Control;
@@ -1264,6 +1271,12 @@ function Stage6({
   quotationValue?: number | null;
   mcsClaimValue?: number | null;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
+  invoiceNo?: string | null;
+  invoiceDate?: string | null;
+  srfReference?: string | null;
+  poNo?: string | null;
+  description?: string | null;
+  quotationAttention?: string | null;
 }) {
   const sorContractId = parentContractId || contractId;
   const hasClaim = typeof quotationValue === "number" && quotationValue > 0;
@@ -1349,6 +1362,18 @@ function Stage6({
           Save this SRF first, then add invoice line items from the parent
           contract's Schedule of Rates.
         </div>
+      )}
+      {contractId && (
+        <InvoiceDocument
+          contractId={contractId}
+          parentContractId={parentContractId}
+          invoiceNo={invoiceNo}
+          invoiceDate={invoiceDate}
+          srfReference={srfReference}
+          poNo={poNo}
+          description={description}
+          quotationAttention={quotationAttention}
+        />
       )}
     </div>
   );
@@ -2203,6 +2228,12 @@ export default function ContractForm() {
                   quotationValue={vals.quotationValue}
                   mcsClaimValue={vals.mcsClaimValue}
                   setValue={setValue}
+                  invoiceNo={vals.invoiceNo}
+                  invoiceDate={vals.invoiceDate}
+                  srfReference={vals.srfReference}
+                  poNo={vals.poNo}
+                  description={vals.description}
+                  quotationAttention={vals.quotationAttention}
                 />
               )}
               {activeStage === 7 && (

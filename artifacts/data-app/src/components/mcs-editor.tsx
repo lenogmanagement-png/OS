@@ -12,12 +12,13 @@ import {
   Plus,
   Trash2,
   FileSpreadsheet,
-  FileText,
+  Printer,
   X,
   CheckCircle,
   AlertCircle,
   Calculator,
 } from "lucide-react";
+import { printArea } from "@/lib/print-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -33,6 +34,7 @@ import {
   useGetSorByContract,
   getGetSorByContractQueryKey,
   getGetContractQueryKey,
+  getGetProposalsByContractQueryKey,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as XLSX from "xlsx";
@@ -288,21 +290,6 @@ function pageGrandFor(slice: WorkerRow[]) {
   );
 }
 
-async function toDataUrl(url: string): Promise<string> {
-  try {
-    const res = await fetch(url);
-    const blob = await res.blob();
-    return await new Promise((resolve) => {
-      const fr = new FileReader();
-      fr.onload = () => resolve(fr.result as string);
-      fr.onerror = () => resolve("");
-      fr.readAsDataURL(blob);
-    });
-  } catch {
-    return "";
-  }
-}
-
 /** Underlined, editable metadata field used across the letterhead. */
 function MetaField({
   label,
@@ -393,7 +380,6 @@ export default function MCSEditor({
     ctrNo: "",
     srfNo: "",
     poNo: "",
-    docNo: "",
     project: "",
     client: "",
     submissionDate: "",
@@ -526,6 +512,7 @@ export default function MCSEditor({
         const subRows: {
           label: string;
           rate: string;
+          rateNum: number;
           count: number;
           value: number;
           key: string;
@@ -536,6 +523,7 @@ export default function MCSEditor({
               mn > 0
                 ? `RM${mn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
                 : "",
+            rateNum: mn,
             count: counts[0],
             value: counts[0] * mn,
             key: keys[0],
@@ -546,6 +534,7 @@ export default function MCSEditor({
               dn > 0
                 ? `RM${dn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
                 : "",
+            rateNum: dn,
             count: counts[1],
             value: counts[1] * dn,
             key: keys[1],
@@ -556,6 +545,7 @@ export default function MCSEditor({
               hn > 0
                 ? `RM${hn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
                 : "",
+            rateNum: hn,
             count: counts[2],
             value: counts[2] * hn,
             key: keys[2],
@@ -566,6 +556,7 @@ export default function MCSEditor({
               otn > 0
                 ? `RM${otn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
                 : "",
+            rateNum: otn,
             count: counts[3],
             value: counts[3] * otn,
             key: keys[3],
@@ -576,6 +567,7 @@ export default function MCSEditor({
               ots > 0
                 ? `RM${ots.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
                 : "",
+            rateNum: ots,
             count: counts[4],
             value: counts[4] * ots,
             key: keys[4],
@@ -984,14 +976,52 @@ export default function MCSEditor({
   // supports manual per-line count overrides that only exist in this component's
   // state — accepting is how the reviewed total (overrides included) reaches
   // the database and becomes what Stage 5 displays.
+  // Maps the Final Claim panel's row labels to the rate-type vocabulary the
+  // Invoice Line Items table (ProposalTable) already uses, and the matching
+  // duration unit for each.
+  const RATE_TYPE_MAP: Record<
+    string,
+    { rateType: string; durationUnit: string }
+  > = {
+    Month: { rateType: "Month", durationUnit: "Month" },
+    "Normal Days": { rateType: "Daily Normal", durationUnit: "Day" },
+    "Normal Hours": { rateType: "Hourly Normal", durationUnit: "Hours" },
+    "Normal OT Hours": { rateType: "OT Normal", durationUnit: "Hours" },
+    "Sun/PH OT Hours": { rateType: "OT Sun/PH", durationUnit: "Hours" },
+  };
+
   const acceptClaim = async () => {
     if (!sheetId) return;
     setAcceptingClaim(true);
     try {
+      // One line per worker per rate variant that's actually in use (count > 0),
+      // matching what the invoice document groups by worker name.
+      const lines = claimRows.flatMap((r) =>
+        r.subRows
+          .filter((s) => s.count > 0)
+          .map((s) => {
+            const mapped = RATE_TYPE_MAP[s.label] ?? {
+              rateType: s.label,
+              durationUnit: "",
+            };
+            return {
+              workerName: r.workerName,
+              parentPosition:
+                r.sor?.itemDescription || r.autoName || r.position || "",
+              rateType: mapped.rateType,
+              qty: 1,
+              uom: "Pax",
+              duration: s.count,
+              durationUnit: mapped.durationUnit,
+              unitPrice: s.rateNum,
+            };
+          }),
+      );
+
       const res = await fetch(`/api/mcs/${sheetId}/accept-claim`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ value: claimTotal }),
+        body: JSON.stringify({ value: claimTotal, lines }),
       });
       if (!res.ok) {
         let message = `Request failed (${res.status})`;
@@ -1003,13 +1033,19 @@ export default function MCSEditor({
         }
         throw new Error(message);
       }
-      if (contractId)
+      if (contractId) {
         await qc.invalidateQueries({
           queryKey: getGetContractQueryKey(contractId),
         });
+        await qc.invalidateQueries({
+          queryKey: getGetProposalsByContractQueryKey(contractId, {
+            category: "invoice",
+          }),
+        });
+      }
       toast({
         title: "Final Claim accepted",
-        description: `RM ${claimTotal.toLocaleString("en-MY", { minimumFractionDigits: 2 })} now reflected in Stage 5`,
+        description: `RM ${claimTotal.toLocaleString("en-MY", { minimumFractionDigits: 2 })} now reflected in Stage 5, invoice line items synced`,
       });
     } catch (err) {
       toast({
@@ -1161,7 +1197,7 @@ export default function MCSEditor({
       rows.push(row);
     });
     rows.push([]);
-    rows.push(["", "", "", "TOTAL (HOURS)", grand.workingDays]);
+    rows.push(["", "", "", "TOTAL DAYS", grand.workingDays]);
     rows.push(["", "", "", "TOTAL NORMAL WORKING (HOURS)", grand.normal]);
     rows.push(["", "", "", "TOTAL OT (HOURS)", grand.ot]);
     rows.push(["", "", "", "TOTAL SUN & PH (HOURS)", grand.sunPh]);
@@ -1173,212 +1209,6 @@ export default function MCSEditor({
       `Manpower_Control_Sheet_${MON_ABBR[month - 1]}${MON_ABBR[nextMonth - 1]}_${year}.xlsx`,
     );
     toast({ title: "Exported", description: "Excel downloaded" });
-  };
-
-  const exportPDF = async () => {
-    const printWin = window.open("", "_blank");
-    if (!printWin) return;
-    const [headerData, stampData] = await Promise.all([
-      toDataUrl(lenogHeader),
-      toDataUrl(lenogStamp),
-    ]);
-
-    const dowCells = periodDays
-      .map((pd) => `<th class="d${pd.isSun ? " sun" : ""}">${pd.dow}</th>`)
-      .join("");
-    const dateCells = periodDays
-      .map(
-        (pd) =>
-          `<th class="d${pd.isSun ? " sun" : ""}"><span class="vt">${pd.label}</span></th>`,
-      )
-      .join("");
-    const totalCols = 4 + periodDays.length + 2;
-    const locOn = meta.location === "onshore" ? "X" : "";
-    const locOff = meta.location === "offshore" ? "X" : "";
-
-    const buildPageHtml = (
-      pageWorkers: WorkerRow[],
-      pg: { workingDays: number; normal: number; ot: number; sunPh: number },
-      pageOffset: number,
-    ) => {
-      const bodyRows = pageWorkers
-        .map((w, i) => {
-          const globalI = pageOffset + i;
-          const s = sumWorker(w);
-          const subs: {
-            label: string;
-            field: "normal" | "ot" | "sunPh" | null;
-            total: string;
-          }[] = [
-            { label: "", field: null, total: "" },
-            {
-              label: "HOURLY NORMAL",
-              field: "normal",
-              total: s.normal ? String(s.normal) : "0",
-            },
-            {
-              label: "OT NORMAL",
-              field: "ot",
-              total: s.ot ? String(s.ot) : "0",
-            },
-            {
-              label: "OT SUN/PH",
-              field: "sunPh",
-              total: s.sunPh ? String(s.sunPh) : "0",
-            },
-          ];
-          return subs
-            .map((sub, ri) => {
-              const isMain = ri === 0;
-              const first = isMain
-                ? `<td rowspan="4" class="c">${globalI + 1}</td><td rowspan="4" class="nm">${w.workerName || ""}</td><td class="ps">${w.position || ""}</td>`
-                : `<td class="ps">${sub.label}</td>`;
-              const qty = isMain
-                ? `<td class="c">${w.qty || ""}</td>`
-                : `<td class="c">1</td>`;
-              const dayCells = periodDays
-                .map((pd) => {
-                  const day = w.days[pd.day];
-                  let v = "";
-                  if (isMain)
-                    v = day?.workingDay != null ? String(day.workingDay) : "";
-                  else if (sub.field)
-                    v = day?.[sub.field] != null ? String(day[sub.field]) : "";
-                  return `<td class="d${pd.isSun ? " sun" : ""}">${v}</td>`;
-                })
-                .join("");
-              const totMonths = isMain
-                ? `<td class="c b">${s.workingDays || ""}</td>`
-                : `<td class="c gray"></td>`;
-              const totOt = isMain
-                ? `<td class="c gray"></td>`
-                : `<td class="c b">${sub.total}</td>`;
-              return `<tr>${first}${qty}${dayCells}${totMonths}${totOt}</tr>`;
-            })
-            .join("");
-        })
-        .join("");
-
-      const pageTotalsHtml = [
-        { label: "TOTAL (HOURS)", value: pg.workingDays || 0 },
-        { label: "TOTAL NORMAL WORKING (HOURS)", value: pg.normal || 0 },
-        { label: "TOTAL OT (HOURS)", value: pg.ot || 0 },
-        { label: "TOTAL SUN & PH (HOURS)", value: pg.sunPh || 0 },
-      ]
-        .map(
-          (t) =>
-            `<tr><td colspan="${totalCols - 7}" class="pad"></td><td class="tl" colspan="6">${t.label}</td><td class="c b">${t.value}</td></tr>`,
-        )
-        .join("");
-
-      const srfPoCombined = [meta.srfNo, meta.poNo].filter(Boolean).join(" / ");
-      const periodFromLabel = periodDays[0]?.label || "";
-      const periodToLabel = periodDays[periodDays.length - 1]?.label || "";
-
-      return `
-        ${headerData ? `<img src="${headerData}" class="hdr" alt="Lenog header" />` : ""}
-        <div class="meta">
-          <div class="row title-row">
-            <div class="title">DAILY MANPOWER TIMESHEET</div>
-            <div class="fld"><b>Doc No. :</b><span class="u">${meta.docNo || ""}</span></div>
-          </div>
-          <div class="row">
-            <div class="fld"><b>PROJECT :</b><span class="u">${meta.project || ""}</span></div>
-            <div class="fld"><b>LOCATION :</b> / Onshore <span class="ck">${locOn}</span> Offshore <span class="ck">${locOff}</span></div>
-          </div>
-          <div class="row">
-            <div class="fld"><b>DATE :</b> From <span class="u" style="max-width:60px">${periodFromLabel}</span> To <span class="u" style="max-width:60px">${periodToLabel}</span></div>
-          </div>
-          <div class="row">
-            <div class="fld"><b>MONTH :</b> <span class="u">${monthLabel}</span> <b>Year :</b> <span class="u" style="max-width:80px">${yearLabel}</span></div>
-            <div class="fld"><b>CLIENT :</b><span class="u">${meta.client || ""}</span></div>
-            <div class="fld"><b>SRF / P.O No. :</b><span class="u">${srfPoCombined}</span></div>
-          </div>
-        </div>
-        <table>
-          <colgroup><col style="width:26px"><col style="width:130px"><col style="width:96px"><col style="width:26px">${periodDays.map(() => '<col style="width:16px">').join("")}<col style="width:44px"><col style="width:44px"></colgroup>
-          <thead>
-            <tr><th rowspan="2" class="c">No</th><th rowspan="2">Name</th><th rowspan="2">Position</th><th class="c">Day</th>${dowCells}<th rowspan="2" class="tot">TOTAL<br/>Days</th><th rowspan="2" class="tot">TOTAL<br/>OT/hour</th></tr>
-            <tr><th class="c">QTY</th>${dateCells}</tr>
-          </thead>
-          <tbody>
-            ${bodyRows}
-            ${pageTotalsHtml}
-          </tbody>
-        </table>
-        <div class="foot">
-          <div>
-            <div class="h">Prepared By:</div>
-            <div class="sig">${stampData ? `<img src="${stampData}" alt="stamp" />` : ""}</div>
-            <div class="ln">Name : <span class="u">${meta.preparedName || ""}</span></div>
-            <div class="ln">Position : <span class="u">${meta.preparedPos || ""}</span></div>
-          </div>
-          <div>
-            <div class="h">Reviewed &amp; Approved By:</div>
-            <div class="sig"></div>
-            <div class="ln">Name : <span class="u">${meta.reviewedName || ""}</span></div>
-            <div class="ln">Position : <span class="u">${meta.reviewedPos || ""}</span></div>
-          </div>
-          <div>
-            <div class="h">Additional Information</div>
-            <div class="info-text">${(meta.additionalInfo || "").replace(/\n/g, "<br/>")}</div>
-          </div>
-        </div>
-      `;
-    };
-
-    const page1Workers = workers.slice(0, WORKERS_PER_PAGE);
-    const page2Workers = workers.slice(WORKERS_PER_PAGE);
-
-    printWin.document
-      .write(`<!DOCTYPE html><html><head><title>Daily Manpower Timesheet</title><style>
-      *{box-sizing:border-box}
-      body{font-family:Arial,Helvetica,sans-serif;font-size:9px;color:#000;margin:8px}
-      .hdr{height:64px;width:auto;display:block;margin:0 0 4px}
-      .meta{display:flex;flex-direction:column;gap:2px;margin:4px 0 6px;font-size:10px}
-      .meta .title{font-weight:bold;font-size:12px;margin-bottom:2px}
-      .meta .row{display:flex;gap:18px}
-      .meta .row > div{flex:1}
-      .meta .title-row{align-items:baseline;margin-bottom:4px}
-      .meta .title-row .title{flex:1;margin-bottom:0}
-      .meta .title-row .fld{flex:0 0 auto}
-      .fld{display:flex;gap:4px;align-items:baseline}
-      .fld b{white-space:nowrap}
-      .fld .u{flex:1;border-bottom:1px solid #000;min-height:12px;padding:0 2px}
-      .ck{display:inline-block;width:12px;height:12px;border:1px solid #000;text-align:center;line-height:12px;margin:0 2px}
-      table{border-collapse:collapse;width:100%;table-layout:fixed}
-      th,td{border:1px solid #000;font-size:9px;text-align:center;padding:0;overflow:hidden}
-      th{font-weight:bold}
-      .nm,.ps{text-align:left;padding:0 3px;font-size:9px}
-      .nm{width:130px}.ps{width:96px}
-      td.c,th.c{width:26px}
-      .d{width:16px}
-      .sun{background:#f3f4f6}
-      thead th.sun{background:#e5e7eb}
-      .gray{background:#d1d5db}
-      .b{font-weight:bold}
-      .tot{width:44px}
-      .vt{writing-mode:vertical-rl;transform:rotate(180deg);display:inline-block;white-space:nowrap;font-size:7px;line-height:1}
-      thead th.d{height:46px;vertical-align:bottom;padding-bottom:2px}
-      .pad{border:none}
-      .tl{text-align:right;font-weight:bold;background:#d9d9d9;white-space:nowrap;padding:0 4px}
-      .foot{display:grid;grid-template-columns:1fr 1fr 1fr;border:1px solid #000;border-top:none;margin-top:0;font-size:9px}
-      .foot > div{border-right:1px solid #000}
-      .foot > div:last-child{border-right:none}
-      .foot .h{border-bottom:1px solid #000;background:#f3f4f6;text-align:center;font-weight:bold;padding:2px}
-      .sig{height:72px;position:relative;text-align:center}
-      .sig img{height:60px;margin-top:4px}
-      .foot .ln{padding:2px 4px}
-      .foot .ln .u{display:inline-block;border-bottom:1px solid #000;min-width:120px;min-height:11px}
-      .info-text{padding:4px;font-size:9px;white-space:pre-wrap;word-break:break-word}
-      .page{margin-bottom:0}
-      @media print{@page{size:landscape;margin:6mm}.page{page-break-after:always}.page:last-child{page-break-after:avoid}}
-    </style></head><body>
-      <div class="page">${buildPageHtml(page1Workers, pageGrandFor(page1Workers), 0)}</div>
-      ${page2Workers.some((w) => String(w.workerName).trim()) ? `<div class="page">${buildPageHtml(page2Workers, pageGrandFor(page2Workers), WORKERS_PER_PAGE)}</div>` : ""}
-      <script>window.onload=()=>{setTimeout(()=>window.print(),250);}<\/script>
-    </body></html>`);
-    printWin.document.close();
   };
 
   const SUB_ROWS: { label: string; field: "normal" | "ot" | "sunPh" | null }[] =
@@ -1834,8 +1664,12 @@ export default function MCSEditor({
               <Button variant="outline" onClick={exportExcel} className="gap-2">
                 <FileSpreadsheet className="w-4 h-4" /> Export Excel
               </Button>
-              <Button variant="outline" onClick={exportPDF} className="gap-2">
-                <FileText className="w-4 h-4" /> Export PDF
+              <Button
+                variant="outline"
+                onClick={() => printArea("mcs")}
+                className="gap-2"
+              >
+                <Printer className="w-4 h-4" /> Print / Save PDF
               </Button>
               <Button
                 onClick={saveSheet}
@@ -1875,492 +1709,492 @@ export default function MCSEditor({
             )}
 
             {/* Page 1 always shown; page 2 only when workers 7–12 are filled */}
-            {Array.from(
-              {
-                length: workers
-                  .slice(WORKERS_PER_PAGE)
-                  .some((w) => w.workerName.trim())
-                  ? 2
-                  : 1,
-              },
-              (_, pageIdx) => pageIdx,
-            ).map((pageIdx) => {
-              const start = pageIdx * WORKERS_PER_PAGE;
-              const pageWorkerSlice = workers.slice(
-                start,
-                start + WORKERS_PER_PAGE,
-              );
-              const pg = pageGrandFor(pageWorkerSlice);
-              const pageTotalsRows = [
-                { label: "TOTAL (HOURS)", value: pg.workingDays || 0 },
+            <div className="mcs-print-area">
+              {Array.from(
                 {
-                  label: "TOTAL NORMAL WORKING (HOURS)",
-                  value: pg.normal || 0,
+                  length: workers
+                    .slice(WORKERS_PER_PAGE)
+                    .some((w) => w.workerName.trim())
+                    ? 2
+                    : 1,
                 },
-                { label: "TOTAL OT (HOURS)", value: pg.ot || 0 },
-                { label: "TOTAL SUN & PH (HOURS)", value: pg.sunPh || 0 },
-              ];
+                (_, pageIdx) => pageIdx,
+              ).map((pageIdx) => {
+                const start = pageIdx * WORKERS_PER_PAGE;
+                const pageWorkerSlice = workers.slice(
+                  start,
+                  start + WORKERS_PER_PAGE,
+                );
+                const pg = pageGrandFor(pageWorkerSlice);
+                const pageTotalsRows = [
+                  { label: "TOTAL DAYS", value: pg.workingDays || 0 },
+                  {
+                    label: "TOTAL NORMAL WORKING (HOURS)",
+                    value: pg.normal || 0,
+                  },
+                  { label: "TOTAL OT (HOURS)", value: pg.ot || 0 },
+                  { label: "TOTAL SUN & PH (HOURS)", value: pg.sunPh || 0 },
+                ];
 
-              return (
-                <div key={pageIdx} className={pageIdx > 0 ? "mt-6" : ""}>
-                  <div className="flex items-center gap-2 mb-1.5">
-                    <span className="text-xs font-semibold bg-muted rounded px-2 py-0.5 text-muted-foreground">
-                      Page {pageIdx + 1} of {MAX_PAGES}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      Workers {start + 1}–{start + WORKERS_PER_PAGE}
-                    </span>
-                  </div>
+                return (
+                  <div
+                    key={pageIdx}
+                    className={
+                      pageIdx > 0
+                        ? "mt-6 print:mt-0 print:break-before-page"
+                        : ""
+                    }
+                  >
+                    <div className="flex items-center gap-2 mb-1.5 print:hidden">
+                      <span className="text-xs font-semibold bg-muted rounded px-2 py-0.5 text-muted-foreground">
+                        Page {pageIdx + 1} of {MAX_PAGES}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        Workers {start + 1}–{start + WORKERS_PER_PAGE}
+                      </span>
+                    </div>
 
-                  {/* The printed template — Daily Manpower Timesheet */}
-                  <div className="overflow-x-auto border border-border rounded-lg bg-card p-2">
-                    <div className="bg-white min-w-[1000px] p-4 text-black [font-family:Arial,Helvetica,sans-serif]">
-                      {/* Header image */}
-                      <img
-                        src={lenogHeader}
-                        alt="Lenog header"
-                        className="h-16 w-auto mx-auto block ml-[0px] mr-[0px]"
-                      />
+                    {/* The printed template — Daily Manpower Timesheet */}
+                    <div className="overflow-x-auto border border-border rounded-lg bg-card p-2 print:overflow-visible print:border-0 print:bg-transparent print:p-0 print:rounded-none">
+                      <div className="bg-white min-w-[1000px] p-4 text-black [font-family:Arial,Helvetica,sans-serif] print:min-w-0 print:p-0">
+                        {/* Header image */}
+                        <img
+                          src={lenogHeader}
+                          alt="Lenog header"
+                          className="h-16 print:h-10 w-auto mx-auto block ml-[0px] mr-[0px]"
+                        />
 
-                      {/* Metadata grid */}
-                      <div className="text-[10px] mt-2 mb-3 space-y-1">
-                        <div className="flex gap-6 items-baseline">
-                          <p className="font-bold text-[12px] flex-1">
+                        {/* Metadata grid */}
+                        <div className="text-[10px] mt-2 mb-3 print:mt-1 print:mb-1 space-y-1 print:space-y-0.5">
+                          <p className="font-bold text-[12px]">
                             DAILY MANPOWER TIMESHEET
                           </p>
-                          <div className="shrink-0">
-                            <MetaField
-                              label="Doc No."
-                              value={meta.docNo}
-                              onChange={(v) => setMetaField("docNo", v)}
-                            />
-                          </div>
-                        </div>
-                        <div className="flex gap-6 items-baseline">
-                          <div className="flex-1">
-                            <MetaField
-                              label="PROJECT"
-                              value={meta.project}
-                              onChange={(v) => setMetaField("project", v)}
-                            />
-                          </div>
-                          <div className="flex-1 flex items-center gap-1">
-                            <span className="font-bold whitespace-nowrap">
-                              LOCATION :
-                            </span>
-                            <span>/</span>
-                            <label className="inline-flex items-center gap-1">
-                              Onshore
-                              <input
-                                type="checkbox"
-                                checked={meta.location === "onshore"}
-                                onChange={() =>
-                                  setMetaField(
-                                    "location",
-                                    meta.location === "onshore"
-                                      ? ""
-                                      : "onshore",
-                                  )
-                                }
-                                className="w-3 h-3 accent-black"
+                          <div className="flex gap-6 items-baseline">
+                            <div className="flex-1">
+                              <MetaField
+                                label="PROJECT"
+                                value={meta.project}
+                                onChange={(v) => setMetaField("project", v)}
                               />
-                            </label>
-                            <label className="inline-flex items-center gap-1 ml-2">
-                              Offshore
-                              <input
-                                type="checkbox"
-                                checked={meta.location === "offshore"}
-                                onChange={() =>
-                                  setMetaField(
-                                    "location",
-                                    meta.location === "offshore"
-                                      ? ""
-                                      : "offshore",
-                                  )
-                                }
-                                className="w-3 h-3 accent-black"
+                            </div>
+                            <div className="flex-1 flex items-center gap-1">
+                              <span className="font-bold whitespace-nowrap">
+                                LOCATION :
+                              </span>
+                              <span>/</span>
+                              <label className="inline-flex items-center gap-1">
+                                Onshore
+                                <input
+                                  type="checkbox"
+                                  checked={meta.location === "onshore"}
+                                  onChange={() =>
+                                    setMetaField(
+                                      "location",
+                                      meta.location === "onshore"
+                                        ? ""
+                                        : "onshore",
+                                    )
+                                  }
+                                  className="w-3 h-3 accent-black"
+                                />
+                              </label>
+                              <label className="inline-flex items-center gap-1 ml-2">
+                                Offshore
+                                <input
+                                  type="checkbox"
+                                  checked={meta.location === "offshore"}
+                                  onChange={() =>
+                                    setMetaField(
+                                      "location",
+                                      meta.location === "offshore"
+                                        ? ""
+                                        : "offshore",
+                                    )
+                                  }
+                                  className="w-3 h-3 accent-black"
+                                />
+                              </label>
+                            </div>
+                          </div>
+                          <div className="flex gap-6 items-baseline">
+                            <div className="flex-1 flex items-baseline gap-1">
+                              <span className="font-bold whitespace-nowrap">
+                                DATE :
+                              </span>
+                              <span>From</span>
+                              <span className="border-b border-black px-2">
+                                {periodDays[0]?.label || ""}
+                              </span>
+                              <span>To</span>
+                              <span className="border-b border-black px-2">
+                                {periodDays[periodDays.length - 1]?.label || ""}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex gap-6 items-baseline">
+                            <div className="flex-1 flex items-baseline gap-1">
+                              <span className="font-bold whitespace-nowrap">
+                                MONTH :
+                              </span>
+                              <span className="border-b border-black px-2 flex-1">
+                                {monthLabel}
+                              </span>
+                              <span className="font-bold whitespace-nowrap">
+                                Year :
+                              </span>
+                              <span className="border-b border-black px-2">
+                                {yearLabel}
+                              </span>
+                            </div>
+                            <div className="flex-1">
+                              <MetaField
+                                label="CLIENT"
+                                value={meta.client}
+                                onChange={(v) => setMetaField("client", v)}
                               />
-                            </label>
+                            </div>
+                            <div className="flex-1 flex items-baseline gap-1">
+                              <span className="font-bold whitespace-nowrap">
+                                SRF / P.O No. :
+                              </span>
+                              <input
+                                value={meta.srfNo}
+                                onChange={(e) =>
+                                  setMetaField("srfNo", e.target.value)
+                                }
+                                placeholder="SRF"
+                                className="w-16 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
+                              />
+                              <span>/</span>
+                              <input
+                                value={meta.poNo}
+                                onChange={(e) =>
+                                  setMetaField("poNo", e.target.value)
+                                }
+                                placeholder="P.O"
+                                className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
+                              />
+                            </div>
                           </div>
                         </div>
-                        <div className="flex gap-6 items-baseline">
-                          <div className="flex-1 flex items-baseline gap-1">
-                            <span className="font-bold whitespace-nowrap">
-                              DATE :
-                            </span>
-                            <span>From</span>
-                            <span className="border-b border-black px-2">
-                              {periodDays[0]?.label || ""}
-                            </span>
-                            <span>To</span>
-                            <span className="border-b border-black px-2">
-                              {periodDays[periodDays.length - 1]?.label || ""}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="flex gap-6 items-baseline">
-                          <div className="flex-1 flex items-baseline gap-1">
-                            <span className="font-bold whitespace-nowrap">
-                              MONTH :
-                            </span>
-                            <span className="border-b border-black px-2 flex-1">
-                              {monthLabel}
-                            </span>
-                            <span className="font-bold whitespace-nowrap">
-                              Year :
-                            </span>
-                            <span className="border-b border-black px-2">
-                              {yearLabel}
-                            </span>
-                          </div>
-                          <div className="flex-1">
-                            <MetaField
-                              label="CLIENT"
-                              value={meta.client}
-                              onChange={(v) => setMetaField("client", v)}
-                            />
-                          </div>
-                          <div className="flex-1 flex items-baseline gap-1">
-                            <span className="font-bold whitespace-nowrap">
-                              SRF / P.O No. :
-                            </span>
-                            <input
-                              value={meta.srfNo}
-                              onChange={(e) =>
-                                setMetaField("srfNo", e.target.value)
-                              }
-                              placeholder="SRF"
-                              className="w-16 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
-                            />
-                            <span>/</span>
-                            <input
-                              value={meta.poNo}
-                              onChange={(e) =>
-                                setMetaField("poNo", e.target.value)
-                              }
-                              placeholder="P.O"
-                              className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
-                            />
-                          </div>
-                        </div>
-                      </div>
 
-                      {/* Timesheet table */}
-                      <table
-                        className="border-collapse w-full text-[9px] text-black"
-                        style={{ tableLayout: "fixed" }}
-                      >
-                        <colgroup>
-                          <col style={{ width: 26 }} />
-                          <col style={{ width: 130 }} />
-                          <col style={{ width: 96 }} />
-                          <col style={{ width: 26 }} />
-                          {periodDays.map((_, i) => (
-                            <col key={i} style={{ width: 16 }} />
-                          ))}
-                          <col style={{ width: 44 }} />
-                          <col style={{ width: 44 }} />
-                        </colgroup>
-                        <thead>
-                          <tr>
-                            <th rowSpan={2} className="border border-black">
-                              No
-                            </th>
-                            <th rowSpan={2} className="border border-black">
-                              Name
-                            </th>
-                            <th rowSpan={2} className="border border-black">
-                              Position
-                            </th>
-                            <th className="border border-black">Day</th>
-                            {periodDays.map((pd, i) => (
-                              <th
-                                key={i}
-                                className={`border border-black ${pd.isSun ? "bg-gray-200" : ""}`}
-                              >
-                                {pd.dow}
-                              </th>
+                        {/* Timesheet table */}
+                        <table
+                          className="border-collapse w-full text-[9px] text-black"
+                          style={{ tableLayout: "fixed" }}
+                        >
+                          <colgroup>
+                            <col style={{ width: 26 }} />
+                            <col style={{ width: 130 }} />
+                            <col style={{ width: 96 }} />
+                            <col style={{ width: 26 }} />
+                            {periodDays.map((_, i) => (
+                              <col key={i} style={{ width: 16 }} />
                             ))}
-                            <th
-                              rowSpan={2}
-                              className="border border-black leading-tight"
-                            >
-                              TOTAL
-                              <br />
-                              Days
-                            </th>
-                            <th
-                              rowSpan={2}
-                              className="border border-black leading-tight"
-                            >
-                              TOTAL
-                              <br />
-                              OT/hour
-                            </th>
-                          </tr>
-                          <tr>
-                            <th className="border border-black">QTY</th>
-                            {periodDays.map((pd, i) => (
-                              <th
-                                key={i}
-                                className={`border border-black p-0 h-[46px] align-bottom ${pd.isSun ? "bg-gray-200" : ""}`}
-                              >
-                                <span className="inline-block [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-[7px] leading-none">
-                                  {pd.label}
-                                </span>
+                            <col style={{ width: 44 }} />
+                            <col style={{ width: 44 }} />
+                          </colgroup>
+                          <thead>
+                            <tr>
+                              <th rowSpan={2} className="border border-black">
+                                No
                               </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {pageWorkerSlice.map((w, localWi) => {
-                            const globalWi = start + localWi;
-                            const s = sumWorker(w);
-                            return (
-                              <Fragment key={globalWi}>
-                                {SUB_ROWS.map((sub, ri) => {
-                                  const isMain = ri === 0;
-                                  return (
-                                    <tr key={ri}>
-                                      {isMain && (
-                                        <td
-                                          rowSpan={4}
-                                          className="border border-black text-center align-top font-medium"
-                                        >
-                                          {globalWi + 1}
-                                        </td>
-                                      )}
-                                      {isMain && (
-                                        <td
-                                          rowSpan={4}
-                                          className="border border-black align-top p-0"
-                                        >
-                                          <div className="flex items-start">
+                              <th rowSpan={2} className="border border-black">
+                                Name
+                              </th>
+                              <th rowSpan={2} className="border border-black">
+                                Position
+                              </th>
+                              <th className="border border-black">Day</th>
+                              {periodDays.map((pd, i) => (
+                                <th
+                                  key={i}
+                                  className={`border border-black ${pd.isSun ? "bg-gray-200" : ""}`}
+                                >
+                                  {pd.dow}
+                                </th>
+                              ))}
+                              <th
+                                rowSpan={2}
+                                className="border border-black leading-tight"
+                              >
+                                TOTAL
+                                <br />
+                                Days
+                              </th>
+                              <th
+                                rowSpan={2}
+                                className="border border-black leading-tight"
+                              >
+                                TOTAL
+                                <br />
+                                OT/hour
+                              </th>
+                            </tr>
+                            <tr>
+                              <th className="border border-black">QTY</th>
+                              {periodDays.map((pd, i) => (
+                                <th
+                                  key={i}
+                                  className={`border border-black p-0 h-[46px] align-bottom ${pd.isSun ? "bg-gray-200" : ""}`}
+                                >
+                                  <span className="inline-block [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-[7px] leading-none">
+                                    {pd.label}
+                                  </span>
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pageWorkerSlice.map((w, localWi) => {
+                              const globalWi = start + localWi;
+                              const s = sumWorker(w);
+                              return (
+                                <Fragment key={globalWi}>
+                                  {SUB_ROWS.map((sub, ri) => {
+                                    const isMain = ri === 0;
+                                    return (
+                                      <tr key={ri}>
+                                        {isMain && (
+                                          <td
+                                            rowSpan={4}
+                                            className="border border-black text-center align-top font-medium"
+                                          >
+                                            {globalWi + 1}
+                                          </td>
+                                        )}
+                                        {isMain && (
+                                          <td
+                                            rowSpan={4}
+                                            className="border border-black align-top p-0"
+                                          >
+                                            <div className="flex items-start">
+                                              <input
+                                                value={w.workerName}
+                                                onChange={(e) =>
+                                                  updateWorkerField(
+                                                    globalWi,
+                                                    "workerName",
+                                                    e.target.value,
+                                                  )
+                                                }
+                                                placeholder="Name"
+                                                className="flex-1 min-w-0 px-1 py-0.5 bg-transparent outline-none text-[9px] uppercase focus:bg-yellow-50"
+                                              />
+                                              {w.workerName.trim() && (
+                                                <button
+                                                  type="button"
+                                                  title="Clear worker"
+                                                  onClick={() =>
+                                                    deleteWorker(globalWi)
+                                                  }
+                                                  className="px-0.5 pt-0.5 text-gray-400 hover:text-red-600"
+                                                >
+                                                  <Trash2 className="w-3 h-3" />
+                                                </button>
+                                              )}
+                                            </div>
+                                          </td>
+                                        )}
+                                        {isMain ? (
+                                          <td className="border border-black align-top p-0">
                                             <input
-                                              value={w.workerName}
+                                              value={w.position}
                                               onChange={(e) =>
                                                 updateWorkerField(
                                                   globalWi,
-                                                  "workerName",
+                                                  "position",
                                                   e.target.value,
                                                 )
                                               }
-                                              placeholder="Name"
-                                              className="flex-1 min-w-0 px-1 py-0.5 bg-transparent outline-none text-[9px] uppercase focus:bg-yellow-50"
+                                              placeholder="Position"
+                                              className="w-full px-1 py-0.5 bg-transparent outline-none text-[9px] focus:bg-yellow-50"
                                             />
-                                            {w.workerName.trim() && (
-                                              <button
-                                                type="button"
-                                                title="Clear worker"
-                                                onClick={() =>
-                                                  deleteWorker(globalWi)
-                                                }
-                                                className="px-0.5 pt-0.5 text-gray-400 hover:text-red-600"
-                                              >
-                                                <Trash2 className="w-3 h-3" />
-                                              </button>
-                                            )}
-                                          </div>
-                                        </td>
-                                      )}
-                                      {isMain ? (
-                                        <td className="border border-black align-top p-0">
-                                          <input
-                                            value={w.position}
-                                            onChange={(e) =>
-                                              updateWorkerField(
-                                                globalWi,
-                                                "position",
-                                                e.target.value,
-                                              )
-                                            }
-                                            placeholder="Position"
-                                            className="w-full px-1 py-0.5 bg-transparent outline-none text-[9px] focus:bg-yellow-50"
-                                          />
-                                        </td>
-                                      ) : (
-                                        <td className="border border-black align-top px-1 py-0.5 text-[8px] whitespace-nowrap">
-                                          {sub.label}
-                                        </td>
-                                      )}
-                                      {/* QTY */}
-                                      <td className="border border-black p-0 text-center">
-                                        {isMain ? (
-                                          <input
-                                            value={w.qty ?? ""}
-                                            onChange={(e) =>
-                                              updateWorkerField(
-                                                globalWi,
-                                                "qty",
-                                                e.target.value,
-                                              )
-                                            }
-                                            className="w-full text-center bg-transparent outline-none text-[9px] px-0 focus:bg-yellow-50"
-                                          />
+                                          </td>
                                         ) : (
-                                          <span>1</span>
+                                          <td className="border border-black align-top px-1 py-0.5 text-[8px] whitespace-nowrap">
+                                            {sub.label}
+                                          </td>
                                         )}
-                                      </td>
-                                      {/* Day cells */}
-                                      {periodDays.map((pd, di) => {
-                                        const day = w.days[pd.day];
-                                        const value = isMain
-                                          ? day?.workingDay
-                                          : sub.field
-                                            ? day?.[sub.field]
-                                            : null;
-                                        return (
-                                          <td
-                                            key={di}
-                                            className={`border border-black p-0 ${pd.isSun ? "bg-gray-100" : ""}`}
-                                          >
+                                        {/* QTY */}
+                                        <td className="border border-black p-0 text-center">
+                                          {isMain ? (
                                             <input
-                                              value={value ?? ""}
+                                              value={w.qty ?? ""}
                                               onChange={(e) =>
-                                                updateDayCell(
+                                                updateWorkerField(
                                                   globalWi,
-                                                  pd.day,
-                                                  isMain
-                                                    ? "workingDay"
-                                                    : (sub.field as
-                                                        | "normal"
-                                                        | "ot"
-                                                        | "sunPh"),
+                                                  "qty",
                                                   e.target.value,
                                                 )
                                               }
                                               className="w-full text-center bg-transparent outline-none text-[9px] px-0 focus:bg-yellow-50"
                                             />
-                                          </td>
-                                        );
-                                      })}
-                                      {/* TOTAL Days */}
-                                      <td
-                                        className={`border border-black text-center font-semibold ${isMain ? "" : "bg-gray-300"}`}
-                                      >
-                                        {isMain ? s.workingDays || "" : ""}
-                                      </td>
-                                      {/* TOTAL OT/hour */}
-                                      <td
-                                        className={`border border-black text-center font-semibold ${isMain ? "bg-gray-300" : ""}`}
-                                      >
-                                        {isMain
-                                          ? ""
-                                          : ri === 1
-                                            ? s.normal || 0
-                                            : ri === 2
-                                              ? s.ot || 0
-                                              : s.sunPh || 0}
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                              </Fragment>
-                            );
-                          })}
-                          {/* Page subtotals */}
-                          {pageTotalsRows.map((t, i) => (
-                            <tr key={`tot-${i}`}>
-                              <td
-                                colSpan={periodDays.length - 1}
-                                className="border-0 border-t-[1px] border-r-[1px] border-b-[1px] border-l-[1px] border-t-[color:var(--color-black)] border-r-[color:var(--color-black)] border-b-[color:var(--color-black)] border-l-[color:var(--color-black)]"
-                              />
-                              <td
-                                colSpan={6}
-                                className="border border-black text-right font-bold bg-gray-300 px-1 whitespace-nowrap text-[8px]"
-                              >
-                                {t.label}
-                              </td>
-                              <td className="border border-black text-center font-bold">
-                                {t.value}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                                          ) : (
+                                            <span>1</span>
+                                          )}
+                                        </td>
+                                        {/* Day cells */}
+                                        {periodDays.map((pd, di) => {
+                                          const day = w.days[pd.day];
+                                          const value = isMain
+                                            ? day?.workingDay
+                                            : sub.field
+                                              ? day?.[sub.field]
+                                              : null;
+                                          return (
+                                            <td
+                                              key={di}
+                                              className={`border border-black p-0 ${pd.isSun ? "bg-gray-100" : ""}`}
+                                            >
+                                              <input
+                                                value={value ?? ""}
+                                                onChange={(e) =>
+                                                  updateDayCell(
+                                                    globalWi,
+                                                    pd.day,
+                                                    isMain
+                                                      ? "workingDay"
+                                                      : (sub.field as
+                                                          | "normal"
+                                                          | "ot"
+                                                          | "sunPh"),
+                                                    e.target.value,
+                                                  )
+                                                }
+                                                className="w-full text-center bg-transparent outline-none text-[9px] px-0 focus:bg-yellow-50"
+                                              />
+                                            </td>
+                                          );
+                                        })}
+                                        {/* TOTAL Days */}
+                                        <td
+                                          className={`border border-black text-center font-semibold ${isMain ? "" : "bg-gray-300"}`}
+                                        >
+                                          {isMain ? s.workingDays || "" : ""}
+                                        </td>
+                                        {/* TOTAL OT/hour */}
+                                        <td
+                                          className={`border border-black text-center font-semibold ${isMain ? "bg-gray-300" : ""}`}
+                                        >
+                                          {isMain
+                                            ? ""
+                                            : ri === 1
+                                              ? s.normal || 0
+                                              : ri === 2
+                                                ? s.ot || 0
+                                                : s.sunPh || 0}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </Fragment>
+                              );
+                            })}
+                            {/* Page subtotals */}
+                            {pageTotalsRows.map((t, i) => (
+                              <tr key={`tot-${i}`}>
+                                <td
+                                  colSpan={periodDays.length - 1}
+                                  className="border-0 border-t-[1px] border-r-[1px] border-b-[1px] border-l-[1px] border-t-[color:var(--color-black)] border-r-[color:var(--color-black)] border-b-[color:var(--color-black)] border-l-[color:var(--color-black)]"
+                                />
+                                <td
+                                  colSpan={6}
+                                  className="border border-black text-right font-bold bg-gray-300 px-1 whitespace-nowrap text-[8px]"
+                                >
+                                  {t.label}
+                                </td>
+                                <td className="border border-black text-center font-bold">
+                                  {t.value}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
 
-                      {/* Footer: signatures */}
-                      <div className="grid grid-cols-3 border border-black border-t-0 text-[9px]">
-                        <div className="border-r border-black">
-                          <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">
-                            Prepared By:
+                        {/* Footer: signatures */}
+                        <div className="grid grid-cols-3 border border-black border-t-0 text-[9px]">
+                          <div className="border-r border-black">
+                            <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">
+                              Prepared By:
+                            </div>
+                            <div className="h-[72px] print:h-[65px] flex items-center justify-center">
+                              <img
+                                src={lenogStamp}
+                                alt="Company stamp"
+                                className="h-16 print:h-9 object-contain"
+                              />
+                            </div>
+                            <div className="px-1 pb-1 space-y-1">
+                              <div className="flex items-baseline gap-1">
+                                <span>Name :</span>
+                                <input
+                                  value={meta.preparedName}
+                                  onChange={(e) =>
+                                    setMetaField("preparedName", e.target.value)
+                                  }
+                                  className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
+                                />
+                              </div>
+                              <div className="flex items-baseline gap-1">
+                                <span>Position :</span>
+                                <input
+                                  value={meta.preparedPos}
+                                  onChange={(e) =>
+                                    setMetaField("preparedPos", e.target.value)
+                                  }
+                                  className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
+                                />
+                              </div>
+                            </div>
                           </div>
-                          <div className="h-[72px] flex items-center justify-center">
-                            <img
-                              src={lenogStamp}
-                              alt="Company stamp"
-                              className="h-16 object-contain"
+                          <div className="border-r border-black">
+                            <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">
+                              Reviewed &amp; Approved By:
+                            </div>
+                            <div className="h-[72px] print:h-[65px]" />
+                            <div className="px-1 pb-1 space-y-1">
+                              <div className="flex items-baseline gap-1">
+                                <span>Name :</span>
+                                <input
+                                  value={meta.reviewedName}
+                                  onChange={(e) =>
+                                    setMetaField("reviewedName", e.target.value)
+                                  }
+                                  className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
+                                />
+                              </div>
+                              <div className="flex items-baseline gap-1">
+                                <span>Position :</span>
+                                <input
+                                  value={meta.reviewedPos}
+                                  onChange={(e) =>
+                                    setMetaField("reviewedPos", e.target.value)
+                                  }
+                                  className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                          <div>
+                            <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">
+                              Additional Information
+                            </div>
+                            <textarea
+                              value={meta.additionalInfo}
+                              onChange={(e) =>
+                                setMetaField("additionalInfo", e.target.value)
+                              }
+                              className="w-full h-[118px] print:h-10 print:overflow-visible p-1 bg-transparent outline-none resize-none text-[9px] focus:bg-yellow-50"
                             />
                           </div>
-                          <div className="px-1 pb-1 space-y-1">
-                            <div className="flex items-baseline gap-1">
-                              <span>Name :</span>
-                              <input
-                                value={meta.preparedName}
-                                onChange={(e) =>
-                                  setMetaField("preparedName", e.target.value)
-                                }
-                                className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
-                              />
-                            </div>
-                            <div className="flex items-baseline gap-1">
-                              <span>Position :</span>
-                              <input
-                                value={meta.preparedPos}
-                                onChange={(e) =>
-                                  setMetaField("preparedPos", e.target.value)
-                                }
-                                className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                        <div className="border-r border-black">
-                          <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">
-                            Reviewed &amp; Approved By:
-                          </div>
-                          <div className="h-[72px]" />
-                          <div className="px-1 pb-1 space-y-1">
-                            <div className="flex items-baseline gap-1">
-                              <span>Name :</span>
-                              <input
-                                value={meta.reviewedName}
-                                onChange={(e) =>
-                                  setMetaField("reviewedName", e.target.value)
-                                }
-                                className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
-                              />
-                            </div>
-                            <div className="flex items-baseline gap-1">
-                              <span>Position :</span>
-                              <input
-                                value={meta.reviewedPos}
-                                onChange={(e) =>
-                                  setMetaField("reviewedPos", e.target.value)
-                                }
-                                className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                        <div>
-                          <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">
-                            Additional Information
-                          </div>
-                          <textarea
-                            value={meta.additionalInfo}
-                            onChange={(e) =>
-                              setMetaField("additionalInfo", e.target.value)
-                            }
-                            className="w-full h-[118px] p-1 bg-transparent outline-none resize-none text-[9px] focus:bg-yellow-50"
-                          />
                         </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
 
             {/* Claim Summary — cross-referenced with Schedule of Rates */}
             {sorContractId && showClaim ? (

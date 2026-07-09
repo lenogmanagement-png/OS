@@ -360,6 +360,7 @@ export interface ManpowerProposal {
   proposedSalary?: number | null;
   itemCode?: string | null;
   parentPosition?: string | null;
+  workerName?: string | null;
   rateType?: string | null;
   qty?: number | null;
   uom?: string | null;
@@ -367,6 +368,7 @@ export interface ManpowerProposal {
   durationUnit?: string | null;
   unitPrice?: number | null;
   totalAmount?: number | null;
+  isManuallyEdited?: boolean | null;
   epfRate?: number | null;
   epfAmount?: number | null;
   socsoRate?: number | null;
@@ -404,12 +406,14 @@ export interface ManpowerProposalBody {
   proposedSalary?: number | null;
   itemCode?: string | null;
   parentPosition?: string | null;
+  workerName?: string | null;
   rateType?: string | null;
   qty?: string | null;
   uom?: string | null;
   duration?: string | null;
   durationUnit?: string | null;
   unitPrice?: string | null;
+  isManuallyEdited?: boolean | null;
   epfRate?: number | null;
   socsoRate?: number | null;
   eisRate?: number | null;
@@ -435,12 +439,14 @@ export interface ManpowerProposalUpdateBody {
   proposedSalary?: number | null;
   itemCode?: string | null;
   parentPosition?: string | null;
+  workerName?: string | null;
   rateType?: string | null;
   qty?: string | null;
   uom?: string | null;
   duration?: string | null;
   durationUnit?: string | null;
   unitPrice?: string | null;
+  isManuallyEdited?: boolean | null;
   epfRate?: number | null;
   socsoRate?: number | null;
   eisRate?: number | null;

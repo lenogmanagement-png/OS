@@ -12,12 +12,12 @@ function computeProposal(row: Record<string, any>): Record<string, any> {
   const salary = Number(row.proposedSalary ?? 0);
   const rate = Number(row.contractItemRate ?? 0);
 
-  const epfRate = Number(row.epfRate ?? 12.00);
+  const epfRate = Number(row.epfRate ?? 12.0);
   const socsoRate = Number(row.socsoRate ?? 1.75);
-  const eisRate = Number(row.eisRate ?? 0.20);
-  const mgmtRate = Number(row.managementFeeRate ?? 10.00);
-  const adminRate = Number(row.adminFeeRate ?? 5.00);
-  const ohRate = Number(row.overheadRate ?? 1.00);
+  const eisRate = Number(row.eisRate ?? 0.2);
+  const mgmtRate = Number(row.managementFeeRate ?? 10.0);
+  const adminRate = Number(row.adminFeeRate ?? 5.0);
+  const ohRate = Number(row.overheadRate ?? 1.0);
 
   const epfAmount = salary * (epfRate / 100);
   const socsoAmount = salary * (socsoRate / 100);
@@ -41,7 +41,7 @@ function computeProposal(row: Record<string, any>): Record<string, any> {
   const totalAmount = qty * duration * unitPrice;
 
   // Normalize Drizzle numeric strings to numbers for the API response
-  const toNum = (v: any) => v == null ? null : parseFloat(String(v));
+  const toNum = (v: any) => (v == null ? null : parseFloat(String(v)));
 
   return {
     ...row,
@@ -73,23 +73,47 @@ function computeProposal(row: Record<string, any>): Record<string, any> {
 // List proposals for a contract
 router.get("/contracts/:id/proposals", async (req, res): Promise<void> => {
   const contractId = parseInt(getRawId(req));
-  if (isNaN(contractId)) { res.status(400).json({ error: "Invalid id" }); return; }
+  if (isNaN(contractId)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
   const category = req.query.category as string | undefined;
   const filter = category
-    ? and(eq(manpowerProposalsTable.contractId, contractId), eq(manpowerProposalsTable.category, category))
+    ? and(
+        eq(manpowerProposalsTable.contractId, contractId),
+        eq(manpowerProposalsTable.category, category),
+      )
     : eq(manpowerProposalsTable.contractId, contractId);
-  const rows = await db.select().from(manpowerProposalsTable).where(filter).orderBy(manpowerProposalsTable.createdAt);
+  const rows = await db
+    .select()
+    .from(manpowerProposalsTable)
+    .where(filter)
+    .orderBy(manpowerProposalsTable.createdAt);
   res.json(rows.map(computeProposal));
 });
 
 // Create proposal
 router.post("/contracts/:id/proposals", async (req, res): Promise<void> => {
   const contractId = parseInt(getRawId(req));
-  if (isNaN(contractId)) { res.status(400).json({ error: "Invalid id" }); return; }
+  if (isNaN(contractId)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
   const body = req.body as Record<string, unknown>;
   const category = (body.category as string) || "quotation";
-  const enriched = computeProposal({ ...body, contractId, category });
-  const [row] = await db.insert(manpowerProposalsTable).values(enriched as any).returning();
+  // Anything created directly through this endpoint (as opposed to the MCS
+  // accept-claim sync) is a manual entry — protects it from being silently
+  // overwritten the next time Final Claim is accepted.
+  const enriched = computeProposal({
+    ...body,
+    contractId,
+    category,
+    isManuallyEdited: true,
+  });
+  const [row] = await db
+    .insert(manpowerProposalsTable)
+    .values(enriched as any)
+    .returning();
   await recomputeQuotationTotal(contractId);
   res.status(201).json(computeProposal(row as any));
 });
@@ -97,13 +121,33 @@ router.post("/contracts/:id/proposals", async (req, res): Promise<void> => {
 // Update proposal
 router.patch("/proposals/:id", async (req, res): Promise<void> => {
   const id = parseInt(getRawId(req));
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  if (isNaN(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
   const body = req.body as Record<string, unknown>;
-  const [existing] = await db.select().from(manpowerProposalsTable).where(eq(manpowerProposalsTable.id, id)).limit(1);
-  if (!existing) { res.status(404).json({ error: "Not found" }); return; }
+  const [existing] = await db
+    .select()
+    .from(manpowerProposalsTable)
+    .where(eq(manpowerProposalsTable.id, id))
+    .limit(1);
+  if (!existing) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
   const oldContractId = existing.contractId;
-  const merged = computeProposal({ ...existing, ...body });
-  const [row] = await db.update(manpowerProposalsTable).set(merged as any).where(eq(manpowerProposalsTable.id, id)).returning();
+  // Same reasoning as create: a direct edit through this endpoint means the
+  // user touched it, so protect it from the next MCS sync from now on.
+  const merged = computeProposal({
+    ...existing,
+    ...body,
+    isManuallyEdited: true,
+  });
+  const [row] = await db
+    .update(manpowerProposalsTable)
+    .set(merged as any)
+    .where(eq(manpowerProposalsTable.id, id))
+    .returning();
   await recomputeQuotationTotal(row.contractId);
   if (oldContractId !== row.contractId) {
     await recomputeQuotationTotal(oldContractId);
@@ -118,8 +162,8 @@ async function recomputeQuotationTotal(contractId: number): Promise<void> {
     .where(
       and(
         eq(manpowerProposalsTable.contractId, contractId),
-        eq(manpowerProposalsTable.category, "quotation")
-      )
+        eq(manpowerProposalsTable.category, "quotation"),
+      ),
     );
   const total = rows.reduce((sum, r) => sum + Number(r.totalAmount || 0), 0);
   await db
@@ -131,9 +175,18 @@ async function recomputeQuotationTotal(contractId: number): Promise<void> {
 // Delete proposal
 router.delete("/proposals/:id", async (req, res): Promise<void> => {
   const id = parseInt(getRawId(req));
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [row] = await db.delete(manpowerProposalsTable).where(eq(manpowerProposalsTable.id, id)).returning();
-  if (!row) { res.status(404).json({ error: "Not found" }); return; }
+  if (isNaN(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [row] = await db
+    .delete(manpowerProposalsTable)
+    .where(eq(manpowerProposalsTable.id, id))
+    .returning();
+  if (!row) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
   await recomputeQuotationTotal(row.contractId);
   res.sendStatus(204);
 });

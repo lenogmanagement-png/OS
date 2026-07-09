@@ -190,7 +190,15 @@
   @page { margin: 0.5in; }
   body { background: white !important; color: black !important; }
   body * { visibility: hidden !important; }
-  .cwc-print-area, .cwc-print-area * { visibility: visible !important; }
+  /* Stage 5 of an SRF mounts the CWC certificate, the Quotation, and the MCS
+     timesheet all on the same page at once. Without scoping each print-area's
+     visibility to a body class set by the button that was actually clicked,
+     printing ANY one of them made ALL of them visible simultaneously — see
+     PrintButton in print-utils.tsx, which sets/clears these classes. */
+  body.printing-cwc .cwc-print-area, body.printing-cwc .cwc-print-area * { visibility: visible !important; }
+  body.printing-quotation .quotation-print-area, body.printing-quotation .quotation-print-area * { visibility: visible !important; }
+  body.printing-invoice .invoice-print-area, body.printing-invoice .invoice-print-area * { visibility: visible !important; }
+  body.printing-mcs .mcs-print-area, body.printing-mcs .mcs-print-area * { visibility: visible !important; }
   .cwc-print-area {
     position: absolute;
     top: 0;
@@ -199,7 +207,6 @@
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
-  .quotation-print-area, .quotation-print-area * { visibility: visible !important; }
   .quotation-print-area {
     position: absolute;
     top: 0;
@@ -207,6 +214,31 @@
     width: 100%;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+  .invoice-print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .mcs-print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    /* This document is wide (31 day columns), print it landscape regardless
+       of the default page orientation used by CWC/Quotation. Falls back to
+       the default @page rule (portrait) in browsers that don't support the
+       CSS `page` property — still usable, just not landscape. */
+    page: mcs-landscape;
+  }
+  @page mcs-landscape {
+    size: landscape;
+    margin: 5mm;
   }
   .print\:hidden { display: none !important; }
   .print-only { display: block !important; }

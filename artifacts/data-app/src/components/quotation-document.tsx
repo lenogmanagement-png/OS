@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
+import { printArea } from "@/lib/print-utils";
 import lenogHeader from "@/assets/lenog-header.jpg";
 import contractorSignature from "@/assets/contractor-signature.png";
 import {
@@ -26,7 +27,12 @@ type ProposalRow = {
 const ITEMS_PER_PAGE = 6;
 
 const money = (n: number | null | undefined) =>
-  n == null ? "-" : n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  n == null
+    ? "-"
+    : n.toLocaleString("en-MY", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
 
 function formatQuotationDate(value: string | null | undefined): string {
   if (!value) return "";
@@ -76,7 +82,9 @@ export function QuotationDocument({
     {
       query: {
         enabled: !!contractId,
-        queryKey: getGetProposalsByContractQueryKey(contractId as number, { category: "quotation" }),
+        queryKey: getGetProposalsByContractQueryKey(contractId as number, {
+          category: "quotation",
+        }),
       },
     },
   );
@@ -97,7 +105,10 @@ export function QuotationDocument({
   })();
 
   const pages = chunk(groups, ITEMS_PER_PAGE);
-  const grandTotal = rows.reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
+  const grandTotal = rows.reduce(
+    (sum, r) => sum + (Number(r.totalAmount) || 0),
+    0,
+  );
   const contractNo = parentContract?.ctrNumber || "";
   const dateStr = formatQuotationDate(quotationDate);
 
@@ -119,7 +130,8 @@ export function QuotationDocument({
         />
       ) : (
         pages.map((pageGroups, pageIndex) => {
-          const startingItemNumber = pages.slice(0, pageIndex).reduce((sum, p) => sum + p.length, 0) + 1;
+          const startingItemNumber =
+            pages.slice(0, pageIndex).reduce((sum, p) => sum + p.length, 0) + 1;
           return (
             <QuotationPage
               key={pageIndex}
@@ -146,7 +158,12 @@ export function QuotationDocument({
       <div className="bg-card border rounded-lg overflow-hidden">
         <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center justify-between">
           <h3 className="text-sm font-semibold">Quotation</h3>
-          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => window.print()}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs gap-1"
+            onClick={() => printArea("quotation")}
+          >
             <Printer className="w-3.5 h-3.5" /> Print / Save PDF
           </Button>
         </div>
@@ -198,7 +215,9 @@ function QuotationPage({
         <table className="text-[12px]">
           <tbody>
             <tr>
-              <td className="pr-2 font-semibold whitespace-nowrap">Quotation</td>
+              <td className="pr-2 font-semibold whitespace-nowrap">
+                Quotation
+              </td>
               <td className="pr-1">:</td>
               <td className="font-bold">{quotationNo || ""}</td>
             </tr>
@@ -234,12 +253,19 @@ function QuotationPage({
             Subject: {(description || "").toUpperCase()}
           </p>
           <div className="flex justify-between items-start mt-2">
-            <p>Thank You for your inquiry. We are please to submit our quote as follows:</p>
-            <p className="font-bold whitespace-nowrap ml-4">Contract No: {contractNo}</p>
+            <p>
+              Thank You for your inquiry. We are please to submit our quote as
+              follows:
+            </p>
+            <p className="font-bold whitespace-nowrap ml-4">
+              Contract No: {contractNo}
+            </p>
           </div>
         </>
       ) : (
-        <p className="mt-2 italic text-[11px]">…continued from page {pageIndex}</p>
+        <p className="mt-2 italic text-[11px]">
+          …continued from page {pageIndex}
+        </p>
       )}
 
       {/* Item table */}
@@ -271,23 +297,36 @@ function QuotationPage({
         <tbody>
           {groups.length === 0 ? (
             <tr>
-              <td colSpan={8} className="border border-black px-2 py-4 text-center text-muted-foreground">
+              <td
+                colSpan={8}
+                className="border border-black px-2 py-4 text-center text-muted-foreground"
+              >
                 No quotation line items added in Stage 2 yet.
               </td>
             </tr>
           ) : (
             groups.map(([parent, groupRows], gi) => (
-              <QuotationItemGroup key={parent} itemNumber={startingItemNumber + gi} parent={parent} rows={groupRows} />
+              <QuotationItemGroup
+                key={parent}
+                itemNumber={startingItemNumber + gi}
+                parent={parent}
+                rows={groupRows}
+              />
             ))
           )}
         </tbody>
         {isLastPage && groups.length > 0 && (
           <tfoot>
             <tr>
-              <td colSpan={7} className="border border-black px-2 py-1 text-right font-bold">
+              <td
+                colSpan={7}
+                className="border border-black px-2 py-1 text-right font-bold"
+              >
                 TOTAL (RM)
               </td>
-              <td className="border border-black px-2 py-1 text-right font-bold">{money(grandTotal)}</td>
+              <td className="border border-black px-2 py-1 text-right font-bold">
+                {money(grandTotal)}
+              </td>
             </tr>
           </tfoot>
         )}
@@ -296,34 +335,70 @@ function QuotationPage({
       {isLastPage && (
         <div className="mt-4 text-[11px] space-y-1">
           <p>
-            <span className="font-semibold">Payment Term:</span> 30 Days upon issuance of invoice
+            <span className="font-semibold">Payment Term:</span> 30 Days upon
+            issuance of invoice
           </p>
           <p>
-            <span className="font-semibold">Validity Term:</span> 30 days valid from date of issuance
+            <span className="font-semibold">Validity Term:</span> 30 days valid
+            from date of issuance
           </p>
           <p className="font-semibold">Notes: -</p>
           <ol className="list-decimal pl-5 space-y-0.5">
-            <li>Prices are subjected to change without prior notice. We hope that our quotation is favourable to you and look forward to receive your valued order in due course.</li>
-            <li>All manpower rates quoted are based on the information provided. Any thereafter changes to the manhours, as indicated on the timesheet, will be charged at the rate stated above.</li>
-            <li>The quotation is based on estimated duration and the daily manpower rate. Any additional work beyond this will be considered a cost impact.</li>
-            <li>This offered has been prepared based on the information available at the time of such preparation. Any variations in specifications or scope may render this offer invalid or subject to review and re-quotation.</li>
-            <li>A standby rate will be imposed on the customer for our manpower and tools, as per the rate stated above.</li>
-            <li>Lenog's job scope is limited to the aforementioned items only. Any additional work beyond this will be considered a cost impact.</li>
+            <li>
+              Prices are subjected to change without prior notice. We hope that
+              our quotation is favourable to you and look forward to receive
+              your valued order in due course.
+            </li>
+            <li>
+              All manpower rates quoted are based on the information provided.
+              Any thereafter changes to the manhours, as indicated on the
+              timesheet, will be charged at the rate stated above.
+            </li>
+            <li>
+              The quotation is based on estimated duration and the daily
+              manpower rate. Any additional work beyond this will be considered
+              a cost impact.
+            </li>
+            <li>
+              This offered has been prepared based on the information available
+              at the time of such preparation. Any variations in specifications
+              or scope may render this offer invalid or subject to review and
+              re-quotation.
+            </li>
+            <li>
+              A standby rate will be imposed on the customer for our manpower
+              and tools, as per the rate stated above.
+            </li>
+            <li>
+              Lenog's job scope is limited to the aforementioned items only. Any
+              additional work beyond this will be considered a cost impact.
+            </li>
           </ol>
-          <p className="font-bold mt-2">We trust that our offer complies with your requirements, and we look forward to receive your official order soon.</p>
+          <p className="font-bold mt-2">
+            We trust that our offer complies with your requirements, and we look
+            forward to receive your official order soon.
+          </p>
 
           <div className="grid grid-cols-2 gap-8 mt-4">
             <div>
               <p>Yours Faithfully,</p>
               <div className="relative h-16">
-                <img src={contractorSignature} alt="Signature" className="absolute bottom-0 left-0 h-14 object-contain" />
+                <img
+                  src={contractorSignature}
+                  alt="Signature"
+                  className="absolute bottom-0 left-0 h-14 object-contain"
+                />
               </div>
-              <p className="border-t border-black pt-1 inline-block min-w-[180px]">Jason Ng</p>
+              <p className="border-t border-black pt-1 inline-block min-w-[180px]">
+                Jason Ng
+              </p>
             </div>
             <div>
               <p>Received by,</p>
               <div className="h-16" />
-              <p className="border-t border-black pt-1 inline-block min-w-[180px]">&nbsp;</p>
+              <p className="border-t border-black pt-1 inline-block min-w-[180px]">
+                &nbsp;
+              </p>
             </div>
           </div>
         </div>
@@ -332,11 +407,22 @@ function QuotationPage({
   );
 }
 
-function QuotationItemGroup({ itemNumber, parent, rows }: { itemNumber: number; parent: string; rows: ProposalRow[] }) {
+function QuotationItemGroup({
+  itemNumber,
+  parent,
+  rows,
+}: {
+  itemNumber: number;
+  parent: string;
+  rows: ProposalRow[];
+}) {
   return (
     <>
       <tr>
-        <td className="border border-black px-1 py-1 text-center align-top" rowSpan={rows.length + 1}>
+        <td
+          className="border border-black px-1 py-1 text-center align-top"
+          rowSpan={rows.length + 1}
+        >
           {itemNumber}
         </td>
         <td className="border border-black px-1 py-1" colSpan={7}>
@@ -348,15 +434,27 @@ function QuotationItemGroup({ itemNumber, parent, rows }: { itemNumber: number; 
         const total = Number(row.totalAmount) || 0;
         return (
           <tr key={row.id}>
-            <td className="border border-black px-1 py-1">{row.itemCode || ""}</td>
+            <td className="border border-black px-1 py-1">
+              {row.itemCode || ""}
+            </td>
             <td className="border border-black px-1 py-1">
               {parent} ({row.rateType || ""})
             </td>
-            <td className="border border-black px-1 py-1 text-center">{row.qty ?? ""}</td>
-            <td className="border border-black px-1 py-1 text-center">{row.uom || ""}</td>
-            <td className="border border-black px-1 py-1 text-center">{dur > 0 ? `${dur} ${row.durationUnit || ""}` : ""}</td>
-            <td className="border border-black px-1 py-1 text-right">{money(row.unitPrice)}</td>
-            <td className="border border-black px-1 py-1 text-right">{total > 0 ? money(total) : "-"}</td>
+            <td className="border border-black px-1 py-1 text-center">
+              {row.qty ?? ""}
+            </td>
+            <td className="border border-black px-1 py-1 text-center">
+              {row.uom || ""}
+            </td>
+            <td className="border border-black px-1 py-1 text-center">
+              {dur > 0 ? `${dur} ${row.durationUnit || ""}` : ""}
+            </td>
+            <td className="border border-black px-1 py-1 text-right">
+              {money(row.unitPrice)}
+            </td>
+            <td className="border border-black px-1 py-1 text-right">
+              {total > 0 ? money(total) : "-"}
+            </td>
           </tr>
         );
       })}
