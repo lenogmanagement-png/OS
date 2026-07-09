@@ -176,9 +176,23 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const isActive = (href: string) =>
     href === "/" ? location === "/" : location.startsWith(href);
 
+  // Mirrors the backend's hasModuleAccess: super admin always sees everything,
+  // a user whose moduleAccess is still null has never been managed by a super
+  // admin and keeps full access (so nobody is locked out the moment this
+  // feature ships), and once explicitly managed only the granted list applies.
+  const hasModule = (key: "contract_management" | "hse" | "system") => {
+    if (!user) return false;
+    if (user.role === "super_admin") return true;
+    if (user.moduleAccess == null) return true;
+    return user.moduleAccess.includes(key);
+  };
+  const canSeeContractManagement = hasModule("contract_management");
+  // Legacy fallback kept alongside the module grant: anyone in the Operation
+  // department already had HSE access before this feature existed.
   const canSeeHse =
-    user?.role === "super_admin" ||
+    hasModule("hse") ||
     (user?.companyType === "lenog" && user?.department === "Operation");
+  const canSeeSystem = hasModule("system");
   const canSeeAdmin = user?.role === "super_admin";
 
   return (
@@ -205,13 +219,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </div>
 
           <SidebarContent className="pt-2">
-            <NavGroupSection
-              label="Contract Management"
-              icon={Briefcase}
-              items={CONTRACT_MANAGEMENT_ITEMS}
-              isActive={isActive}
-              variant="card"
-            />
+            {canSeeContractManagement && (
+              <NavGroupSection
+                label="Contract Management"
+                icon={Briefcase}
+                items={CONTRACT_MANAGEMENT_ITEMS}
+                isActive={isActive}
+                variant="card"
+              />
+            )}
             {canSeeHse && (
               <NavGroupSection
                 label="HSE Management System"
@@ -221,12 +237,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 variant="card"
               />
             )}
-            <NavGroupSection
-              label="System"
-              icon={Settings}
-              items={SYSTEM_ITEMS}
-              isActive={isActive}
-            />
+            {canSeeSystem && (
+              <NavGroupSection
+                label="System"
+                icon={Settings}
+                items={SYSTEM_ITEMS}
+                isActive={isActive}
+              />
+            )}
             {canSeeAdmin && (
               <NavGroupSection
                 label="Admin"

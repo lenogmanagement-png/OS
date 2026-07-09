@@ -4,14 +4,25 @@ import { z } from "zod/v4";
 import {
   db,
   usersTable,
+  subDepartmentsTable,
   hashPassword,
   verifyPassword,
   createSession,
   destroySession,
 } from "@workspace/db";
+import { asc } from "drizzle-orm";
 import { SESSION_COOKIE_NAME } from "../middlewares/auth";
 
 const router: IRouter = Router();
+
+// Public — the registration page needs this before a session exists.
+router.get("/auth/sub-departments", async (req, res): Promise<void> => {
+  const department = typeof req.query.department === "string" ? req.query.department : undefined;
+  const rows = department
+    ? await db.select().from(subDepartmentsTable).where(eq(subDepartmentsTable.department, department)).orderBy(asc(subDepartmentsTable.name))
+    : await db.select().from(subDepartmentsTable).orderBy(asc(subDepartmentsTable.department), asc(subDepartmentsTable.name));
+  res.json(rows);
+});
 
 const isProduction = process.env.NODE_ENV === "production";
 const COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // matches SESSION_TTL_MS in session.ts
@@ -43,6 +54,7 @@ const registerSchema = z
     lastName: z.string().trim().min(1, "Last name is required"),
     companyType: z.enum(["lenog", "other"]),
     department: z.enum(DEPARTMENTS).optional(),
+    subDepartment: z.string().trim().optional(),
     companyName: z.string().trim().min(1).optional(),
     email: z.string().trim().toLowerCase().email("Enter a valid email address"),
     phone: z.string().trim().min(1, "Phone number is required"),
@@ -80,6 +92,7 @@ router.post("/auth/register", async (req, res): Promise<void> => {
       lastName: body.lastName,
       companyType: body.companyType,
       department: body.companyType === "lenog" ? body.department! : null,
+      subDepartment: body.companyType === "lenog" ? (body.subDepartment || null) : null,
       companyName: body.companyType === "other" ? body.companyName! : null,
       email: body.email,
       phone: body.phone,

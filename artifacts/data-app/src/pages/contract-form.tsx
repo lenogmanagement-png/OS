@@ -1895,8 +1895,22 @@ export default function ContractForm() {
       toast({ title: "Record deleted" });
       invalidate(qc);
       setLocation("/contracts");
-    } catch {
-      toast({ title: "Delete failed", variant: "destructive" });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      if (message.includes("child records")) {
+        toast({
+          title: "Delete the SRFs under this contract first",
+          description:
+            "This contract still has SRF records linked to it. Open each one and delete it, or move it to a different contract, before deleting this contract.",
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Delete failed",
+          description: message || undefined,
+          variant: "destructive",
+        });
+      }
     }
   };
 

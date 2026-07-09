@@ -14,10 +14,16 @@ function toPublicUser<T extends { passwordHash: string }>(user: T) {
 router.use("/admin/users", requireAuth, requireSuperAdmin);
 
 router.get("/admin/users", async (req, res): Promise<void> => {
-  const statusFilter = typeof req.query.status === "string" ? req.query.status : undefined;
+  const statusFilter =
+    typeof req.query.status === "string" ? req.query.status : undefined;
 
-  const rows = await db.select().from(usersTable).orderBy(desc(usersTable.createdAt));
-  const filtered = statusFilter ? rows.filter((u) => u.status === statusFilter) : rows;
+  const rows = await db
+    .select()
+    .from(usersTable)
+    .orderBy(desc(usersTable.createdAt));
+  const filtered = statusFilter
+    ? rows.filter((u) => u.status === statusFilter)
+    : rows;
 
   res.json(filtered.map(toPublicUser));
 });
@@ -29,7 +35,10 @@ router.patch("/admin/users/:id/approve", async (req, res): Promise<void> => {
     return;
   }
 
-  const [existing] = await db.select().from(usersTable).where(eq(usersTable.id, id));
+  const [existing] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.id, id));
   if (!existing) {
     res.status(404).json({ error: "User not found" });
     return;
@@ -37,7 +46,11 @@ router.patch("/admin/users/:id/approve", async (req, res): Promise<void> => {
 
   const [updated] = await db
     .update(usersTable)
-    .set({ status: "approved", approvedBy: req.user!.id, approvedAt: new Date() })
+    .set({
+      status: "approved",
+      approvedBy: req.user!.id,
+      approvedAt: new Date(),
+    })
     .where(eq(usersTable.id, id))
     .returning();
 
@@ -51,7 +64,10 @@ router.patch("/admin/users/:id/reject", async (req, res): Promise<void> => {
     return;
   }
 
-  const [existing] = await db.select().from(usersTable).where(eq(usersTable.id, id));
+  const [existing] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.id, id));
   if (!existing) {
     res.status(404).json({ error: "User not found" });
     return;
@@ -63,7 +79,11 @@ router.patch("/admin/users/:id/reject", async (req, res): Promise<void> => {
 
   const [updated] = await db
     .update(usersTable)
-    .set({ status: "rejected", approvedBy: req.user!.id, approvedAt: new Date() })
+    .set({
+      status: "rejected",
+      approvedBy: req.user!.id,
+      approvedAt: new Date(),
+    })
     .where(eq(usersTable.id, id))
     .returning();
 
@@ -71,34 +91,89 @@ router.patch("/admin/users/:id/reject", async (req, res): Promise<void> => {
 });
 
 // Reset a user's password (super admin only).
-router.patch("/admin/users/:id/reset-password", async (req, res): Promise<void> => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id)) {
-    res.status(400).json({ error: "Invalid user id" });
-    return;
-  }
+router.patch(
+  "/admin/users/:id/reset-password",
+  async (req, res): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid user id" });
+      return;
+    }
 
-  const newPassword = typeof req.body?.password === "string" ? req.body.password.trim() : "";
-  if (newPassword.length < 8) {
-    res.status(400).json({ error: "Password must be at least 8 characters" });
-    return;
-  }
+    const newPassword =
+      typeof req.body?.password === "string" ? req.body.password.trim() : "";
+    if (newPassword.length < 8) {
+      res.status(400).json({ error: "Password must be at least 8 characters" });
+      return;
+    }
 
-  const [existing] = await db.select().from(usersTable).where(eq(usersTable.id, id));
-  if (!existing) {
-    res.status(404).json({ error: "User not found" });
-    return;
-  }
+    const [existing] = await db
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "User not found" });
+      return;
+    }
 
-  const passwordHash = await hashPassword(newPassword);
+    const passwordHash = await hashPassword(newPassword);
 
-  const [updated] = await db
-    .update(usersTable)
-    .set({ passwordHash })
-    .where(eq(usersTable.id, id))
-    .returning();
+    const [updated] = await db
+      .update(usersTable)
+      .set({ passwordHash })
+      .where(eq(usersTable.id, id))
+      .returning();
 
-  res.json(toPublicUser(updated));
-});
+    res.json(toPublicUser(updated));
+  },
+);
+
+// Set which modules a user can access. Passing an empty array explicitly
+// restricts them to none of the three grantable modules; this is also the
+// action that "activates" management for a user whose moduleAccess was
+// previously null (full access by default, unmanaged).
+router.patch(
+  "/admin/users/:id/module-access",
+  async (req, res): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid user id" });
+      return;
+    }
+
+    const raw = req.body?.moduleAccess;
+    if (!Array.isArray(raw) || !raw.every((m) => typeof m === "string")) {
+      res
+        .status(400)
+        .json({ error: "moduleAccess must be an array of module keys" });
+      return;
+    }
+    const valid = new Set(["contract_management", "hse", "system"]);
+    const moduleAccess = raw.filter((m) => valid.has(m));
+
+    const [existing] = await db
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "User not found" });
+      return;
+    }
+    if (existing.role === "super_admin") {
+      res
+        .status(400)
+        .json({ error: "Super admins already have access to every module" });
+      return;
+    }
+
+    const [updated] = await db
+      .update(usersTable)
+      .set({ moduleAccess })
+      .where(eq(usersTable.id, id))
+      .returning();
+
+    res.json(toPublicUser(updated));
+  },
+);
 
 export default router;

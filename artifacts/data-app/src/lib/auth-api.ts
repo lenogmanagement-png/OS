@@ -1,7 +1,20 @@
 export type CompanyType = "lenog" | "other";
-export type Department = "Operation" | "Finance" | "Project" | "Sales" | "Technical";
+export type Department =
+  | "Operation"
+  | "Finance"
+  | "Project"
+  | "Sales"
+  | "Technical";
 export type UserRole = "super_admin" | "user";
 export type UserStatus = "pending" | "approved" | "rejected";
+export type ModuleKey = "contract_management" | "hse" | "system";
+
+export interface SubDepartment {
+  id: number;
+  department: string;
+  name: string;
+  createdAt: string;
+}
 
 export interface PublicUser {
   id: number;
@@ -9,11 +22,14 @@ export interface PublicUser {
   lastName: string;
   companyType: CompanyType;
   department: Department | null;
+  subDepartment: string | null;
   companyName: string | null;
   email: string;
   phone: string;
   role: UserRole;
   status: UserStatus;
+  // null = not yet managed by a super admin, treated as full access to every module.
+  moduleAccess: ModuleKey[] | null;
   approvedBy: number | null;
   approvedAt: string | null;
   createdAt: string;
@@ -25,6 +41,7 @@ export interface RegisterInput {
   lastName: string;
   companyType: CompanyType;
   department?: Department;
+  subDepartment?: string;
   companyName?: string;
   email: string;
   phone: string;
@@ -50,16 +67,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const body = isJson ? await res.json().catch(() => null) : null;
 
   if (!res.ok) {
-    throw new AuthApiError(res.status, body?.error || `Request failed (${res.status})`);
+    throw new AuthApiError(
+      res.status,
+      body?.error || `Request failed (${res.status})`,
+    );
   }
   return body as T;
 }
 
 export function registerUser(input: RegisterInput) {
-  return request<{ status: "pending"; user: PublicUser }>("/api/auth/register", {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
+  return request<{ status: "pending"; user: PublicUser }>(
+    "/api/auth/register",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
 }
 
 export function loginUser(email: string, password: string) {
@@ -82,22 +105,57 @@ export function fetchCurrentUser() {
 }
 
 export function adminListUsers(status?: UserStatus | "all") {
-  const qs = status && status !== "all" ? `?status=${encodeURIComponent(status)}` : "";
+  const qs =
+    status && status !== "all" ? `?status=${encodeURIComponent(status)}` : "";
   return request<PublicUser[]>(`/api/admin/users${qs}`);
 }
 
 export function adminApproveUser(id: number) {
-  return request<PublicUser>(`/api/admin/users/${id}/approve`, { method: "PATCH" });
+  return request<PublicUser>(`/api/admin/users/${id}/approve`, {
+    method: "PATCH",
+  });
 }
 
 export function adminRejectUser(id: number) {
-  return request<PublicUser>(`/api/admin/users/${id}/reject`, { method: "PATCH" });
+  return request<PublicUser>(`/api/admin/users/${id}/reject`, {
+    method: "PATCH",
+  });
 }
 
 export function adminResetPassword(id: number, password: string) {
   return request<PublicUser>(`/api/admin/users/${id}/reset-password`, {
     method: "PATCH",
     body: JSON.stringify({ password }),
+  });
+}
+
+export function adminSetModuleAccess(id: number, moduleAccess: ModuleKey[]) {
+  return request<PublicUser>(`/api/admin/users/${id}/module-access`, {
+    method: "PATCH",
+    body: JSON.stringify({ moduleAccess }),
+  });
+}
+
+// Public — used by the registration page, no session required.
+export function listSubDepartments(department?: string) {
+  const qs = department ? `?department=${encodeURIComponent(department)}` : "";
+  return request<SubDepartment[]>(`/api/auth/sub-departments${qs}`);
+}
+
+export function adminListSubDepartments() {
+  return request<SubDepartment[]>("/api/admin/sub-departments");
+}
+
+export function adminAddSubDepartment(department: string, name: string) {
+  return request<SubDepartment>("/api/admin/sub-departments", {
+    method: "POST",
+    body: JSON.stringify({ department, name }),
+  });
+}
+
+export function adminDeleteSubDepartment(id: number) {
+  return request<void>(`/api/admin/sub-departments/${id}`, {
+    method: "DELETE",
   });
 }
 

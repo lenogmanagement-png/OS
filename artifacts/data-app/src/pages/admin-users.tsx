@@ -1,12 +1,32 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, Check, X, Mail, Phone, Building2, KeyRound } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Check,
+  X,
+  Mail,
+  Phone,
+  Building2,
+  KeyRound,
+  Shield,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -21,9 +41,22 @@ import {
   adminApproveUser,
   adminRejectUser,
   adminResetPassword,
+  adminSetModuleAccess,
+  adminListSubDepartments,
+  adminAddSubDepartment,
+  adminDeleteSubDepartment,
   type PublicUser,
   type UserStatus,
+  type ModuleKey,
 } from "@/lib/auth-api";
+
+const MODULES: { key: ModuleKey; label: string }[] = [
+  { key: "contract_management", label: "Contract Management" },
+  { key: "hse", label: "HSE Management System" },
+  { key: "system", label: "System" },
+];
+
+const DEPARTMENTS = ["Operation", "Finance", "Project", "Sales", "Technical"];
 
 const STATUS_TABS: { value: UserStatus | "all"; label: string }[] = [
   { value: "pending", label: "Pending" },
@@ -32,7 +65,9 @@ const STATUS_TABS: { value: UserStatus | "all"; label: string }[] = [
   { value: "all", label: "All" },
 ];
 
-function statusBadgeVariant(status: UserStatus): "default" | "secondary" | "destructive" {
+function statusBadgeVariant(
+  status: UserStatus,
+): "default" | "secondary" | "destructive" {
   if (status === "approved") return "default";
   if (status === "rejected") return "destructive";
   return "secondary";
@@ -53,7 +88,11 @@ function UserCard({ user }: { user: PublicUser }) {
       toast({ title: `${user.firstName} ${user.lastName} approved` });
     },
     onError: (err: unknown) => {
-      toast({ title: "Failed to approve", description: String(err), variant: "destructive" });
+      toast({
+        title: "Failed to approve",
+        description: String(err),
+        variant: "destructive",
+      });
     },
   });
 
@@ -64,7 +103,11 @@ function UserCard({ user }: { user: PublicUser }) {
       toast({ title: `${user.firstName} ${user.lastName} rejected` });
     },
     onError: (err: unknown) => {
-      toast({ title: "Failed to reject", description: String(err), variant: "destructive" });
+      toast({
+        title: "Failed to reject",
+        description: String(err),
+        variant: "destructive",
+      });
     },
   });
 
@@ -72,17 +115,55 @@ function UserCard({ user }: { user: PublicUser }) {
     mutationFn: () => adminResetPassword(user.id, newPassword),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-      toast({ title: `${user.firstName} ${user.lastName}'s password has been reset` });
+      toast({
+        title: `${user.firstName} ${user.lastName}'s password has been reset`,
+      });
       setShowResetDialog(false);
       setNewPassword("");
       setConfirmPassword("");
     },
     onError: (err: unknown) => {
-      toast({ title: "Failed to reset password", description: String(err), variant: "destructive" });
+      toast({
+        title: "Failed to reset password",
+        description: String(err),
+        variant: "destructive",
+      });
     },
   });
 
-  const affiliation = user.companyType === "lenog" ? `Lenog Sdn Bhd — ${user.department}` : user.companyName;
+  // null = unmanaged (full access by default) — start the checkboxes fully
+  // checked in that case, since that's the access the user actually has.
+  const [moduleAccess, setModuleAccess] = useState<ModuleKey[]>(
+    user.moduleAccess ?? MODULES.map((m) => m.key),
+  );
+
+  const saveModuleAccess = useMutation({
+    mutationFn: (next: ModuleKey[]) => adminSetModuleAccess(user.id, next),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      toast({ title: `Access updated for ${user.firstName} ${user.lastName}` });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Failed to update access",
+        description: String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  function toggleModule(key: ModuleKey, checked: boolean) {
+    const next = checked
+      ? [...moduleAccess, key]
+      : moduleAccess.filter((m) => m !== key);
+    setModuleAccess(next);
+    saveModuleAccess.mutate(next);
+  }
+
+  const affiliation =
+    user.companyType === "lenog"
+      ? `Lenog Sdn Bhd — ${user.department}`
+      : user.companyName;
 
   const canReset = newPassword.length >= 8 && newPassword === confirmPassword;
 
@@ -95,14 +176,29 @@ function UserCard({ user }: { user: PublicUser }) {
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="min-w-0">
-              <p className="font-medium truncate">{user.firstName} {user.lastName}</p>
-              <p className="text-sm text-muted-foreground truncate">{affiliation}</p>
+              <p className="font-medium truncate">
+                {user.firstName} {user.lastName}
+              </p>
+              <p className="text-sm text-muted-foreground truncate">
+                {affiliation}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <Badge variant={statusBadgeVariant(user.status)} className="capitalize">{user.status}</Badge>
-            {user.role === "super_admin" && <Badge variant="outline">Super Admin</Badge>}
-            {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            <Badge
+              variant={statusBadgeVariant(user.status)}
+              className="capitalize"
+            >
+              {user.status}
+            </Badge>
+            {user.role === "super_admin" && (
+              <Badge variant="outline">Super Admin</Badge>
+            )}
+            {expanded ? (
+              <ChevronUp className="h-4 w-4" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
           </div>
         </CardHeader>
 
@@ -129,10 +225,41 @@ function UserCard({ user }: { user: PublicUser }) {
               )}
             </div>
 
+            {user.role !== "super_admin" && (
+              <div className="pt-3 border-t space-y-2">
+                <p className="text-sm font-medium flex items-center gap-1.5">
+                  <Shield className="h-3.5 w-3.5" /> Module Access
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {user.moduleAccess == null
+                    ? "Not yet managed — this user currently has full access to every module."
+                    : "Only the checked modules below are accessible to this user."}
+                </p>
+                <div className="flex flex-wrap gap-4 pt-1">
+                  {MODULES.map((m) => (
+                    <label
+                      key={m.key}
+                      className="flex items-center gap-2 text-sm cursor-pointer"
+                    >
+                      <Checkbox
+                        checked={moduleAccess.includes(m.key)}
+                        onCheckedChange={(c) => toggleModule(m.key, c === true)}
+                      />
+                      {m.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="flex gap-2 pt-2 flex-wrap">
               {user.status === "pending" && (
                 <>
-                  <Button size="sm" onClick={() => approve.mutate()} disabled={approve.isPending}>
+                  <Button
+                    size="sm"
+                    onClick={() => approve.mutate()}
+                    disabled={approve.isPending}
+                  >
                     <Check className="h-4 w-4 mr-1" /> Approve
                   </Button>
                   <Button
@@ -145,7 +272,11 @@ function UserCard({ user }: { user: PublicUser }) {
                   </Button>
                 </>
               )}
-              <Button size="sm" variant="outline" onClick={() => setShowResetDialog(true)}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShowResetDialog(true)}
+              >
                 <KeyRound className="h-4 w-4 mr-1" /> Reset Password
               </Button>
             </div>
@@ -183,7 +314,9 @@ function UserCard({ user }: { user: PublicUser }) {
                 placeholder="Repeat password"
               />
               {confirmPassword && newPassword !== confirmPassword && (
-                <p className="text-sm text-destructive">Passwords do not match</p>
+                <p className="text-sm text-destructive">
+                  Passwords do not match
+                </p>
               )}
             </div>
           </div>
@@ -205,6 +338,140 @@ function UserCard({ user }: { user: PublicUser }) {
   );
 }
 
+function SubDepartmentsPanel() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [expanded, setExpanded] = useState(false);
+  const [department, setDepartment] = useState<string>(DEPARTMENTS[0]);
+  const [name, setName] = useState("");
+
+  const { data: subDepartments } = useQuery({
+    queryKey: ["admin-sub-departments"],
+    queryFn: adminListSubDepartments,
+    enabled: expanded,
+  });
+
+  const add = useMutation({
+    mutationFn: () => adminAddSubDepartment(department, name.trim()),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin-sub-departments"] });
+      setName("");
+      toast({ title: "Sub-department added" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Failed to add",
+        description: String(err),
+        variant: "destructive",
+      }),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => adminDeleteSubDepartment(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin-sub-departments"] });
+      toast({ title: "Sub-department removed" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Failed to remove",
+        description: String(err),
+        variant: "destructive",
+      }),
+  });
+
+  return (
+    <Card>
+      <CardHeader
+        className="cursor-pointer flex-row items-center justify-between gap-4 py-4"
+        onClick={() => setExpanded((v) => !v)}
+      >
+        <div>
+          <p className="font-medium">Manage Sub-Departments</p>
+          <p className="text-sm text-muted-foreground">
+            Sub-departments shown on the request access page, per department.
+          </p>
+        </div>
+        {expanded ? (
+          <ChevronUp className="h-4 w-4" />
+        ) : (
+          <ChevronDown className="h-4 w-4" />
+        )}
+      </CardHeader>
+      {expanded && (
+        <CardContent className="pt-0 border-t space-y-4">
+          <div className="flex items-end gap-2 pt-4">
+            <div className="space-y-1.5 w-40">
+              <Label>Department</Label>
+              <Select value={department} onValueChange={setDepartment}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {DEPARTMENTS.map((d) => (
+                    <SelectItem key={d} value={d}>
+                      {d}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5 flex-1">
+              <Label>Sub-Department Name</Label>
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Contract Management"
+              />
+            </div>
+            <Button
+              size="sm"
+              disabled={!name.trim() || add.isPending}
+              onClick={() => add.mutate()}
+              className="gap-1"
+            >
+              <Plus className="h-4 w-4" /> Add
+            </Button>
+          </div>
+
+          <div className="space-y-1.5">
+            {DEPARTMENTS.map((d) => {
+              const rows = (subDepartments ?? []).filter(
+                (s) => s.department === d,
+              );
+              if (rows.length === 0) return null;
+              return (
+                <div key={d} className="text-sm">
+                  <span className="font-medium">{d}:</span>{" "}
+                  {rows.map((s) => (
+                    <span
+                      key={s.id}
+                      className="inline-flex items-center gap-1 bg-muted rounded-full px-2 py-0.5 mr-1.5 mt-1"
+                    >
+                      {s.name}
+                      <button
+                        onClick={() => remove.mutate(s.id)}
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              );
+            })}
+            {(subDepartments ?? []).length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                No sub-departments defined yet.
+              </p>
+            )}
+          </div>
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
 export default function AdminUsers() {
   const [tab, setTab] = useState<UserStatus | "all">("pending");
 
@@ -217,13 +484,19 @@ export default function AdminUsers() {
     <div className="p-6 space-y-6 max-w-3xl mx-auto">
       <div>
         <h1 className="text-2xl font-semibold">Users</h1>
-        <p className="text-muted-foreground">Review registration requests and manage existing users.</p>
+        <p className="text-muted-foreground">
+          Review registration requests and manage existing users.
+        </p>
       </div>
+
+      <SubDepartmentsPanel />
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as UserStatus | "all")}>
         <TabsList>
           {STATUS_TABS.map((t) => (
-            <TabsTrigger key={t.value} value={t.value}>{t.label}</TabsTrigger>
+            <TabsTrigger key={t.value} value={t.value}>
+              {t.label}
+            </TabsTrigger>
           ))}
         </TabsList>
       </Tabs>
@@ -231,9 +504,13 @@ export default function AdminUsers() {
       <div className="space-y-3">
         {isLoading && <p className="text-muted-foreground">Loading...</p>}
         {!isLoading && users?.length === 0 && (
-          <p className="text-muted-foreground">No {tab === "all" ? "" : tab} users.</p>
+          <p className="text-muted-foreground">
+            No {tab === "all" ? "" : tab} users.
+          </p>
         )}
-        {users?.map((u) => <UserCard key={u.id} user={u} />)}
+        {users?.map((u) => (
+          <UserCard key={u.id} user={u} />
+        ))}
       </div>
     </div>
   );

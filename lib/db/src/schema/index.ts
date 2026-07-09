@@ -17,3 +17,4 @@ export * from "./inspectionSchedule";
 export * from "./bocReports";
 export * from "./openActionItems";
 export * from "./contacts";
+export * from "./subDepartments";

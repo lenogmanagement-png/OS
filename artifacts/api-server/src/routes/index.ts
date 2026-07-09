@@ -19,6 +19,7 @@ import inspectionScheduleRouter from "./inspectionSchedule";
 import bocReportsRouter from "./bocReports";
 import openActionItemsRouter from "./openActionItems";
 import contactsRouter from "./contacts";
+import subDepartmentsRouter from "./subDepartments";
 import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -49,5 +50,6 @@ router.use(inspectionScheduleRouter);
 router.use(bocReportsRouter);
 router.use(openActionItemsRouter);
 router.use(contactsRouter);
+router.use(subDepartmentsRouter);
 
 export default router;

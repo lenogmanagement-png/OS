@@ -11,7 +11,9 @@ declare global {
   }
 }
 
-function toPublicUser<T extends { passwordHash: string }>(user: T): Omit<T, "passwordHash"> {
+function toPublicUser<T extends { passwordHash: string }>(
+  user: T,
+): Omit<T, "passwordHash"> {
   const { passwordHash, ...rest } = user;
   return rest;
 }
@@ -21,7 +23,11 @@ function toPublicUser<T extends { passwordHash: string }>(user: T): Omit<T, "pas
  * approved-or-not user to `req.user`. Never blocks the request — routes
  * that need to require auth use `requireAuth` / `requireSuperAdmin` below.
  */
-export const attachUser: RequestHandler = async (req: Request, _res: Response, next: NextFunction) => {
+export const attachUser: RequestHandler = async (
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+) => {
   const token = req.cookies?.[SESSION_COOKIE];
   if (!token) return next();
 
@@ -54,9 +60,55 @@ export const requireSuperAdmin: RequestHandler = (req, res, next) => {
   next();
 };
 
+// The three grantable sidebar modules. "Admin" (Users) is intentionally not
+// here — it's always super-admin-only regardless of grants, enforced by
+// requireSuperAdmin instead.
+export const MODULE_KEYS = ["contract_management", "hse", "system"] as const;
+export type ModuleKey = (typeof MODULE_KEYS)[number];
+
+// A user with moduleAccess === null has never been managed by a super admin
+// under the new granting system, and keeps full access to every module —
+// this is what makes rolling this feature out non-destructive: nobody who
+// could already use the app loses access the moment this ships. Once a
+// super admin explicitly sets a user's moduleAccess (even to []), only the
+// modules actually listed apply to them from then on.
+export function hasModuleAccess(
+  user: PublicUser,
+  moduleKey: ModuleKey,
+): boolean {
+  if (user.role === "super_admin") return true;
+  if (user.moduleAccess == null) return true;
+  return user.moduleAccess.includes(moduleKey);
+}
+
+export function requireModule(moduleKey: ModuleKey): RequestHandler {
+  return (req, res, next) => {
+    if (!req.user) {
+      res.status(401).json({ error: "Not authenticated" });
+      return;
+    }
+    if (!hasModuleAccess(req.user, moduleKey)) {
+      res
+        .status(403)
+        .json({
+          error:
+            "You don't have access to this module. Ask a super admin to grant it.",
+        });
+      return;
+    }
+    next();
+  };
+}
+
 // HSE is a sub-department of Operation. Everyone else stays out, super
-// admin always has access regardless of their own department.
-export const requireOperationOrSuperAdmin: RequestHandler = (req, res, next) => {
+// admin always has access regardless of their own department. Also allows
+// through anyone explicitly granted the "hse" module, so a super admin can
+// grant HSE access to someone outside the Operation department too.
+export const requireOperationOrSuperAdmin: RequestHandler = (
+  req,
+  res,
+  next,
+) => {
   if (!req.user) {
     res.status(401).json({ error: "Not authenticated" });
     return;
@@ -65,8 +117,14 @@ export const requireOperationOrSuperAdmin: RequestHandler = (req, res, next) => 
     next();
     return;
   }
+  if (hasModuleAccess(req.user, "hse")) {
+    next();
+    return;
+  }
   if (req.user.companyType !== "lenog" || req.user.department !== "Operation") {
-    res.status(403).json({ error: "This module is restricted to the Operation department" });
+    res
+      .status(403)
+      .json({ error: "This module is restricted to the Operation department" });
     return;
   }
   next();
