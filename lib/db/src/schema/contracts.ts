@@ -28,6 +28,9 @@ export const contractsTable = pgTable("contracts", {
   contractOwners: jsonb("contract_owners").$type<
     { name: string; contact: string; email: string }[] | null
   >(),
+  // Client sections registered on the parent contract — SRFs pick their
+  // Section from this list instead of a fixed global list.
+  sections: text("sections").array(),
   // Contract dates (parent contracts) — LOA Date, Contract Start/End Date
   loaDate: text("loa_date"),
   contractStartDate: text("contract_start_date"),

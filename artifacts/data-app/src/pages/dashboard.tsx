@@ -27,13 +27,15 @@ import {
 } from "@/components/ui/select";
 import logoUrl from "@assets/logo_lenog_1783142058982.jpeg";
 
-// ─── Fixed dark theme — this dashboard always renders this way regardless of
-// the app's own light/dark toggle, matching the reference exactly. ──────────
-const BG = "#0a0e13";
-const PANEL = "#141a21";
-const BORDER = "#232b35";
-const TEXT = "#e6e9ec";
-const MUTED = "#8b96a3";
+// ─── Theme-aware structural colors — these follow the app's own light/dark
+// toggle via CSS variables. Accent/chart colors stay fixed across themes,
+// which is normal for data visualization (a status shouldn't change hue
+// just because the user switched themes). ──────────────────────────────
+const BG = "hsl(var(--background))";
+const PANEL = "hsl(var(--card))";
+const BORDER = "hsl(var(--border))";
+const TEXT = "hsl(var(--foreground))";
+const MUTED = "hsl(var(--muted-foreground))";
 const TEAL = "#1fbf9f";
 const TEAL_DIM = "#0f6b5a";
 const ORANGE = "#f5934a";

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useMemo, useState, useCallback } from "react";
 import { useParams, useLocation, useSearch } from "wouter";
-import { useForm, Controller, useFieldArray } from "react-hook-form";
+import { useForm, Controller, useFieldArray, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
@@ -18,6 +18,7 @@ import {
   Printer,
   Ban,
   RotateCcw,
+  MessageSquare,
 } from "lucide-react";
 import { CWCCertificate, type CWCContract } from "@/components/cwc-certificate";
 import MCSEditor from "@/components/mcs-editor";
@@ -50,7 +51,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   SRF_STAGES as STAGES,
   detectCurrentStage,
-  totalCompletedStages,
+  completedStages,
+  REQUIRED_STAGES,
   isFullyComplete,
   TOTAL_STAGES,
 } from "@/lib/srf-stages";
@@ -96,6 +98,7 @@ const schema = z.object({
     )
     .optional()
     .nullable(),
+  sections: z.array(z.string()).optional().nullable(),
   jobCompleted: z.string().optional().nullable(),
   tsFromWorker: z.string().optional().nullable(),
   mcsDocStatus: z.string().optional().nullable(),
@@ -169,6 +172,7 @@ const EMPTY: FormValues = {
   dateStart: "",
   dateEnd: "",
   contractOwners: [],
+  sections: [],
   jobCompleted: "",
   tsFromWorker: "",
   mcsDocStatus: "",
@@ -251,9 +255,8 @@ const SRF_STATUSES = [
   "Cancelled",
 ];
 const PAYMENT_STATUSES = ["Paid", "Processing", "Payment", "Pending"];
-const SC_STATUSES = ["Yet to Submit", "Submitted", "Pending Documents"];
-const PRIORITIES = ["None", "Low", "Medium", "High"];
-const PAYMENT_TERMS = ["30", "45", "60", "90"];
+const PRIORITIES = ["None", "Low", "High", "Critical"];
+const PAYMENT_TERMS = ["1", "5", "30", "45", "60", "90"];
 const YES_NO = ["Yes", "No"];
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -555,7 +558,82 @@ function ContractOwnersField({ control }: { control: Control }) {
   );
 }
 
-// ─── Upload Zone ───────────────────────────────────────────────────────────────
+function SectionsField({
+  control,
+  setValue,
+}: {
+  control: Control;
+  setValue: (name: keyof FormValues, value: any, options?: any) => void;
+}) {
+  const sections: string[] =
+    useWatch({ control, name: "sections" as any }) ?? [];
+  const [draft, setDraft] = useState("");
+
+  function addSection() {
+    const v = draft.trim();
+    if (!v || sections.includes(v)) {
+      setDraft("");
+      return;
+    }
+    setValue("sections" as any, [...sections, v], { shouldDirty: true });
+    setDraft("");
+  }
+  function removeSection(name: string) {
+    setValue(
+      "sections" as any,
+      sections.filter((s) => s !== name),
+      { shouldDirty: true },
+    );
+  }
+
+  return (
+    <F label="Client Sections" col2={true}>
+      <p className="text-[11px] text-muted-foreground mb-1.5">
+        Sections registered here appear in the "Section" dropdown for every SRF
+        under this contract.
+      </p>
+      <div className="flex gap-2 mb-2">
+        <Input
+          className="h-9 text-sm"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addSection();
+            }
+          }}
+          placeholder="e.g. Mechanical"
+        />
+        <Button type="button" variant="outline" size="sm" onClick={addSection}>
+          Add
+        </Button>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {sections.length === 0 && (
+          <p className="text-xs text-muted-foreground italic">
+            No sections registered yet.
+          </p>
+        )}
+        {sections.map((s) => (
+          <span
+            key={s}
+            className="inline-flex items-center gap-1 bg-muted rounded-full px-2.5 py-1 text-xs"
+          >
+            {s}
+            <button
+              type="button"
+              onClick={() => removeSection(s)}
+              className="text-muted-foreground hover:text-destructive"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
+      </div>
+    </F>
+  );
+}
 function SrfUploadZone({
   category,
   uploadLabel,
@@ -845,20 +923,45 @@ function Stage1({
   control,
   errors,
   isParent,
+  parentSections,
 }: {
   register: Register;
   control: Control;
   errors: Errors;
   isParent: boolean;
+  parentSections: string[];
 }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <Inp
-        label="Plant"
-        name="plant"
-        register={register}
-        placeholder="e.g. P1"
-      />
+      <F label="Description" col2={true}>
+        <Textarea
+          className="text-sm resize-none"
+          rows={3}
+          {...register("description")}
+          placeholder="Job description…"
+        />
+      </F>
+      {isParent ? (
+        <Inp
+          label="Plant"
+          name="plant"
+          register={register}
+          placeholder="e.g. P1"
+        />
+      ) : (
+        <F label="Plant">
+          <Input
+            className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+            value={undefined}
+            {...register("plant")}
+            readOnly
+            disabled
+          />
+          <p className="text-[11px] text-muted-foreground mt-1">
+            Locked — follows the parent contract's Plant.
+          </p>
+        </F>
+      )}
       <div>
         <Inp
           label="CTR Number"
@@ -905,30 +1008,76 @@ function Stage1({
         register={register}
         placeholder="Requester name"
       />
-      <Inp
-        label="Contractor Name"
-        name="contractorName"
-        register={register}
-        placeholder="e.g. LENOG SDN BHD"
-      />
-      <Inp
-        label="Client"
-        name="client"
-        register={register}
-        placeholder="e.g. PETRONAS"
-      />
+      {isParent ? (
+        <Inp
+          label="Contractor Name"
+          name="contractorName"
+          register={register}
+          placeholder="e.g. LENOG SDN BHD"
+        />
+      ) : (
+        <F label="Contractor Name">
+          <Input
+            className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+            {...register("contractorName")}
+            readOnly
+            disabled
+          />
+          <p className="text-[11px] text-muted-foreground mt-1">
+            Locked to LENOG SDN BHD.
+          </p>
+        </F>
+      )}
+      {isParent ? (
+        <Inp
+          label="Client"
+          name="client"
+          register={register}
+          placeholder="e.g. PETRONAS"
+        />
+      ) : (
+        <F label="Client">
+          <Input
+            className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+            {...register("client")}
+            readOnly
+            disabled
+          />
+          <p className="text-[11px] text-muted-foreground mt-1">
+            Locked — follows the parent contract's Client.
+          </p>
+        </F>
+      )}
       <Inp
         label="Sub Location"
         name="subLocation"
         register={register}
         placeholder="e.g. Area 3"
       />
-      <Sel
-        label="Section"
-        name="section"
-        options={SECTIONS}
-        control={control}
-      />
+      {isParent ? (
+        <Sel
+          label="Section"
+          name="section"
+          options={SECTIONS}
+          control={control}
+        />
+      ) : parentSections.length > 0 ? (
+        <Sel
+          label="Section"
+          name="section"
+          options={parentSections}
+          control={control}
+        />
+      ) : (
+        <F label="Section">
+          <Input
+            className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+            placeholder="No sections registered on the parent contract yet"
+            readOnly
+            disabled
+          />
+        </F>
+      )}
       <Sel
         label="Job Type"
         name="jobType"
@@ -951,14 +1100,6 @@ function Stage1({
       </F>
       <F label="Date End">
         <Input className="h-9 text-sm" type="date" {...register("dateEnd")} />
-      </F>
-      <F label="Description" col2={true}>
-        <Textarea
-          className="text-sm resize-none"
-          rows={3}
-          {...register("description")}
-          placeholder="Job description…"
-        />
       </F>
     </div>
   );
@@ -1053,13 +1194,6 @@ function Stage3({ register }: { register: Register }) {
         placeholder="PO focal person"
       />
       <Inp
-        label="Initial PO Value (MYR)"
-        name="initialPoValue"
-        register={register}
-        type="number"
-        placeholder="0.00"
-      />
-      <Inp
         label="PO Value (MYR)"
         name="poValue"
         register={register}
@@ -1102,33 +1236,15 @@ function Stage4({
 function Stage5({
   register,
   control,
-  computed,
   contractId,
   parentContractId,
-  mcsClaimValue,
 }: {
   register: Register;
   control: Control;
-  computed: {
-    totalCost: number | null;
-    profit: number | null;
-    margin: number | null;
-  };
   contractId?: number;
   parentContractId?: number | null;
-  mcsClaimValue?: number | null;
 }) {
   const sorContractId = parentContractId || contractId;
-  const fmt = (n: number | null, pct?: boolean) =>
-    n == null
-      ? "—"
-      : pct
-        ? (n * 100).toFixed(2) + "%"
-        : "MYR " +
-          n.toLocaleString("en-MY", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          });
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1152,64 +1268,6 @@ function Stage5({
         options={YES_NO}
         control={control}
       />
-      <Inp
-        label="Cost (MYR)"
-        name="cost"
-        register={register}
-        type="number"
-        placeholder="0.00"
-      />
-      <Inp
-        label="Misc Cost Rate (e.g. 0.10 = 10%)"
-        name="miscCost"
-        register={register}
-        type="number"
-        placeholder="0.10"
-      />
-      <div className="sm:col-span-2 grid grid-cols-4 gap-3 mt-1">
-        {[
-          {
-            label: "Final Claim Amount",
-            val: fmt(mcsClaimValue ?? null),
-            color: "text-blue-600",
-            desc: "Accepted from the Manpower Control Sheet's Final Claim panel",
-          },
-          { label: "Total Cost", val: fmt(computed.totalCost) },
-          {
-            label: "Profit",
-            val: fmt(computed.profit),
-            color:
-              computed.profit != null
-                ? computed.profit >= 0
-                  ? "text-emerald-600"
-                  : "text-red-500"
-                : "",
-          },
-          {
-            label: "Margin %",
-            val: fmt(computed.margin, true),
-            color:
-              computed.margin != null
-                ? computed.margin >= 0
-                  ? "text-emerald-600"
-                  : "text-red-500"
-                : "",
-          },
-        ].map((c) => (
-          <div
-            key={c.label}
-            className="bg-muted/40 border border-border rounded-lg p-3 text-center"
-          >
-            <p className="text-[10px] text-muted-foreground uppercase tracking-wide mb-1">
-              {c.label}
-            </p>
-            <p className={`font-bold text-sm ${c.color ?? ""}`}>{c.val}</p>
-            {c.desc && (
-              <p className="text-[10px] text-muted-foreground mt-1">{c.desc}</p>
-            )}
-          </div>
-        ))}
-      </div>
 
       {/* Embedded Manpower Control Sheet Editor */}
       {contractId && (
@@ -1263,6 +1321,7 @@ function Stage6({
   poNo,
   description,
   quotationAttention,
+  computed,
 }: {
   register: Register;
   control: Control;
@@ -1277,8 +1336,23 @@ function Stage6({
   poNo?: string | null;
   description?: string | null;
   quotationAttention?: string | null;
+  computed: {
+    totalCost: number | null;
+    profit: number | null;
+    margin: number | null;
+  };
 }) {
   const sorContractId = parentContractId || contractId;
+  const fmt = (n: number | null, pct?: boolean) =>
+    n == null
+      ? "—"
+      : pct
+        ? (n * 100).toFixed(2) + "%"
+        : "MYR " +
+          n.toLocaleString("en-MY", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
   const hasClaim = typeof quotationValue === "number" && quotationValue > 0;
   const hasMcsClaim = typeof mcsClaimValue === "number" && mcsClaimValue > 0;
   return (
@@ -1291,6 +1365,66 @@ function Stage6({
             control={control}
             hint="Marks Stage 6 complete"
           />
+        </div>
+        <Inp
+          label="Cost (MYR)"
+          name="cost"
+          register={register}
+          type="number"
+          placeholder="0.00"
+        />
+        <Inp
+          label="Misc Cost Rate (e.g. 0.10 = 10%)"
+          name="miscCost"
+          register={register}
+          type="number"
+          placeholder="0.10"
+        />
+        <div className="sm:col-span-2 grid grid-cols-4 gap-3 mb-1">
+          {[
+            {
+              label: "Final Claim Amount",
+              val: fmt(mcsClaimValue ?? null),
+              color: "text-blue-600",
+              desc: "Accepted from the Manpower Control Sheet's Final Claim panel",
+            },
+            { label: "Total Cost", val: fmt(computed.totalCost) },
+            {
+              label: "Profit",
+              val: fmt(computed.profit),
+              color:
+                computed.profit != null
+                  ? computed.profit >= 0
+                    ? "text-emerald-600"
+                    : "text-red-500"
+                  : "",
+            },
+            {
+              label: "Margin %",
+              val: fmt(computed.margin, true),
+              color:
+                computed.margin != null
+                  ? computed.margin >= 0
+                    ? "text-emerald-600"
+                    : "text-red-500"
+                  : "",
+            },
+          ].map((c) => (
+            <div
+              key={c.label}
+              className="bg-muted/40 border border-border rounded-lg p-3 text-center"
+            >
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wide mb-1">
+                {c.label}
+              </p>
+              <p className={`font-bold text-sm ${c.color ?? ""}`}>{c.val}</p>
+              {c.desc && (
+                <p className="text-[10px] text-muted-foreground mt-1">
+                  {c.desc}
+                </p>
+              )}
+            </div>
+          ))}
         </div>
         <Inp
           label="Our Invoice No"
@@ -1506,47 +1640,108 @@ function Stage9({
   register,
   control,
   expectedPayment,
+  scSubmissionDate,
+  erpDate,
+  paymentStatus,
 }: {
   register: Register;
   control: Control;
   expectedPayment?: string | null;
+  scSubmissionDate?: string | null;
+  erpDate?: string | null;
+  paymentStatus?: string | null;
 }) {
+  const scDone = !!scSubmissionDate;
+  const erpDone = !!erpDate;
+  const paidDone = paymentStatus === "Paid";
+
+  const cardClass = (done: boolean) =>
+    `rounded-xl border p-4 flex-1 transition-colors ${
+      done
+        ? "border-emerald-400 bg-emerald-50 shadow-[0_0_0_3px_rgba(16,185,129,0.15)]"
+        : "border-border bg-card"
+    }`;
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <Sel
-        label="Service Confirmation Status"
-        name="scStatus"
-        options={SC_STATUSES}
-        control={control}
-      />
-      <F label="SC Submission Date">
-        <Input
-          className="h-9 text-sm"
-          type="date"
-          {...register("scSubmissionDate")}
-        />
-      </F>
-      <F label="ERP Date">
-        <Input className="h-9 text-sm" type="date" {...register("erpDate")} />
-      </F>
-      <Sel
-        label="Payment Status"
-        name="paymentStatus"
-        options={PAYMENT_STATUSES}
-        control={control}
-      />
-      <F label="Expected Payment Date">
-        <Input
-          className="h-9 text-sm bg-muted/50 cursor-not-allowed"
-          type="date"
-          value={expectedPayment ?? ""}
-          readOnly
-          disabled
-        />
-        <p className="text-[11px] text-muted-foreground mt-1">
-          Auto-calculated on save from ERP date + parent payment term.
-        </p>
-      </F>
+    <div className="space-y-4">
+      <div className="flex items-stretch gap-2">
+        <div className={cardClass(scDone)}>
+          <div className="flex items-center gap-1.5 mb-2">
+            {scDone && <Check className="w-4 h-4 text-emerald-600" />}
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Service Confirmation
+            </p>
+          </div>
+          <F label="SC Date">
+            <Input
+              className="h-9 text-sm"
+              type="date"
+              {...register("scSubmissionDate")}
+            />
+          </F>
+          <p className="text-[11px] text-muted-foreground mt-1.5">
+            {scDone ? "Complete" : "Marked complete once a date is entered."}
+          </p>
+        </div>
+
+        <div className="flex items-center justify-center shrink-0">
+          <ChevronRight className="w-5 h-5 text-muted-foreground" />
+        </div>
+
+        <div className={cardClass(erpDone)}>
+          <div className="flex items-center gap-1.5 mb-2">
+            {erpDone && <Check className="w-4 h-4 text-emerald-600" />}
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              ERP Date
+            </p>
+          </div>
+          <F label="ERP Date">
+            <Input
+              className="h-9 text-sm"
+              type="date"
+              {...register("erpDate")}
+            />
+          </F>
+          <p className="text-[11px] text-muted-foreground mt-1.5">
+            {erpDone
+              ? `Status: ${paymentStatus || "Processing"}`
+              : "Payment status becomes Processing once entered."}
+          </p>
+        </div>
+
+        <div className="flex items-center justify-center shrink-0">
+          <ChevronRight className="w-5 h-5 text-muted-foreground" />
+        </div>
+
+        <div className={cardClass(paidDone)}>
+          <div className="flex items-center gap-1.5 mb-2">
+            {paidDone && <Check className="w-4 h-4 text-emerald-600" />}
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Receiving Payment
+            </p>
+          </div>
+          <F label="Expected Payment Date">
+            <Input
+              className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+              type="date"
+              value={expectedPayment ?? ""}
+              readOnly
+              disabled
+            />
+          </F>
+          <Sel
+            label="Payment Status"
+            name="paymentStatus"
+            options={PAYMENT_STATUSES}
+            control={control}
+          />
+          <p className="text-[11px] text-muted-foreground mt-1.5">
+            {paidDone
+              ? "Complete"
+              : "Automatically marked Paid once the expected payment date is reached — adjust manually if needed."}
+          </p>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1618,7 +1813,13 @@ function StageNav({
                       : "bg-muted border-2 border-border text-muted-foreground"
               }`}
             >
-              {status === "done" ? <Check className="w-3.5 h-3.5" /> : s.id}
+              {status === "done" ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : s.optional ? (
+                <MessageSquare className="w-3.5 h-3.5" />
+              ) : (
+                s.id
+              )}
             </div>
             <div className="flex-1 min-w-0">
               <p
@@ -1680,12 +1881,16 @@ export default function ContractForm() {
     },
   });
 
-  // For a brand-new child SRF, load the parent contract so Stage 1 can inherit its CTR number.
+  // Load the parent contract for both new child SRFs (to inherit CTR number)
+  // and existing ones (to lock Plant/Client/Section to the parent's values).
   const parentNum = parentId ? Number(parentId) : null;
-  const { data: parentContract } = useGetContract(parentNum as number, {
+  const effectiveParentId = isNew
+    ? parentNum
+    : (record?.parentContractId ?? null);
+  const { data: parentContract } = useGetContract(effectiveParentId as number, {
     query: {
-      enabled: isNew && !!parentNum,
-      queryKey: getGetContractQueryKey(parentNum as number),
+      enabled: !!effectiveParentId,
+      queryKey: getGetContractQueryKey(effectiveParentId as number),
     },
   });
   const ctrInherited = useRef(false);
@@ -1741,6 +1946,7 @@ export default function ContractForm() {
         dateStart: record.dateStart ?? "",
         dateEnd: record.dateEnd ?? "",
         contractOwners: record.contractOwners ?? [],
+        sections: record.sections ?? [],
         tsFromWorker: record.tsFromWorker ?? "",
         invoiceDate: record.invoiceDate ?? "",
         scSubmissionDate: record.scSubmissionDate ?? "",
@@ -1792,6 +1998,49 @@ export default function ContractForm() {
     }
   }, [isNew, parentContract, getValues, setValue]);
 
+  // Plant and Client are locked to the parent contract's values for every
+  // child SRF (not user-editable — see the disabled inputs in Stage1), and
+  // Contractor Name is always "LENOG SDN BHD" for SRFs regardless of parent.
+  // Kept in sync whenever the parent contract loads, for both new and
+  // existing SRFs, so the saved value always matches the parent's current data.
+  useEffect(() => {
+    if (isNew ? !parentId : !record?.parentContractId) return; // parent contract itself — leave untouched
+    setValue("contractorName", "LENOG SDN BHD", { shouldDirty: false });
+    if (parentContract) {
+      setValue("plant", parentContract.plant ?? "", { shouldDirty: false });
+      setValue("client", parentContract.client ?? "", { shouldDirty: false });
+    }
+  }, [isNew, parentId, record?.parentContractId, parentContract, setValue]);
+
+  // Stage 9 redesign — Service Confirmation, ERP, and Receiving Payment auto-tick
+  // as their dates are filled in, instead of requiring separate manual dropdowns.
+  const scSubmissionDateVal = watch("scSubmissionDate");
+  const erpDateVal = watch("erpDate");
+  const expectedPaymentVal = watch("expectedPayment");
+  const paymentStatusVal = watch("paymentStatus");
+
+  useEffect(() => {
+    setValue("scStatus", scSubmissionDateVal ? "Submitted" : "Yet to Submit", {
+      shouldDirty: true,
+    });
+  }, [scSubmissionDateVal, setValue]);
+
+  useEffect(() => {
+    if (erpDateVal && (!paymentStatusVal || paymentStatusVal === "Pending")) {
+      setValue("paymentStatus", "Processing", { shouldDirty: true });
+    }
+  }, [erpDateVal, paymentStatusVal, setValue]);
+
+  useEffect(() => {
+    if (!expectedPaymentVal || paymentStatusVal === "Paid") return;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const exp = new Date(expectedPaymentVal);
+    if (!isNaN(exp.getTime()) && exp <= today) {
+      setValue("paymentStatus", "Paid", { shouldDirty: true });
+    }
+  }, [expectedPaymentVal, paymentStatusVal, setValue]);
+
   const costVal = watch("cost");
   const miscVal = watch("miscCost");
   const invVal = watch("invoiceAmount");
@@ -1833,7 +2082,7 @@ export default function ContractForm() {
     }
     return statuses;
   }, [vals]);
-  const totalCompleted = useMemo(() => totalCompletedStages(vals), [vals]);
+  const totalCompleted = useMemo(() => completedStages(vals), [vals]);
   const srfComplete = useMemo(() => isFullyComplete(vals), [vals]);
 
   // Helper to build UploadProps for a given category
@@ -1890,11 +2139,14 @@ export default function ContractForm() {
 
   const onDelete = async () => {
     if (!id || !confirm("Delete this record permanently?")) return;
+    const deletedParentId = record?.parentContractId ?? null;
     try {
       await deleteMutation.mutateAsync({ id });
       toast({ title: "Record deleted" });
       invalidate(qc);
-      setLocation("/contracts");
+      if (deletedParentId)
+        setLocation(`/contracts/${deletedParentId}#contract-records`);
+      else setLocation("/contracts");
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
       if (message.includes("child records")) {
@@ -1957,10 +2209,12 @@ export default function ContractForm() {
           <button
             type="button"
             onClick={() => {
-              const parentId =
+              const backParentId =
                 record?.parentContractId ??
                 (isNew ? searchParams.get("parentId") : null);
-              if (parentId) setLocation(`/contracts/${parentId}`);
+              if (backParentId)
+                setLocation(`/contracts/${backParentId}#contract-records`);
+              else if (!isNew && id) setLocation(`/contracts/${id}`);
               else setLocation("/contracts");
             }}
             className="p-1.5 rounded-lg hover:bg-muted transition-colors"
@@ -2112,6 +2366,7 @@ export default function ContractForm() {
             </F>
             {/* Contract Owners (parent only) */}
             <ContractOwnersField control={control} />
+            <SectionsField control={control} setValue={setValue} />
             <F label="Description" col2={true}>
               <Textarea
                 className="text-sm resize-none"
@@ -2140,14 +2395,14 @@ export default function ContractForm() {
                 <div className="flex justify-between text-[11px] text-muted-foreground mb-1">
                   <span>Progress</span>
                   <span>
-                    {totalCompleted} / {TOTAL_STAGES}
+                    {totalCompleted} / {REQUIRED_STAGES}
                   </span>
                 </div>
                 <div className="h-1.5 bg-muted rounded-full overflow-hidden">
                   <div
                     className="h-full bg-primary rounded-full transition-all"
                     style={{
-                      width: `${srfComplete ? 100 : (totalCompleted / TOTAL_STAGES) * 100}%`,
+                      width: `${srfComplete ? 100 : (totalCompleted / REQUIRED_STAGES) * 100}%`,
                     }}
                   />
                 </div>
@@ -2188,6 +2443,7 @@ export default function ContractForm() {
                     control={control}
                     errors={errors}
                     isParent={isParentRecord}
+                    parentSections={parentContract?.sections ?? []}
                   />
                   <SrfUploadZone
                     category="stage1"
@@ -2225,10 +2481,8 @@ export default function ContractForm() {
                   <Stage5
                     register={register}
                     control={control}
-                    computed={computed}
                     contractId={contractId}
                     parentContractId={vals.parentContractId}
-                    mcsClaimValue={vals.mcsClaimValue}
                   />
                   <Stage5CWC record={buildCwcRecord(vals)} />
                 </div>
@@ -2248,6 +2502,7 @@ export default function ContractForm() {
                   poNo={vals.poNo}
                   description={vals.description}
                   quotationAttention={vals.quotationAttention}
+                  computed={computed}
                 />
               )}
               {activeStage === 7 && (
@@ -2265,6 +2520,9 @@ export default function ContractForm() {
                   register={register}
                   control={control}
                   expectedPayment={vals.expectedPayment}
+                  scSubmissionDate={vals.scSubmissionDate}
+                  erpDate={vals.erpDate}
+                  paymentStatus={vals.paymentStatus}
                 />
               )}
               {activeStage === 10 && (

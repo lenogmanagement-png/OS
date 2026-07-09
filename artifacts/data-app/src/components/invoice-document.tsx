@@ -107,6 +107,7 @@ export function InvoiceDocument({
   const pages = chunk(groups, ITEMS_PER_PAGE);
   const grandTotal = rows.reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
   const contractNo = parentContract?.ctrNumber || "";
+  const paymentTermDays = parentContract?.paymentTermDays ?? null;
   const dateStr = formatInvoiceDate(invoiceDate);
 
   const docContent = (
@@ -124,6 +125,7 @@ export function InvoiceDocument({
           quotationAttention={quotationAttention}
           description={description}
           contractNo={contractNo}
+          paymentTermDays={paymentTermDays}
           grandTotal={grandTotal}
         />
       ) : (
@@ -143,6 +145,7 @@ export function InvoiceDocument({
               quotationAttention={quotationAttention}
               description={description}
               contractNo={contractNo}
+              paymentTermDays={paymentTermDays}
               grandTotal={grandTotal}
             />
           );
@@ -180,6 +183,7 @@ function InvoicePage({
   quotationAttention,
   description,
   contractNo,
+  paymentTermDays,
   grandTotal,
 }: {
   pageIndex: number;
@@ -193,6 +197,7 @@ function InvoicePage({
   quotationAttention?: string | null;
   description?: string | null;
   contractNo: string;
+  paymentTermDays?: number | null;
   grandTotal: number;
 }) {
   return (
@@ -313,7 +318,7 @@ function InvoicePage({
       {isLastPage && (
         <div className="mt-4 text-[11px] space-y-1">
           <p>
-            <span className="font-semibold">Payment Term:</span> 30 Days upon issuance of invoice
+            <span className="font-semibold">Payment Term:</span> {paymentTermDays ? `${paymentTermDays} Days` : "30 Days"} upon issuance of invoice
           </p>
           <p>
             <span className="font-semibold">Validity Term:</span> 30 days valid from date of issuance

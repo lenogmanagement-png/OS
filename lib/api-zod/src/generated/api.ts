@@ -61,6 +61,7 @@ export const ListContractsResponseItem = zod.object({
       }),
     )
     .nullish(),
+  sections: zod.array(zod.string()).nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -140,6 +141,7 @@ export const CreateContractBody = zod.object({
       }),
     )
     .nullish(),
+  sections: zod.array(zod.string()).nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -218,6 +220,7 @@ export const GetContractResponse = zod.object({
       }),
     )
     .nullish(),
+  sections: zod.array(zod.string()).nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -300,6 +303,7 @@ export const UpdateContractBody = zod.object({
       }),
     )
     .nullish(),
+  sections: zod.array(zod.string()).nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -371,6 +375,7 @@ export const UpdateContractResponse = zod.object({
       }),
     )
     .nullish(),
+  sections: zod.array(zod.string()).nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -462,6 +467,7 @@ export const GetContractChildrenResponseItem = zod.object({
       }),
     )
     .nullish(),
+  sections: zod.array(zod.string()).nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -670,10 +676,15 @@ export const GetSorByContractResponseItem = zod.object({
   contractId: zod.number(),
   itemDescription: zod.string(),
   hourlyNormal: zod.number().nullish(),
+  hourlyNormalCode: zod.string().nullish(),
   dailyNormal: zod.number().nullish(),
+  dailyNormalCode: zod.string().nullish(),
   monthlyRate: zod.number().nullish(),
+  monthlyRateCode: zod.string().nullish(),
   otHourlyNormal: zod.number().nullish(),
+  otHourlyNormalCode: zod.string().nullish(),
   otHourlySunday: zod.number().nullish(),
+  otHourlySundayCode: zod.string().nullish(),
   createdAt: zod.coerce.date(),
   updatedAt: zod.coerce.date(),
 });
@@ -689,10 +700,15 @@ export const CreateSorParams = zod.object({
 export const CreateSorBody = zod.object({
   itemDescription: zod.string(),
   hourlyNormal: zod.number().nullish(),
+  hourlyNormalCode: zod.string().nullish(),
   dailyNormal: zod.number().nullish(),
+  dailyNormalCode: zod.string().nullish(),
   monthlyRate: zod.number().nullish(),
+  monthlyRateCode: zod.string().nullish(),
   otHourlyNormal: zod.number().nullish(),
+  otHourlyNormalCode: zod.string().nullish(),
   otHourlySunday: zod.number().nullish(),
+  otHourlySundayCode: zod.string().nullish(),
 });
 
 /**
@@ -705,10 +721,15 @@ export const UpdateSorParams = zod.object({
 export const UpdateSorBody = zod.object({
   itemDescription: zod.string(),
   hourlyNormal: zod.number().nullish(),
+  hourlyNormalCode: zod.string().nullish(),
   dailyNormal: zod.number().nullish(),
+  dailyNormalCode: zod.string().nullish(),
   monthlyRate: zod.number().nullish(),
+  monthlyRateCode: zod.string().nullish(),
   otHourlyNormal: zod.number().nullish(),
+  otHourlyNormalCode: zod.string().nullish(),
   otHourlySunday: zod.number().nullish(),
+  otHourlySundayCode: zod.string().nullish(),
 });
 
 export const UpdateSorResponse = zod.object({
@@ -716,10 +737,15 @@ export const UpdateSorResponse = zod.object({
   contractId: zod.number(),
   itemDescription: zod.string(),
   hourlyNormal: zod.number().nullish(),
+  hourlyNormalCode: zod.string().nullish(),
   dailyNormal: zod.number().nullish(),
+  dailyNormalCode: zod.string().nullish(),
   monthlyRate: zod.number().nullish(),
+  monthlyRateCode: zod.string().nullish(),
   otHourlyNormal: zod.number().nullish(),
+  otHourlyNormalCode: zod.string().nullish(),
   otHourlySunday: zod.number().nullish(),
+  otHourlySundayCode: zod.string().nullish(),
   createdAt: zod.coerce.date(),
   updatedAt: zod.coerce.date(),
 });

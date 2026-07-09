@@ -369,7 +369,6 @@ export default function MCSEditor({
   // Ref to workers so effects can check memory state without adding workers as a dep.
   const workersRef = useRef<WorkerRow[]>(emptyWorkers());
   const [activeTab, setActiveTab] = useState<"upload" | "mcs">(defaultTab);
-  const [showClaim, setShowClaim] = useState(false);
   const [claimOverrides, setClaimOverrides] = useState<Record<string, number>>(
     {},
   );
@@ -403,8 +402,12 @@ export default function MCSEditor({
 
   // Billing period columns. Uses custom range if dateFrom/dateTo set, else 15th–14th.
   const periodDays = useMemo(() => {
-    const arr: { day: number; label: string; dow: string; isSun: boolean }[] =
-      [];
+    const arr: {
+      day: number;
+      label: string;
+      dow: string;
+      isWeekend: boolean;
+    }[] = [];
     if (hasCustomRange && dateFrom) {
       const base = new Date(dateFrom + "T00:00:00");
       const end = new Date(dateTo + "T00:00:00");
@@ -419,7 +422,7 @@ export default function MCSEditor({
           day: d,
           label: `${dt.getDate()}-${MON_ABBR[dt.getMonth()]}`,
           dow: DOW_LETTER[dt.getDay()],
-          isSun: dt.getDay() === 0,
+          isWeekend: dt.getDay() === 0 || dt.getDay() === 6,
         });
         d++;
       }
@@ -432,7 +435,7 @@ export default function MCSEditor({
         day: d,
         label: `${d}-${MON_ABBR[month - 1]}`,
         dow: DOW_LETTER[dt.getDay()],
-        isSun: dt.getDay() === 0,
+        isWeekend: dt.getDay() === 0 || dt.getDay() === 6,
       });
     }
     for (let d = 1; d <= 14; d++) {
@@ -441,7 +444,7 @@ export default function MCSEditor({
         day: d,
         label: `${d}-${MON_ABBR[nextMonth - 1]}`,
         dow: DOW_LETTER[dt.getDay()],
-        isSun: dt.getDay() === 0,
+        isWeekend: dt.getDay() === 0 || dt.getDay() === 6,
       });
     }
     return arr;
@@ -856,7 +859,6 @@ export default function MCSEditor({
     setPreviewUrl(null);
     skipAutoLoadRef.current = true;
     setActiveTab("mcs");
-    setShowClaim(true);
     toast({
       title: "Added to Manpower Control Sheet",
       description: `${count} worker(s) added to the sheet`,
@@ -1128,18 +1130,8 @@ export default function MCSEditor({
         };
         const num = val === "" ? null : Number(val);
         if (num != null && Number.isNaN(num)) return w;
-        const dow = periodDateFor(day, month, year, dateFrom || null).getDay();
         if (type === "normal") {
-          if (num != null && dow >= 1 && dow <= 5 && num >= 8) {
-            dd.workingDay = 1;
-            dd.normal = null;
-          } else if (num != null && dow === 6 && num >= 6) {
-            dd.workingDay = 1;
-            dd.normal = null;
-          } else {
-            dd.workingDay = null;
-            dd.normal = num;
-          }
+          dd.normal = num;
         } else if (type === "workingDay") {
           dd.workingDay = num;
           if (num === 1) dd.normal = null;
@@ -1693,20 +1685,6 @@ export default function MCSEditor({
               </Button>
             </div>
 
-            {/* Toggle Final Claim panel */}
-            {sorContractId && !showClaim && (
-              <div className="flex justify-end">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowClaim(true)}
-                  className="gap-2"
-                >
-                  <Calculator className="w-4 h-4" /> Show Final Claim
-                </Button>
-              </div>
-            )}
-
             {/* Page 1 always shown; page 2 only when workers 7–12 are filled */}
             <div className="mcs-print-area">
               {Array.from(
@@ -1908,7 +1886,7 @@ export default function MCSEditor({
                               {periodDays.map((pd, i) => (
                                 <th
                                   key={i}
-                                  className={`border border-black ${pd.isSun ? "bg-gray-200" : ""}`}
+                                  className={`border border-black ${pd.isWeekend ? "bg-gray-200" : ""}`}
                                 >
                                   {pd.dow}
                                 </th>
@@ -1935,7 +1913,7 @@ export default function MCSEditor({
                               {periodDays.map((pd, i) => (
                                 <th
                                   key={i}
-                                  className={`border border-black p-0 h-[56px] align-bottom ${pd.isSun ? "bg-gray-200" : ""}`}
+                                  className={`border border-black p-0 h-[56px] align-bottom ${pd.isWeekend ? "bg-gray-200" : ""}`}
                                 >
                                   <span className="inline-block [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-[9px] leading-none">
                                     {pd.label}
@@ -1997,7 +1975,7 @@ export default function MCSEditor({
                                         )}
                                         {isMain ? (
                                           <td className="border border-black align-top p-0">
-                                            <input
+                                            <select
                                               value={w.position}
                                               onChange={(e) =>
                                                 updateWorkerField(
@@ -2006,9 +1984,30 @@ export default function MCSEditor({
                                                   e.target.value,
                                                 )
                                               }
-                                              placeholder="Position"
                                               className="w-full px-1 py-0.5 bg-transparent outline-none text-[9px] focus:bg-yellow-50"
-                                            />
+                                            >
+                                              <option value="">
+                                                Position…
+                                              </option>
+                                              {w.position &&
+                                                !sorRows.some(
+                                                  (r) =>
+                                                    r.itemDescription ===
+                                                    w.position,
+                                                ) && (
+                                                  <option value={w.position}>
+                                                    {w.position}
+                                                  </option>
+                                                )}
+                                              {sorRows.map((r) => (
+                                                <option
+                                                  key={r.id}
+                                                  value={r.itemDescription}
+                                                >
+                                                  {r.itemDescription}
+                                                </option>
+                                              ))}
+                                            </select>
                                           </td>
                                         ) : (
                                           <td className="border border-black align-top px-1 py-0.5 text-[8px] whitespace-nowrap">
@@ -2044,7 +2043,7 @@ export default function MCSEditor({
                                           return (
                                             <td
                                               key={di}
-                                              className={`border border-black p-0 ${pd.isSun ? "bg-gray-100" : ""}`}
+                                              className={`border border-black p-0 ${pd.isWeekend ? "bg-gray-100" : ""}`}
                                             >
                                               <input
                                                 value={value ?? ""}
@@ -2196,7 +2195,7 @@ export default function MCSEditor({
             </div>
 
             {/* Claim Summary — cross-referenced with Schedule of Rates */}
-            {sorContractId && showClaim ? (
+            {sorContractId ? (
               <div className="border border-border rounded-lg bg-card p-4">
                 <div className="flex flex-wrap items-center gap-2 mb-3">
                   <Calculator className="w-4 h-4 text-primary" />

@@ -73,6 +73,7 @@ export interface Contract {
   dateEnd?: string | null;
   /** @nullable */
   contractOwners?: ContractContractOwnersItem[] | null;
+  sections?: string[] | null;
   /** @nullable */
   jobCompleted?: string | null;
   /** @nullable */
@@ -193,6 +194,7 @@ export interface ContractBody {
   dateEnd?: string | null;
   /** @nullable */
   contractOwners?: ContractBodyContractOwnersItem[] | null;
+  sections?: string[] | null;
   /** @nullable */
   jobCompleted?: string | null;
   /** @nullable */
@@ -325,10 +327,15 @@ export interface ScheduleOfRate {
   contractId: number;
   itemDescription: string;
   hourlyNormal?: number | null;
+  hourlyNormalCode?: string | null;
   dailyNormal?: number | null;
+  dailyNormalCode?: string | null;
   monthlyRate?: number | null;
+  monthlyRateCode?: string | null;
   otHourlyNormal?: number | null;
+  otHourlyNormalCode?: string | null;
   otHourlySunday?: number | null;
+  otHourlySundayCode?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -336,10 +343,15 @@ export interface ScheduleOfRate {
 export interface ScheduleOfRateBody {
   itemDescription: string;
   hourlyNormal?: number | null;
+  hourlyNormalCode?: string | null;
   dailyNormal?: number | null;
+  dailyNormalCode?: string | null;
   monthlyRate?: number | null;
+  monthlyRateCode?: string | null;
   otHourlyNormal?: number | null;
+  otHourlyNormalCode?: string | null;
   otHourlySunday?: number | null;
+  otHourlySundayCode?: string | null;
 }
 
 export type ManpowerProposalCategory =
