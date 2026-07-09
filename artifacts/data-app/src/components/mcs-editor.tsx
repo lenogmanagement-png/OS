@@ -102,10 +102,15 @@ type SorRow = {
   id: number;
   itemDescription: string;
   hourlyNormal?: number | null;
+  hourlyNormalCode?: string | null;
   dailyNormal?: number | null;
+  dailyNormalCode?: string | null;
   monthlyRate?: number | null;
+  monthlyRateCode?: string | null;
   otHourlyNormal?: number | null;
+  otHourlyNormalCode?: string | null;
   otHourlySunday?: number | null;
+  otHourlySundayCode?: string | null;
 };
 
 const WORKERS_PER_PAGE = 6;
@@ -983,13 +988,33 @@ export default function MCSEditor({
   // duration unit for each.
   const RATE_TYPE_MAP: Record<
     string,
-    { rateType: string; durationUnit: string }
+    { rateType: string; durationUnit: string; codeKey: keyof SorRow }
   > = {
-    Month: { rateType: "Month", durationUnit: "Month" },
-    "Normal Days": { rateType: "Daily Normal", durationUnit: "Day" },
-    "Normal Hours": { rateType: "Hourly Normal", durationUnit: "Hours" },
-    "Normal OT Hours": { rateType: "OT Normal", durationUnit: "Hours" },
-    "Sun/PH OT Hours": { rateType: "OT Sun/PH", durationUnit: "Hours" },
+    Month: {
+      rateType: "Month",
+      durationUnit: "Month",
+      codeKey: "monthlyRateCode",
+    },
+    "Normal Days": {
+      rateType: "Daily Normal",
+      durationUnit: "Day",
+      codeKey: "dailyNormalCode",
+    },
+    "Normal Hours": {
+      rateType: "Hourly Normal",
+      durationUnit: "Hours",
+      codeKey: "hourlyNormalCode",
+    },
+    "Normal OT Hours": {
+      rateType: "OT Normal",
+      durationUnit: "Hours",
+      codeKey: "otHourlyNormalCode",
+    },
+    "Sun/PH OT Hours": {
+      rateType: "OT Sun/PH",
+      durationUnit: "Hours",
+      codeKey: "otHourlySundayCode",
+    },
   };
 
   const acceptClaim = async () => {
@@ -1004,11 +1029,15 @@ export default function MCSEditor({
           const mapped = RATE_TYPE_MAP[s.label] ?? {
             rateType: s.label,
             durationUnit: "",
+            codeKey: undefined as unknown as keyof SorRow,
           };
+          const itemCode =
+            mapped.codeKey && r.sor ? r.sor[mapped.codeKey] : null;
           return {
             workerName: r.workerName,
             parentPosition:
               r.sor?.itemDescription || r.autoName || r.position || "",
+            itemCode: itemCode ? String(itemCode) : null,
             rateType: mapped.rateType,
             qty: 1,
             uom: "Pax",

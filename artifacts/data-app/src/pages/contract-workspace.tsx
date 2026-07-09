@@ -684,7 +684,7 @@ function ManpowerTable({
         : null;
       const totalMonthlyCost =
         salaryNum != null && basicCostingNum != null
-          ? salaryNum * basicCostingNum
+          ? salaryNum * (basicCostingNum + 1)
           : null;
       const computedMargin =
         itemRateNum != null && totalMonthlyCost != null
@@ -738,7 +738,7 @@ function ManpowerTable({
         : null;
       const totalMonthlyCost =
         salaryNum != null && basicCostingNum != null
-          ? salaryNum * basicCostingNum
+          ? salaryNum * (basicCostingNum + 1)
           : null;
       const computedMargin =
         itemRateNum != null && totalMonthlyCost != null
@@ -1039,7 +1039,7 @@ function ManpowerTable({
                         {MYR(
                           editForm.salary && editForm.basicCosting
                             ? Number(editForm.salary) *
-                                Number(editForm.basicCosting)
+                                (Number(editForm.basicCosting) + 1)
                             : null,
                         )}
                       </td>
@@ -1048,7 +1048,7 @@ function ManpowerTable({
                           const tmc =
                             editForm.salary && editForm.basicCosting
                               ? Number(editForm.salary) *
-                                Number(editForm.basicCosting)
+                                (Number(editForm.basicCosting) + 1)
                               : null;
                           const margin =
                             editForm.contractItemRate && tmc != null
@@ -1062,7 +1062,7 @@ function ManpowerTable({
                           const tmc =
                             editForm.salary && editForm.basicCosting
                               ? Number(editForm.salary) *
-                                Number(editForm.basicCosting)
+                                (Number(editForm.basicCosting) + 1)
                               : null;
                           const rate = editForm.contractItemRate
                             ? Number(editForm.contractItemRate)
@@ -1117,7 +1117,7 @@ function ManpowerTable({
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {row.salary != null && row.basicCosting != null
-                          ? MYR(row.salary * row.basicCosting)
+                          ? MYR(row.salary * (row.basicCosting + 1))
                           : "—"}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
@@ -1128,7 +1128,7 @@ function ManpowerTable({
                             row.contractItemRate == null
                           )
                             return "—";
-                          const tmc = row.salary * row.basicCosting;
+                          const tmc = row.salary * (row.basicCosting + 1);
                           return MYR(row.contractItemRate - tmc);
                         })()}
                       </td>
@@ -1140,7 +1140,7 @@ function ManpowerTable({
                             !row.contractItemRate
                           )
                             return "—";
-                          const tmc = row.salary * row.basicCosting;
+                          const tmc = row.salary * (row.basicCosting + 1);
                           const margin = row.contractItemRate - tmc;
                           return PCT(margin / row.contractItemRate);
                         })()}

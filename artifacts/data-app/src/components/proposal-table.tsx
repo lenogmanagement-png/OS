@@ -75,6 +75,11 @@ export default function ProposalTable({
         monthly?: number | null;
         otHourly?: number | null;
         otSunday?: number | null;
+        hourlyCode?: string | null;
+        dailyCode?: string | null;
+        monthlyCode?: string | null;
+        otHourlyCode?: string | null;
+        otSundayCode?: string | null;
       }
     > = {};
     for (const s of sorData ?? []) {
@@ -85,6 +90,11 @@ export default function ProposalTable({
           monthly: s.monthlyRate,
           otHourly: s.otHourlyNormal,
           otSunday: s.otHourlySunday,
+          hourlyCode: s.hourlyNormalCode,
+          dailyCode: s.dailyNormalCode,
+          monthlyCode: s.monthlyRateCode,
+          otHourlyCode: s.otHourlyNormalCode,
+          otSundayCode: s.otHourlySundayCode,
         };
     }
     return map;
@@ -156,6 +166,14 @@ export default function ProposalTable({
     return sor[match.key as keyof typeof sor] ?? null;
   };
 
+  const autoCode = (parentPosition: string, rateType: string) => {
+    const sor = sorMap[parentPosition];
+    if (!sor) return null;
+    const match = rateTypeOptions.find((r) => r.label === rateType);
+    if (!match) return null;
+    return sor[`${match.key}Code` as keyof typeof sor] ?? null;
+  };
+
   const buildBody = (f: Record<string, string>): any => {
     const unitPriceNum = f.unitPrice ? Number(f.unitPrice) : 0;
     return {
@@ -184,14 +202,21 @@ export default function ProposalTable({
     }
 
     const batch = rateTypeOptions.map((rt) => {
-      const price = sor[rt.key as keyof typeof sor];
+      const price = sor[rt.key as keyof typeof sor] as
+        | number
+        | null
+        | undefined;
+      const code = sor[`${rt.key}Code` as keyof typeof sor] as
+        | string
+        | null
+        | undefined;
       return {
         category,
         parentPosition: parent,
         position: parent,
         contractItem: parent,
         contractItemRate: price ?? 0,
-        itemCode: "",
+        itemCode: code || "",
         rateType: rt.label,
         qty: "1",
         uom: "Pax",
@@ -472,6 +497,10 @@ export default function ProposalTable({
                                     editForm.parentPosition || "",
                                     v,
                                   );
+                                  const code = autoCode(
+                                    editForm.parentPosition || "",
+                                    v,
+                                  );
                                   const unit =
                                     rateTypeOptions.find((r) => r.label === v)
                                       ?.unit || "Day";
@@ -482,6 +511,8 @@ export default function ProposalTable({
                                       price != null
                                         ? String(price)
                                         : p.unitPrice,
+                                    itemCode:
+                                      code != null ? String(code) : p.itemCode,
                                     durationUnit: unit,
                                   }));
                                 }}
@@ -697,6 +728,7 @@ export default function ProposalTable({
                               value={editForm.rateType}
                               onValueChange={(v) => {
                                 const price = autoPrice(parent, v);
+                                const code = autoCode(parent, v);
                                 const unit =
                                   rateTypeOptions.find((r) => r.label === v)
                                     ?.unit || "Day";
@@ -705,6 +737,8 @@ export default function ProposalTable({
                                   rateType: v,
                                   unitPrice:
                                     price != null ? String(price) : p.unitPrice,
+                                  itemCode:
+                                    code != null ? String(code) : p.itemCode,
                                   durationUnit: unit,
                                 }));
                               }}
