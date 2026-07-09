@@ -393,6 +393,7 @@ export default function MCSEditor({
     ctrNo: "",
     srfNo: "",
     poNo: "",
+    docNo: "",
     project: "",
     client: "",
     submissionDate: "",
@@ -992,7 +993,16 @@ export default function MCSEditor({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ value: claimTotal }),
       });
-      if (!res.ok) throw new Error("Failed to accept claim");
+      if (!res.ok) {
+        let message = `Request failed (${res.status})`;
+        try {
+          const body = await res.json();
+          if (body?.error) message = body.error;
+        } catch {
+          // response wasn't JSON — keep the generic status message
+        }
+        throw new Error(message);
+      }
       if (contractId)
         await qc.invalidateQueries({
           queryKey: getGetContractQueryKey(contractId),
@@ -1001,10 +1011,11 @@ export default function MCSEditor({
         title: "Final Claim accepted",
         description: `RM ${claimTotal.toLocaleString("en-MY", { minimumFractionDigits: 2 })} now reflected in Stage 5`,
       });
-    } catch {
+    } catch (err) {
       toast({
         title: "Error",
-        description: "Failed to accept Final Claim",
+        description:
+          err instanceof Error ? err.message : "Failed to accept Final Claim",
         variant: "destructive",
       });
     } finally {
@@ -1201,17 +1212,17 @@ export default function MCSEditor({
           }[] = [
             { label: "", field: null, total: "" },
             {
-              label: "Normal Hours",
+              label: "HOURLY NORMAL",
               field: "normal",
               total: s.normal ? String(s.normal) : "0",
             },
             {
-              label: "OT Normal",
+              label: "OT NORMAL",
               field: "ot",
               total: s.ot ? String(s.ot) : "0",
             },
             {
-              label: "OT Sunday/PH",
+              label: "OT SUN/PH",
               field: "sunPh",
               total: s.sunPh ? String(s.sunPh) : "0",
             },
@@ -1260,24 +1271,28 @@ export default function MCSEditor({
         )
         .join("");
 
+      const srfPoCombined = [meta.srfNo, meta.poNo].filter(Boolean).join(" / ");
+      const periodFromLabel = periodDays[0]?.label || "";
+      const periodToLabel = periodDays[periodDays.length - 1]?.label || "";
+
       return `
         ${headerData ? `<img src="${headerData}" class="hdr" alt="Lenog header" />` : ""}
         <div class="meta">
-          <div class="title">DAILY MANPOWER TIMESHEET</div>
-          <div class="row">
-            <div class="fld"><b>PROJECT :</b><span class="u">${meta.project || ""}</span></div>
-            <div class="fld"><b>CLIENT :</b><span class="u">${meta.client || ""}</span></div>
-            <div></div>
+          <div class="row title-row">
+            <div class="title">DAILY MANPOWER TIMESHEET</div>
+            <div class="fld"><b>Doc No. :</b><span class="u">${meta.docNo || ""}</span></div>
           </div>
           <div class="row">
-            <div class="fld"><b>DATE :</b> From <span class="u" style="max-width:60px">15th</span> To <span class="u" style="max-width:60px">14th</span></div>
+            <div class="fld"><b>PROJECT :</b><span class="u">${meta.project || ""}</span></div>
             <div class="fld"><b>LOCATION :</b> / Onshore <span class="ck">${locOn}</span> Offshore <span class="ck">${locOff}</span></div>
-            <div class="fld" style="gap:12px"><div class="fld" style="flex:1"><b>CTR No. :</b><span class="u">${meta.ctrNo || ""}</span></div><div class="fld" style="flex:1"><b>SRF No. :</b><span class="u">${meta.srfNo || ""}</span></div></div>
+          </div>
+          <div class="row">
+            <div class="fld"><b>DATE :</b> From <span class="u" style="max-width:60px">${periodFromLabel}</span> To <span class="u" style="max-width:60px">${periodToLabel}</span></div>
           </div>
           <div class="row">
             <div class="fld"><b>MONTH :</b> <span class="u">${monthLabel}</span> <b>Year :</b> <span class="u" style="max-width:80px">${yearLabel}</span></div>
-            <div></div>
-            <div class="fld"><b>PO No. :</b><span class="u">${meta.poNo || ""}</span></div>
+            <div class="fld"><b>CLIENT :</b><span class="u">${meta.client || ""}</span></div>
+            <div class="fld"><b>SRF / P.O No. :</b><span class="u">${srfPoCombined}</span></div>
           </div>
         </div>
         <table>
@@ -1324,6 +1339,9 @@ export default function MCSEditor({
       .meta .title{font-weight:bold;font-size:12px;margin-bottom:2px}
       .meta .row{display:flex;gap:18px}
       .meta .row > div{flex:1}
+      .meta .title-row{align-items:baseline;margin-bottom:4px}
+      .meta .title-row .title{flex:1;margin-bottom:0}
+      .meta .title-row .fld{flex:0 0 auto}
       .fld{display:flex;gap:4px;align-items:baseline}
       .fld b{white-space:nowrap}
       .fld .u{flex:1;border-bottom:1px solid #000;min-height:12px;padding:0 2px}
@@ -1366,9 +1384,9 @@ export default function MCSEditor({
   const SUB_ROWS: { label: string; field: "normal" | "ot" | "sunPh" | null }[] =
     [
       { label: "", field: null },
-      { label: "Normal Hours", field: "normal" },
-      { label: "OT Normal", field: "ot" },
-      { label: "OT Sunday/PH", field: "sunPh" },
+      { label: "HOURLY NORMAL", field: "normal" },
+      { label: "OT NORMAL", field: "ot" },
+      { label: "OT SUN/PH", field: "sunPh" },
     ];
 
   return (
@@ -1906,9 +1924,18 @@ export default function MCSEditor({
 
                       {/* Metadata grid */}
                       <div className="text-[10px] mt-2 mb-3 space-y-1">
-                        <p className="font-bold text-[12px]">
-                          DAILY MANPOWER TIMESHEET
-                        </p>
+                        <div className="flex gap-6 items-baseline">
+                          <p className="font-bold text-[12px] flex-1">
+                            DAILY MANPOWER TIMESHEET
+                          </p>
+                          <div className="shrink-0">
+                            <MetaField
+                              label="Doc No."
+                              value={meta.docNo}
+                              onChange={(v) => setMetaField("docNo", v)}
+                            />
+                          </div>
+                        </div>
                         <div className="flex gap-6 items-baseline">
                           <div className="flex-1">
                             <MetaField
@@ -1916,29 +1943,6 @@ export default function MCSEditor({
                               value={meta.project}
                               onChange={(v) => setMetaField("project", v)}
                             />
-                          </div>
-                          <div className="flex-1">
-                            <MetaField
-                              label="CLIENT"
-                              value={meta.client}
-                              onChange={(v) => setMetaField("client", v)}
-                            />
-                          </div>
-                          <div className="flex-1" />
-                        </div>
-                        <div className="flex gap-6 items-baseline">
-                          <div className="flex-1 flex items-baseline gap-1">
-                            <span className="font-bold whitespace-nowrap">
-                              DATE :
-                            </span>
-                            <span>From</span>
-                            <span className="border-b border-black px-2">
-                              15th
-                            </span>
-                            <span>To</span>
-                            <span className="border-b border-black px-2">
-                              14th
-                            </span>
                           </div>
                           <div className="flex-1 flex items-center gap-1">
                             <span className="font-bold whitespace-nowrap">
@@ -1978,17 +1982,20 @@ export default function MCSEditor({
                               />
                             </label>
                           </div>
-                          <div className="flex-1 flex gap-3">
-                            <MetaField
-                              label="CTR No."
-                              value={meta.ctrNo}
-                              onChange={(v) => setMetaField("ctrNo", v)}
-                            />
-                            <MetaField
-                              label="SRF No."
-                              value={meta.srfNo}
-                              onChange={(v) => setMetaField("srfNo", v)}
-                            />
+                        </div>
+                        <div className="flex gap-6 items-baseline">
+                          <div className="flex-1 flex items-baseline gap-1">
+                            <span className="font-bold whitespace-nowrap">
+                              DATE :
+                            </span>
+                            <span>From</span>
+                            <span className="border-b border-black px-2">
+                              {periodDays[0]?.label || ""}
+                            </span>
+                            <span>To</span>
+                            <span className="border-b border-black px-2">
+                              {periodDays[periodDays.length - 1]?.label || ""}
+                            </span>
                           </div>
                         </div>
                         <div className="flex gap-6 items-baseline">
@@ -2006,12 +2013,33 @@ export default function MCSEditor({
                               {yearLabel}
                             </span>
                           </div>
-                          <div className="flex-1" />
                           <div className="flex-1">
                             <MetaField
-                              label="PO No."
+                              label="CLIENT"
+                              value={meta.client}
+                              onChange={(v) => setMetaField("client", v)}
+                            />
+                          </div>
+                          <div className="flex-1 flex items-baseline gap-1">
+                            <span className="font-bold whitespace-nowrap">
+                              SRF / P.O No. :
+                            </span>
+                            <input
+                              value={meta.srfNo}
+                              onChange={(e) =>
+                                setMetaField("srfNo", e.target.value)
+                              }
+                              placeholder="SRF"
+                              className="w-16 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
+                            />
+                            <span>/</span>
+                            <input
                               value={meta.poNo}
-                              onChange={(v) => setMetaField("poNo", v)}
+                              onChange={(e) =>
+                                setMetaField("poNo", e.target.value)
+                              }
+                              placeholder="P.O"
+                              className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
                             />
                           </div>
                         </div>

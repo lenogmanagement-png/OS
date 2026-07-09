@@ -1770,15 +1770,22 @@ export default function ContractForm() {
   const costVal = watch("cost");
   const miscVal = watch("miscCost");
   const invVal = watch("invoiceAmount");
+  const mcsClaimVal = watch("mcsClaimValue");
   const computed = useMemo(() => {
     const cost = Number(costVal) || 0;
     const misc = Number(miscVal) || 0;
     const inv = Number(invVal) || 0;
+    const mcsClaim = Number(mcsClaimVal) || 0;
+    // Invoice Amount isn't filled in until Stage 6, but the Final Claim Amount
+    // is already known once accepted in Stage 5 — use whichever revenue figure
+    // is actually available yet, so Profit/Margin aren't dead until Stage 6.
+    const revenue = inv > 0 ? inv : mcsClaim;
     const totalCost = cost > 0 ? cost * (1 + misc) : null;
-    const profit = totalCost !== null && inv > 0 ? inv - totalCost : null;
-    const margin = profit !== null && inv > 0 ? profit / inv : null;
+    const profit =
+      totalCost !== null && revenue > 0 ? revenue - totalCost : null;
+    const margin = profit !== null && revenue > 0 ? profit / revenue : null;
     return { totalCost, profit, margin };
-  }, [costVal, miscVal, invVal]);
+  }, [costVal, miscVal, invVal, mcsClaimVal]);
 
   const vals = watch();
   const isParentRecord = !vals.parentContractId;
