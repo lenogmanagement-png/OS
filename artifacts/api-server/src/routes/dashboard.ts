@@ -19,7 +19,9 @@ function bool(v: unknown): boolean {
   return v === true;
 }
 
-function completedRequiredStages(row: typeof contractsTable.$inferSelect): number {
+function completedRequiredStages(
+  row: typeof contractsTable.$inferSelect,
+): number {
   let done = 0;
   if (str(row.ctrNumber) && str(row.type) && str(row.srfReference)) done++;
   if (str(row.quotationNo) && truthyNum(row.quotationValue)) done++;
@@ -31,26 +33,77 @@ function completedRequiredStages(row: typeof contractsTable.$inferSelect): numbe
     bool(row.docTimesheet) &&
     (row.type !== "Monthly Manpower" || bool(row.docAttendance)) &&
     (!bool(row.mcsHasOt) || bool(row.docOtForm))
-  ) done++;
+  )
+    done++;
   if (
-    bool(row.subSrfForm) && bool(row.subCwc) && bool(row.subMcs) &&
-    bool(row.subInvoice) && bool(row.subSupportingDocs) && bool(row.subTransmittal)
-  ) done++;
+    bool(row.subSrfForm) &&
+    bool(row.subCwc) &&
+    bool(row.subMcs) &&
+    bool(row.subInvoice) &&
+    bool(row.subSupportingDocs) &&
+    bool(row.subTransmittal)
+  )
+    done++;
   if (row.scStatus === "Submitted" && row.paymentStatus === "Paid") done++;
   return done; // 0..9
 }
 
 function currentStageName(row: typeof contractsTable.$inferSelect): string {
   const stages = [
-    { name: "New Request", short: "Request", check: () => str(row.ctrNumber) && str(row.type) && str(row.srfReference) },
-    { name: "Quotation", short: "Quotation", check: () => str(row.quotationNo) && truthyNum(row.quotationValue) },
-    { name: "Purchase Order", short: "PO", check: () => str(row.poNo) && truthyNum(row.poValue) },
-    { name: "Job Progress", short: "Job", check: () => row.jobCompleted === "Yes" },
-    { name: "Manpower Control Sheet Approval", short: "MCS", check: () => bool(row.mcsApproved) },
-    { name: "Invoice Approval", short: "Invoice", check: () => bool(row.invoiceApproved) },
-    { name: "Supporting Documents", short: "Docs", check: () => bool(row.docTimesheet) && (row.type !== "Monthly Manpower" || bool(row.docAttendance)) && (!bool(row.mcsHasOt) || bool(row.docOtForm)) },
-    { name: "Submission", short: "Submission", check: () => bool(row.subSrfForm) && bool(row.subCwc) && bool(row.subMcs) && bool(row.subInvoice) && bool(row.subSupportingDocs) && bool(row.subTransmittal) },
-    { name: "Payment", short: "Payment", check: () => row.scStatus === "Submitted" && row.paymentStatus === "Paid" },
+    {
+      name: "New Request",
+      short: "Request",
+      check: () => str(row.ctrNumber) && str(row.type) && str(row.srfReference),
+    },
+    {
+      name: "Quotation",
+      short: "Quotation",
+      check: () => str(row.quotationNo) && truthyNum(row.quotationValue),
+    },
+    {
+      name: "Purchase Order",
+      short: "PO",
+      check: () => str(row.poNo) && truthyNum(row.poValue),
+    },
+    {
+      name: "Job Progress",
+      short: "Job",
+      check: () => row.jobCompleted === "Yes",
+    },
+    {
+      name: "Manpower Control Sheet Approval",
+      short: "MCS",
+      check: () => bool(row.mcsApproved),
+    },
+    {
+      name: "Invoice Approval",
+      short: "Invoice",
+      check: () => bool(row.invoiceApproved),
+    },
+    {
+      name: "Supporting Documents",
+      short: "Docs",
+      check: () =>
+        bool(row.docTimesheet) &&
+        (row.type !== "Monthly Manpower" || bool(row.docAttendance)) &&
+        (!bool(row.mcsHasOt) || bool(row.docOtForm)),
+    },
+    {
+      name: "Submission",
+      short: "Submission",
+      check: () =>
+        bool(row.subSrfForm) &&
+        bool(row.subCwc) &&
+        bool(row.subMcs) &&
+        bool(row.subInvoice) &&
+        bool(row.subSupportingDocs) &&
+        bool(row.subTransmittal),
+    },
+    {
+      name: "Payment",
+      short: "Payment",
+      check: () => row.scStatus === "Submitted" && row.paymentStatus === "Paid",
+    },
   ];
   for (const s of stages) {
     if (!s.check()) return s.short;
@@ -58,7 +111,10 @@ function currentStageName(row: typeof contractsTable.$inferSelect): string {
   // All 9 required stages done. Stage 10 (Remark & Priority) is optional but
   // should appear as the "current" stage when not yet filled, so "Completed"
   // is only returned when Stage 10 is also done.
-  if (str(row.remark) || (str(row.remarkPriority) && row.remarkPriority !== "None")) {
+  if (
+    str(row.remark) ||
+    (str(row.remarkPriority) && row.remarkPriority !== "None")
+  ) {
     return "Completed";
   }
   return "Remark";
@@ -69,17 +125,28 @@ function computeProfit(row: typeof contractsTable.$inferSelect) {
   const miscCost = toNum(row.miscCost);
   const totalCost = cost > 0 ? cost * (1 + miscCost) : 0;
   const invoiceAmount = toNum(row.invoiceAmount);
-  const profit = invoiceAmount > 0 && totalCost > 0 ? invoiceAmount - totalCost : 0;
+  const profit =
+    invoiceAmount > 0 && totalCost > 0 ? invoiceAmount - totalCost : 0;
   const margin = invoiceAmount > 0 && profit !== 0 ? profit / invoiceAmount : 0;
   return { totalCost, invoiceAmount, profit, margin };
 }
 
-function filterRows(rows: typeof contractsTable.$inferSelect[], ctrNumber?: string, year?: string) {
-  return rows.filter(r => {
-    if (ctrNumber && (r.ctrNumber ?? "").trim().toLowerCase() !== ctrNumber.trim().toLowerCase()) return false;
+function filterRows(
+  rows: (typeof contractsTable.$inferSelect)[],
+  ctrNumber?: string,
+  year?: string,
+) {
+  return rows.filter((r) => {
+    if (
+      ctrNumber &&
+      (r.ctrNumber ?? "").trim().toLowerCase() !==
+        ctrNumber.trim().toLowerCase()
+    )
+      return false;
     if (year) {
       const y = year;
-      const inYear = (r.quotationDate ?? "").startsWith(y) ||
+      const inYear =
+        (r.quotationDate ?? "").startsWith(y) ||
         (r.poDate ?? "").startsWith(y) ||
         (r.dateStart ?? "").startsWith(y) ||
         (r.dateEnd ?? "").startsWith(y) ||
@@ -118,11 +185,19 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
     totalInvoiced += invoiceAmount;
     totalCostSum += totalCost;
     totalProfitSum += profit;
-    if (invoiceAmount > 0) { marginSum += margin; marginCount++; }
+    if (invoiceAmount > 0) {
+      marginSum += margin;
+      marginCount++;
+    }
 
     const ps = (r.paymentStatus || "").toLowerCase().trim();
-    if (ps === "paid") { paidCount++; paidAmount += invoiceAmount; }
-    else { pendingPaymentCount++; pendingPaymentAmount += toNum(r.invoiceAmount); }
+    if (ps === "paid") {
+      paidCount++;
+      paidAmount += invoiceAmount;
+    } else {
+      pendingPaymentCount++;
+      pendingPaymentAmount += toNum(r.invoiceAmount);
+    }
 
     const completed = completedRequiredStages(r) === 9;
     if (completed) completedSrfCount++;
@@ -136,7 +211,8 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
     totalInvoiced: +totalInvoiced.toFixed(2),
     totalCost: +totalCostSum.toFixed(2),
     totalProfit: +totalProfitSum.toFixed(2),
-    avgMarginPercent: marginCount > 0 ? +((marginSum / marginCount) * 100).toFixed(2) : 0,
+    avgMarginPercent:
+      marginCount > 0 ? +((marginSum / marginCount) * 100).toFixed(2) : 0,
     paidCount,
     paidAmount: +paidAmount.toFixed(2),
     pendingPaymentCount,
@@ -151,11 +227,15 @@ router.get("/dashboard/by-payment-status", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
   const { ctrNumber, year } = req.query as Record<string, string>;
   const rows = filterRows(allRows, ctrNumber, year);
-  const groups: Record<string, { count: number; totalInvoiced: number; totalProfit: number }> = {};
+  const groups: Record<
+    string,
+    { count: number; totalInvoiced: number; totalProfit: number }
+  > = {};
 
   for (const r of rows) {
     const key = r.paymentStatus?.trim() || "Pending";
-    if (!groups[key]) groups[key] = { count: 0, totalInvoiced: 0, totalProfit: 0 };
+    if (!groups[key])
+      groups[key] = { count: 0, totalInvoiced: 0, totalProfit: 0 };
     const { invoiceAmount, profit } = computeProfit(r);
     groups[key].count++;
     groups[key].totalInvoiced += invoiceAmount;
@@ -170,7 +250,7 @@ router.get("/dashboard/by-payment-status", async (req, res): Promise<void> => {
         totalInvoiced: +d.totalInvoiced.toFixed(2),
         totalProfit: +d.totalProfit.toFixed(2),
       }))
-      .sort((a, b) => b.count - a.count)
+      .sort((a, b) => b.count - a.count),
   );
 });
 
@@ -194,7 +274,7 @@ router.get("/dashboard/by-srf-status", async (req, res): Promise<void> => {
         count: d.count,
         totalInvoiced: +d.totalInvoiced.toFixed(2),
       }))
-      .sort((a, b) => b.count - a.count)
+      .sort((a, b) => b.count - a.count),
   );
 });
 
@@ -202,17 +282,38 @@ router.get("/dashboard/by-section", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
   const { ctrNumber, year } = req.query as Record<string, string>;
   const rows = filterRows(allRows, ctrNumber, year);
-  const groups: Record<string, { count: number; totalQV: number; totalInv: number; totalProfit: number; marginSum: number; marginCount: number }> = {};
+  const groups: Record<
+    string,
+    {
+      count: number;
+      totalQV: number;
+      totalInv: number;
+      totalProfit: number;
+      marginSum: number;
+      marginCount: number;
+    }
+  > = {};
 
   for (const r of rows) {
     const key = r.section?.trim() || "Unspecified";
-    if (!groups[key]) groups[key] = { count: 0, totalQV: 0, totalInv: 0, totalProfit: 0, marginSum: 0, marginCount: 0 };
+    if (!groups[key])
+      groups[key] = {
+        count: 0,
+        totalQV: 0,
+        totalInv: 0,
+        totalProfit: 0,
+        marginSum: 0,
+        marginCount: 0,
+      };
     const { invoiceAmount, profit, margin } = computeProfit(r);
     groups[key].count++;
     groups[key].totalQV += toNum(r.quotationValue);
     groups[key].totalInv += invoiceAmount;
     groups[key].totalProfit += profit;
-    if (invoiceAmount > 0) { groups[key].marginSum += margin; groups[key].marginCount++; }
+    if (invoiceAmount > 0) {
+      groups[key].marginSum += margin;
+      groups[key].marginCount++;
+    }
   }
 
   res.json(
@@ -223,9 +324,12 @@ router.get("/dashboard/by-section", async (req, res): Promise<void> => {
         totalQuotationValue: +d.totalQV.toFixed(2),
         totalInvoiced: +d.totalInv.toFixed(2),
         totalProfit: +d.totalProfit.toFixed(2),
-        avgMargin: d.marginCount > 0 ? +((d.marginSum / d.marginCount) * 100).toFixed(2) : 0,
+        avgMargin:
+          d.marginCount > 0
+            ? +((d.marginSum / d.marginCount) * 100).toFixed(2)
+            : 0,
       }))
-      .sort((a, b) => b.totalInvoiced - a.totalInvoiced)
+      .sort((a, b) => b.totalInvoiced - a.totalInvoiced),
   );
 });
 
@@ -233,13 +337,18 @@ router.get("/dashboard/monthly-trend", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
   const { ctrNumber, year } = req.query as Record<string, string>;
   const rows = filterRows(allRows, ctrNumber, year);
-  const monthMap: Record<string, { quotationValue: number; invoiced: number; profit: number }> = {};
+  const monthMap: Record<
+    string,
+    { quotationValue: number; invoiced: number; profit: number }
+  > = {};
 
   for (const r of rows) {
-    const dateKey = r.quotationDate || r.dateStart || r.createdAt.toISOString().split("T")[0];
+    const dateKey =
+      r.quotationDate || r.dateStart || r.createdAt.toISOString().split("T")[0];
     if (!dateKey) continue;
     const month = dateKey.substring(0, 7);
-    if (!monthMap[month]) monthMap[month] = { quotationValue: 0, invoiced: 0, profit: 0 };
+    if (!monthMap[month])
+      monthMap[month] = { quotationValue: 0, invoiced: 0, profit: 0 };
     monthMap[month].quotationValue += toNum(r.quotationValue);
     const { invoiceAmount, profit } = computeProfit(r);
     monthMap[month].invoiced += invoiceAmount;
@@ -254,12 +363,18 @@ router.get("/dashboard/monthly-trend", async (req, res): Promise<void> => {
         quotationValue: +d.quotationValue.toFixed(2),
         invoiced: +d.invoiced.toFixed(2),
         profit: +d.profit.toFixed(2),
-      }))
+      })),
   );
 });
 
 router.get("/dashboard/contracts", async (req, res): Promise<void> => {
-  const rows = await db.select({ id: contractsTable.id, ctrNumber: contractsTable.ctrNumber, description: contractsTable.description }).from(contractsTable);
+  const rows = await db
+    .select({
+      id: contractsTable.id,
+      ctrNumber: contractsTable.ctrNumber,
+      description: contractsTable.description,
+    })
+    .from(contractsTable);
   res.json(rows);
 });
 
@@ -271,16 +386,18 @@ router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
   today.setHours(0, 0, 0, 0);
 
   const pending = rows
-    .filter(r => {
+    .filter((r) => {
       if (!r.dateEnd) return false;
       const end = new Date(r.dateEnd);
       if (isNaN(end.getTime())) return false;
       const paid = (r.paymentStatus || "").toLowerCase().trim() === "paid";
       return end < today && !paid;
     })
-    .map(r => {
+    .map((r) => {
       const end = new Date(r.dateEnd!);
-      const daysOverdue = Math.floor((today.getTime() - end.getTime()) / (1000 * 60 * 60 * 24));
+      const daysOverdue = Math.floor(
+        (today.getTime() - end.getTime()) / (1000 * 60 * 60 * 24),
+      );
       let urgency: "critical" | "high" | "medium" | "low";
       if (daysOverdue >= 60) urgency = "critical";
       else if (daysOverdue >= 30) urgency = "high";
@@ -305,6 +422,234 @@ router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
     .sort((a, b) => b.daysOverdue - a.daysOverdue);
 
   res.json(pending);
+});
+
+// MTCE vs Non-MTCE section grouping for the department breakdown chart.
+// Best-guess categorization based on the SECTIONS list used in Stage 1 —
+// adjust here if the actual department split differs from this.
+const MTCE_SECTIONS = new Set([
+  "Workshop",
+  "Rotating",
+  "Mechanical",
+  "Painting",
+  "Instrument",
+  "Scaffolding",
+  "Electrical",
+  "Insulation",
+  "MTCE",
+]);
+
+router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
+  const allRows = await db.select().from(contractsTable);
+  const { ctrNumber, year } = req.query as Record<string, string>;
+  const rows = filterRows(allRows, ctrNumber, year);
+
+  // ── KPI row ──
+  let poReceived = 0,
+    onGoingJob = 0,
+    completedJob = 0,
+    pendingToSc = 0;
+  let processingPayment = 0,
+    sentForPayment = 0,
+    paid = 0;
+  let totalPoAmount = 0,
+    totalInvoiceAmount = 0,
+    pendingToScAmount = 0;
+  // ── Donuts ──
+  let srfSubmitted = 0,
+    srfPendingSubmission = 0,
+    srfOngoing = 0;
+  let cwcYes = 0,
+    cwcPending = 0;
+  let scCompleted = 0,
+    scPending = 0;
+  // ── Monthly series ──
+  const jobTypeMonthly: Record<string, Record<string, number>> = {};
+  const poVsClaimMonthly: Record<
+    string,
+    { poCount: number; invoiceCount: number }
+  > = {};
+  const netTransactionMonthly: Record<
+    string,
+    { poValue: number; invoiceAmount: number }
+  > = {};
+  // ── Department breakdown ──
+  const deptAmounts: Record<string, { claimed: number; planned: number }> = {};
+  // ── Plant breakdown ──
+  const plantCounts: Record<string, number> = {};
+  const plantJobType: Record<string, Record<string, number>> = {};
+  const plantMonthlyJobType: Record<
+    string,
+    Record<string, Record<string, number>>
+  > = {};
+
+  for (const r of rows) {
+    const { invoiceAmount } = computeProfit(r);
+    const poValue = toNum(r.poValue);
+    totalPoAmount += poValue;
+    totalInvoiceAmount += invoiceAmount;
+
+    if (str(r.poNo) && truthyNum(r.poValue)) poReceived++;
+    if (r.jobCompleted === "Yes") completedJob++;
+    else onGoingJob++;
+    if (r.scStatus !== "Submitted") {
+      pendingToSc++;
+      pendingToScAmount += invoiceAmount;
+    }
+
+    const ps = (r.paymentStatus || "").trim();
+    if (ps === "Processing") processingPayment++;
+    else if (ps === "Payment") sentForPayment++;
+    else if (ps === "Paid") paid++;
+
+    // SRF Status donut: Submitted / Pending Submission / Ongoing Job
+    if (r.jobCompleted !== "Yes") srfOngoing++;
+    else if (
+      str(r.srfSubmission) &&
+      r.srfSubmission !== "Pending Invoice" &&
+      r.srfSubmission !== "Pending Finance's Creation"
+    )
+      srfSubmitted++;
+    else srfPendingSubmission++;
+
+    // CWC Submission donut
+    if (bool(r.subCwc)) cwcYes++;
+    else cwcPending++;
+
+    // SC Submission donut
+    if (r.scStatus === "Submitted") scCompleted++;
+    else scPending++;
+
+    // Monthly job-type stacked series, keyed off dateStart (falls back to createdAt)
+    const monthKey = (
+      r.dateStart ||
+      r.createdAt.toISOString().split("T")[0] ||
+      ""
+    ).substring(0, 7);
+    if (monthKey) {
+      const jt = r.jobType?.trim() || "Unspecified";
+      if (!jobTypeMonthly[monthKey]) jobTypeMonthly[monthKey] = {};
+      jobTypeMonthly[monthKey][jt] = (jobTypeMonthly[monthKey][jt] || 0) + 1;
+
+      if (!netTransactionMonthly[monthKey])
+        netTransactionMonthly[monthKey] = { poValue: 0, invoiceAmount: 0 };
+      netTransactionMonthly[monthKey].poValue += poValue;
+      netTransactionMonthly[monthKey].invoiceAmount += invoiceAmount;
+    }
+    const poMonthKey = (r.poDate || "").substring(0, 7);
+    if (poMonthKey) {
+      if (!poVsClaimMonthly[poMonthKey])
+        poVsClaimMonthly[poMonthKey] = { poCount: 0, invoiceCount: 0 };
+      poVsClaimMonthly[poMonthKey].poCount++;
+    }
+    const invMonthKey = (r.invoiceDate || "").substring(0, 7);
+    if (invMonthKey) {
+      if (!poVsClaimMonthly[invMonthKey])
+        poVsClaimMonthly[invMonthKey] = { poCount: 0, invoiceCount: 0 };
+      poVsClaimMonthly[invMonthKey].invoiceCount++;
+    }
+
+    // Department (section) breakdown — "planned" is the real PO value allocated
+    // to that section, "claimed" is the real invoiced amount, both actuals.
+    const section = r.section?.trim() || "Unspecified";
+    if (!deptAmounts[section])
+      deptAmounts[section] = { claimed: 0, planned: 0 };
+    deptAmounts[section].claimed += invoiceAmount;
+    deptAmounts[section].planned += poValue;
+
+    // Plant breakdown
+    const plant = r.plant?.trim() || "Unspecified";
+    plantCounts[plant] = (plantCounts[plant] || 0) + 1;
+    const jt = r.jobType?.trim() || "Unspecified";
+    if (!plantJobType[plant]) plantJobType[plant] = {};
+    plantJobType[plant][jt] = (plantJobType[plant][jt] || 0) + poValue;
+    if (monthKey) {
+      if (!plantMonthlyJobType[plant]) plantMonthlyJobType[plant] = {};
+      if (!plantMonthlyJobType[plant][monthKey])
+        plantMonthlyJobType[plant][monthKey] = {};
+      plantMonthlyJobType[plant][monthKey][jt] =
+        (plantMonthlyJobType[plant][monthKey][jt] || 0) + 1;
+    }
+  }
+
+  const topPlants = Object.entries(plantCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 2)
+    .map(([plant]) => plant);
+
+  res.json({
+    kpis: {
+      srfReceived: rows.length,
+      poReceived,
+      onGoingJob,
+      completedJob,
+      pendingToSc,
+      processingPayment,
+      sentForPayment,
+      paid,
+      totalPoAmount: +totalPoAmount.toFixed(2),
+      totalInvoiceAmount: +totalInvoiceAmount.toFixed(2),
+      pendingToScAmount: +pendingToScAmount.toFixed(2),
+    },
+    srfStatusDonut: [
+      { name: "Submitted", value: srfSubmitted },
+      { name: "Pending Submission", value: srfPendingSubmission },
+      { name: "Ongoing Job", value: srfOngoing },
+    ],
+    cwcStatusDonut: [
+      { name: "Yes", value: cwcYes },
+      { name: "Pending Submission", value: cwcPending },
+    ],
+    scStatusDonut: [
+      { name: "Completed", value: scCompleted },
+      { name: "Pending", value: scPending },
+    ],
+    jobTypeMonthly: Object.entries(jobTypeMonthly)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, byType]) => ({ month, ...byType })),
+    poVsClaimMonthly: Object.entries(poVsClaimMonthly)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, d]) => ({
+        month,
+        poCount: d.poCount,
+        invoiceCount: d.invoiceCount,
+      })),
+    netTransactionMonthly: Object.entries(netTransactionMonthly)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, d]) => ({
+        month,
+        poValue: +d.poValue.toFixed(2),
+        invoiceAmount: +d.invoiceAmount.toFixed(2),
+      })),
+    departmentAmounts: {
+      mtce: Object.entries(deptAmounts)
+        .filter(([section]) => MTCE_SECTIONS.has(section))
+        .map(([section, d]) => ({
+          section,
+          claimed: +d.claimed.toFixed(2),
+          planned: +d.planned.toFixed(2),
+        }))
+        .sort((a, b) => b.planned - a.planned),
+      nonMtce: Object.entries(deptAmounts)
+        .filter(([section]) => !MTCE_SECTIONS.has(section))
+        .map(([section, d]) => ({
+          section,
+          claimed: +d.claimed.toFixed(2),
+          planned: +d.planned.toFixed(2),
+        }))
+        .sort((a, b) => b.planned - a.planned),
+    },
+    plants: topPlants.map((plant) => ({
+      plant,
+      jobTypeAmount: Object.entries(plantJobType[plant] || {}).map(
+        ([jobType, amount]) => ({ jobType, amount: +amount.toFixed(2) }),
+      ),
+      monthlyByJobType: Object.entries(plantMonthlyJobType[plant] || {})
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([month, byType]) => ({ month, ...byType })),
+      poReceived: plantCounts[plant],
+    })),
+  });
 });
 
 export default router;

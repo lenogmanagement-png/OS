@@ -1,27 +1,64 @@
-import { useQueryClient, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
-  PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
-  BarChart, Bar, XAxis, YAxis, CartesianGrid,
+  PieChart,
+  Pie,
+  Cell,
+  Tooltip,
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Legend,
+  AreaChart,
+  Area,
+  Line,
 } from "recharts";
 import { useState, useMemo } from "react";
 import { useLocation } from "wouter";
-import { RefreshCw, X } from "lucide-react";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RefreshCw, X, Calendar } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import logoUrl from "@assets/logo_lenog_1783142058982.jpeg";
 
-const MYR = (n: number | null | undefined) =>
-  n == null ? "—" : "MYR " + n.toLocaleString("en-MY", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+// ─── Fixed dark theme — this dashboard always renders this way regardless of
+// the app's own light/dark toggle, matching the reference exactly. ──────────
+const BG = "#0a0e13";
+const PANEL = "#141a21";
+const BORDER = "#232b35";
+const TEXT = "#e6e9ec";
+const MUTED = "#8b96a3";
+const TEAL = "#1fbf9f";
+const TEAL_DIM = "#0f6b5a";
+const ORANGE = "#f5934a";
+const BLUE = "#4f9be0";
+const RED = "#e85c5c";
+const YELLOW = "#e0c34f";
+const DONUT_COLORS = [TEAL, "#2d3b47", ORANGE, BLUE, RED];
+const JOB_TYPE_COLORS: Record<string, string> = {
+  "E-Work": TEAL,
+  LAP: BLUE,
+  Pitstop: "#7c6fe0",
+  Shutdown: RED,
+  Turnaround: ORANGE,
+  Unplanned: YELLOW,
+  Unspecified: MUTED,
+};
 
-const PCT = (n: number | null | undefined) =>
-  n == null ? "—" : n.toFixed(1) + "%";
-
-const COLORS = [
-  "hsl(var(--chart-1))",
-  "hsl(var(--chart-2))",
-  "hsl(var(--chart-3))",
-  "hsl(var(--chart-4))",
-  "hsl(var(--chart-5))",
-  "hsl(var(--primary))",
-];
+const MYR = (n: number | null | undefined, compact = true) => {
+  if (n == null) return "—";
+  if (compact && Math.abs(n) >= 1_000_000)
+    return "RM" + (n / 1_000_000).toFixed(2) + "M";
+  if (compact && Math.abs(n) >= 1_000)
+    return "RM" + (n / 1_000).toFixed(1) + "K";
+  return "RM" + n.toLocaleString("en-MY", { maximumFractionDigits: 0 });
+};
 
 const YEAR_OPTIONS = [
   { id: "__all__", label: "All Years" },
@@ -32,350 +69,836 @@ const YEAR_OPTIONS = [
 
 function buildQs(params: Record<string, string>) {
   const qs = new URLSearchParams();
-  Object.entries(params).forEach(([k, v]) => { if (v && v !== "__all__") qs.set(k, v); });
+  Object.entries(params).forEach(([k, v]) => {
+    if (v && v !== "__all__") qs.set(k, v);
+  });
   return qs.toString();
 }
 
-type SummaryData = {
-  totalRecords: number;
-  totalContracts: number;
-  totalQuotationValue: number;
-  totalPoValue: number;
-  totalInvoiced: number;
-  totalCost: number;
-  totalProfit: number;
-  avgMarginPercent: number;
-  paidCount: number;
-  paidAmount: number;
-  pendingPaymentCount: number;
-  pendingPaymentAmount: number;
-  completedSrfCount: number;
-  pendingSrfCount: number;
-};
+function monthLabel(ym: string) {
+  const [y, m] = ym.split("-");
+  const dt = new Date(Number(y), Number(m) - 1, 1);
+  return dt.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+}
 
-type PaymentStatusData = { paymentStatus: string; count: number; totalInvoiced: number; totalProfit: number }[];
-type SrfStatusData = { srfSubmission: string; count: number; totalInvoiced: number }[];
-
-type ContractOption = { id: number; ctrNumber: string | null; description: string | null };
-
-type PendingClaim = {
+type ContractOption = {
   id: number;
-  srfReference: string | null;
-  quotationNo: string | null;
+  ctrNumber: string | null;
   description: string | null;
-  section: string | null;
-  requester: string | null;
-  dateEnd: string | null;
-  daysOverdue: number;
-  urgency: "critical" | "high" | "medium" | "low";
-  srfSubmission: string | null;
-  paymentStatus: string;
-  invoiceAmount: number;
 };
 
-const URGENCY = {
-  critical: { row: "border-l-4 border-l-red-500 bg-red-500/10 hover:bg-red-500/15", badge: "bg-red-500/15 text-red-600 dark:text-red-400 font-bold" },
-  high:     { row: "border-l-4 border-l-orange-400 bg-orange-400/10 hover:bg-orange-400/15", badge: "bg-orange-400/15 text-orange-600 dark:text-orange-400 font-bold" },
-  medium:   { row: "border-l-4 border-l-yellow-400 bg-yellow-400/10 hover:bg-yellow-400/15", badge: "bg-yellow-400/15 text-yellow-600 dark:text-yellow-400 font-bold" },
-  low:      { row: "border-l-4 border-l-blue-400 bg-blue-400/10 hover:bg-blue-400/15", badge: "bg-blue-400/15 text-blue-600 dark:text-blue-400 font-bold" },
+type CommercialSummary = {
+  kpis: {
+    srfReceived: number;
+    poReceived: number;
+    onGoingJob: number;
+    completedJob: number;
+    pendingToSc: number;
+    processingPayment: number;
+    sentForPayment: number;
+    paid: number;
+    totalPoAmount: number;
+    totalInvoiceAmount: number;
+    pendingToScAmount: number;
+  };
+  srfStatusDonut: { name: string; value: number }[];
+  cwcStatusDonut: { name: string; value: number }[];
+  scStatusDonut: { name: string; value: number }[];
+  jobTypeMonthly: Record<string, number | string>[];
+  poVsClaimMonthly: { month: string; poCount: number; invoiceCount: number }[];
+  netTransactionMonthly: {
+    month: string;
+    poValue: number;
+    invoiceAmount: number;
+  }[];
+  departmentAmounts: {
+    mtce: { section: string; claimed: number; planned: number }[];
+    nonMtce: { section: string; claimed: number; planned: number }[];
+  };
+  plants: {
+    plant: string;
+    jobTypeAmount: { jobType: string; amount: number }[];
+    monthlyByJobType: Record<string, number | string>[];
+    poReceived: number;
+  }[];
 };
 
-function KpiCard({ label, value, sub, accent = "text-foreground" }: { label: string; value: string; sub?: string; accent?: string }) {
+function Panel({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="bg-card border border-border rounded-lg p-4 relative overflow-hidden flex flex-col justify-between h-[84px]">
-      <div className="absolute left-0 top-0 bottom-0 w-[3px] bg-primary rounded-l-lg" />
-      <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">{label}</span>
-      <span className={`text-xl font-bold ${accent}`}>{value}</span>
-      {sub && <span className="text-[11px] text-muted-foreground">{sub}</span>}
+    <div
+      className="rounded-xl border p-4"
+      style={{ backgroundColor: PANEL, borderColor: BORDER }}
+    >
+      <h3 className="text-[13px] font-semibold mb-3" style={{ color: TEXT }}>
+        {title}
+      </h3>
+      {children}
     </div>
   );
 }
 
+function KpiTile({
+  label,
+  value,
+  accent,
+}: {
+  label: string;
+  value: string;
+  accent?: string;
+}) {
+  return (
+    <div
+      className="rounded-xl border px-3 py-3 flex flex-col gap-1 min-w-0"
+      style={{ backgroundColor: PANEL, borderColor: BORDER }}
+    >
+      <span
+        className="text-[9px] font-semibold uppercase tracking-wider truncate"
+        style={{ color: MUTED }}
+      >
+        {label}
+      </span>
+      <span
+        className="text-xl font-bold tabular-nums truncate"
+        style={{ color: accent || TEXT }}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
+function AmountCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div
+      className="rounded-xl px-4 py-3 flex flex-col gap-1"
+      style={{ backgroundColor: TEAL_DIM }}
+    >
+      <span
+        className="text-[9px] font-semibold uppercase tracking-wider"
+        style={{ color: "#a8e6da" }}
+      >
+        {label}
+      </span>
+      <span className="text-lg font-bold text-white">{value}</span>
+    </div>
+  );
+}
+
+function StatusDonut({
+  data,
+  size = 150,
+}: {
+  data: { name: string; value: number }[];
+  size?: number;
+}) {
+  const total = data.reduce((s, dd) => s + dd.value, 0);
+  if (total === 0)
+    return (
+      <p className="text-xs py-8 text-center" style={{ color: MUTED }}>
+        No data
+      </p>
+    );
+  return (
+    <div className="flex items-center gap-3">
+      <ResponsiveContainer width={size} height={size}>
+        <PieChart>
+          <Pie
+            data={data}
+            dataKey="value"
+            nameKey="name"
+            cx="50%"
+            cy="50%"
+            innerRadius={size * 0.32}
+            outerRadius={size * 0.46}
+            paddingAngle={2}
+            stroke="none"
+          >
+            {data.map((_, i) => (
+              <Cell key={i} fill={DONUT_COLORS[i % DONUT_COLORS.length]} />
+            ))}
+          </Pie>
+          <Tooltip
+            contentStyle={{
+              backgroundColor: PANEL,
+              border: `1px solid ${BORDER}`,
+              borderRadius: 8,
+              fontSize: 11,
+              color: TEXT,
+            }}
+          />
+        </PieChart>
+      </ResponsiveContainer>
+      <div className="flex flex-col gap-1.5 text-[11px] min-w-0 flex-1">
+        {data.map((dd, i) => (
+          <div key={dd.name} className="flex items-center gap-1.5">
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: DONUT_COLORS[i % DONUT_COLORS.length] }}
+            />
+            <span className="truncate flex-1" style={{ color: MUTED }}>
+              {dd.name}
+            </span>
+            <span className="font-bold tabular-nums" style={{ color: TEXT }}>
+              {dd.value}{" "}
+              <span style={{ color: MUTED }}>
+                ({total > 0 ? Math.round((dd.value / total) * 100) : 0}%)
+              </span>
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DeptPanel({
+  title,
+  rows,
+}: {
+  title: string;
+  rows: { section: string; claimed: number; planned: number }[];
+}) {
+  return (
+    <Panel title={title}>
+      {rows.length > 0 ? (
+        <ResponsiveContainer
+          width="100%"
+          height={Math.max(160, rows.length * 26)}
+        >
+          <BarChart
+            data={rows}
+            layout="vertical"
+            margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
+          >
+            <CartesianGrid
+              strokeDasharray="3 3"
+              horizontal={false}
+              stroke={BORDER}
+            />
+            <XAxis
+              type="number"
+              tickFormatter={(v) => MYR(v)}
+              tick={{ fontSize: 10, fill: MUTED }}
+              tickLine={false}
+              axisLine={false}
+            />
+            <YAxis
+              type="category"
+              dataKey="section"
+              tick={{ fontSize: 10, fill: MUTED }}
+              width={80}
+              tickLine={false}
+              axisLine={false}
+            />
+            <Tooltip
+              contentStyle={{
+                backgroundColor: PANEL,
+                border: `1px solid ${BORDER}`,
+                borderRadius: 8,
+                fontSize: 11,
+              }}
+              formatter={(v: number) => MYR(v, false)}
+            />
+            <Legend wrapperStyle={{ fontSize: 10, color: MUTED }} />
+            <Bar
+              dataKey="claimed"
+              name="Claimed Amount"
+              fill={TEAL}
+              radius={[0, 3, 3, 0]}
+            />
+            <Bar
+              dataKey="planned"
+              name="Planned PO Amount"
+              fill={BLUE}
+              radius={[0, 3, 3, 0]}
+            />
+          </BarChart>
+        </ResponsiveContainer>
+      ) : (
+        <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
+          No data
+        </p>
+      )}
+    </Panel>
+  );
+}
+
 export default function Dashboard() {
-  const qc = useQueryClient();
   const [, navigate] = useLocation();
   const [year, setYear] = useState("__all__");
   const [ctrNumber, setCtrNumber] = useState("__all__");
 
   const contracts = useQuery<ContractOption[]>({
     queryKey: ["dashboard", "contracts"],
-    queryFn: async () => {
-      const r = await fetch("/api/dashboard/contracts");
-      return r.json();
-    },
+    queryFn: async () => (await fetch("/api/dashboard/contracts")).json(),
     staleTime: 60_000,
   });
 
   const filters = useMemo(() => ({ year, ctrNumber }), [year, ctrNumber]);
   const qs = useMemo(() => buildQs(filters), [filters]);
 
-  const summary = useQuery<SummaryData>({
-    queryKey: ["dashboard", "summary", filters],
+  const summary = useQuery<CommercialSummary>({
+    queryKey: ["dashboard", "commercial-summary", filters],
     queryFn: async () => {
-      const r = await fetch(`/api/dashboard/summary?${qs}`);
-      return r.json();
+      const res = await fetch(`/api/dashboard/commercial-summary?${qs}`);
+      if (!res.ok) {
+        let message = `Request failed (${res.status})`;
+        try {
+          const body = await res.json();
+          if (body?.error) message = body.error;
+        } catch {
+          // response wasn't JSON — keep the generic status message
+        }
+        throw new Error(message);
+      }
+      return res.json();
     },
   });
 
-  const byPayment = useQuery<PaymentStatusData>({
-    queryKey: ["dashboard", "by-payment", filters],
-    queryFn: async () => {
-      const r = await fetch(`/api/dashboard/by-payment-status?${qs}`);
-      return r.json();
-    },
-  });
-
-  const bySrf = useQuery<SrfStatusData>({
-    queryKey: ["dashboard", "by-srf", filters],
-    queryFn: async () => {
-      const r = await fetch(`/api/dashboard/by-srf-status?${qs}`);
-      return r.json();
-    },
-  });
-
-  const pendingClaims = useQuery<PendingClaim[]>({
+  const pendingClaims = useQuery<
+    {
+      id: number;
+      srfReference: string | null;
+      description: string | null;
+      daysOverdue: number;
+      urgency: string;
+      invoiceAmount: number;
+    }[]
+  >({
     queryKey: ["dashboard", "pending-claims", filters],
-    queryFn: async () => {
-      const r = await fetch(`/api/dashboard/pending-claims?${qs}`);
-      return r.json();
-    },
+    queryFn: async () =>
+      (await fetch(`/api/dashboard/pending-claims?${qs}`)).json(),
   });
 
-  function refresh() {
-    qc.invalidateQueries({ queryKey: ["dashboard", "contracts"] });
-    qc.invalidateQueries({ queryKey: ["dashboard", "summary", filters] });
-    qc.invalidateQueries({ queryKey: ["dashboard", "by-payment", filters] });
-    qc.invalidateQueries({ queryKey: ["dashboard", "by-srf", filters] });
-    qc.invalidateQueries({ queryKey: ["dashboard", "pending-claims", filters] });
-  }
-
-  const s = summary.data;
   const hasFilters = year !== "__all__" || ctrNumber !== "__all__";
-  const activeContract = contracts.data?.find(c => c.ctrNumber === ctrNumber);
+  const activeContract = contracts.data?.find((c) => c.ctrNumber === ctrNumber);
   const contractOptions = contracts.data ?? [];
+  const d = summary.data;
+  const today = new Date().toLocaleDateString("en-GB");
+
+  const jobTypeKeys = useMemo(() => {
+    if (!d?.jobTypeMonthly) return [];
+    const keys = new Set<string>();
+    d.jobTypeMonthly.forEach((row) =>
+      Object.keys(row).forEach((k) => {
+        if (k !== "month") keys.add(k);
+      }),
+    );
+    return Array.from(keys);
+  }, [d]);
 
   return (
-    <div className="p-5 space-y-5 max-w-[1400px] mx-auto">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-foreground">
-            {activeContract ? `${activeContract.ctrNumber}${activeContract.description ? ` - ${activeContract.description}` : ""}` : "Overall Contract Dashboard"}
+    <div className="min-h-full" style={{ backgroundColor: BG }}>
+      <div className="max-w-[1400px] mx-auto p-5 space-y-4">
+        {/* Header bar */}
+        <div
+          className="rounded-xl border flex items-center justify-between px-5 py-3 gap-4 flex-wrap"
+          style={{ backgroundColor: PANEL, borderColor: BORDER }}
+        >
+          <h1
+            className="text-lg font-bold tracking-wide"
+            style={{ color: TEXT }}
+          >
+            {activeContract
+              ? `${activeContract.ctrNumber}${activeContract.description ? ` — ${activeContract.description}` : ""}`
+              : "COMMERCIAL SUMMARY DASHBOARD"}
           </h1>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
+          <img src={logoUrl} alt="Lenog" className="h-6 object-contain" />
+        </div>
+
+        {/* Filters */}
+        <div className="flex items-center gap-2 flex-wrap justify-between">
+          <p className="text-[11px]" style={{ color: MUTED }}>
             {hasFilters
-              ? `Filtered by${year !== "__all__" ? ` Year: ${year}` : ""}${ctrNumber !== "__all__" ? ` Contract: ${activeContract?.ctrNumber}` : ""}`
+              ? `Filtered by${year !== "__all__" ? ` Year: ${year}` : ""}${ctrNumber !== "__all__" ? ` · Contract: ${activeContract?.ctrNumber}` : ""}`
               : "All contracts across all years"}
           </p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Select value={year} onValueChange={setYear}>
-            <SelectTrigger className="h-8 text-xs w-[110px] border-border bg-card">
-              <SelectValue placeholder="All Years" />
-            </SelectTrigger>
-            <SelectContent>
-              {YEAR_OPTIONS.map(y => <SelectItem key={y.id} value={y.id}>{y.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
-
-          <Select value={ctrNumber} onValueChange={setCtrNumber}>
-            <SelectTrigger className="h-8 text-xs w-[220px] border-border bg-card">
-              <SelectValue placeholder="All Contracts" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">All Contracts</SelectItem>
-              {contractOptions.map(c => (
-                <SelectItem key={c.id} value={c.ctrNumber ?? String(c.id)}>
-                  {c.ctrNumber ?? `ID ${c.id}`}{c.description ? ` - ${c.description}` : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          {hasFilters && (
-            <button
-              onClick={() => { setYear("__all__"); setCtrNumber("__all__"); }}
-              className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground border border-border rounded-md px-2 py-1.5 hover:bg-muted transition-colors bg-card"
+          <div className="flex items-center gap-2 flex-wrap">
+            <Select value={year} onValueChange={setYear}>
+              <SelectTrigger
+                className="h-8 text-xs w-[110px]"
+                style={{
+                  backgroundColor: PANEL,
+                  borderColor: BORDER,
+                  color: TEXT,
+                }}
+              >
+                <SelectValue placeholder="All Years" />
+              </SelectTrigger>
+              <SelectContent>
+                {YEAR_OPTIONS.map((y) => (
+                  <SelectItem key={y.id} value={y.id}>
+                    {y.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={ctrNumber} onValueChange={setCtrNumber}>
+              <SelectTrigger
+                className="h-8 text-xs w-[200px]"
+                style={{
+                  backgroundColor: PANEL,
+                  borderColor: BORDER,
+                  color: TEXT,
+                }}
+              >
+                <SelectValue placeholder="All Contracts" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All Contracts</SelectItem>
+                {contractOptions.map((c) => (
+                  <SelectItem key={c.id} value={c.ctrNumber ?? String(c.id)}>
+                    {c.ctrNumber ?? `ID ${c.id}`}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {hasFilters && (
+              <button
+                onClick={() => {
+                  setYear("__all__");
+                  setCtrNumber("__all__");
+                }}
+                className="flex items-center gap-1 text-[10px] border rounded-md px-2 py-1.5 transition-colors"
+                style={{
+                  borderColor: BORDER,
+                  color: MUTED,
+                  backgroundColor: PANEL,
+                }}
+              >
+                <X className="w-3 h-3" /> Clear
+              </button>
+            )}
+            <div
+              className="flex items-center gap-1.5 text-[11px] border rounded-md px-2.5 py-1.5"
+              style={{
+                borderColor: BORDER,
+                color: MUTED,
+                backgroundColor: PANEL,
+              }}
             >
-              <X className="w-3 h-3" />
-              Clear
-            </button>
-          )}
-
-          <button
-            onClick={refresh}
-            disabled={summary.isLoading}
-            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground border border-border rounded-md px-3 py-1.5 hover:bg-muted transition-colors bg-card"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${summary.isLoading ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
+              <Calendar className="w-3 h-3" /> {today}
+            </div>
+          </div>
         </div>
-      </div>
 
-      {/* KPI Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <KpiCard label="Total Contracts" value={s ? String(s.totalContracts) : "—"} accent="text-primary" />
-        <KpiCard label="Total SRFs" value={s ? String(s.totalRecords - (s.totalContracts ?? 0)) : "—"} />
-        <KpiCard label="Total Invoiced" value={s ? MYR(s.totalInvoiced) : "—"} />
-        <KpiCard
-          label="Total Profit"
-          value={s ? MYR(s.totalProfit) : "—"}
-          accent={s ? (s.totalProfit >= 0 ? "text-emerald-600" : "text-red-500") : undefined}
-        />
-        <KpiCard
-          label="Avg Margin"
-          value={s ? PCT(s.avgMarginPercent) : "—"}
-          accent={s ? (s.avgMarginPercent >= 0 ? "text-emerald-600" : "text-red-500") : undefined}
-        />
-        <KpiCard
-          label="Paid"
-          value={s ? `${s.paidCount} records` : "—"}
-          sub={s ? MYR(s.paidAmount) : undefined}
-          accent="text-emerald-600"
-        />
-      </div>
+        {summary.isError ? (
+          <div className="py-16 text-center space-y-2">
+            <p className="text-sm font-semibold" style={{ color: RED }}>
+              Couldn't load the dashboard
+            </p>
+            <p className="text-xs" style={{ color: MUTED }}>
+              {summary.error instanceof Error
+                ? summary.error.message
+                : "Unknown error"}
+            </p>
+            <button
+              onClick={() => summary.refetch()}
+              className="text-xs underline mt-2"
+              style={{ color: TEAL }}
+            >
+              Try again
+            </button>
+          </div>
+        ) : !d ? (
+          <div className="py-20 text-center" style={{ color: MUTED }}>
+            <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2" /> Loading…
+          </div>
+        ) : (
+          <>
+            {/* KPI row */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+              <KpiTile
+                label="SRF Received"
+                value={String(d.kpis.srfReceived)}
+                accent={TEAL}
+              />
+              <KpiTile
+                label="PO Received"
+                value={String(d.kpis.poReceived)}
+                accent={TEAL}
+              />
+              <KpiTile
+                label="On-Going Job"
+                value={String(d.kpis.onGoingJob)}
+                accent={BLUE}
+              />
+              <KpiTile
+                label="Completed Job"
+                value={String(d.kpis.completedJob)}
+                accent={TEAL}
+              />
+              <KpiTile
+                label="Pending to SC"
+                value={String(d.kpis.pendingToSc)}
+                accent={ORANGE}
+              />
+              <KpiTile
+                label="Processing Payment"
+                value={String(d.kpis.processingPayment)}
+                accent={YELLOW}
+              />
+              <KpiTile
+                label="Sent for Payment"
+                value={String(d.kpis.sentForPayment)}
+                accent={BLUE}
+              />
+              <KpiTile label="Paid" value={String(d.kpis.paid)} accent={TEAL} />
+            </div>
 
-      {/* Pending Claims */}
-      <PendingClaimsPanel data={pendingClaims.data} navigate={navigate} />
+            {/* Amount cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <AmountCard
+                label="Total PO Amount (RM)"
+                value={MYR(d.kpis.totalPoAmount, false)}
+              />
+              <AmountCard
+                label="Total Invoice Amount (RM)"
+                value={MYR(d.kpis.totalInvoiceAmount, false)}
+              />
+              <AmountCard
+                label="Pending to SC (RM)"
+                value={MYR(d.kpis.pendingToScAmount, false)}
+              />
+            </div>
 
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-card border border-border rounded-xl p-4">
-          <h3 className="font-semibold text-sm mb-4 text-foreground">Payment Status</h3>
-          {byPayment.data && byPayment.data.length > 0 ? (
-            <div className="flex gap-4 items-center">
-              <ResponsiveContainer width="45%" height={160}>
-                <PieChart>
-                  <Pie data={byPayment.data} dataKey="count" nameKey="paymentStatus"
-                    cx="50%" cy="50%" innerRadius={44} outerRadius={68} paddingAngle={2}>
-                    {byPayment.data.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                  </Pie>
-                  <Tooltip formatter={(v) => [v, "Records"]} />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="flex flex-col gap-2 text-xs flex-1">
-                {byPayment.data.map((d, i) => (
-                  <div key={d.paymentStatus} className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: COLORS[i % COLORS.length] }} />
-                    <span className="text-muted-foreground flex-1">{d.paymentStatus || "—"}</span>
-                    <span className="font-bold tabular-nums">{d.count}</span>
-                  </div>
+            {/* Status donuts */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Panel title="SRF Status">
+                <StatusDonut data={d.srfStatusDonut} />
+              </Panel>
+              <Panel title="CWC Submission Status">
+                <StatusDonut data={d.cwcStatusDonut} />
+              </Panel>
+              <Panel title="SC Submission Status">
+                <StatusDonut data={d.scStatusDonut} />
+              </Panel>
+            </div>
+
+            {/* Job type by month + PO vs Claim */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <Panel title="SRF Based on Job Type">
+                {d.jobTypeMonthly.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={220}>
+                    <BarChart
+                      data={d.jobTypeMonthly}
+                      layout="vertical"
+                      margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        horizontal={false}
+                        stroke={BORDER}
+                      />
+                      <XAxis
+                        type="number"
+                        tick={{ fontSize: 10, fill: MUTED }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <YAxis
+                        type="category"
+                        dataKey="month"
+                        tickFormatter={monthLabel}
+                        tick={{ fontSize: 10, fill: MUTED }}
+                        width={48}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: PANEL,
+                          border: `1px solid ${BORDER}`,
+                          borderRadius: 8,
+                          fontSize: 11,
+                        }}
+                        labelFormatter={monthLabel}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 10, color: MUTED }} />
+                      {jobTypeKeys.map((k) => (
+                        <Bar
+                          key={k}
+                          dataKey={k}
+                          stackId="a"
+                          fill={JOB_TYPE_COLORS[k] || MUTED}
+                        />
+                      ))}
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <p
+                    className="text-xs py-16 text-center"
+                    style={{ color: MUTED }}
+                  >
+                    No data
+                  </p>
+                )}
+              </Panel>
+
+              <Panel title="PO Received vs Claim Submission">
+                {d.poVsClaimMonthly.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={220}>
+                    <BarChart
+                      data={d.poVsClaimMonthly}
+                      margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        vertical={false}
+                        stroke={BORDER}
+                      />
+                      <XAxis
+                        dataKey="month"
+                        tickFormatter={monthLabel}
+                        tick={{ fontSize: 10, fill: MUTED }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <YAxis
+                        tick={{ fontSize: 10, fill: MUTED }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: PANEL,
+                          border: `1px solid ${BORDER}`,
+                          borderRadius: 8,
+                          fontSize: 11,
+                        }}
+                        labelFormatter={monthLabel}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 10, color: MUTED }} />
+                      <Bar
+                        dataKey="poCount"
+                        name="PO Count"
+                        fill={TEAL}
+                        radius={[3, 3, 0, 0]}
+                      />
+                      <Bar
+                        dataKey="invoiceCount"
+                        name="Invoice Count"
+                        fill={BLUE}
+                        radius={[3, 3, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <p
+                    className="text-xs py-16 text-center"
+                    style={{ color: MUTED }}
+                  >
+                    No data
+                  </p>
+                )}
+              </Panel>
+            </div>
+
+            {/* Net transaction */}
+            <Panel title="Contract Net Transaction">
+              {d.netTransactionMonthly.length > 0 ? (
+                <ResponsiveContainer width="100%" height={220}>
+                  <AreaChart
+                    data={d.netTransactionMonthly}
+                    margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
+                  >
+                    <defs>
+                      <linearGradient id="poGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={TEAL} stopOpacity={0.35} />
+                        <stop offset="100%" stopColor={TEAL} stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke={BORDER}
+                    />
+                    <XAxis
+                      dataKey="month"
+                      tickFormatter={monthLabel}
+                      tick={{ fontSize: 10, fill: MUTED }}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <YAxis
+                      tickFormatter={(v) => MYR(v)}
+                      tick={{ fontSize: 10, fill: MUTED }}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: PANEL,
+                        border: `1px solid ${BORDER}`,
+                        borderRadius: 8,
+                        fontSize: 11,
+                      }}
+                      labelFormatter={monthLabel}
+                      formatter={(v: number) => MYR(v, false)}
+                    />
+                    <Legend wrapperStyle={{ fontSize: 10, color: MUTED }} />
+                    <Area
+                      type="monotone"
+                      dataKey="poValue"
+                      name="PO Value"
+                      stroke={TEAL}
+                      fill="url(#poGrad)"
+                      strokeWidth={2}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="invoiceAmount"
+                      name="Invoice Amount"
+                      stroke={ORANGE}
+                      strokeWidth={2}
+                      dot={{ r: 2 }}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              ) : (
+                <p
+                  className="text-xs py-16 text-center"
+                  style={{ color: MUTED }}
+                >
+                  No data
+                </p>
+              )}
+            </Panel>
+
+            {/* Department amounts */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <DeptPanel
+                title="MTCE Department Amount"
+                rows={d.departmentAmounts.mtce}
+              />
+              <DeptPanel
+                title="Non-MTCE Department Amount"
+                rows={d.departmentAmounts.nonMtce}
+              />
+            </div>
+
+            {/* Job type by plant */}
+            {d.plants.length > 0 && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {d.plants.map((p) => (
+                  <Panel
+                    key={p.plant}
+                    title={`${p.plant} — Job Type Analysis (${p.poReceived} PO received)`}
+                  >
+                    <div className="grid grid-cols-2 gap-3">
+                      <ResponsiveContainer width="100%" height={160}>
+                        <PieChart>
+                          <Pie
+                            data={p.jobTypeAmount}
+                            dataKey="amount"
+                            nameKey="jobType"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={40}
+                            outerRadius={60}
+                            paddingAngle={2}
+                            stroke="none"
+                          >
+                            {p.jobTypeAmount.map((row, i) => (
+                              <Cell
+                                key={i}
+                                fill={
+                                  JOB_TYPE_COLORS[row.jobType] ||
+                                  DONUT_COLORS[i % DONUT_COLORS.length]
+                                }
+                              />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: PANEL,
+                              border: `1px solid ${BORDER}`,
+                              borderRadius: 8,
+                              fontSize: 11,
+                            }}
+                            formatter={(v: number) => MYR(v, false)}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="flex flex-col justify-center gap-1 text-[10px]">
+                        {p.jobTypeAmount.map((row) => (
+                          <div
+                            key={row.jobType}
+                            className="flex items-center gap-1.5"
+                          >
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{
+                                backgroundColor:
+                                  JOB_TYPE_COLORS[row.jobType] || MUTED,
+                              }}
+                            />
+                            <span
+                              className="truncate flex-1"
+                              style={{ color: MUTED }}
+                            >
+                              {row.jobType}
+                            </span>
+                            <span
+                              className="font-bold tabular-nums"
+                              style={{ color: TEXT }}
+                            >
+                              {MYR(row.amount)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </Panel>
                 ))}
               </div>
-            </div>
-          ) : <p className="text-muted-foreground text-xs py-10 text-center">No data</p>}
-        </div>
+            )}
 
-        <div className="bg-card border border-border rounded-xl p-4">
-          <h3 className="font-semibold text-sm mb-4 text-foreground">SRF Submission Status</h3>
-          {bySrf.data && bySrf.data.length > 0 ? (
-            <ResponsiveContainer width="100%" height={160}>
-              <BarChart data={bySrf.data} layout="vertical" margin={{ left: 4, right: 24, top: 4, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--border))" />
-                <XAxis type="number" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis type="category" dataKey="srfSubmission" tick={{ fontSize: 10 }} width={120} tickLine={false} axisLine={false}
-                  tickFormatter={v => v || "Not started"} />
-                <Tooltip formatter={(v) => [v, "Records"]} />
-                <Bar dataKey="count" name="Records" fill="hsl(var(--chart-1))" radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          ) : <p className="text-muted-foreground text-xs py-10 text-center">No data</p>}
-        </div>
+            {/* Pending claims (existing operational widget, restyled) */}
+            {pendingClaims.data && pendingClaims.data.length > 0 && (
+              <Panel title={`Pending Claims (${pendingClaims.data.length})`}>
+                <div className="space-y-1.5">
+                  {pendingClaims.data.slice(0, 8).map((item) => (
+                    <div
+                      key={item.id}
+                      onClick={() => navigate(`/contracts/${item.id}`)}
+                      className="flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer transition-colors text-[11px]"
+                      style={{ backgroundColor: "#1a2129" }}
+                    >
+                      <span
+                        className="font-mono font-semibold"
+                        style={{ color: TEAL }}
+                      >
+                        {item.srfReference ?? "—"}
+                      </span>
+                      <span
+                        className="truncate flex-1 mx-3"
+                        style={{ color: MUTED }}
+                      >
+                        {item.description ?? "—"}
+                      </span>
+                      <span
+                        className="font-bold"
+                        style={{
+                          color: item.urgency === "critical" ? RED : ORANGE,
+                        }}
+                      >
+                        {item.daysOverdue}d overdue
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </Panel>
+            )}
+          </>
+        )}
       </div>
-    </div>
-  );
-}
-
-function PendingClaimsPanel({ data, navigate }: { data?: PendingClaim[]; navigate: (path: string) => void }) {
-  const [collapsed, setCollapsed] = useState(false);
-  const [showAll, setShowAll] = useState(false);
-
-  if (!data) return null;
-
-  if (data.length === 0) return (
-    <div className="flex items-center gap-2 px-4 py-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-sm text-emerald-600 dark:text-emerald-400">
-      <span className="w-2 h-2 rounded-full bg-emerald-500" />
-      All claims settled — no outstanding overdue payments.
-    </div>
-  );
-
-  const critical = data.filter(d => d.urgency === "critical").length;
-  const high = data.filter(d => d.urgency === "high").length;
-  const list = showAll ? data : data.slice(0, 8);
-
-  return (
-    <div className="border border-red-500/30 rounded-xl overflow-hidden">
-      <button
-        type="button"
-        className="w-full flex items-center justify-between px-4 py-3 bg-red-500/10 border-b border-red-500/30 hover:bg-red-500/15 transition-colors"
-        onClick={() => setCollapsed(c => !c)}
-      >
-        <div className="flex items-center gap-3">
-          <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
-          <span className="font-semibold text-sm text-red-600 dark:text-red-400">Pending Claims</span>
-          <span className="text-xs font-bold bg-red-500 text-primary-foreground px-2 py-0.5 rounded-full">{data.length}</span>
-          {critical > 0 && <span className="text-xs text-red-600 dark:text-red-400 bg-red-500/15 border border-red-500/30 px-2 py-0.5 rounded-full">{critical} critical</span>}
-          {high > 0 && <span className="text-xs text-orange-600 dark:text-orange-400 bg-orange-400/15 border border-orange-400/30 px-2 py-0.5 rounded-full">{high} high</span>}
-        </div>
-        <span className="text-xs text-red-500">{collapsed ? "Show ▾" : "Hide ▴"}</span>
-      </button>
-
-      {!collapsed && (
-        <div className="bg-card">
-          <div className="flex gap-5 px-4 py-2 border-b border-border text-[11px] text-muted-foreground">
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500"/>Critical 60+d</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-400"/>High 30–59d</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-yellow-400"/>Medium 14–29d</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-400"/>Low 0–13d</span>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="bg-muted text-[11px] text-muted-foreground uppercase tracking-wide border-b border-border">
-                  <th className="text-left px-4 py-2 font-medium">SRF No</th>
-                  <th className="text-left px-4 py-2 font-medium">Description</th>
-                  <th className="text-left px-4 py-2 font-medium">Section</th>
-                  <th className="text-left px-4 py-2 font-medium">Requester</th>
-                  <th className="text-left px-4 py-2 font-medium">Date End</th>
-                  <th className="text-right px-4 py-2 font-medium">Overdue</th>
-                  <th className="text-left px-4 py-2 font-medium">SRF Status</th>
-                  <th className="text-left px-4 py-2 font-medium">Payment</th>
-                  <th className="text-right px-4 py-2 font-medium">Invoice</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.map(item => (
-                  <tr
-                    key={item.id}
-                    className={`${URGENCY[item.urgency].row} cursor-pointer transition-colors`}
-                    onClick={() => navigate(`/contracts/${item.id}`)}
-                  >
-                    <td className="px-4 py-2 font-mono font-semibold text-primary">{item.srfReference ?? item.quotationNo ?? "—"}</td>
-                    <td className="px-4 py-2 max-w-[200px] truncate">{item.description ?? "—"}</td>
-                    <td className="px-4 py-2 text-muted-foreground">{item.section ?? "—"}</td>
-                    <td className="px-4 py-2 text-muted-foreground">{item.requester ?? "—"}</td>
-                    <td className="px-4 py-2 tabular-nums text-muted-foreground">{item.dateEnd ?? "—"}</td>
-                    <td className="px-4 py-2 text-right">
-                      <span className={`inline-block px-2 py-0.5 rounded-full text-xs tabular-nums ${URGENCY[item.urgency].badge}`}>{item.daysOverdue}d</span>
-                    </td>
-                    <td className="px-4 py-2 text-muted-foreground">{item.srfSubmission ?? "Not started"}</td>
-                    <td className="px-4 py-2 text-muted-foreground">{item.paymentStatus}</td>
-                    <td className="px-4 py-2 text-right tabular-nums font-medium">{item.invoiceAmount > 0 ? MYR(item.invoiceAmount) : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {data.length > 8 && (
-            <div className="px-4 py-2.5 border-t border-border text-center">
-              <button className="text-xs text-primary hover:underline" onClick={e => { e.stopPropagation(); setShowAll(s => !s); }}>
-                {showAll ? "Show less" : `Show all ${data.length} pending claims`}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }

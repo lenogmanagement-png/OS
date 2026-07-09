@@ -3,7 +3,6 @@ import { Link, useLocation } from "wouter";
 import {
   LayoutDashboard,
   FileText,
-  Clock,
   LayoutGrid,
   Workflow,
   History,
@@ -45,11 +44,6 @@ const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/contracts", label: "Contract Record", icon: FileText },
   { href: "/board", label: "Workflow Board", icon: LayoutGrid },
-  {
-    href: "/timesheet-mcs",
-    label: "Timesheet & Manpower Control Sheet",
-    icon: Clock,
-  },
   { href: "/performance", label: "Performance", icon: Gauge },
 ];
 
