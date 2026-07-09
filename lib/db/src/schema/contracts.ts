@@ -1,4 +1,13 @@
-import { pgTable, text, serial, integer, timestamp, numeric, boolean, jsonb } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  text,
+  serial,
+  integer,
+  timestamp,
+  numeric,
+  boolean,
+  jsonb,
+} from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -16,7 +25,9 @@ export const contractsTable = pgTable("contracts", {
   contractorName: text("contractor_name"),
   client: text("client"),
   // Contract owners (parent contracts only) — [{ name, contact, email }]
-  contractOwners: jsonb("contract_owners").$type<{ name: string; contact: string; email: string }[] | null>(),
+  contractOwners: jsonb("contract_owners").$type<
+    { name: string; contact: string; email: string }[] | null
+  >(),
   // Contract dates (parent contracts) — LOA Date, Contract Start/End Date
   loaDate: text("loa_date"),
   contractStartDate: text("contract_start_date"),
@@ -26,6 +37,9 @@ export const contractsTable = pgTable("contracts", {
   quotationNo: text("quotation_no").notNull(),
   quotationValue: numeric("quotation_value", { precision: 18, scale: 2 }),
   quotationDate: text("quotation_date"),
+  // Who the quotation is addressed to (e.g. "Zailin/Yakim/Zaidi") — filled in
+  // by the user in Stage 2, printed on the generated Quotation document.
+  quotationAttention: text("quotation_attention"),
   // MCS-derived final claim amount (server-derived from MCS hours × Schedule of Rates)
   mcsClaimValue: numeric("mcs_claim_value", { precision: 18, scale: 2 }),
 
@@ -41,21 +55,21 @@ export const contractsTable = pgTable("contracts", {
   srfDate: text("srf_date"),
 
   // Job Classification
-  type: text("type"),      // Manpower Supply | Service | Monthly Manpower | Material
+  type: text("type"), // Manpower Supply | Service | Monthly Manpower | Material
   jobType: text("job_type"), // E-Work | Unplanned | LAP | Turnaround | Shutdown | Pitstop
-  section: text("section"),  // Mechanical | Electrical | Rotating | Instrument | Workshop | Others
+  section: text("section"), // Mechanical | Electrical | Rotating | Instrument | Workshop | Others
   description: text("description"),
 
   // Job Execution
   dateStart: text("date_start"),
   dateEnd: text("date_end"),
-  jobCompleted: text("job_completed"),   // Yes | No
-  tsFromWorker: text("ts_from_worker"),  // date string
+  jobCompleted: text("job_completed"), // Yes | No
+  tsFromWorker: text("ts_from_worker"), // date string
 
   // Documentation Status
-  mcsDocStatus: text("mcs_doc_status"),   // Signed | Pending Approval | Approved | [Blank]
-  cwcApproval: text("cwc_approval"),      // Yes | No
-  srfSubmission: text("srf_submission"),  // Completed | Pending Invoice | Pending Finance's Creation | [Blank]
+  mcsDocStatus: text("mcs_doc_status"), // Signed | Pending Approval | Approved | [Blank]
+  cwcApproval: text("cwc_approval"), // Yes | No
+  srfSubmission: text("srf_submission"), // Completed | Pending Invoice | Pending Finance's Creation | [Blank]
 
   // Invoice / Claim
   invoiceNo: text("invoice_no"),
@@ -104,8 +118,13 @@ export const contractsTable = pgTable("contracts", {
   // SRF lifecycle — manually flagged cancellation (Ongoing/Closed are derived from stages)
   cancelled: boolean("cancelled").notNull().default(false),
 
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
 });
 
 export const insertContractSchema = createInsertSchema(contractsTable).omit({

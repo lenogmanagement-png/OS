@@ -199,6 +199,15 @@
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+  .quotation-print-area, .quotation-print-area * { visibility: visible !important; }
+  .quotation-print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
   .print\:hidden { display: none !important; }
   .print-only { display: block !important; }
 }

@@ -1,0 +1,365 @@
+import { Button } from "@/components/ui/button";
+import { Printer } from "lucide-react";
+import lenogHeader from "@/assets/lenog-header.jpg";
+import contractorSignature from "@/assets/contractor-signature.png";
+import {
+  useGetContract,
+  useGetProposalsByContract,
+  getGetContractQueryKey,
+  getGetProposalsByContractQueryKey,
+} from "@workspace/api-client-react";
+
+type ProposalRow = {
+  id: number;
+  parentPosition?: string | null;
+  position: string;
+  itemCode?: string | null;
+  rateType?: string | null;
+  qty?: number | null;
+  uom?: string | null;
+  duration?: number | null;
+  durationUnit?: string | null;
+  unitPrice?: number | null;
+  totalAmount?: number | null;
+};
+
+const ITEMS_PER_PAGE = 6;
+
+const money = (n: number | null | undefined) =>
+  n == null ? "-" : n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function formatQuotationDate(value: string | null | undefined): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return value;
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function chunk<T>(arr: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
+
+export type QuotationDocumentProps = {
+  contractId?: number;
+  parentContractId?: number | null;
+  quotationNo?: string | null;
+  quotationDate?: string | null;
+  srfReference?: string | null;
+  description?: string | null;
+  quotationAttention?: string | null;
+};
+
+export function QuotationDocument({
+  contractId,
+  parentContractId,
+  quotationNo,
+  quotationDate,
+  srfReference,
+  description,
+  quotationAttention,
+}: QuotationDocumentProps) {
+  const { data: parentContract } = useGetContract(parentContractId as number, {
+    query: {
+      enabled: !!parentContractId,
+      queryKey: getGetContractQueryKey(parentContractId as number),
+    },
+  });
+
+  const { data: proposals } = useGetProposalsByContract(
+    contractId as number,
+    { category: "quotation" },
+    {
+      query: {
+        enabled: !!contractId,
+        queryKey: getGetProposalsByContractQueryKey(contractId as number, { category: "quotation" }),
+      },
+    },
+  );
+
+  const rows: ProposalRow[] = proposals ?? [];
+
+  // One numbered "ITEM" row per Schedule-of-Rates position, with its rate
+  // variants (Daily Normal, Month, Hourly Normal, OT Normal, OT Sun/PH)
+  // listed underneath it — matches the template's structure exactly.
+  const groups = (() => {
+    const map = new Map<string, ProposalRow[]>();
+    for (const row of rows) {
+      const key = row.parentPosition || row.position || "(item)";
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(row);
+    }
+    return Array.from(map.entries());
+  })();
+
+  const pages = chunk(groups, ITEMS_PER_PAGE);
+  const grandTotal = rows.reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
+  const contractNo = parentContract?.ctrNumber || "";
+  const dateStr = formatQuotationDate(quotationDate);
+
+  const docContent = (
+    <>
+      {pages.length === 0 ? (
+        <QuotationPage
+          pageIndex={0}
+          isLastPage
+          groups={[]}
+          startingItemNumber={1}
+          quotationNo={quotationNo}
+          dateStr={dateStr}
+          srfReference={srfReference}
+          quotationAttention={quotationAttention}
+          description={description}
+          contractNo={contractNo}
+          grandTotal={grandTotal}
+        />
+      ) : (
+        pages.map((pageGroups, pageIndex) => {
+          const startingItemNumber = pages.slice(0, pageIndex).reduce((sum, p) => sum + p.length, 0) + 1;
+          return (
+            <QuotationPage
+              key={pageIndex}
+              pageIndex={pageIndex}
+              isLastPage={pageIndex === pages.length - 1}
+              groups={pageGroups}
+              startingItemNumber={startingItemNumber}
+              quotationNo={quotationNo}
+              dateStr={dateStr}
+              srfReference={srfReference}
+              quotationAttention={quotationAttention}
+              description={description}
+              contractNo={contractNo}
+              grandTotal={grandTotal}
+            />
+          );
+        })
+      )}
+    </>
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-card border rounded-lg overflow-hidden">
+        <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center justify-between">
+          <h3 className="text-sm font-semibold">Quotation</h3>
+          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => window.print()}>
+            <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+          </Button>
+        </div>
+        <div className="p-4 bg-muted/50 space-y-6">
+          <div className="quotation-print-area">{docContent}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function QuotationPage({
+  pageIndex,
+  isLastPage,
+  groups,
+  startingItemNumber,
+  quotationNo,
+  dateStr,
+  srfReference,
+  quotationAttention,
+  description,
+  contractNo,
+  grandTotal,
+}: {
+  pageIndex: number;
+  isLastPage: boolean;
+  groups: [string, ProposalRow[]][];
+  startingItemNumber: number;
+  quotationNo?: string | null;
+  dateStr: string;
+  srfReference?: string | null;
+  quotationAttention?: string | null;
+  description?: string | null;
+  contractNo: string;
+  grandTotal: number;
+}) {
+  return (
+    <div className="bg-white text-black mx-auto max-w-[820px] p-6 print:p-0 print:max-w-none print:w-full [font-family:Arial,Helvetica,sans-serif] text-[12px] leading-tight print:break-after-page last:print:break-after-auto">
+      <img src={lenogHeader} alt="Lenog" className="w-full h-auto block" />
+
+      {/* Client block + Quotation meta table */}
+      <div className="flex justify-between mt-3 gap-6">
+        <div className="max-w-[55%]">
+          <p className="font-bold">PETRONAS CHEMICALS METHANOL SDN BHD</p>
+          <p>Kawasan Perindustrian Rancha-Rancha,</p>
+          <p>P.O. Box 80079,</p>
+          <p>87010, Federal Territory Labuan</p>
+        </div>
+        <table className="text-[12px]">
+          <tbody>
+            <tr>
+              <td className="pr-2 font-semibold whitespace-nowrap">Quotation</td>
+              <td className="pr-1">:</td>
+              <td className="font-bold">{quotationNo || ""}</td>
+            </tr>
+            <tr>
+              <td className="pr-2 font-semibold whitespace-nowrap">Your Ref</td>
+              <td className="pr-1">:</td>
+              <td></td>
+            </tr>
+            <tr>
+              <td className="pr-2 font-semibold whitespace-nowrap">From</td>
+              <td className="pr-1">:</td>
+              <td></td>
+            </tr>
+            <tr>
+              <td className="pr-2 font-semibold whitespace-nowrap">SRF No</td>
+              <td className="pr-1">:</td>
+              <td>{srfReference || ""}</td>
+            </tr>
+            <tr>
+              <td className="pr-2 font-semibold whitespace-nowrap">Date</td>
+              <td className="pr-1">:</td>
+              <td>{dateStr}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p className="mt-2">Attn : {quotationAttention || ""}</p>
+
+      {pageIndex === 0 ? (
+        <>
+          <p className="mt-2 font-bold">
+            Subject: {(description || "").toUpperCase()}
+          </p>
+          <div className="flex justify-between items-start mt-2">
+            <p>Thank You for your inquiry. We are please to submit our quote as follows:</p>
+            <p className="font-bold whitespace-nowrap ml-4">Contract No: {contractNo}</p>
+          </div>
+        </>
+      ) : (
+        <p className="mt-2 italic text-[11px]">…continued from page {pageIndex}</p>
+      )}
+
+      {/* Item table */}
+      <table className="w-full border-collapse mt-2 text-[11px]">
+        <thead>
+          <tr>
+            <th className="border border-black px-1 py-1 w-8">ITEM</th>
+            <th className="border border-black px-1 py-1 w-16">CODE</th>
+            <th className="border border-black px-1 py-1">DESCRIPTION</th>
+            <th className="border border-black px-1 py-1 w-12">QTY</th>
+            <th className="border border-black px-1 py-1 w-14">UOM</th>
+            <th className="border border-black px-1 py-1 w-20">
+              DURATION
+              <br />
+              (DAYS/HOURS)
+            </th>
+            <th className="border border-black px-1 py-1 w-20">
+              UNIT PRICE
+              <br />
+              (RM)
+            </th>
+            <th className="border border-black px-1 py-1 w-20">
+              TOTAL
+              <br />
+              (RM)
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.length === 0 ? (
+            <tr>
+              <td colSpan={8} className="border border-black px-2 py-4 text-center text-muted-foreground">
+                No quotation line items added in Stage 2 yet.
+              </td>
+            </tr>
+          ) : (
+            groups.map(([parent, groupRows], gi) => (
+              <QuotationItemGroup key={parent} itemNumber={startingItemNumber + gi} parent={parent} rows={groupRows} />
+            ))
+          )}
+        </tbody>
+        {isLastPage && groups.length > 0 && (
+          <tfoot>
+            <tr>
+              <td colSpan={7} className="border border-black px-2 py-1 text-right font-bold">
+                TOTAL (RM)
+              </td>
+              <td className="border border-black px-2 py-1 text-right font-bold">{money(grandTotal)}</td>
+            </tr>
+          </tfoot>
+        )}
+      </table>
+
+      {isLastPage && (
+        <div className="mt-4 text-[11px] space-y-1">
+          <p>
+            <span className="font-semibold">Payment Term:</span> 30 Days upon issuance of invoice
+          </p>
+          <p>
+            <span className="font-semibold">Validity Term:</span> 30 days valid from date of issuance
+          </p>
+          <p className="font-semibold">Notes: -</p>
+          <ol className="list-decimal pl-5 space-y-0.5">
+            <li>Prices are subjected to change without prior notice. We hope that our quotation is favourable to you and look forward to receive your valued order in due course.</li>
+            <li>All manpower rates quoted are based on the information provided. Any thereafter changes to the manhours, as indicated on the timesheet, will be charged at the rate stated above.</li>
+            <li>The quotation is based on estimated duration and the daily manpower rate. Any additional work beyond this will be considered a cost impact.</li>
+            <li>This offered has been prepared based on the information available at the time of such preparation. Any variations in specifications or scope may render this offer invalid or subject to review and re-quotation.</li>
+            <li>A standby rate will be imposed on the customer for our manpower and tools, as per the rate stated above.</li>
+            <li>Lenog's job scope is limited to the aforementioned items only. Any additional work beyond this will be considered a cost impact.</li>
+          </ol>
+          <p className="font-bold mt-2">We trust that our offer complies with your requirements, and we look forward to receive your official order soon.</p>
+
+          <div className="grid grid-cols-2 gap-8 mt-4">
+            <div>
+              <p>Yours Faithfully,</p>
+              <div className="relative h-16">
+                <img src={contractorSignature} alt="Signature" className="absolute bottom-0 left-0 h-14 object-contain" />
+              </div>
+              <p className="border-t border-black pt-1 inline-block min-w-[180px]">Jason Ng</p>
+            </div>
+            <div>
+              <p>Received by,</p>
+              <div className="h-16" />
+              <p className="border-t border-black pt-1 inline-block min-w-[180px]">&nbsp;</p>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QuotationItemGroup({ itemNumber, parent, rows }: { itemNumber: number; parent: string; rows: ProposalRow[] }) {
+  return (
+    <>
+      <tr>
+        <td className="border border-black px-1 py-1 text-center align-top" rowSpan={rows.length + 1}>
+          {itemNumber}
+        </td>
+        <td className="border border-black px-1 py-1" colSpan={7}>
+          <span className="font-bold">{parent}</span>
+        </td>
+      </tr>
+      {rows.map((row) => {
+        const dur = Number(row.duration) || 0;
+        const total = Number(row.totalAmount) || 0;
+        return (
+          <tr key={row.id}>
+            <td className="border border-black px-1 py-1">{row.itemCode || ""}</td>
+            <td className="border border-black px-1 py-1">
+              {parent} ({row.rateType || ""})
+            </td>
+            <td className="border border-black px-1 py-1 text-center">{row.qty ?? ""}</td>
+            <td className="border border-black px-1 py-1 text-center">{row.uom || ""}</td>
+            <td className="border border-black px-1 py-1 text-center">{dur > 0 ? `${dur} ${row.durationUnit || ""}` : ""}</td>
+            <td className="border border-black px-1 py-1 text-right">{money(row.unitPrice)}</td>
+            <td className="border border-black px-1 py-1 text-right">{total > 0 ? money(total) : "-"}</td>
+          </tr>
+        );
+      })}
+    </>
+  );
+}

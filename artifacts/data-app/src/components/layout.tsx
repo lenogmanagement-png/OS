@@ -1,261 +1,172 @@
-import { ReactNode, useMemo } from "react";
+import { ReactNode, useState } from "react";
 import { Link, useLocation } from "wouter";
 import {
-  LayoutDashboard, FileText, Clock, LayoutGrid, Workflow, History, Gauge,
-  Moon, Sun, ChevronRight, Hash, ArrowLeft, ShieldCheck, LogOut, ShieldAlert,
+  LayoutDashboard,
+  FileText,
+  Clock,
+  LayoutGrid,
+  Workflow,
+  History,
+  Gauge,
+  Moon,
+  Sun,
+  ChevronDown,
+  ShieldCheck,
+  LogOut,
+  ShieldAlert,
+  Briefcase,
+  Settings,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import {
   Sidebar,
   SidebarContent,
   SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
-  SidebarMenuSub,
-  SidebarMenuSubItem,
-  SidebarMenuSubButton,
 } from "@/components/ui/sidebar";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { GlobalSearch } from "@/components/global-search";
 import { useTheme } from "@/components/theme-provider";
 import logoUrl from "@assets/logo_lenog_1783142058982.jpeg";
-import { useQuery } from "@tanstack/react-query";
-import { getContract, getContractChildren } from "@workspace/api-client-react";
-import type { Contract } from "@workspace/api-client-react";
 
 type NavItem = { href: string; label: string; icon: typeof LayoutDashboard };
 
-const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
+// The four top-level sidebar sections, in the exact order they should render.
+// Each one is a dropdown: clicking the header expands/collapses its module list.
+const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
+  { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/contracts", label: "Contract Record", icon: FileText },
+  { href: "/board", label: "Workflow Board", icon: LayoutGrid },
   {
-    label: "Operations",
-    items: [
-      { href: "/", label: "Dashboard", icon: LayoutDashboard },
-      { href: "/contracts", label: "Contract Record", icon: FileText },
-      { href: "/board", label: "Workflow Board", icon: LayoutGrid },
-      { href: "/timesheet-mcs", label: "Timesheet & Manpower Control Sheet", icon: Clock },
-      { href: "/performance", label: "Performance", icon: Gauge },
-    ],
+    href: "/timesheet-mcs",
+    label: "Timesheet & Manpower Control Sheet",
+    icon: Clock,
   },
+  { href: "/performance", label: "Performance", icon: Gauge },
+];
+
+const HSE_ITEMS: NavItem[] = [
   {
-    label: "System",
-    items: [
-      { href: "/workflow", label: "Digital Workflow", icon: Workflow },
-      { href: "/activity", label: "Activity Log", icon: History },
-    ],
+    href: "/hse/manpower",
+    label: "Manpower Entry Monitoring",
+    icon: ShieldAlert,
+  },
+  { href: "/hse/uauc", label: "UAUC Submission Record", icon: ShieldAlert },
+  { href: "/hse/safe-manhours", label: "Safe Manhours", icon: ShieldAlert },
+  {
+    href: "/hse/weekly-activity",
+    label: "Weekly Activity Schedule",
+    icon: ShieldAlert,
+  },
+  { href: "/hse/inspections", label: "Inspection Schedule", icon: ShieldAlert },
+  { href: "/hse/boc", label: "BOC Record", icon: ShieldAlert },
+  {
+    href: "/hse/open-action-items",
+    label: "Open Action Item",
+    icon: ShieldAlert,
   },
 ];
 
-/* ─── Context-aware sidebar tree ───────────────────────────────────────────── */
+const SYSTEM_ITEMS: NavItem[] = [
+  { href: "/workflow", label: "Digital Workflow", icon: Workflow },
+  { href: "/activity", label: "Activity Log", icon: History },
+];
 
-type Crumb = { label: string; href: string; indent: number; isActive: boolean; type: "top" | "contract" | "tab" | "srf" };
+const ADMIN_ITEMS: NavItem[] = [
+  { href: "/admin/users", label: "Users", icon: ShieldCheck },
+];
 
-function useContextCrumbs(location: string): Crumb[] {
-  // Match routes that need contextual tree:
-  // /contracts/:id        -> parent contract workspace
-  // /contracts/:id/edit   -> edit parent contract
-  // /contracts/:id?#tab   -> workspace with tab
-  // /contracts/new?parentId=X -> new SRF under parent
-  const m = location.match(/^\/contracts(?:\/)?(.+)$/);
-  if (!m) return [];
-  const rest = m[1];
+/* ─── Collapsible nav group (dropdown) ─────────────────────────────────────── */
 
-  // /contracts (list page) — no contextual tree needed
-  if (!rest) return [];
-
-  // /contracts/new
-  if (rest === "new") return [];
-
-  // Parse contract workspace or form paths
-  const parts = rest.split("/");
-  if (parts.length >= 1) {
-    const maybeId = parts[0];
-    const id = parseInt(maybeId, 10);
-    if (!isNaN(id)) {
-      // We are inside a contract/SRF context.
-      // Return a placeholder; actual labels fetched via query below.
-      return [{ label: "", href: `/contracts/${id}`, indent: 0, isActive: false, type: "contract" }];
-    }
-  }
-  return [];
-}
-
-function ContextTree({ location }: { location: string }) {
-  const baseCrumbs = useContextCrumbs(location);
-  const contractId = baseCrumbs[0]?.type === "contract" ? parseInt(baseCrumbs[0].href.replace("/contracts/", ""), 10) : null;
-
-  // Fetch the contract at this URL (could be parent or child SRF)
-  const contractQuery = useQuery<Contract>({
-    queryKey: ["sidebar-context", "contract", contractId],
-    queryFn: () => getContract(contractId as number),
-    enabled: !!contractId,
-    staleTime: 5 * 60 * 1000,
-  });
-
-  // When viewing a child SRF, also fetch its parent for the tree label
-  const parentId = contractQuery.data?.parentContractId ?? null;
-  const parentQuery = useQuery<Contract>({
-    queryKey: ["sidebar-context", "parent", parentId],
-    queryFn: () => getContract(parentId as number),
-    enabled: !!parentId,
-    staleTime: 5 * 60 * 1000,
-  });
-
-  // Fetch children for SRF list (only when on a parent contract page)
-  const childrenQuery = useQuery<Contract[]>({
-    queryKey: ["sidebar-context", "children", contractId],
-    queryFn: () => getContractChildren(contractId as number),
-    enabled: !!contractId && !contractQuery.data?.parentContractId,
-    staleTime: 5 * 60 * 1000,
-  });
-
-  const crumbs = useMemo((): Crumb[] => {
-    const result: Crumb[] = [];
-
-    // Parse the URL parts
-    const m = location.match(/^\/contracts(?:\/)?(.+)$/);
-    if (!m) return result;
-    const rest = m[1];
-    if (!rest || rest === "new") return result;
-
-    const parts = rest.split("/");
-    const rawId = parts[0];
-    const id = parseInt(rawId, 10);
-    if (isNaN(id)) return result;
-
-    const contract = contractQuery.data;
-    if (!contract) return result;
-
-    const isChildSrf = !!contract.parentContractId;
-    const parentId = isChildSrf ? contract.parentContractId : id;
-
-    // ── Level 1: Top nav item ──
-    result.push({
-      label: "Contract Record",
-      href: "/contracts",
-      indent: 0,
-      isActive: false,
-      type: "top",
-    });
-
-    // ── Level 2: Parent Contract ──
-    const parentContract = isChildSrf ? parentQuery.data : contract;
-    const parentLabel = parentContract
-      ? (parentContract.ctrNumber || parentContract.srfReference || `#${parentContract.id}`)
-      : (isChildSrf ? `#${parentId}` : (contract.ctrNumber || contract.srfReference || `#${id}`));
-
-    const parentHref = `/contracts/${parentId}`;
-    const onParent = location === parentHref || location.startsWith(`${parentHref}#`);
-
-    result.push({
-      label: parentLabel,
-      href: parentHref,
-      indent: 1,
-      isActive: onParent && !isChildSrf,
-      type: "contract",
-    });
-
-    // ── Level 3: Tab (only when on parent contract workspace, not edit/new) ──
-    if (!isChildSrf && !location.includes("/edit")) {
-      const hash = typeof window !== "undefined" ? window.location.hash.replace("#", "") : "";
-      const tabId = hash || "overview";
-      const tabNames: Record<string, string> = {
-        overview: "Overview",
-        analysis: "Analysis",
-        "contract-records": "SRF List",
-        "srf-board": "SRF Kanban",
-        "manpower-planner": "Manpower Planner",
-        manpower: "Active Manpower",
-        sor: "Schedule of Rate",
-      };
-      result.push({
-        label: tabNames[tabId] || tabId,
-        href: `${parentHref}#${tabId}`,
-        indent: 2,
-        isActive: true,
-        type: "tab",
-      });
-
-      // ── Level 4: SRF items (only when on SRF List tab) ──
-      if (tabId === "contract-records") {
-        const children = childrenQuery.data ?? [];
-        children.slice(0, 8).forEach((child) => {
-          const childHref = `/contracts/${child.id}`;
-          const childLabel = child.srfReference || child.quotationNo || `#${child.id}`;
-          result.push({
-            label: childLabel,
-            href: childHref,
-            indent: 3,
-            isActive: location === childHref,
-            type: "srf",
-          });
-        });
-        if (children.length > 8) {
-          result.push({
-            label: `+${children.length - 8} more…`,
-            href: `${parentHref}#contract-records`,
-            indent: 3,
-            isActive: false,
-            type: "srf",
-          });
-        }
-      }
-    }
-
-    // ── Level 3: Current child SRF (when viewing a child SRF) ──
-    if (isChildSrf) {
-      const srfLabel = contract.srfReference || contract.quotationNo || `#${contract.id}`;
-      result.push({
-        label: srfLabel,
-        href: `/contracts/${contract.id}`,
-        indent: 2,
-        isActive: true,
-        type: "srf",
-      });
-    }
-
-    return result;
-  }, [location, contractQuery.data, parentQuery.data, childrenQuery.data]);
-
-  if (crumbs.length === 0) return null;
+function NavGroupSection({
+  label,
+  icon: HeaderIcon,
+  items,
+  isActive,
+  variant = "plain",
+}: {
+  label: string;
+  icon: typeof LayoutDashboard;
+  items: NavItem[];
+  isActive: (href: string) => boolean;
+  variant?: "card" | "plain";
+}) {
+  // Open by default if the group already contains the page you're on, so
+  // landing directly on a URL inside a group doesn't hide it behind a closed
+  // dropdown. Otherwise it starts collapsed.
+  const [open, setOpen] = useState(() =>
+    items.some((item) => isActive(item.href)),
+  );
+  const isCard = variant === "card";
 
   return (
-    <SidebarGroup>
-      <SidebarGroupLabel className="text-sidebar-foreground/40 text-[9px] uppercase tracking-widest px-3 pb-1">
-        You are here
-      </SidebarGroupLabel>
-      <SidebarGroupContent>
-        <SidebarMenu>
-          {crumbs.map((crumb, i) => (
-            <SidebarMenuItem key={`${crumb.href}-${i}`}>
-              <SidebarMenuButton
-                asChild
-                isActive={crumb.isActive}
-                className={`text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 text-[11px] ${
-                  crumb.indent === 0 ? "h-8 font-medium" : "h-6"
-                }`}
-                style={{ paddingLeft: `${8 + crumb.indent * 14}px` }}
-              >
-                <Link href={crumb.href}>
-                  {crumb.indent === 0 ? (
-                    <FileText className="w-3 h-3 shrink-0" />
-                  ) : crumb.type === "contract" ? (
-                    <Hash className="w-3 h-3 shrink-0 opacity-60" />
-                  ) : crumb.type === "tab" ? (
-                    <ChevronRight className="w-3 h-3 shrink-0 opacity-50" />
-                  ) : (
-                    <span className="w-3 h-3 shrink-0 inline-block" />
-                  )}
-                  <span className="truncate">{crumb.label}</span>
-                </Link>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
-      </SidebarGroupContent>
+    <SidebarGroup className={isCard ? "py-1 px-2" : "py-0.5"}>
+      <Collapsible
+        open={open}
+        onOpenChange={setOpen}
+        className={
+          isCard
+            ? "rounded-xl border border-sidebar-border/70 bg-sidebar-accent/[0.06] overflow-hidden"
+            : ""
+        }
+      >
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            className={`w-full flex items-center gap-2 text-left rounded-md transition-colors text-sidebar-foreground/80 hover:text-sidebar-foreground ${
+              isCard
+                ? "px-2.5 py-2 hover:bg-sidebar-foreground/5"
+                : "px-3 py-1.5 text-[11px] font-semibold uppercase tracking-widest text-sidebar-foreground/70"
+            }`}
+          >
+            <HeaderIcon
+              className={
+                isCard
+                  ? "w-4 h-4 shrink-0 text-sidebar-foreground/60"
+                  : "w-3 h-3 shrink-0"
+              }
+            />
+            <span
+              className={`flex-1 min-w-0 truncate text-left ${isCard ? "text-[12px] font-semibold" : ""}`}
+            >
+              {label}
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 shrink-0 transition-transform ${open ? "" : "-rotate-90"}`}
+            />
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <SidebarMenu className={isCard ? "px-1 pb-1.5" : ""}>
+            {items.map((item) => {
+              const Icon = item.icon;
+              const active = isActive(item.href);
+              return (
+                <SidebarMenuItem key={item.href}>
+                  <SidebarMenuButton
+                    asChild
+                    isActive={active}
+                    className="justify-start text-left text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
+                  >
+                    <Link href={item.href}>
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate text-left">{item.label}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              );
+            })}
+          </SidebarMenu>
+        </CollapsibleContent>
+      </Collapsible>
     </SidebarGroup>
   );
 }
@@ -269,6 +180,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const isActive = (href: string) =>
     href === "/" ? location === "/" : location.startsWith(href);
 
+  const canSeeHse =
+    user?.role === "super_admin" ||
+    (user?.companyType === "lenog" && user?.department === "Operation");
+  const canSeeAdmin = user?.role === "super_admin";
+
   return (
     <SidebarProvider>
       <div className="flex min-h-screen w-full bg-background">
@@ -276,167 +192,53 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <Sidebar className="border-r border-sidebar-border w-[220px] shrink-0">
           <div className="px-3 py-3 border-b border-sidebar-border">
             <div className="flex items-center gap-2">
-              <img src={logoUrl} alt="Lenog" className="h-7 object-contain rounded" />
+              <img
+                src={logoUrl}
+                alt="Lenog"
+                className="h-7 object-contain rounded"
+              />
               <div>
-                <div className="font-bold text-[13px] text-sidebar-foreground leading-tight">LENOG Group</div>
-                <div className="text-[10px] text-sidebar-foreground/60 leading-tight">Contract Management System</div>
+                <div className="font-bold text-[13px] text-sidebar-foreground leading-tight">
+                  LENOG Group
+                </div>
+                <div className="text-[10px] text-sidebar-foreground/60 leading-tight">
+                  Contract Management System
+                </div>
               </div>
             </div>
           </div>
 
           <SidebarContent className="pt-2">
-            {NAV_GROUPS.map((group) => (
-              <SidebarGroup key={group.label}>
-                <SidebarGroupLabel className="text-sidebar-foreground/40 text-[9px] uppercase tracking-widest px-3 pb-1">
-                  {group.label}
-                </SidebarGroupLabel>
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {group.items.map((item) => {
-                      const Icon = item.icon;
-                      const active = isActive(item.href);
-                      return (
-                        <SidebarMenuItem key={item.href}>
-                          <SidebarMenuButton
-                            asChild
-                            isActive={active}
-                            className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
-                          >
-                            <Link href={item.href}>
-                              <Icon className="w-3.5 h-3.5" />
-                              <span>{item.label}</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      );
-                    })}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            ))}
-
-            {(user?.role === "super_admin" || (user?.companyType === "lenog" && user?.department === "Operation")) && (
-              <SidebarGroup>
-                <SidebarGroupLabel className="text-sidebar-foreground/40 text-[9px] uppercase tracking-widest px-3 pb-1">
-                  HSE
-                </SidebarGroupLabel>
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={isActive("/hse/manpower")}
-                        className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
-                      >
-                        <Link href="/hse/manpower">
-                          <ShieldAlert className="w-3.5 h-3.5" />
-                          <span>Manpower Entry Monitoring</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={isActive("/hse/uauc")}
-                        className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
-                      >
-                        <Link href="/hse/uauc">
-                          <ShieldAlert className="w-3.5 h-3.5" />
-                          <span>UAUC Submission Record</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={isActive("/hse/safe-manhours")}
-                        className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
-                      >
-                        <Link href="/hse/safe-manhours">
-                          <ShieldAlert className="w-3.5 h-3.5" />
-                          <span>Safe Manhours</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={isActive("/hse/weekly-activity")}
-                        className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
-                      >
-                        <Link href="/hse/weekly-activity">
-                          <ShieldAlert className="w-3.5 h-3.5" />
-                          <span>Weekly Activity Schedule</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={isActive("/hse/inspections")}
-                        className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
-                      >
-                        <Link href="/hse/inspections">
-                          <ShieldAlert className="w-3.5 h-3.5" />
-                          <span>Inspection Schedule</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={isActive("/hse/boc")}
-                        className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
-                      >
-                        <Link href="/hse/boc">
-                          <ShieldAlert className="w-3.5 h-3.5" />
-                          <span>BOC Record</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={isActive("/hse/open-action-items")}
-                        className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
-                      >
-                        <Link href="/hse/open-action-items">
-                          <ShieldAlert className="w-3.5 h-3.5" />
-                          <span>Open Action Item</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
+            <NavGroupSection
+              label="Contract Management"
+              icon={Briefcase}
+              items={CONTRACT_MANAGEMENT_ITEMS}
+              isActive={isActive}
+              variant="card"
+            />
+            {canSeeHse && (
+              <NavGroupSection
+                label="HSE Management System"
+                icon={ShieldAlert}
+                items={HSE_ITEMS}
+                isActive={isActive}
+                variant="card"
+              />
             )}
-
-            {user?.role === "super_admin" && (
-              <SidebarGroup>
-                <SidebarGroupLabel className="text-sidebar-foreground/40 text-[9px] uppercase tracking-widest px-3 pb-1">
-                  Admin
-                </SidebarGroupLabel>
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={isActive("/admin/users")}
-                        className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
-                      >
-                        <Link href="/admin/users">
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          <span>Users</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
+            <NavGroupSection
+              label="System"
+              icon={Settings}
+              items={SYSTEM_ITEMS}
+              isActive={isActive}
+            />
+            {canSeeAdmin && (
+              <NavGroupSection
+                label="Admin"
+                icon={ShieldCheck}
+                items={ADMIN_ITEMS}
+                isActive={isActive}
+              />
             )}
-
-            {/* Dynamic "You are here" tree */}
-            <ContextTree location={location} />
           </SidebarContent>
 
           <div className="mt-auto px-3 py-3 border-t border-sidebar-border">
@@ -449,7 +251,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 className="p-1 rounded hover:bg-sidebar-foreground/10 text-sidebar-foreground/60 hover:text-sidebar-foreground transition-colors"
                 title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
               >
-                {theme === "light" ? <Moon className="h-3 w-3" /> : <Sun className="h-3 w-3" />}
+                {theme === "light" ? (
+                  <Moon className="h-3 w-3" />
+                ) : (
+                  <Sun className="h-3 w-3" />
+                )}
               </button>
             </div>
           </div>
@@ -461,9 +267,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <div className="lg:hidden">
               <SidebarTrigger />
             </div>
-            <img src={logoUrl} alt="Lenog" className="h-5 object-contain rounded hidden lg:block" />
+            <img
+              src={logoUrl}
+              alt="Lenog"
+              className="h-5 object-contain rounded hidden lg:block"
+            />
             <div className="h-4 w-px bg-border hidden lg:block" />
-            <span className="text-xs font-semibold text-muted-foreground hidden lg:block">LENOG Group</span>
+            <span className="text-xs font-semibold text-muted-foreground hidden lg:block">
+              LENOG Group
+            </span>
             <div className="flex-1" />
             <div className="w-48">
               <GlobalSearch />
@@ -473,7 +285,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
               className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
               title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
             >
-              {theme === "light" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+              {theme === "light" ? (
+                <Moon className="h-3.5 w-3.5" />
+              ) : (
+                <Sun className="h-3.5 w-3.5" />
+              )}
             </button>
             {user && (
               <div className="flex items-center gap-2 pl-2 ml-1 border-l border-border">

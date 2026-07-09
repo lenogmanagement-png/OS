@@ -22,6 +22,7 @@ import {
 import { CWCCertificate, type CWCContract } from "@/components/cwc-certificate";
 import MCSEditor from "@/components/mcs-editor";
 import ProposalTable from "@/components/proposal-table";
+import { QuotationDocument } from "@/components/quotation-document";
 import {
   useGetContract,
   useCreateContract,
@@ -65,6 +66,8 @@ const schema = z.object({
   quotationNo: z.string().optional().nullable(),
   quotationValue: z.coerce.number().optional().nullable(),
   quotationDate: z.string().optional().nullable(),
+  // Who the quotation is addressed to — filled in Stage 2, printed on the Quotation document.
+  quotationAttention: z.string().optional().nullable(),
   poNo: z.string().optional().nullable(),
   poFocal: z.string().optional().nullable(),
   initialPoValue: z.coerce.number().optional().nullable(),
@@ -147,6 +150,7 @@ const EMPTY: FormValues = {
   quotationNo: "",
   quotationValue: null,
   quotationDate: "",
+  quotationAttention: "",
   poNo: "",
   poFocal: "",
   initialPoValue: null,
@@ -964,11 +968,21 @@ function Stage2({
   contractId,
   parentContractId,
   onTotalChange,
+  quotationNo,
+  quotationDate,
+  quotationAttention,
+  srfReference,
+  description,
 }: {
   register: Register;
   contractId?: number;
   parentContractId?: number | null;
   onTotalChange?: (total: number) => void;
+  quotationNo?: string | null;
+  quotationDate?: string | null;
+  quotationAttention?: string | null;
+  srfReference?: string | null;
+  description?: string | null;
 }) {
   const sorContractId = parentContractId || contractId;
   return (
@@ -987,6 +1001,13 @@ function Stage2({
             {...register("quotationDate")}
           />
         </F>
+        <F label="Attention To" col2={true}>
+          <Input
+            className="h-9 text-sm"
+            {...register("quotationAttention")}
+            placeholder="e.g. Zailin/Yakim/Zaidi"
+          />
+        </F>
       </div>
       {contractId && sorContractId ? (
         <ProposalTable
@@ -999,6 +1020,17 @@ function Stage2({
           Save this SRF first, then add quotation line items from the parent
           contract's Schedule of Rates.
         </div>
+      )}
+      {contractId && (
+        <QuotationDocument
+          contractId={contractId}
+          parentContractId={parentContractId}
+          quotationNo={quotationNo}
+          quotationDate={quotationDate}
+          quotationAttention={quotationAttention}
+          srfReference={srfReference}
+          description={description}
+        />
       )}
     </div>
   );
@@ -1139,7 +1171,7 @@ function Stage5({
             label: "Final Claim Amount",
             val: fmt(mcsClaimValue ?? null),
             color: "text-blue-600",
-            desc: "From Manpower Control Sheet timesheet × Schedule of Rates",
+            desc: "Accepted from the Manpower Control Sheet's Final Claim panel",
           },
           { label: "Total Cost", val: fmt(computed.totalCost) },
           {
@@ -1673,6 +1705,7 @@ export default function ContractForm() {
         type: record.type ?? "",
         quotationNo: record.quotationNo ?? "",
         quotationDate: record.quotationDate ?? "",
+        quotationAttention: record.quotationAttention ?? "",
         poNo: record.poNo ?? "",
         poFocal: record.poFocal ?? "",
         poDate: record.poDate ?? "",
@@ -2125,6 +2158,11 @@ export default function ContractForm() {
                   onTotalChange={(t) =>
                     setValue("quotationValue", t, { shouldDirty: false })
                   }
+                  quotationNo={vals.quotationNo}
+                  quotationDate={vals.quotationDate}
+                  quotationAttention={vals.quotationAttention}
+                  srfReference={vals.srfReference}
+                  description={vals.description}
                 />
               )}
               {activeStage === 3 && <Stage3 register={register} />}

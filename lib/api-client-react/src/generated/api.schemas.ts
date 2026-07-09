@@ -40,6 +40,7 @@ export interface Contract {
   mcsClaimValue?: number | null;
   /** @nullable */
   quotationDate?: string | null;
+  quotationAttention?: string | null;
   /** @nullable */
   poNo?: string | null;
   /** @nullable */
@@ -159,6 +160,7 @@ export interface ContractBody {
   quotationValue?: number | null;
   /** @nullable */
   quotationDate?: string | null;
+  quotationAttention?: string | null;
   /** @nullable */
   poNo?: string | null;
   /** @nullable */
