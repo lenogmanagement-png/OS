@@ -7,6 +7,7 @@ import {
   Workflow,
   History,
   Gauge,
+  BarChart3,
   Moon,
   Sun,
   ChevronDown,
@@ -42,7 +43,8 @@ type NavItem = { href: string; label: string; icon: typeof LayoutDashboard };
 // The four top-level sidebar sections, in the exact order they should render.
 // Each one is a dropdown: clicking the header expands/collapses its module list.
 const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/", label: "Personal Workspace", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Dashboard", icon: BarChart3 },
   { href: "/contracts", label: "Contract Record", icon: FileText },
   { href: "/board", label: "Workflow Board", icon: LayoutGrid },
   { href: "/performance", label: "Performance", icon: Gauge },

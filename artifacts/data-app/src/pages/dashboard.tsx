@@ -259,6 +259,49 @@ function StatusDonut({
   );
 }
 
+function GroupedTaskList<T extends { id: number; contractTitle: string }>({
+  items,
+  onRowClick,
+  renderRow,
+}: {
+  items: T[];
+  onRowClick: (item: T) => void;
+  renderRow: (item: T) => React.ReactNode;
+}) {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = item.contractTitle || "Unassigned";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(item);
+  }
+  return (
+    <div className="space-y-4 max-h-[420px] overflow-y-auto pr-1">
+      {Array.from(groups.entries()).map(([title, groupItems]) => (
+        <div key={title}>
+          <p
+            className="text-[10px] font-semibold uppercase tracking-wide mb-1.5 truncate"
+            style={{ color: MUTED }}
+          >
+            {title} <span className="opacity-70">({groupItems.length})</span>
+          </p>
+          <div className="space-y-1.5">
+            {groupItems.map((item) => (
+              <div
+                key={item.id}
+                onClick={() => onRowClick(item)}
+                className="flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer transition-colors text-[11px] hover:opacity-80"
+                style={{ backgroundColor: "hsl(var(--muted))" }}
+              >
+                {renderRow(item)}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function DeptPanel({
   title,
   rows,
@@ -371,11 +414,29 @@ export default function Dashboard() {
       daysOverdue: number;
       urgency: string;
       invoiceAmount: number;
+      contractTitle: string;
     }[]
   >({
     queryKey: ["dashboard", "pending-claims", filters],
     queryFn: async () =>
       (await fetch(`/api/dashboard/pending-claims?${qs}`)).json(),
+  });
+
+  const agingInvoices = useQuery<
+    {
+      id: number;
+      srfReference: string | null;
+      invoiceNo: string | null;
+      description: string | null;
+      daysAging: number;
+      bucket: "30" | "60" | "90" | "100+";
+      invoiceAmount: number;
+      contractTitle: string;
+    }[]
+  >({
+    queryKey: ["dashboard", "aging-invoices", filters],
+    queryFn: async () =>
+      (await fetch(`/api/dashboard/aging-invoices?${qs}`)).json(),
   });
 
   const hasFilters = year !== "__all__" || ctrNumber !== "__all__";
@@ -757,7 +818,7 @@ export default function Dashboard() {
                       type="monotone"
                       dataKey="invoiceAmount"
                       name="Invoice Amount"
-                      stroke={ORANGE}
+                      stroke={TEXT}
                       strokeWidth={2}
                       dot={{ r: 2 }}
                     />
@@ -862,17 +923,16 @@ export default function Dashboard() {
               </div>
             )}
 
-            {/* Pending claims (existing operational widget, restyled) */}
-            {pendingClaims.data && pendingClaims.data.length > 0 && (
-              <Panel title={`Pending Claims (${pendingClaims.data.length})`}>
-                <div className="space-y-1.5">
-                  {pendingClaims.data.slice(0, 8).map((item) => (
-                    <div
-                      key={item.id}
-                      onClick={() => navigate(`/contracts/${item.id}`)}
-                      className="flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer transition-colors text-[11px]"
-                      style={{ backgroundColor: "#1a2129" }}
-                    >
+            {/* Pending claims — grouped by contract, contract description as the group title */}
+            <Panel
+              title={`Pending Claims (${pendingClaims.data?.length ?? 0})`}
+            >
+              {pendingClaims.data && pendingClaims.data.length > 0 ? (
+                <GroupedTaskList
+                  items={pendingClaims.data}
+                  onRowClick={(item) => navigate(`/contracts/${item.id}`)}
+                  renderRow={(item) => (
+                    <>
                       <span
                         className="font-mono font-semibold"
                         style={{ color: TEAL }}
@@ -893,11 +953,71 @@ export default function Dashboard() {
                       >
                         {item.daysOverdue}d overdue
                       </span>
-                    </div>
-                  ))}
-                </div>
-              </Panel>
-            )}
+                    </>
+                  )}
+                />
+              ) : (
+                <p
+                  className="text-xs py-6 text-center"
+                  style={{ color: MUTED }}
+                >
+                  No pending claims right now.
+                </p>
+              )}
+            </Panel>
+
+            {/* Aging invoices without Service Confirmation — grouped by contract */}
+            <Panel
+              title={`Aging Invoices Without SC (${agingInvoices.data?.length ?? 0})`}
+            >
+              {agingInvoices.data && agingInvoices.data.length > 0 ? (
+                <GroupedTaskList
+                  items={agingInvoices.data}
+                  onRowClick={(item) => navigate(`/contracts/${item.id}`)}
+                  renderRow={(item) => (
+                    <>
+                      <span
+                        className="font-mono font-semibold"
+                        style={{ color: TEAL }}
+                      >
+                        {item.invoiceNo || item.srfReference || "—"}
+                      </span>
+                      <span
+                        className="truncate flex-1 mx-3"
+                        style={{ color: MUTED }}
+                      >
+                        {item.description ?? "—"}
+                      </span>
+                      <span
+                        className="font-bold px-2 py-0.5 rounded-full text-[10px] shrink-0"
+                        style={{
+                          color: "#fff",
+                          backgroundColor:
+                            item.bucket === "100+"
+                              ? RED
+                              : item.bucket === "90"
+                                ? "#e0703a"
+                                : item.bucket === "60"
+                                  ? ORANGE
+                                  : YELLOW,
+                        }}
+                      >
+                        {item.bucket === "100+"
+                          ? "100+ days"
+                          : `${item.bucket}+ days`}
+                      </span>
+                    </>
+                  )}
+                />
+              ) : (
+                <p
+                  className="text-xs py-6 text-center"
+                  style={{ color: MUTED }}
+                >
+                  No aging invoices without a Service Confirmation right now.
+                </p>
+              )}
+            </Panel>
           </>
         )}
       </div>

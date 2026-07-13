@@ -497,4 +497,57 @@ router.delete(
   },
 );
 
+// Super admin reviews a Pending Approval MCS and approves it — this is the
+// gate the whole downstream invoice/payment workflow waits on. Approving
+// also moves the SRF into "Pending Invoice" so it shows up as a due task
+// for Finance.
+router.post(
+  "/contracts/:id/mcs-approve",
+  requireSuperAdmin,
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params["id"] as string, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "Invalid contract id" });
+      return;
+    }
+
+    const [existing] = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+    if (existing.mcsDocStatus !== "Pending Approval") {
+      res
+        .status(400)
+        .json({
+          error: "This SRF's Manpower Control Sheet isn't pending approval",
+        });
+      return;
+    }
+
+    const [updated] = await db
+      .update(contractsTable)
+      .set({
+        mcsDocStatus: "Approved",
+        mcsApproved: true,
+        srfSubmission: "Pending Invoice",
+      })
+      .where(eq(contractsTable.id, id))
+      .returning();
+
+    await logActivity({
+      entityType: "contract",
+      entityId: updated.id,
+      entityLabel: labelOf(updated),
+      action: "updated",
+      summary: `Manpower Control Sheet approved for ${labelOf(updated)} — now Pending Invoice`,
+    });
+
+    res.json(computeFields(updated));
+  },
+);
+
 export default router;

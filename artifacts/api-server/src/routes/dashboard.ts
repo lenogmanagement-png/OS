@@ -385,6 +385,24 @@ router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
+  // Every SRF's parent contract — used to group results and title each
+  // group with the contract's description, looked up from the same full
+  // row set already loaded above (no extra query needed).
+  const parentById = new Map(
+    allRows.filter((r) => !r.parentContractId).map((r) => [r.id, r]),
+  );
+  const contractTitleFor = (r: (typeof allRows)[number]) => {
+    if (!r.parentContractId)
+      return r.description || r.ctrNumber || "Unassigned";
+    const parent = parentById.get(r.parentContractId);
+    return (
+      parent?.description ||
+      parent?.ctrNumber ||
+      r.ctrNumber ||
+      "Unknown Contract"
+    );
+  };
+
   const pending = rows
     .filter((r) => {
       if (!r.dateEnd) return false;
@@ -417,11 +435,75 @@ router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
         srfSubmission: r.srfSubmission,
         paymentStatus: r.paymentStatus || "Pending",
         invoiceAmount,
+        contractTitle: contractTitleFor(r),
       };
     })
     .sort((a, b) => b.daysOverdue - a.daysOverdue);
 
   res.json(pending);
+});
+
+// Invoices sitting without a Service Confirmation, bucketed by how long
+// it's been since the invoice date: "30", "60", "90", "100+" days.
+router.get("/dashboard/aging-invoices", async (req, res): Promise<void> => {
+  const allRows = await db.select().from(contractsTable);
+  const { ctrNumber, year } = req.query as Record<string, string>;
+  const rows = filterRows(allRows, ctrNumber, year);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const parentById = new Map(
+    allRows.filter((r) => !r.parentContractId).map((r) => [r.id, r]),
+  );
+  const contractTitleFor = (r: (typeof allRows)[number]) => {
+    if (!r.parentContractId)
+      return r.description || r.ctrNumber || "Unassigned";
+    const parent = parentById.get(r.parentContractId);
+    return (
+      parent?.description ||
+      parent?.ctrNumber ||
+      r.ctrNumber ||
+      "Unknown Contract"
+    );
+  };
+
+  function bucketFor(days: number): "30" | "60" | "90" | "100+" | null {
+    if (days >= 100) return "100+";
+    if (days >= 90) return "90";
+    if (days >= 60) return "60";
+    if (days >= 30) return "30";
+    return null;
+  }
+
+  const aging = rows
+    .filter((r) => {
+      if (!r.invoiceDate) return false;
+      if (r.scSubmissionDate) return false; // has SC — no longer "without service confirmation"
+      const inv = new Date(r.invoiceDate);
+      return !isNaN(inv.getTime());
+    })
+    .map((r) => {
+      const inv = new Date(r.invoiceDate!);
+      const daysAging = Math.floor(
+        (today.getTime() - inv.getTime()) / (1000 * 60 * 60 * 24),
+      );
+      const { invoiceAmount } = computeProfit(r);
+      return {
+        id: r.id,
+        srfReference: r.srfReference,
+        invoiceNo: r.invoiceNo,
+        description: r.description,
+        invoiceDate: r.invoiceDate,
+        daysAging,
+        bucket: bucketFor(daysAging),
+        invoiceAmount,
+        contractTitle: contractTitleFor(r),
+      };
+    })
+    .filter((r) => r.bucket !== null)
+    .sort((a, b) => b.daysAging - a.daysAging);
+
+  res.json(aging);
 });
 
 // MTCE vs Non-MTCE section grouping for the department breakdown chart.

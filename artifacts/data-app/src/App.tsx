@@ -10,6 +10,7 @@ import Register from "@/pages/register";
 import AccountStatus from "@/pages/account-status";
 import AdminUsers from "@/pages/admin-users";
 import Dashboard from "@/pages/dashboard";
+import PersonalWorkspace from "@/pages/personal-workspace";
 import ContractsList from "@/pages/contracts-list";
 import ContractForm from "@/pages/contract-form";
 import ContractWorkspace from "@/pages/contract-workspace";
@@ -78,7 +79,8 @@ function AuthenticatedRouter() {
   return (
     <AppLayout>
       <Switch>
-        <Route path="/" component={Dashboard} />
+        <Route path="/" component={PersonalWorkspace} />
+        <Route path="/dashboard" component={Dashboard} />
         <Route path="/contracts" component={ContractsList} />
         <Route path="/contracts/new" component={ContractForm} />
         <Route path="/contracts/:id/edit" component={ContractForm} />

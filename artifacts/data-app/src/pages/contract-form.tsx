@@ -5,12 +5,14 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/components/auth-provider";
 import {
   ArrowLeft,
   Save,
   Trash,
   Check,
   ChevronRight,
+  Loader2,
   Upload,
   X,
   FileText,
@@ -1207,13 +1209,57 @@ function Stage3({ register }: { register: Register }) {
   );
 }
 
-function Stage4({
+function Stage5({
   register,
   control,
+  contractId,
+  parentContractId,
+  id,
+  mcsDocStatus,
+  setValue,
 }: {
   register: Register;
   control: Control;
+  contractId?: number;
+  parentContractId?: number | null;
+  id?: number;
+  mcsDocStatus?: string | null;
+  setValue?: (name: keyof FormValues, value: any, options?: any) => void;
 }) {
+  const sorContractId = parentContractId || contractId;
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [approving, setApproving] = useState(false);
+  const canApprove =
+    user?.role === "super_admin" && mcsDocStatus === "Pending Approval";
+
+  async function handleApprove() {
+    if (!id) return;
+    setApproving(true);
+    try {
+      const res = await fetch(`/api/contracts/${id}/mcs-approve`, {
+        method: "POST",
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.error || "Failed to approve");
+      setValue?.("mcsDocStatus", "Approved", { shouldDirty: false });
+      setValue?.("mcsApproved", true, { shouldDirty: false });
+      setValue?.("srfSubmission", "Pending Invoice", { shouldDirty: false });
+      toast({
+        title: "Manpower Control Sheet approved",
+        description: "This SRF is now Pending Invoice for the Finance team.",
+      });
+    } catch (err) {
+      toast({
+        title: "Failed to approve",
+        description: err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      });
+    } finally {
+      setApproving(false);
+    }
+  }
+
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <Sel
@@ -1229,31 +1275,12 @@ function Stage4({
           {...register("tsFromWorker")}
         />
       </F>
-    </div>
-  );
-}
-
-function Stage5({
-  register,
-  control,
-  contractId,
-  parentContractId,
-}: {
-  register: Register;
-  control: Control;
-  contractId?: number;
-  parentContractId?: number | null;
-}) {
-  const sorContractId = parentContractId || contractId;
-
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div className="sm:col-span-2">
         <Chk
           label="Manpower Control Sheet Approved"
           name="mcsApproved"
           control={control}
-          hint="Marks Stage 5 complete"
+          hint="Marks this stage complete"
         />
       </div>
       <Sel
@@ -1268,6 +1295,37 @@ function Stage5({
         options={YES_NO}
         control={control}
       />
+
+      {mcsDocStatus === "Pending Approval" && (
+        <div className="sm:col-span-2 flex items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
+          <div>
+            <p className="text-sm font-medium text-amber-800">
+              Manpower Control Sheet is pending approval
+            </p>
+            <p className="text-xs text-amber-700 mt-0.5">
+              {canApprove
+                ? "Review the sheet below, then approve to move this SRF to Pending Invoice."
+                : "Waiting on a super admin to review and approve."}
+            </p>
+          </div>
+          {canApprove && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleApprove}
+              disabled={approving}
+              className="gap-2 shrink-0 bg-emerald-600 hover:bg-emerald-700"
+            >
+              {approving ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Check className="w-4 h-4" />
+              )}
+              {approving ? "Approving…" : "Approve"}
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* Embedded Manpower Control Sheet Editor */}
       {contractId && (
@@ -1363,7 +1421,7 @@ function Stage6({
             label="Invoice Approved"
             name="invoiceApproved"
             control={control}
-            hint="Marks Stage 6 complete"
+            hint="Marks Stage 5 complete"
           />
         </div>
         <Inp
@@ -1772,7 +1830,7 @@ function Stage10({
       </F>
       <p className="sm:col-span-2 text-[11px] text-muted-foreground">
         This stage is optional — it never blocks completion. An SRF is
-        considered complete once Stage 9 (Payment) is done.
+        considered complete once Stage 8 (Payment) is done.
       </p>
     </div>
   );
@@ -1866,9 +1924,9 @@ export default function ContractForm() {
   });
   // Once the user opens Stage 5, keep MCSEditor mounted (just hidden) on later stage
   // switches instead of unmounting it — see the render block below for why.
-  const visitedStage5 = useRef(activeStage === 5);
+  const visitedStage5 = useRef(activeStage === 4);
   useEffect(() => {
-    if (activeStage === 5) visitedStage5.current = true;
+    if (activeStage === 4) visitedStage5.current = true;
   }, [activeStage]);
   const [pendingByCategory, setPendingByCategory] = useState<
     Record<string, File[]>
@@ -2471,26 +2529,26 @@ export default function ContractForm() {
                 />
               )}
               {activeStage === 3 && <Stage3 register={register} />}
-              {activeStage === 4 && (
-                <Stage4 register={register} control={control} />
-              )}
-              {/* Stage 5 stays mounted once first visited (instead of unmounting like the other
-                  stages) because MCSEditor keeps its Manpower Control Sheet grid in local
+              {/* This stage stays mounted once first visited (instead of unmounting like the
+                  other stages) because MCSEditor keeps its Manpower Control Sheet grid in local
                   component state, not in the shared react-hook-form state like every other
                   stage. Unmounting it on stage switch was silently discarding unsaved MCS
                   entries the moment the user navigated to a different stage. */}
-              {(activeStage === 5 || visitedStage5.current) && (
-                <div className={activeStage === 5 ? "" : "hidden"}>
+              {(activeStage === 4 || visitedStage5.current) && (
+                <div className={activeStage === 4 ? "" : "hidden"}>
                   <Stage5
                     register={register}
                     control={control}
                     contractId={contractId}
                     parentContractId={vals.parentContractId}
+                    id={id ?? undefined}
+                    mcsDocStatus={vals.mcsDocStatus}
+                    setValue={setValue}
                   />
                   <Stage5CWC record={buildCwcRecord(vals)} />
                 </div>
               )}
-              {activeStage === 6 && (
+              {activeStage === 5 && (
                 <Stage6
                   register={register}
                   control={control}
@@ -2508,17 +2566,17 @@ export default function ContractForm() {
                   computed={computed}
                 />
               )}
-              {activeStage === 7 && (
+              {activeStage === 6 && (
                 <Stage7
                   control={control}
                   type={vals.type}
                   mcsHasOt={vals.mcsHasOt}
                 />
               )}
-              {activeStage === 8 && (
+              {activeStage === 7 && (
                 <Stage8 control={control} contractId={contractId} />
               )}
-              {activeStage === 9 && (
+              {activeStage === 8 && (
                 <Stage9
                   register={register}
                   control={control}
@@ -2528,7 +2586,7 @@ export default function ContractForm() {
                   paymentStatus={vals.paymentStatus}
                 />
               )}
-              {activeStage === 10 && (
+              {activeStage === 9 && (
                 <Stage10 register={register} control={control} />
               )}
 

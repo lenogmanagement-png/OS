@@ -64,6 +64,8 @@ import SrfList, {
   type ChildRecord as SrfChildRecord,
 } from "@/components/srf-list";
 import { SrfImportDialog } from "@/components/srf-import-dialog";
+import { ManpowerImportDialog } from "@/components/manpower-import-dialog";
+import { SorImportDialog } from "@/components/sor-import-dialog";
 import { DiscardAllSrfsDialog } from "@/components/discard-all-srfs-dialog";
 import { useAuth } from "@/components/auth-provider";
 
@@ -694,6 +696,7 @@ function ManpowerTable({
   const { toast } = useToast();
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const createM = useCreateManpower();
   const updateM = useUpdateManpower();
@@ -829,16 +832,34 @@ function ManpowerTable({
     <div className="bg-card border rounded-lg overflow-hidden">
       <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
         <h3 className="text-sm font-semibold">Active Manpower List</h3>
-        {!adding && (
+        <div className="flex items-center gap-2">
           <Button
             size="sm"
+            variant="outline"
             className="gap-1.5 h-7 text-xs"
-            onClick={() => setAdding(true)}
+            onClick={() => setImportOpen(true)}
           >
-            <Plus className="w-3.5 h-3.5" /> Add Manpower
+            <Upload className="w-3.5 h-3.5" /> Import
           </Button>
-        )}
+          {!adding && (
+            <Button
+              size="sm"
+              className="gap-1.5 h-7 text-xs"
+              onClick={() => setAdding(true)}
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Manpower
+            </Button>
+          )}
+        </div>
       </div>
+      <ManpowerImportDialog
+        contractId={contractId}
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={() =>
+          qc.invalidateQueries({ queryKey: ["manpower", contractId] })
+        }
+      />
 
       {adding && (
         <div className="p-3 border-b bg-amber-50/50">
@@ -1241,6 +1262,7 @@ function SorTable({
   const { toast } = useToast();
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const createS = useCreateSor();
   const updateS = useUpdateSor();
@@ -1359,16 +1381,34 @@ function SorTable({
     <div className="bg-card border rounded-lg overflow-hidden">
       <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
         <h3 className="text-sm font-semibold">Schedule of Rate</h3>
-        {!adding && (
+        <div className="flex items-center gap-2">
           <Button
             size="sm"
+            variant="outline"
             className="gap-1.5 h-7 text-xs"
-            onClick={() => setAdding(true)}
+            onClick={() => setImportOpen(true)}
           >
-            <Plus className="w-3.5 h-3.5" /> Add Rate
+            <Upload className="w-3.5 h-3.5" /> Import
           </Button>
-        )}
+          {!adding && (
+            <Button
+              size="sm"
+              className="gap-1.5 h-7 text-xs"
+              onClick={() => setAdding(true)}
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Rate
+            </Button>
+          )}
+        </div>
       </div>
+      <SorImportDialog
+        contractId={contractId}
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={() =>
+          qc.invalidateQueries({ queryKey: ["sor", contractId] })
+        }
+      />
 
       {adding && (
         <div className="p-3 border-b bg-amber-50/50">

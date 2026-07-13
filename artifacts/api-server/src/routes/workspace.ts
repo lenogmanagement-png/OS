@@ -1,0 +1,185 @@
+import { Router, type IRouter } from "express";
+import { eq, and, isNotNull } from "drizzle-orm";
+import { db, contractsTable } from "@workspace/db";
+
+const router: IRouter = Router();
+
+type TaskItem = {
+  id: number;
+  srfReference: string | null;
+  ctrNumber: string | null;
+  description: string | null;
+  daysWaiting: number;
+};
+
+type TaskCategory = {
+  key: string;
+  label: string;
+  count: number;
+  color: "purple" | "blue" | "pink" | "orange" | "emerald" | "rose";
+  icon:
+    | "approval"
+    | "quotation"
+    | "po"
+    | "job"
+    | "mcs"
+    | "invoice"
+    | "payment"
+    | "submission";
+  stage: number; // which SRF stage to land on when a task is opened
+  items: TaskItem[];
+};
+
+function daysSince(d: Date | string | null): number {
+  if (!d) return 0;
+  const then = new Date(d).getTime();
+  return Math.max(0, Math.floor((Date.now() - then) / 86400000));
+}
+
+function toItem(r: typeof contractsTable.$inferSelect): TaskItem {
+  return {
+    id: r.id,
+    srfReference: r.srfReference,
+    ctrNumber: r.ctrNumber,
+    description: r.description,
+    daysWaiting: daysSince(r.updatedAt),
+  };
+}
+
+router.get("/workspace/tasks", async (req, res): Promise<void> => {
+  const user = req.user;
+  if (!user) {
+    res.status(401).json({ error: "Not authenticated" });
+    return;
+  }
+
+  const isSuperAdmin = user.role === "super_admin";
+  // Delegation model: Finance owns Quotation, Payment & Invoice. Contract
+  // Management owns SRF, PO, Job Progress, MCS, CWC, Supporting Documents
+  // & Submission. A super admin sees every category, including MCS
+  // approval, which only a super admin can act on regardless of department.
+  const isFinance = isSuperAdmin || user.department === "Finance";
+  const isContractMgmt = isSuperAdmin || user.department === "Operation";
+
+  // Only child SRFs (not parent contracts), not cancelled.
+  const allSrfs = await db
+    .select()
+    .from(contractsTable)
+    .where(
+      and(
+        isNotNull(contractsTable.parentContractId),
+        eq(contractsTable.cancelled, false),
+      ),
+    );
+
+  const categories: TaskCategory[] = [];
+
+  if (isContractMgmt) {
+    const poNeeded = allSrfs.filter((r) => !r.poNo || !r.poValue);
+    categories.push({
+      key: "po_pending",
+      label: "New SRF — PO Pending",
+      count: poNeeded.length,
+      color: "purple",
+      icon: "po",
+      stage: 3,
+      items: poNeeded.map(toItem),
+    });
+
+    const jobPending = allSrfs.filter(
+      (r) => r.poNo && r.poValue && r.jobCompleted !== "Yes",
+    );
+    categories.push({
+      key: "job_pending",
+      label: "Job Progress Pending",
+      count: jobPending.length,
+      color: "blue",
+      icon: "job",
+      stage: 4,
+      items: jobPending.map(toItem),
+    });
+
+    const submissionPending = allSrfs.filter(
+      (r) =>
+        r.jobCompleted === "Yes" &&
+        r.mcsApproved === true &&
+        !(
+          r.subSrfForm &&
+          r.subCwc &&
+          r.subMcs &&
+          r.subInvoice &&
+          r.subSupportingDocs &&
+          r.subTransmittal
+        ),
+    );
+    categories.push({
+      key: "submission_pending",
+      label: "Submission Pending",
+      count: submissionPending.length,
+      color: "pink",
+      icon: "submission",
+      stage: 7,
+      items: submissionPending.map(toItem),
+    });
+  }
+
+  if (isSuperAdmin) {
+    const mcsPending = allSrfs.filter(
+      (r) => r.mcsDocStatus === "Pending Approval",
+    );
+    categories.push({
+      key: "mcs_approval",
+      label: "MCS Pending Approval",
+      count: mcsPending.length,
+      color: "orange",
+      icon: "approval",
+      stage: 4,
+      items: mcsPending.map(toItem),
+    });
+  }
+
+  if (isFinance) {
+    const quotationPending = allSrfs.filter(
+      (r) => !r.quotationValue || Number(r.quotationValue) === 0,
+    );
+    categories.push({
+      key: "quotation_pending",
+      label: "Quotation Pending",
+      count: quotationPending.length,
+      color: "purple",
+      icon: "quotation",
+      stage: 2,
+      items: quotationPending.map(toItem),
+    });
+
+    const invoicePending = allSrfs.filter(
+      (r) => r.srfSubmission === "Pending Invoice",
+    );
+    categories.push({
+      key: "invoice_pending",
+      label: "Pending Invoice",
+      count: invoicePending.length,
+      color: "pink",
+      icon: "invoice",
+      stage: 5,
+      items: invoicePending.map(toItem),
+    });
+
+    const paymentPending = allSrfs.filter(
+      (r) => r.invoiceNo && r.paymentStatus !== "Paid",
+    );
+    categories.push({
+      key: "payment_pending",
+      label: "Payment Pending",
+      count: paymentPending.length,
+      color: "rose",
+      icon: "payment",
+      stage: 8,
+      items: paymentPending.map(toItem),
+    });
+  }
+
+  res.json({ categories });
+});
+
+export default router;

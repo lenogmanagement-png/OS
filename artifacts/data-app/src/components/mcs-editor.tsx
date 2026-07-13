@@ -38,8 +38,42 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as XLSX from "xlsx";
+import * as pdfjsLib from "pdfjs-dist";
 import lenogHeader from "@/assets/lenog-header.jpg";
 import lenogStamp from "@/assets/contractor-stamp.png";
+
+// Vite-friendly worker setup — bundles pdf.js's worker as its own asset
+// rather than needing it hosted separately.
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+  "pdfjs-dist/build/pdf.worker.min.mjs",
+  import.meta.url,
+).toString();
+
+// OCR only understands raster images, so a PDF timesheet needs its first
+// page rendered to a canvas and exported as a JPEG before it can be sent
+// through the same upload path as a photographed/scanned image.
+async function pdfFirstPageToImage(file: File): Promise<File> {
+  const buffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+  const page = await pdf.getPage(1);
+  const viewport = page.getViewport({ scale: 2.5 }); // higher scale = clearer OCR read
+  const canvas = document.createElement("canvas");
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas not supported");
+  await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+  const blob: Blob = await new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error("Failed to export canvas"))),
+      "image/jpeg",
+      0.92,
+    );
+  });
+  return new File([blob], file.name.replace(/\.pdf$/i, ".jpg"), {
+    type: "image/jpeg",
+  });
+}
 
 const MONTHS = [
   "January",
@@ -86,6 +120,8 @@ interface WorkerRow {
   days: Record<number, DayData>;
 }
 
+type OcrConfidence = "high" | "medium" | "low";
+
 interface OcrDraft {
   workerName: string;
   position: string;
@@ -93,7 +129,12 @@ interface OcrDraft {
   year: number;
   days: Record<
     number,
-    { normal: number | null; ot: number | null; sunPh: number | null }
+    {
+      normal: number | null;
+      ot: number | null;
+      sunPh: number | null;
+      confidence: OcrConfidence | null;
+    }
   >;
 }
 
@@ -131,7 +172,7 @@ function padWorkers(list: WorkerRow[], n = WORKER_SLOTS): WorkerRow[] {
 }
 
 // Resolve the calendar date for a billing period day number.
-// Default (fixed): days 15..31 belong to start month; days 1..14 to next month.
+// Default: a plain calendar month, day 1 through the last day of that month.
 // When dateFrom is provided (flexible), day 1 = dateFrom, day N = dateFrom + (N-1).
 function periodDateFor(
   dayNum: number,
@@ -144,10 +185,7 @@ function periodDateFor(
     base.setDate(base.getDate() + (dayNum - 1));
     return base;
   }
-  if (dayNum >= 15) return new Date(startYear, startMonth - 1, dayNum);
-  const nm = startMonth === 12 ? 1 : startMonth + 1;
-  const ny = startMonth === 12 ? startYear + 1 : startYear;
-  return new Date(ny, nm - 1, dayNum);
+  return new Date(startYear, startMonth - 1, dayNum);
 }
 
 function computeWorkingDay(
@@ -401,11 +439,25 @@ export default function MCSEditor({
 
   const nextMonth = month === 12 ? 1 : month + 1;
   const nextYear = month === 12 ? year + 1 : year;
-  const monthLabel = `${MONTHS[month - 1].toUpperCase()} - ${MONTHS[nextMonth - 1].toUpperCase()}`;
-  const yearLabel = nextYear === year ? String(year) : `${year} - ${nextYear}`;
   const hasCustomRange = !!dateFrom && !!dateTo;
+  const monthLabel = hasCustomRange
+    ? (() => {
+        const startM = new Date(dateFrom + "T00:00:00").getMonth();
+        const endM = new Date(dateTo + "T00:00:00").getMonth();
+        return startM === endM
+          ? MONTHS[startM].toUpperCase()
+          : `${MONTHS[startM].toUpperCase()} - ${MONTHS[endM].toUpperCase()}`;
+      })()
+    : MONTHS[month - 1].toUpperCase();
+  const yearLabel = hasCustomRange
+    ? (() => {
+        const startY = new Date(dateFrom + "T00:00:00").getFullYear();
+        const endY = new Date(dateTo + "T00:00:00").getFullYear();
+        return startY === endY ? String(startY) : `${startY} - ${endY}`;
+      })()
+    : String(year);
 
-  // Billing period columns. Uses custom range if dateFrom/dateTo set, else 15th–14th.
+  // Billing period columns. Uses custom range if dateFrom/dateTo set, else a plain calendar month.
   const periodDays = useMemo(() => {
     const arr: {
       day: number;
@@ -433,21 +485,12 @@ export default function MCSEditor({
       }
       return arr;
     }
-    const lastStart = new Date(year, month, 0).getDate();
-    for (let d = 15; d <= lastStart; d++) {
+    const daysInMonth = new Date(year, month, 0).getDate();
+    for (let d = 1; d <= daysInMonth; d++) {
       const dt = new Date(year, month - 1, d);
       arr.push({
         day: d,
         label: `${d}-${MON_ABBR[month - 1]}`,
-        dow: DOW_LETTER[dt.getDay()],
-        isWeekend: dt.getDay() === 0 || dt.getDay() === 6,
-      });
-    }
-    for (let d = 1; d <= 14; d++) {
-      const dt = new Date(nextYear, nextMonth - 1, d);
-      arr.push({
-        day: d,
-        label: `${d}-${MON_ABBR[nextMonth - 1]}`,
         dow: DOW_LETTER[dt.getDay()],
         isWeekend: dt.getDay() === 0 || dt.getDay() === 6,
       });
@@ -706,20 +749,40 @@ export default function MCSEditor({
 
   const processFile = useCallback(
     async (file: File) => {
-      if (!file.type.startsWith("image/")) {
+      const isImage = file.type.startsWith("image/");
+      const isPdf = file.type === "application/pdf";
+      if (!isImage && !isPdf) {
         toast({
           title: "Invalid file",
-          description: "Please upload an image file (JPG, PNG, etc.)",
+          description: "Please upload an image (JPG, PNG, etc.) or a PDF file",
           variant: "destructive",
         });
         return;
       }
-      const url = URL.createObjectURL(file);
+
+      let imageFile: File;
+      try {
+        imageFile = isPdf ? await pdfFirstPageToImage(file) : file;
+      } catch {
+        toast({
+          title: "Couldn't read PDF",
+          description: "The PDF may be corrupted or password-protected",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      const url = URL.createObjectURL(imageFile);
       setPreviewUrl(url);
       setUploading(true);
+      // The month/year the user explicitly selected above the drop zone is
+      // authoritative — OCR's own reading of the date on the sheet is only
+      // used as a sanity check, not to silently override that choice.
+      const selectedMonth = month;
+      const selectedYear = year;
       try {
         const fd = new FormData();
-        fd.append("image", file);
+        fd.append("image", imageFile);
         const res = await fetch("/api/timesheets/ocr", {
           method: "POST",
           body: fd,
@@ -732,12 +795,9 @@ export default function MCSEditor({
           workers?: OcrDraft[];
         };
         const workersOut = Array.isArray(data.workers) ? data.workers : [];
-        const totalDays = new Date(data.year, data.month, 0).getDate();
+        const totalDays = new Date(selectedYear, selectedMonth, 0).getDate();
         const newDrafts: OcrDraft[] = workersOut.map((w) => {
-          const draftDays: Record<
-            number,
-            { normal: number | null; ot: number | null; sunPh: number | null }
-          > = {};
+          const draftDays: OcrDraft["days"] = {};
           for (let d = 1; d <= totalDays; d++) {
             const v = (
               w.days as Record<
@@ -746,6 +806,7 @@ export default function MCSEditor({
                   normal: number | null;
                   ot: number | null;
                   sunPh: number | null;
+                  confidence?: OcrConfidence | null;
                 }
               >
             )?.[String(d)];
@@ -753,24 +814,29 @@ export default function MCSEditor({
               normal: v?.normal ?? null,
               ot: v?.ot ?? null,
               sunPh: v?.sunPh ?? null,
+              confidence: v?.confidence ?? null,
             };
           }
           return {
             workerName: w.workerName || "",
             position: w.position || "",
-            month: data.month,
-            year: data.year,
+            month: selectedMonth,
+            year: selectedYear,
             days: draftDays,
           };
         });
         if (newDrafts.length === 0)
           throw new Error("No workers detected in the image");
         setOcrDrafts((prev) => [...prev, ...newDrafts].slice(0, MAX_WORKERS));
-        if (data.month) setMonth(data.month);
-        if (data.year) setYear(data.year);
+        const mismatch =
+          data.month &&
+          data.year &&
+          (data.month !== selectedMonth || data.year !== selectedYear);
         toast({
           title: "OCR complete",
-          description: `Extracted ${newDrafts.length} worker(s)`,
+          description: mismatch
+            ? `Extracted ${newDrafts.length} worker(s) for ${MONTHS[selectedMonth - 1]} ${selectedYear} — note: the sheet itself looks like it's dated ${MONTHS[(data.month || 1) - 1]} ${data.year}, double-check that's right.`
+            : `Extracted ${newDrafts.length} worker(s)`,
         });
       } catch (err: unknown) {
         toast({
@@ -782,7 +848,7 @@ export default function MCSEditor({
         setUploading(false);
       }
     },
-    [toast],
+    [toast, month, year],
   );
 
   const processFiles = useCallback(
@@ -1261,6 +1327,33 @@ export default function MCSEditor({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Upload zone */}
             <div className="space-y-4">
+              <div className="flex items-center gap-2 bg-muted/40 border border-border rounded-lg p-3">
+                <p className="text-xs font-medium text-muted-foreground shrink-0">
+                  This timesheet is for:
+                </p>
+                <select
+                  value={month}
+                  onChange={(e) => setMonth(Number(e.target.value))}
+                  className="h-8 text-xs px-2 rounded-md border border-border bg-background"
+                >
+                  {MONTHS.map((m, i) => (
+                    <option key={m} value={i + 1}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={year}
+                  onChange={(e) => setYear(Number(e.target.value))}
+                  className="h-8 text-xs px-2 rounded-md border border-border bg-background"
+                >
+                  {years.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div
                 className={`border-2 border-dashed rounded-xl p-10 text-center cursor-pointer transition-all ${dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/60 hover:bg-muted/40"}`}
                 onClick={() => fileInputRef.current?.click()}
@@ -1274,7 +1367,7 @@ export default function MCSEditor({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/*,application/pdf"
                   multiple
                   className="hidden"
                   onChange={handleFileChange}
@@ -1286,14 +1379,14 @@ export default function MCSEditor({
                       Reading timesheet with GPT-4o Vision…
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      This takes 5–15 seconds per image
+                      This takes 5–15 seconds per file
                     </p>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center gap-3 text-muted-foreground">
                     <Upload className="w-10 h-10" />
                     <p className="font-medium text-foreground">
-                      Drop timesheet image(s) here
+                      Drop timesheet image(s) or PDF here
                     </p>
                     <p className="text-sm">
                       or click to browse — multiple files, up to {MAX_WORKERS}{" "}
@@ -1337,31 +1430,46 @@ export default function MCSEditor({
 
                   {/* Worker chips */}
                   <div className="flex flex-wrap gap-2">
-                    {ocrDrafts.map((d, i) => (
-                      <button
-                        type="button"
-                        key={i}
-                        onClick={() => setSelectedDraft(i)}
-                        className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ${i === selectedDraft ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-muted"}`}
-                      >
-                        <span className="font-medium">
-                          {d.workerName || `Worker ${i + 1}`}
-                        </span>
-                        <span className="text-muted-foreground">
-                          {d.position ? `· ${d.position}` : ""}
-                        </span>
-                        <span
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeDraft(i);
-                          }}
-                          className="ml-1 rounded-full p-0.5 hover:bg-black/10"
-                          title="Remove worker"
+                    {ocrDrafts.map((d, i) => {
+                      const hasLow = Object.values(d.days).some(
+                        (v) =>
+                          (v.normal != null ||
+                            v.ot != null ||
+                            v.sunPh != null) &&
+                          v.confidence === "low",
+                      );
+                      return (
+                        <button
+                          type="button"
+                          key={i}
+                          onClick={() => setSelectedDraft(i)}
+                          className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ${i === selectedDraft ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-muted"}`}
                         >
-                          <X className="w-3 h-3" />
-                        </span>
-                      </button>
-                    ))}
+                          {hasLow && (
+                            <span
+                              className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0"
+                              title="Has low-confidence rows"
+                            />
+                          )}
+                          <span className="font-medium">
+                            {d.workerName || `Worker ${i + 1}`}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {d.position ? `· ${d.position}` : ""}
+                          </span>
+                          <span
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeDraft(i);
+                            }}
+                            className="ml-1 rounded-full p-0.5 hover:bg-black/10"
+                            title="Remove worker"
+                          >
+                            <X className="w-3 h-3" />
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   {ocrDrafts[selectedDraft] &&
@@ -1437,6 +1545,44 @@ export default function MCSEditor({
                               </p>
                             </div>
                           </div>
+                          {(() => {
+                            const lowCount = Object.values(draft.days).filter(
+                              (v) =>
+                                (v.normal != null ||
+                                  v.ot != null ||
+                                  v.sunPh != null) &&
+                                v.confidence === "low",
+                            ).length;
+                            const medCount = Object.values(draft.days).filter(
+                              (v) =>
+                                (v.normal != null ||
+                                  v.ot != null ||
+                                  v.sunPh != null) &&
+                                v.confidence === "medium",
+                            ).length;
+                            if (lowCount === 0 && medCount === 0) return null;
+                            return (
+                              <div className="flex items-center gap-3 text-xs bg-muted/40 border border-border rounded-lg px-3 py-2">
+                                <span className="font-medium text-muted-foreground">
+                                  Before adding, double-check:
+                                </span>
+                                {lowCount > 0 && (
+                                  <span className="flex items-center gap-1 text-red-700">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-red-500" />{" "}
+                                    {lowCount} low-confidence day
+                                    {lowCount === 1 ? "" : "s"}
+                                  </span>
+                                )}
+                                {medCount > 0 && (
+                                  <span className="flex items-center gap-1 text-amber-700">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />{" "}
+                                    {medCount} medium-confidence day
+                                    {medCount === 1 ? "" : "s"}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                           <div className="overflow-x-auto rounded border border-border max-h-80">
                             <table className="text-xs w-full">
                               <thead className="sticky top-0 z-10">
@@ -1445,6 +1591,7 @@ export default function MCSEditor({
                                   <th className="px-2 py-1">Normal</th>
                                   <th className="px-2 py-1">OT</th>
                                   <th className="px-2 py-1">Sun/PH</th>
+                                  <th className="px-2 py-1">Confidence</th>
                                 </tr>
                               </thead>
                               <tbody>
@@ -1492,10 +1639,20 @@ export default function MCSEditor({
                                       ),
                                     );
                                   };
+                                  const confidence = vals?.confidence ?? null;
+                                  const confidenceRowClass = hasData
+                                    ? confidence === "low"
+                                      ? "bg-red-50"
+                                      : confidence === "medium"
+                                        ? "bg-amber-50"
+                                        : confidence === "high"
+                                          ? ""
+                                          : "" // no confidence data (e.g. manually added row) — no tint either way
+                                    : "";
                                   return (
                                     <tr
                                       key={d}
-                                      className={`border-t border-border ${isWeekend ? "bg-rose-50/60" : !hasData ? "bg-muted/30" : ""}`}
+                                      className={`border-t border-border ${isWeekend ? "bg-rose-50/60" : !hasData ? "bg-muted/30" : confidenceRowClass}`}
                                     >
                                       <td className="px-2 py-0.5 font-medium whitespace-nowrap">
                                         <span
@@ -1546,6 +1703,41 @@ export default function MCSEditor({
                                           }
                                           className="h-5 w-12 text-center text-xs px-0.5 py-0"
                                         />
+                                      </td>
+                                      <td className="px-1 py-0.5 text-center">
+                                        {hasData && confidence && (
+                                          <span
+                                            title={
+                                              confidence === "high"
+                                                ? "High confidence — minimal check needed"
+                                                : confidence === "medium"
+                                                  ? "Medium confidence — worth a glance"
+                                                  : "Low confidence — please double-check this row against the original sheet"
+                                            }
+                                            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold border ${
+                                              confidence === "high"
+                                                ? "bg-emerald-100 text-emerald-700 border-emerald-300"
+                                                : confidence === "medium"
+                                                  ? "bg-amber-100 text-amber-700 border-amber-300"
+                                                  : "bg-red-100 text-red-700 border-red-300"
+                                            }`}
+                                          >
+                                            <span
+                                              className={`w-1.5 h-1.5 rounded-full ${
+                                                confidence === "high"
+                                                  ? "bg-emerald-500"
+                                                  : confidence === "medium"
+                                                    ? "bg-amber-500"
+                                                    : "bg-red-500"
+                                              }`}
+                                            />
+                                            {confidence === "high"
+                                              ? "High"
+                                              : confidence === "medium"
+                                                ? "Med"
+                                                : "Low"}
+                                          </span>
+                                        )}
                                       </td>
                                     </tr>
                                   );

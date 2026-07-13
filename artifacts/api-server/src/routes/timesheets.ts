@@ -42,8 +42,8 @@ Return ONLY valid JSON with no markdown, no explanation, no code fences:
       "workerName": "string",
       "position": "string",
       "days": {
-        "1": { "normal": number|null, "ot": number|null, "sunPh": number|null },
-        "2": { "normal": number|null, "ot": number|null, "sunPh": number|null }
+        "1": { "normal": number|null, "ot": number|null, "sunPh": number|null, "confidence": "high"|"medium"|"low" },
+        "2": { "normal": number|null, "ot": number|null, "sunPh": number|null, "confidence": "high"|"medium"|"low" }
       }
     }
   ]
@@ -65,6 +65,17 @@ CRITICAL READING RULES — read each row independently, do NOT carry values betw
 7. If a value is ambiguous, prefer null over guessing.
 8. Only include days that have at least one non-null hour value.
 
+CONFIDENCE RATING — for every day you include, also rate how sure you are about that
+entire row's numbers as "high", "medium", or "low". This is shown to a human reviewer
+so they know which rows to double-check, be honest and conservative, do not default to "high".
+- "high": the handwriting/print is clearly legible, unambiguous, no guessing involved.
+- "medium": mostly legible but one part was slightly unclear, smudged, or you had to infer
+  something small (e.g. a digit that could be a 1 or a 7).
+- "low": the row was hard to read, handwriting is messy, ink is faint, a number was
+  ambiguous between multiple readings, or you had to make a real guess to fill it in.
+- If you are not genuinely confident, rate it "medium" or "low" rather than "high" — an
+  overconfident "high" defeats the entire purpose of this rating.
+
 HOUR-SPLITTING RULES — when a timesheet shows ONLY a single total hours value per day (no separate Normal/OT/Sun columns), apply these rules based on the day of week:
 - Monday–Friday (weekday): First 8 hours → "normal", any hours beyond 8 → "ot"
 - Saturday: First 6 hours → "normal", any hours beyond 6 → "ot"
@@ -74,14 +85,24 @@ HOUR-SPLITTING RULES — when a timesheet shows ONLY a single total hours value 
 - Example: Sunday with 8 hours → normal=0, ot=0, sunPh=8
 - If the timesheet ALREADY has separate Normal/OT/Sun columns, read them directly without splitting.`;
 
+type OcrConfidence = "high" | "medium" | "low";
 type OcrWorker = {
   workerName: string;
   position: string;
   days: Record<
     string,
-    { normal: number | null; ot: number | null; sunPh: number | null }
+    {
+      normal: number | null;
+      ot: number | null;
+      sunPh: number | null;
+      confidence: OcrConfidence | null;
+    }
   >;
 };
+
+function normalizeConfidence(v: unknown): OcrConfidence | null {
+  return v === "high" || v === "medium" || v === "low" ? v : null;
+}
 
 // Normalize the model output into { month, year, workers[] }, tolerating a
 // legacy single-worker object shape and capping at MAX_WORKERS.
@@ -92,12 +113,28 @@ function normalizeOcr(parsed: Record<string, unknown>): {
 } {
   const month = Number(parsed["month"]) || 0;
   const year = Number(parsed["year"]) || 0;
+
+  function normalizeDays(raw: unknown): OcrWorker["days"] {
+    const out: OcrWorker["days"] = {};
+    if (!raw || typeof raw !== "object") return out;
+    for (const [day, v] of Object.entries(raw as Record<string, unknown>)) {
+      const dv = (v ?? {}) as Record<string, unknown>;
+      out[day] = {
+        normal: dv["normal"] == null ? null : Number(dv["normal"]),
+        ot: dv["ot"] == null ? null : Number(dv["ot"]),
+        sunPh: dv["sunPh"] == null ? null : Number(dv["sunPh"]),
+        confidence: normalizeConfidence(dv["confidence"]),
+      };
+    }
+    return out;
+  }
+
   let workers: OcrWorker[] = [];
   if (Array.isArray(parsed["workers"])) {
     workers = (parsed["workers"] as Record<string, unknown>[]).map((w) => ({
       workerName: String(w["workerName"] ?? ""),
       position: String(w["position"] ?? ""),
-      days: (w["days"] ?? {}) as OcrWorker["days"],
+      days: normalizeDays(w["days"]),
     }));
   } else if (parsed["workerName"] != null || parsed["days"] != null) {
     // Legacy single-worker shape
@@ -105,7 +142,7 @@ function normalizeOcr(parsed: Record<string, unknown>): {
       {
         workerName: String(parsed["workerName"] ?? ""),
         position: String(parsed["position"] ?? ""),
-        days: (parsed["days"] ?? {}) as OcrWorker["days"],
+        days: normalizeDays(parsed["days"]),
       },
     ];
   }
@@ -478,7 +515,10 @@ router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
 
     const [updated] = await db
       .update(contractsTable)
-      .set({ mcsClaimValue: value.toFixed(2) })
+      .set({
+        mcsClaimValue: value.toFixed(2),
+        mcsDocStatus: "Pending Approval",
+      })
       .where(eq(contractsTable.id, sheet.contractId))
       .returning({ mcsClaimValue: contractsTable.mcsClaimValue });
 

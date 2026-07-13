@@ -80,6 +80,7 @@
     "@tanstack/react-table": "^8.21.3",
     "d3-scale-chromatic": "^3.1.0",
     "papaparse": "^5.5.3",
+    "pdfjs-dist": "^6.1.200",
     "react-csv": "^2.2.2",
     "xlsx": "^0.18.5"
   }

@@ -92,6 +92,37 @@ const TEMPLATE_COLUMNS = [
     example: "2026-07-05",
     isDate: true,
   },
+  {
+    key: "jobCompleted",
+    label: "Job Completed (Yes/No)",
+    example: "No",
+    isDate: false,
+  },
+  {
+    key: "tsFromWorker",
+    label: "TS From Worker (YYYY-MM-DD)",
+    example: "",
+    isDate: true,
+  },
+  { key: "mcsDocStatus", label: "MCS Doc Status", example: "", isDate: false },
+  {
+    key: "cwcApproval",
+    label: "CWC Approval (Yes/No)",
+    example: "No",
+    isDate: false,
+  },
+  {
+    key: "srfSubmission",
+    label: "SRF Submission Status",
+    example: "",
+    isDate: false,
+  },
+  {
+    key: "paymentStatus",
+    label: "Payment Status",
+    example: "Pending",
+    isDate: false,
+  },
 ] as const;
 
 type ParsedRow = { _row: number; _error?: string } & Record<string, string>;
@@ -246,6 +277,12 @@ export function SrfImportDialog({
           poValue: row.poValue ? Number(row.poValue) : null,
           poDate: row.poDate || null,
           quotationNo: row.quotationNo || `AUTO-${Date.now()}-${row._row}`,
+          jobCompleted: row.jobCompleted || null,
+          tsFromWorker: row.tsFromWorker || null,
+          mcsDocStatus: row.mcsDocStatus || null,
+          cwcApproval: row.cwcApproval || null,
+          srfSubmission: row.srfSubmission || null,
+          paymentStatus: row.paymentStatus || null,
         } as any);
         ok++;
       } catch (err) {
