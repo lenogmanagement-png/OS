@@ -176,4 +176,50 @@ router.patch(
   },
 );
 
+// Promote a user to super admin, or demote a super admin back to a regular
+// user. Self-demotion is blocked so a super admin can't accidentally lock
+// everyone (including themselves) out of the Admin module.
+router.patch("/admin/users/:id/role", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid user id" });
+    return;
+  }
+
+  const role = req.body?.role;
+  if (role !== "super_admin" && role !== "user") {
+    res.status(400).json({ error: 'role must be "super_admin" or "user"' });
+    return;
+  }
+
+  const [existing] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+  if (req.user && req.user.id === id && role !== "super_admin") {
+    res
+      .status(400)
+      .json({ error: "You can't remove your own super admin access." });
+    return;
+  }
+
+  // Promoting to super admin means full access to every module by
+  // definition — clear any prior module-access restriction so it doesn't
+  // linger, unused, in case they're ever demoted back later.
+  const [updated] = await db
+    .update(usersTable)
+    .set({
+      role,
+      moduleAccess: role === "super_admin" ? null : existing.moduleAccess,
+    })
+    .where(eq(usersTable.id, id))
+    .returning();
+
+  res.json(toPublicUser(updated));
+});
+
 export default router;

@@ -136,6 +136,13 @@ export function adminSetModuleAccess(id: number, moduleAccess: ModuleKey[]) {
   });
 }
 
+export function adminSetRole(id: number, role: UserRole) {
+  return request<PublicUser>(`/api/admin/users/${id}/role`, {
+    method: "PATCH",
+    body: JSON.stringify({ role }),
+  });
+}
+
 // Public — used by the registration page, no session required.
 export function listSubDepartments(department?: string) {
   const qs = department ? `?department=${encodeURIComponent(department)}` : "";

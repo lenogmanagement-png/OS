@@ -10,6 +10,7 @@ import {
   Building2,
   KeyRound,
   Shield,
+  ShieldAlert,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -36,12 +37,14 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/components/auth-provider";
 import {
   adminListUsers,
   adminApproveUser,
   adminRejectUser,
   adminResetPassword,
   adminSetModuleAccess,
+  adminSetRole,
   adminListSubDepartments,
   adminAddSubDepartment,
   adminDeleteSubDepartment,
@@ -80,6 +83,28 @@ function UserCard({ user }: { user: PublicUser }) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { user: currentUser } = useAuth();
+  const isSelf = currentUser?.id === user.id;
+
+  const setRole = useMutation({
+    mutationFn: (role: "super_admin" | "user") => adminSetRole(user.id, role),
+    onSuccess: (_data, role) => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      toast({
+        title:
+          role === "super_admin"
+            ? `${user.firstName} ${user.lastName} is now a super admin`
+            : `${user.firstName} ${user.lastName} is now a regular user`,
+      });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Failed to update role",
+        description: String(err),
+        variant: "destructive",
+      });
+    },
+  });
 
   const approve = useMutation({
     mutationFn: () => adminApproveUser(user.id),
@@ -222,6 +247,44 @@ function UserCard({ user }: { user: PublicUser }) {
                   {user.status === "approved" ? "Approved" : "Rejected"} on{" "}
                   {new Date(user.approvedAt).toLocaleDateString()}
                 </div>
+              )}
+            </div>
+
+            <div className="pt-3 border-t space-y-2">
+              <p className="text-sm font-medium flex items-center gap-1.5">
+                <ShieldAlert className="h-3.5 w-3.5" /> Role
+              </p>
+              <div className="flex items-center gap-2">
+                <Badge
+                  variant={user.role === "super_admin" ? "default" : "outline"}
+                >
+                  {user.role === "super_admin" ? "Super Admin" : "User"}
+                </Badge>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    setRole.isPending || (user.role === "super_admin" && isSelf)
+                  }
+                  onClick={() => {
+                    const nextRole =
+                      user.role === "super_admin" ? "user" : "super_admin";
+                    const message =
+                      nextRole === "super_admin"
+                        ? `Make ${user.firstName} ${user.lastName} a super admin? They'll get full access to every module, including this Users page.`
+                        : `Remove super admin access from ${user.firstName} ${user.lastName}?`;
+                    if (confirm(message)) setRole.mutate(nextRole);
+                  }}
+                >
+                  {user.role === "super_admin"
+                    ? "Remove Super Admin"
+                    : "Make Super Admin"}
+                </Button>
+              </div>
+              {user.role === "super_admin" && isSelf && (
+                <p className="text-xs text-muted-foreground">
+                  You can't remove your own super admin access.
+                </p>
               )}
             </div>
 
