@@ -125,10 +125,22 @@ function ParentCard({ c }: { c: ParentContract }) {
 export default function ContractsList() {
   const [search, setSearch] = useState("");
 
-  const { data, isLoading } = useQuery<ParentContract[]>({
+  const { data, isLoading, isError, error, refetch } = useQuery<
+    ParentContract[]
+  >({
     queryKey: ["contracts", "parents"],
     queryFn: async () => {
       const r = await fetch("/api/contracts");
+      if (!r.ok) {
+        let message = `Request failed (${r.status})`;
+        try {
+          const body = await r.json();
+          if (body?.error) message = body.error;
+        } catch {
+          // response wasn't JSON — keep the generic status message
+        }
+        throw new Error(message);
+      }
       return r.json();
     },
   });
@@ -179,7 +191,22 @@ export default function ContractsList() {
       </div>
 
       {/* Cards Grid */}
-      {isLoading ? (
+      {isError ? (
+        <div className="text-center py-20 space-y-2">
+          <p className="text-sm font-medium text-destructive">
+            Couldn't load contracts
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {error instanceof Error ? error.message : "Unknown error"}
+          </p>
+          <button
+            onClick={() => refetch()}
+            className="text-xs underline text-primary mt-2"
+          >
+            Try again
+          </button>
+        </div>
+      ) : isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           {Array.from({ length: 5 }).map((_, i) => (
             <Skeleton key={i} className="h-[240px] rounded-xl" />

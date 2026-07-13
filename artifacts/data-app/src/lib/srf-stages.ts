@@ -2,8 +2,8 @@
 // table, the Kanban board and the Digital Workflow map so the "current stage"
 // is computed identically everywhere.
 //
-// The workflow has 9 stages. Stages 1–8 are required and drive completion;
-// an SRF is "done" once Stage 8 (Payment) is complete. Stage 9 (Remark &
+// The workflow has 8 stages. Stages 1–7 are required and drive completion;
+// an SRF is "done" once Stage 7 (Payment) is complete. Stage 8 (Remark &
 // Priority) is optional and never blocks completion or progress.
 
 export type StageInput = {
@@ -18,22 +18,18 @@ export type StageInput = {
   // Stage 4 — server-derived approvals (Job Progress + MCS Approval combined)
   mcsApproved?: boolean | null;
   invoiceApproved?: boolean | null;
-  // Stage 6 — supporting documents (mcsHasOt is server-derived from the Manpower Control Sheet)
-  mcsHasOt?: boolean | null;
-  docTimesheet?: boolean | null;
-  docAttendance?: boolean | null;
-  docOtForm?: boolean | null;
-  // Stage 7 — submission checklist
+  // Stage 6 — submission checklist
   subSrfForm?: boolean | null;
   subCwc?: boolean | null;
   subMcs?: boolean | null;
   subInvoice?: boolean | null;
   subSupportingDocs?: boolean | null;
+  subOtForm?: boolean | null;
   subTransmittal?: boolean | null;
-  // Stage 8 — payment
+  // Stage 7 — payment
   scStatus?: string | null;
   paymentStatus?: string | null;
-  // Stage 9 — optional remark & priority
+  // Stage 8 — optional remark & priority
   remark?: string | null;
   remarkPriority?: string | null;
   // Lifecycle — manual cancellation flag
@@ -92,36 +88,27 @@ export const SRF_STAGES: Stage[] = [
   },
   {
     id: 6,
-    name: "Supporting Documents",
-    short: "Docs",
-    desc: "Timesheet, attendance & OT form",
-    isDone: (v) =>
-      bool(v.docTimesheet) &&
-      (v.type !== "Monthly Manpower" || bool(v.docAttendance)) &&
-      (!bool(v.mcsHasOt) || bool(v.docOtForm)),
-  },
-  {
-    id: 7,
     name: "Submission",
     short: "Submission",
-    desc: "SRF, CWC, Manpower Control Sheet, invoice, docs & transmittal",
+    desc: "SRF, CWC, Manpower Control Sheet, invoice, OT form, docs & transmittal",
     isDone: (v) =>
       bool(v.subSrfForm) &&
       bool(v.subCwc) &&
       bool(v.subMcs) &&
       bool(v.subInvoice) &&
       bool(v.subSupportingDocs) &&
+      bool(v.subOtForm) &&
       bool(v.subTransmittal),
   },
   {
-    id: 8,
+    id: 7,
     name: "Payment",
     short: "Payment",
     desc: "Service confirmation & payment",
     isDone: (v) => v.scStatus === "Submitted" && v.paymentStatus === "Paid",
   },
   {
-    id: 9,
+    id: 8,
     name: "Remark & Priority",
     short: "Remark",
     desc: "Optional remark & priority",
@@ -134,11 +121,11 @@ export const SRF_STAGES: Stage[] = [
 // Every stage (incl. the optional final stage) — used when rendering the full map.
 export const TOTAL_STAGES = SRF_STAGES.length;
 
-// Required stages only (1–8) — the denominator for progress & completion.
+// Required stages only (1–7) — the denominator for progress & completion.
 export const REQUIRED_STAGES = SRF_STAGES.filter((s) => !s.optional).length;
 
-// The first not-yet-complete stage (1..9), including the optional final stage.
-// Returns TOTAL_STAGES (9) only when every stage is complete.
+// The first not-yet-complete stage (1..8), including the optional final stage.
+// Returns TOTAL_STAGES (8) only when every stage is complete.
 export function detectCurrentStage(v: StageInput): number {
   for (const s of SRF_STAGES) {
     if (!s.isDone(v)) return s.id;
@@ -146,13 +133,13 @@ export function detectCurrentStage(v: StageInput): number {
   return TOTAL_STAGES;
 }
 
-// Number of completed required stages (0..8), used for completion logic.
+// Number of completed required stages (0..7), used for completion logic.
 export function completedStages(v: StageInput): number {
   return SRF_STAGES.filter((s) => !s.optional && s.isDone(v)).length;
 }
 
-// Number of completed stages counting the optional final stage (0..9) — the
-// numerator for the "x / 9" progress display shown in the UI.
+// Number of completed stages counting the optional final stage (0..8) — the
+// numerator for the "x / 8" progress display shown in the UI.
 export function totalCompletedStages(v: StageInput): number {
   return SRF_STAGES.filter((s) => s.isDone(v)).length;
 }

@@ -137,6 +137,7 @@ function filterRows(
   year?: string,
 ) {
   return rows.filter((r) => {
+    if (r.cancelled) return false; // cancelled SRFs are kept in the list but excluded from all analysis
     if (
       ctrNumber &&
       (r.ctrNumber ?? "").trim().toLowerCase() !==

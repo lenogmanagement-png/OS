@@ -54,13 +54,40 @@ const ICONS: Record<
   submission: Send,
 };
 
-const GRADIENTS: Record<TaskCategory["color"], string> = {
-  purple: "from-indigo-500 to-purple-600",
-  blue: "from-sky-400 to-cyan-400",
-  pink: "from-fuchsia-500 to-rose-500",
-  orange: "from-orange-400 to-amber-400",
-  emerald: "from-emerald-500 to-teal-500",
-  rose: "from-rose-500 to-pink-500",
+const ICON_STYLES: Record<
+  TaskCategory["color"],
+  { chip: string; icon: string; accent: string }
+> = {
+  purple: {
+    chip: "bg-indigo-50 dark:bg-indigo-500/10",
+    icon: "text-indigo-600 dark:text-indigo-400",
+    accent: "bg-indigo-500",
+  },
+  blue: {
+    chip: "bg-sky-50 dark:bg-sky-500/10",
+    icon: "text-sky-600 dark:text-sky-400",
+    accent: "bg-sky-500",
+  },
+  pink: {
+    chip: "bg-rose-50 dark:bg-rose-500/10",
+    icon: "text-rose-600 dark:text-rose-400",
+    accent: "bg-rose-500",
+  },
+  orange: {
+    chip: "bg-amber-50 dark:bg-amber-500/10",
+    icon: "text-amber-600 dark:text-amber-400",
+    accent: "bg-amber-500",
+  },
+  emerald: {
+    chip: "bg-emerald-50 dark:bg-emerald-500/10",
+    icon: "text-emerald-600 dark:text-emerald-400",
+    accent: "bg-emerald-500",
+  },
+  rose: {
+    chip: "bg-pink-50 dark:bg-pink-500/10",
+    icon: "text-pink-600 dark:text-pink-400",
+    accent: "bg-pink-500",
+  },
 };
 
 export default function PersonalWorkspace() {
@@ -83,11 +110,13 @@ export default function PersonalWorkspace() {
   const totalDue = categories.reduce((s, c) => s + c.count, 0);
 
   return (
-    <div className="p-6 space-y-5 max-w-[1900px] mx-auto">
+    <div className="p-6 space-y-6 max-w-[1900px] mx-auto">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-lg font-bold">Personal Workspace</h1>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
+          <h1 className="text-xl font-semibold tracking-tight">
+            Personal Workspace
+          </h1>
+          <p className="text-sm text-muted-foreground mt-0.5">
             {totalDue > 0
               ? `${totalDue} item${totalDue === 1 ? "" : "s"} waiting on you`
               : "Nothing waiting on you right now"}
@@ -95,7 +124,7 @@ export default function PersonalWorkspace() {
         </div>
         <button
           onClick={() => refetch()}
-          className="flex items-center gap-1.5 text-xs border border-border rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-muted transition-colors"
+          className="flex items-center gap-1.5 text-xs font-medium border border-border rounded-lg px-3 py-1.5 text-muted-foreground bg-card hover:bg-muted transition-colors"
         >
           <RefreshCw
             className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`}
@@ -107,11 +136,14 @@ export default function PersonalWorkspace() {
       {isLoading ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
           {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="h-28 rounded-xl bg-muted animate-pulse" />
+            <div
+              key={i}
+              className="h-32 rounded-xl border border-border bg-card animate-pulse"
+            />
           ))}
         </div>
       ) : categories.length === 0 ? (
-        <div className="border border-dashed border-border rounded-xl p-12 text-center">
+        <div className="border border-dashed border-border rounded-xl p-12 text-center bg-card">
           <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
           <p className="text-sm text-muted-foreground">
             No task categories apply to your account yet.
@@ -121,23 +153,39 @@ export default function PersonalWorkspace() {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
           {categories.map((c) => {
             const Icon = ICONS[c.icon];
+            const style = ICON_STYLES[c.color];
             const isOpen = expanded === c.key;
             return (
               <button
                 key={c.key}
                 onClick={() => setExpanded(isOpen ? null : c.key)}
-                className={`text-left rounded-xl p-5 bg-gradient-to-br ${GRADIENTS[c.color]} text-white shadow-sm transition-transform hover:-translate-y-0.5 relative overflow-hidden ${isOpen ? "ring-2 ring-offset-2 ring-primary" : ""}`}
+                className={`text-left rounded-xl border bg-card p-5 shadow-sm transition-all hover:shadow-md relative overflow-hidden ${
+                  isOpen
+                    ? "border-primary ring-1 ring-primary/30"
+                    : "border-border hover:border-primary/30"
+                }`}
               >
-                <Icon className="absolute -right-2 -bottom-2 w-16 h-16 opacity-20" />
-                <p className="text-3xl font-extrabold">{c.count}</p>
-                <p className="text-xs font-semibold uppercase tracking-wide mt-1 opacity-95">
+                <span
+                  className={`absolute top-0 left-0 right-0 h-0.5 ${style.accent} ${c.count > 0 ? "opacity-100" : "opacity-0"}`}
+                />
+                <div className="flex items-start justify-between">
+                  <div
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center ${style.chip}`}
+                  >
+                    <Icon className={`w-4 h-4 ${style.icon}`} />
+                  </div>
+                  {c.count > 0 && (
+                    <ChevronDown
+                      className={`w-4 h-4 text-muted-foreground/60 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                    />
+                  )}
+                </div>
+                <p className="text-3xl font-bold mt-3 tabular-nums tracking-tight">
+                  {c.count}
+                </p>
+                <p className="text-xs font-medium text-muted-foreground mt-1">
                   {c.label}
                 </p>
-                {c.count > 0 && (
-                  <ChevronDown
-                    className={`w-4 h-4 absolute top-4 right-4 transition-transform opacity-80 ${isOpen ? "rotate-180" : ""}`}
-                  />
-                )}
               </button>
             );
           })}
@@ -145,10 +193,13 @@ export default function PersonalWorkspace() {
       )}
 
       {activeCategory && (
-        <div className="border border-border rounded-xl overflow-hidden">
+        <div className="border border-border rounded-xl overflow-hidden bg-card shadow-sm">
           <div className="px-4 py-3 bg-muted/40 border-b border-border">
             <p className="text-sm font-semibold">
-              {activeCategory.label} ({activeCategory.count})
+              {activeCategory.label}{" "}
+              <span className="text-muted-foreground font-normal">
+                ({activeCategory.count})
+              </span>
             </p>
           </div>
           {activeCategory.items.length === 0 ? (
@@ -180,7 +231,7 @@ export default function PersonalWorkspace() {
                         `/contracts/${item.id}?stage=${activeCategory.stage}`,
                       )
                     }
-                    className="border-b border-border/60 last:border-0 hover:bg-muted/20 cursor-pointer"
+                    className="border-b border-border/60 last:border-0 hover:bg-muted/20 cursor-pointer transition-colors"
                   >
                     <td className="px-4 py-2.5 font-medium text-primary">
                       {item.srfReference || "—"}

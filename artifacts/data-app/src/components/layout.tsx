@@ -1,5 +1,6 @@
 import { ReactNode, useState } from "react";
 import { Link, useLocation } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import {
   LayoutDashboard,
   FileText,
@@ -38,7 +39,12 @@ import { GlobalSearch } from "@/components/global-search";
 import { useTheme } from "@/components/theme-provider";
 import logoUrl from "@assets/logo_lenog_1783142058982.jpeg";
 
-type NavItem = { href: string; label: string; icon: typeof LayoutDashboard };
+type NavItem = {
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  badge?: number;
+};
 
 // The four top-level sidebar sections, in the exact order they should render.
 // Each one is a dropdown: clicking the header expands/collapses its module list.
@@ -156,7 +162,14 @@ function NavGroupSection({
                   >
                     <Link href={item.href}>
                       <Icon className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate text-left">{item.label}</span>
+                      <span className="truncate text-left flex-1">
+                        {item.label}
+                      </span>
+                      {!!item.badge && (
+                        <span className="ml-auto shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                          {item.badge > 99 ? "99+" : item.badge}
+                        </span>
+                      )}
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
@@ -197,6 +210,25 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const canSeeSystem = hasModule("system");
   const canSeeAdmin = user?.role === "super_admin";
 
+  // Due-task count for the Personal Workspace badge — refreshed periodically
+  // so it stays roughly current without the user needing to visit the page.
+  const { data: taskData } = useQuery<{ categories: { count: number }[] }>({
+    queryKey: ["workspace-tasks-badge"],
+    queryFn: async () => {
+      const r = await fetch("/api/workspace/tasks");
+      if (!r.ok) throw new Error("Failed to load tasks");
+      return r.json();
+    },
+    enabled: !!user && canSeeContractManagement,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+  const dueTaskCount =
+    taskData?.categories?.reduce((s, c) => s + c.count, 0) ?? 0;
+  const contractManagementItems = CONTRACT_MANAGEMENT_ITEMS.map((item) =>
+    item.href === "/" ? { ...item, badge: dueTaskCount } : item,
+  );
+
   return (
     <SidebarProvider>
       <div className="flex min-h-screen w-full bg-background">
@@ -225,7 +257,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
               <NavGroupSection
                 label="Contract Management"
                 icon={Briefcase}
-                items={CONTRACT_MANAGEMENT_ITEMS}
+                items={contractManagementItems}
                 isActive={isActive}
                 variant="card"
               />

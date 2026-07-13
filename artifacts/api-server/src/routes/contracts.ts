@@ -67,6 +67,7 @@ function computeFields(row: typeof contractsTable.$inferSelect) {
     invoiceAmount,
     cost: toNumOrNull(row.cost),
     miscCost: toNumOrNull(row.miscCost),
+    acv: toNumOrNull(row.acv),
     totalCost,
     profit,
     margin,
@@ -365,6 +366,82 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
   }
 
   const patch = { ...(parsed.data as Record<string, unknown>) };
+  const isSuperAdmin = req.user?.role === "super_admin";
+
+  // Once a quotation/invoice is Approved, its value fields are locked — the
+  // only sanctioned way to change an approved quotation/invoice is to start
+  // a new revision. A super admin can still override directly if genuinely needed.
+  const QUOTATION_LOCKED_FIELDS = ["quotationValue", "quotationDate"];
+  const INVOICE_LOCKED_FIELDS = ["invoiceAmount", "invoiceDate"];
+  if (!isSuperAdmin) {
+    // The quotation/invoice number's base name is locked the moment it's
+    // first set, independent of approval status — only a super admin may
+    // ever change it.
+    if (
+      "quotationNo" in patch &&
+      existing.quotationNo &&
+      patch["quotationNo"] !== existing.quotationNo
+    ) {
+      res
+        .status(403)
+        .json({
+          error:
+            "The quotation number is locked once set. Only a super admin can change it.",
+        });
+      return;
+    }
+    if (
+      "invoiceNo" in patch &&
+      existing.invoiceNo &&
+      patch["invoiceNo"] !== existing.invoiceNo
+    ) {
+      res
+        .status(403)
+        .json({
+          error:
+            "The invoice number is locked once set. Only a super admin can change it.",
+        });
+      return;
+    }
+    if (
+      existing.quotationStatus === "Approved" &&
+      QUOTATION_LOCKED_FIELDS.some((f) => f in patch)
+    ) {
+      res
+        .status(403)
+        .json({
+          error:
+            "This quotation is approved and locked. Start a new revision to change its value, or ask a super admin to override.",
+        });
+      return;
+    }
+    if (
+      existing.invoiceStatus === "Approved" &&
+      INVOICE_LOCKED_FIELDS.some((f) => f in patch)
+    ) {
+      res
+        .status(403)
+        .json({
+          error:
+            "This invoice is approved and locked. Start a new revision to change its value, or ask a super admin to override.",
+        });
+      return;
+    }
+  }
+
+  // Quotation date follows the day the quotation is actually created (first
+  // time a real value is entered), not a manually-typed date — except a
+  // super admin may override it directly.
+  const enteringQuotationValue =
+    "quotationValue" in patch &&
+    Number(patch["quotationValue"]) > 0 &&
+    !Number(existing.quotationValue);
+  if (enteringQuotationValue && !existing.quotationDate) {
+    patch["quotationDate"] = todayStr();
+  } else if ("quotationDate" in patch && !isSuperAdmin) {
+    delete patch["quotationDate"]; // only a super admin may set this manually
+  }
+
   const next = { ...existing, ...patch } as typeof contractsTable.$inferSelect;
 
   // Auto-fill ERP date when payment enters Processing (Stage 9 kick-off)
@@ -547,6 +624,267 @@ router.post(
     });
 
     res.json(computeFields(updated));
+  },
+);
+
+// ── Quotation workflow: Finalise → Approve → (locked) → Revision to change ──
+
+router.post(
+  "/contracts/:id/quotation-finalise",
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params["id"] as string, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "Invalid contract id" });
+      return;
+    }
+    const [existing] = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+    if (!existing.quotationNo || !existing.quotationValue) {
+      res
+        .status(400)
+        .json({
+          error: "Quotation No and Value are required before finalising",
+        });
+      return;
+    }
+    const [row] = await db
+      .update(contractsTable)
+      .set({ quotationStatus: "Finalised" })
+      .where(eq(contractsTable.id, id))
+      .returning();
+    res.json(computeFields(row));
+  },
+);
+
+router.post(
+  "/contracts/:id/quotation-approve",
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params["id"] as string, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "Invalid contract id" });
+      return;
+    }
+    const [existing] = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+    if (existing.quotationStatus !== "Finalised") {
+      res
+        .status(400)
+        .json({ error: "Finalise the quotation before approving it" });
+      return;
+    }
+    const [row] = await db
+      .update(contractsTable)
+      .set({ quotationStatus: "Approved" })
+      .where(eq(contractsTable.id, id))
+      .returning();
+    await logActivity({
+      entityType: "srf",
+      entityId: row.id,
+      entityLabel: labelOf(row),
+      action: "updated",
+      summary: `Quotation approved for ${labelOf(row)}`,
+    });
+    res.json(computeFields(row));
+  },
+);
+
+// Starts a new quotation revision: archives the current quotation into
+// history (still viewable, read-only), bumps the revision counter (the
+// quotation NUMBER'S base never changes, only super admin can change that —
+// the displayed number gets "R{n}" appended client-side), and resets status
+// to Draft so the value can be edited again.
+router.post(
+  "/contracts/:id/quotation-revision",
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params["id"] as string, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "Invalid contract id" });
+      return;
+    }
+    const [existing] = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+
+    const history = (existing.quotationRevisionHistory ?? []) as {
+      revision: number;
+      quotationNo: string;
+      quotationValue: number | null;
+      quotationDate: string | null;
+      archivedAt: string;
+    }[];
+    history.push({
+      revision: existing.quotationRevision,
+      quotationNo: existing.quotationNo,
+      quotationValue:
+        existing.quotationValue == null
+          ? null
+          : Number(existing.quotationValue),
+      quotationDate: existing.quotationDate,
+      archivedAt: new Date().toISOString(),
+    });
+
+    const [row] = await db
+      .update(contractsTable)
+      .set({
+        quotationRevision: existing.quotationRevision + 1,
+        quotationStatus: "Draft",
+        quotationRevisionHistory: history,
+      })
+      .where(eq(contractsTable.id, id))
+      .returning();
+
+    await logActivity({
+      entityType: "srf",
+      entityId: row.id,
+      entityLabel: labelOf(row),
+      action: "updated",
+      summary: `Quotation revision R${row.quotationRevision} started for ${labelOf(row)}`,
+    });
+    res.json(computeFields(row));
+  },
+);
+
+// ── Invoice workflow — mirrors the quotation workflow above ──
+
+router.post(
+  "/contracts/:id/invoice-finalise",
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params["id"] as string, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "Invalid contract id" });
+      return;
+    }
+    const [existing] = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+    if (!existing.invoiceNo || !existing.invoiceAmount) {
+      res
+        .status(400)
+        .json({
+          error: "Invoice No and Amount are required before finalising",
+        });
+      return;
+    }
+    const [row] = await db
+      .update(contractsTable)
+      .set({ invoiceStatus: "Finalised" })
+      .where(eq(contractsTable.id, id))
+      .returning();
+    res.json(computeFields(row));
+  },
+);
+
+router.post(
+  "/contracts/:id/invoice-approve",
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params["id"] as string, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "Invalid contract id" });
+      return;
+    }
+    const [existing] = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+    if (existing.invoiceStatus !== "Finalised") {
+      res
+        .status(400)
+        .json({ error: "Finalise the invoice before approving it" });
+      return;
+    }
+    const [row] = await db
+      .update(contractsTable)
+      .set({ invoiceStatus: "Approved" })
+      .where(eq(contractsTable.id, id))
+      .returning();
+    await logActivity({
+      entityType: "srf",
+      entityId: row.id,
+      entityLabel: labelOf(row),
+      action: "updated",
+      summary: `Invoice approved for ${labelOf(row)}`,
+    });
+    res.json(computeFields(row));
+  },
+);
+
+router.post(
+  "/contracts/:id/invoice-revision",
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params["id"] as string, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "Invalid contract id" });
+      return;
+    }
+    const [existing] = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+
+    const history = (existing.invoiceRevisionHistory ?? []) as {
+      revision: number;
+      invoiceNo: string | null;
+      invoiceAmount: number | null;
+      invoiceDate: string | null;
+      archivedAt: string;
+    }[];
+    history.push({
+      revision: existing.invoiceRevision,
+      invoiceNo: existing.invoiceNo,
+      invoiceAmount:
+        existing.invoiceAmount == null ? null : Number(existing.invoiceAmount),
+      invoiceDate: existing.invoiceDate,
+      archivedAt: new Date().toISOString(),
+    });
+
+    const [row] = await db
+      .update(contractsTable)
+      .set({
+        invoiceRevision: existing.invoiceRevision + 1,
+        invoiceStatus: "Draft",
+        invoiceRevisionHistory: history,
+      })
+      .where(eq(contractsTable.id, id))
+      .returning();
+
+    await logActivity({
+      entityType: "srf",
+      entityId: row.id,
+      entityLabel: labelOf(row),
+      action: "updated",
+      summary: `Invoice revision R${row.invoiceRevision} started for ${labelOf(row)}`,
+    });
+    res.json(computeFields(row));
   },
 );
 

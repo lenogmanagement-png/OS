@@ -71,6 +71,34 @@ const schema = z.object({
   quotationNo: z.string().optional().nullable(),
   quotationValue: z.coerce.number().optional().nullable(),
   quotationDate: z.string().optional().nullable(),
+  quotationStatus: z.string().optional().nullable(),
+  quotationRevision: z.number().optional().nullable(),
+  quotationRevisionHistory: z
+    .array(
+      z.object({
+        revision: z.number(),
+        quotationNo: z.string(),
+        quotationValue: z.number().nullable(),
+        quotationDate: z.string().nullable(),
+        archivedAt: z.string(),
+      }),
+    )
+    .optional()
+    .nullable(),
+  invoiceStatus: z.string().optional().nullable(),
+  invoiceRevision: z.number().optional().nullable(),
+  invoiceRevisionHistory: z
+    .array(
+      z.object({
+        revision: z.number(),
+        invoiceNo: z.string().nullable(),
+        invoiceAmount: z.number().nullable(),
+        invoiceDate: z.string().nullable(),
+        archivedAt: z.string(),
+      }),
+    )
+    .optional()
+    .nullable(),
   // Who the quotation is addressed to — filled in Stage 2, printed on the Quotation document.
   quotationAttention: z.string().optional().nullable(),
   poNo: z.string().optional().nullable(),
@@ -83,9 +111,22 @@ const schema = z.object({
   loaDate: z.string().optional().nullable(),
   contractStartDate: z.string().optional().nullable(),
   contractEndDate: z.string().optional().nullable(),
+  acv: z.coerce.number().optional().nullable(),
+  acvTopups: z
+    .array(
+      z.object({
+        amount: z.number(),
+        date: z.string(),
+        note: z.string().nullable(),
+      }),
+    )
+    .optional()
+    .nullable(),
   type: z.string().optional().nullable(),
   jobType: z.string().optional().nullable(),
   section: z.string().optional().nullable(),
+  manpowerDetails: z.string().optional().nullable(),
+  otEstimation: z.boolean().optional().nullable(),
   description: z.string().optional().nullable(),
   dateStart: z.string().optional().nullable(),
   dateEnd: z.string().optional().nullable(),
@@ -134,6 +175,7 @@ const schema = z.object({
   subMcs: z.boolean().optional(),
   subInvoice: z.boolean().optional(),
   subSupportingDocs: z.boolean().optional(),
+  subOtForm: z.boolean().optional(),
   subTransmittal: z.boolean().optional(),
   // Stage 9 service confirmation
   scStatus: z.string().optional().nullable(),
@@ -167,6 +209,16 @@ const EMPTY: FormValues = {
   loaDate: "",
   contractStartDate: "",
   contractEndDate: "",
+  acv: null,
+  acvTopups: [],
+  manpowerDetails: "",
+  otEstimation: false,
+  quotationStatus: "Draft",
+  quotationRevision: 0,
+  quotationRevisionHistory: [],
+  invoiceStatus: "Draft",
+  invoiceRevision: 0,
+  invoiceRevisionHistory: [],
   type: "",
   jobType: "",
   section: "",
@@ -202,6 +254,7 @@ const EMPTY: FormValues = {
   subMcs: false,
   subInvoice: false,
   subSupportingDocs: false,
+  subOtForm: false,
   subTransmittal: false,
   scStatus: "",
   remark: "",
@@ -249,13 +302,7 @@ const SECTIONS = [
   "Others",
 ];
 const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
-const SRF_STATUSES = [
-  "Completed",
-  "Invoiced",
-  "Pending Invoice",
-  "Pending Finance's Creation",
-  "Cancelled",
-];
+const SRF_STATUSES = ["Pending Invoice", "Invoiced", "Signed", "Complete"];
 const PAYMENT_STATUSES = ["Paid", "Processing", "Payment", "Pending"];
 const PRIORITIES = ["None", "Low", "High", "Critical"];
 const PAYMENT_TERMS = ["1", "5", "30", "45", "60", "90"];
@@ -391,6 +438,7 @@ function Inp({
   placeholder,
   col2,
   required,
+  disabled,
 }: {
   label: string;
   name: keyof FormValues;
@@ -399,14 +447,16 @@ function Inp({
   placeholder?: string;
   col2?: boolean;
   required?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <F label={label} col2={col2} required={required}>
       <Input
-        className="h-9 text-sm"
+        className={`h-9 text-sm ${disabled ? "bg-muted/50 cursor-not-allowed" : ""}`}
         type={type}
         step={type === "number" ? "0.01" : undefined}
         placeholder={placeholder}
+        disabled={disabled}
         {...register(name)}
       />
     </F>
@@ -555,6 +605,94 @@ function ContractOwnersField({ control }: { control: Control }) {
             + Add Owner
           </Button>
         </div>
+      </div>
+    </F>
+  );
+}
+
+function AcvTopupsField({
+  control,
+  setValue,
+}: {
+  control: Control;
+  setValue: (name: keyof FormValues, value: any, options?: any) => void;
+}) {
+  const topups: { amount: number; date: string; note: string | null }[] =
+    useWatch({ control, name: "acvTopups" as any }) ?? [];
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(
+    () => new Date().toISOString().split("T")[0],
+  );
+
+  function addTopup() {
+    const amt = Number(amount);
+    if (!amt || amt <= 0 || !date) return;
+    setValue(
+      "acvTopups" as any,
+      [...topups, { amount: amt, date, note: null }],
+      { shouldDirty: true },
+    );
+    setAmount("");
+  }
+  function removeTopup(idx: number) {
+    setValue(
+      "acvTopups" as any,
+      topups.filter((_, i) => i !== idx),
+      { shouldDirty: true },
+    );
+  }
+  const total = topups.reduce((s, t) => s + t.amount, 0);
+
+  return (
+    <F label="ACV Top-ups" col2={true}>
+      <p className="text-[11px] text-muted-foreground mb-1.5">
+        Additional budget added to the original ACV over time. Total top-ups:
+        MYR {total.toLocaleString("en-MY", { minimumFractionDigits: 2 })}.
+      </p>
+      <div className="flex gap-2 mb-2">
+        <Input
+          className="h-9 text-sm w-40"
+          type="number"
+          step="0.01"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          placeholder="Amount (MYR)"
+        />
+        <Input
+          className="h-9 text-sm w-40"
+          type="date"
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+        />
+        <Button type="button" variant="outline" size="sm" onClick={addTopup}>
+          Add Top-up
+        </Button>
+      </div>
+      <div className="space-y-1">
+        {topups.length === 0 && (
+          <p className="text-xs text-muted-foreground italic">
+            No top-ups recorded yet.
+          </p>
+        )}
+        {topups.map((t, i) => (
+          <div
+            key={i}
+            className="flex items-center justify-between text-xs bg-muted/40 border border-border rounded-md px-2.5 py-1.5"
+          >
+            <span className="font-medium">
+              MYR{" "}
+              {t.amount.toLocaleString("en-MY", { minimumFractionDigits: 2 })}
+            </span>
+            <span className="text-muted-foreground">{t.date}</span>
+            <button
+              type="button"
+              onClick={() => removeTopup(i)}
+              className="text-muted-foreground hover:text-destructive"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ))}
       </div>
     </F>
   );
@@ -1103,56 +1241,316 @@ function Stage1({
       <F label="Date End">
         <Input className="h-9 text-sm" type="date" {...register("dateEnd")} />
       </F>
+      <F label="Manpower Details" col2={true}>
+        <Textarea
+          className="text-sm resize-none"
+          rows={3}
+          {...register("manpowerDetails")}
+          placeholder="e.g. 2x Scaffolder, 1x Safety Officer, 12-hour shifts…"
+        />
+      </F>
+      <div className="sm:col-span-2">
+        <Chk
+          label="Include OT Estimation"
+          name="otEstimation"
+          control={control}
+          hint="Check if overtime should be estimated for this job"
+        />
+      </div>
     </div>
   );
 }
 
+function QuotationRevisionHistory({
+  history,
+}: {
+  history: {
+    revision: number;
+    quotationNo: string;
+    quotationValue: number | null;
+    quotationDate: string | null;
+    archivedAt: string;
+  }[];
+}) {
+  const [open, setOpen] = useState(false);
+  if (history.length === 0) return null;
+  return (
+    <div className="border border-border rounded-lg overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-muted-foreground hover:bg-muted/40"
+      >
+        <span>Previous revisions ({history.length})</span>
+        <ChevronRight
+          className={`w-3.5 h-3.5 transition-transform ${open ? "rotate-90" : ""}`}
+        />
+      </button>
+      {open && (
+        <div className="divide-y divide-border border-t border-border">
+          {history
+            .slice()
+            .reverse()
+            .map((h) => (
+              <div
+                key={h.revision}
+                className="px-3 py-2 text-xs flex items-center justify-between gap-3 bg-muted/20"
+              >
+                <span className="font-mono">
+                  {h.quotationNo}
+                  {h.revision > 0 ? ` R${h.revision}` : ""}
+                </span>
+                <span className="text-muted-foreground">
+                  {h.quotationDate || "—"}
+                </span>
+                <span className="font-medium">
+                  {h.quotationValue != null
+                    ? `MYR ${h.quotationValue.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
+                    : "—"}
+                </span>
+                <span className="text-muted-foreground">
+                  Archived {new Date(h.archivedAt).toLocaleDateString()}
+                </span>
+              </div>
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const QUOTATION_STATUS_COLORS: Record<string, string> = {
+  Draft: "bg-muted text-muted-foreground border-border",
+  Finalised: "bg-amber-50 text-amber-700 border-amber-300",
+  Approved: "bg-emerald-50 text-emerald-700 border-emerald-300",
+};
+
 function Stage2({
   register,
+  control,
+  id,
   contractId,
   parentContractId,
   onTotalChange,
   quotationNo,
   quotationDate,
   quotationAttention,
+  quotationValue,
+  quotationStatus,
+  quotationRevision,
+  quotationRevisionHistory,
   srfReference,
   description,
+  setValue,
 }: {
   register: Register;
+  control: Control;
+  id?: number;
   contractId?: number;
   parentContractId?: number | null;
   onTotalChange?: (total: number) => void;
   quotationNo?: string | null;
   quotationDate?: string | null;
   quotationAttention?: string | null;
+  quotationValue?: number | null;
+  quotationStatus?: string | null;
+  quotationRevision?: number | null;
+  quotationRevisionHistory?:
+    | {
+        revision: number;
+        quotationNo: string;
+        quotationValue: number | null;
+        quotationDate: string | null;
+        archivedAt: string;
+      }[]
+    | null;
   srfReference?: string | null;
   description?: string | null;
+  setValue?: (name: keyof FormValues, value: any, options?: any) => void;
 }) {
   const sorContractId = parentContractId || contractId;
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const isSuperAdmin = user?.role === "super_admin";
+  const status = quotationStatus || "Draft";
+  const revision = quotationRevision || 0;
+  const nameLocked = !!quotationNo && !isSuperAdmin;
+  const locked = status === "Approved" && !isSuperAdmin;
+  const displayQuotationNo =
+    (quotationNo || "") + (revision > 0 ? ` R${revision}` : "");
+
+  async function runAction(
+    action: "quotation-finalise" | "quotation-approve" | "quotation-revision",
+    successMsg: string,
+  ) {
+    if (!id) return;
+    setBusy(action);
+    try {
+      const res = await fetch(`/api/contracts/${id}/${action}`, {
+        method: "POST",
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.error || "Action failed");
+      setValue?.("quotationStatus", body.quotationStatus, {
+        shouldDirty: false,
+      });
+      setValue?.("quotationRevision", body.quotationRevision, {
+        shouldDirty: false,
+      });
+      setValue?.(
+        "quotationRevisionHistory",
+        body.quotationRevisionHistory ?? [],
+        { shouldDirty: false },
+      );
+      toast({ title: successMsg });
+    } catch (err) {
+      toast({
+        title: "Action failed",
+        description: err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2">
+          <span
+            className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-1 rounded-full border ${QUOTATION_STATUS_COLORS[status] || QUOTATION_STATUS_COLORS.Draft}`}
+          >
+            {status}
+          </span>
+          {revision > 0 && (
+            <span className="text-[10px] text-muted-foreground">
+              Revision R{revision}
+            </span>
+          )}
+          {locked && (
+            <span className="text-[11px] text-muted-foreground">
+              This quotation is approved and locked — start a revision to change
+              it.
+            </span>
+          )}
+        </div>
+        {id && (
+          <div className="flex items-center gap-2">
+            {status === "Draft" && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() =>
+                  runAction("quotation-finalise", "Quotation finalised")
+                }
+              >
+                {busy === "quotation-finalise" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                ) : null}
+                Finalise Quotation
+              </Button>
+            )}
+            {status === "Finalised" && (
+              <Button
+                type="button"
+                size="sm"
+                className="bg-emerald-600 hover:bg-emerald-700"
+                disabled={busy !== null}
+                onClick={() =>
+                  runAction("quotation-approve", "Quotation approved")
+                }
+              >
+                {busy === "quotation-approve" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                ) : (
+                  <Check className="w-3.5 h-3.5 mr-1.5" />
+                )}
+                Approve Quotation
+              </Button>
+            )}
+            {status === "Approved" && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() => {
+                  if (
+                    confirm(
+                      "Start a new quotation revision? The current approved quotation will be archived and kept viewable, and the quotation reopens for editing.",
+                    )
+                  )
+                    runAction(
+                      "quotation-revision",
+                      `Revision R${revision + 1} started`,
+                    );
+                }}
+              >
+                {busy === "quotation-revision" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                ) : null}
+                Revision
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Inp
-          label="Quotation No (QT)"
-          name="quotationNo"
-          register={register}
-          placeholder="e.g. QT-2404_0173"
-        />
+        {nameLocked ? (
+          <F label="Quotation No (QT)">
+            <Input
+              className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+              value={displayQuotationNo}
+              readOnly
+              disabled
+            />
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Locked once set — only a super admin can change the quotation
+              number.
+            </p>
+          </F>
+        ) : (
+          <Inp
+            label="Quotation No (QT)"
+            name="quotationNo"
+            register={register}
+            placeholder="e.g. QT-2404_0173"
+          />
+        )}
         <F label="Quotation Date">
           <Input
-            className="h-9 text-sm"
+            className="h-9 text-sm bg-muted/50 cursor-not-allowed"
             type="date"
-            {...register("quotationDate")}
+            value={quotationDate ?? ""}
+            readOnly={!isSuperAdmin}
+            disabled={!isSuperAdmin}
+            {...(isSuperAdmin ? register("quotationDate") : {})}
           />
+          <p className="text-[11px] text-muted-foreground mt-1">
+            {isSuperAdmin
+              ? "Super admin override — normally set automatically when the quotation is created."
+              : "Set automatically to the day this quotation was created."}
+          </p>
         </F>
         <F label="Attention To" col2={true}>
           <Input
             className="h-9 text-sm"
+            disabled={locked}
             {...register("quotationAttention")}
             placeholder="e.g. Zailin/Yakim/Zaidi"
           />
         </F>
       </div>
+
+      {quotationRevisionHistory && quotationRevisionHistory.length > 0 && (
+        <QuotationRevisionHistory history={quotationRevisionHistory} />
+      )}
+
       {contractId && sorContractId ? (
         <ProposalTable
           contractId={contractId}
@@ -1169,7 +1567,7 @@ function Stage2({
         <QuotationDocument
           contractId={contractId}
           parentContractId={parentContractId}
-          quotationNo={quotationNo}
+          quotationNo={displayQuotationNo}
           quotationDate={quotationDate}
           quotationAttention={quotationAttention}
           srfReference={srfReference}
@@ -1365,9 +1763,68 @@ function buildCwcRecord(
   };
 }
 
+function InvoiceRevisionHistory({
+  history,
+}: {
+  history: {
+    revision: number;
+    invoiceNo: string | null;
+    invoiceAmount: number | null;
+    invoiceDate: string | null;
+    archivedAt: string;
+  }[];
+}) {
+  const [open, setOpen] = useState(false);
+  if (history.length === 0) return null;
+  return (
+    <div className="border border-border rounded-lg overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-muted-foreground hover:bg-muted/40"
+      >
+        <span>Previous revisions ({history.length})</span>
+        <ChevronRight
+          className={`w-3.5 h-3.5 transition-transform ${open ? "rotate-90" : ""}`}
+        />
+      </button>
+      {open && (
+        <div className="divide-y divide-border border-t border-border">
+          {history
+            .slice()
+            .reverse()
+            .map((h) => (
+              <div
+                key={h.revision}
+                className="px-3 py-2 text-xs flex items-center justify-between gap-3 bg-muted/20"
+              >
+                <span className="font-mono">
+                  {h.invoiceNo || "—"}
+                  {h.revision > 0 ? ` R${h.revision}` : ""}
+                </span>
+                <span className="text-muted-foreground">
+                  {h.invoiceDate || "—"}
+                </span>
+                <span className="font-medium">
+                  {h.invoiceAmount != null
+                    ? `MYR ${h.invoiceAmount.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
+                    : "—"}
+                </span>
+                <span className="text-muted-foreground">
+                  Archived {new Date(h.archivedAt).toLocaleDateString()}
+                </span>
+              </div>
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Stage6({
   register,
   control,
+  id,
   parentContractId,
   contractId,
   quotationValue,
@@ -1380,9 +1837,13 @@ function Stage6({
   description,
   quotationAttention,
   computed,
+  invoiceStatus,
+  invoiceRevision,
+  invoiceRevisionHistory,
 }: {
   register: Register;
   control: Control;
+  id?: number;
   parentContractId?: number | null;
   contractId?: number;
   quotationValue?: number | null;
@@ -1399,8 +1860,27 @@ function Stage6({
     profit: number | null;
     margin: number | null;
   };
+  invoiceStatus?: string | null;
+  invoiceRevision?: number | null;
+  invoiceRevisionHistory?:
+    | {
+        revision: number;
+        invoiceNo: string | null;
+        invoiceAmount: number | null;
+        invoiceDate: string | null;
+        archivedAt: string;
+      }[]
+    | null;
 }) {
   const sorContractId = parentContractId || contractId;
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const isSuperAdmin = user?.role === "super_admin";
+  const status = invoiceStatus || "Draft";
+  const revision = invoiceRevision || 0;
+  const locked = status === "Approved" && !isSuperAdmin;
+  const nameLocked = !!invoiceNo && !isSuperAdmin;
   const fmt = (n: number | null, pct?: boolean) =>
     n == null
       ? "—"
@@ -1413,15 +1893,128 @@ function Stage6({
           });
   const hasClaim = typeof quotationValue === "number" && quotationValue > 0;
   const hasMcsClaim = typeof mcsClaimValue === "number" && mcsClaimValue > 0;
+
+  async function runAction(
+    action: "invoice-finalise" | "invoice-approve" | "invoice-revision",
+    successMsg: string,
+  ) {
+    if (!id) return;
+    setBusy(action);
+    try {
+      const res = await fetch(`/api/contracts/${id}/${action}`, {
+        method: "POST",
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.error || "Action failed");
+      setValue?.("invoiceStatus", body.invoiceStatus, { shouldDirty: false });
+      setValue?.("invoiceRevision", body.invoiceRevision, {
+        shouldDirty: false,
+      });
+      setValue?.("invoiceRevisionHistory", body.invoiceRevisionHistory ?? [], {
+        shouldDirty: false,
+      });
+      toast({ title: successMsg });
+    } catch (err) {
+      toast({
+        title: "Action failed",
+        description: err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2">
+          <span
+            className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-1 rounded-full border ${QUOTATION_STATUS_COLORS[status] || QUOTATION_STATUS_COLORS.Draft}`}
+          >
+            {status}
+          </span>
+          {revision > 0 && (
+            <span className="text-[10px] text-muted-foreground">
+              Revision R{revision}
+            </span>
+          )}
+          {locked && (
+            <span className="text-[11px] text-muted-foreground">
+              This invoice is approved and locked — start a revision to change
+              it.
+            </span>
+          )}
+        </div>
+        {id && (
+          <div className="flex items-center gap-2">
+            {status === "Draft" && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() =>
+                  runAction("invoice-finalise", "Invoice finalised")
+                }
+              >
+                {busy === "invoice-finalise" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                ) : null}
+                Finalise Invoice
+              </Button>
+            )}
+            {status === "Finalised" && (
+              <Button
+                type="button"
+                size="sm"
+                className="bg-emerald-600 hover:bg-emerald-700"
+                disabled={busy !== null}
+                onClick={() => runAction("invoice-approve", "Invoice approved")}
+              >
+                {busy === "invoice-approve" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                ) : (
+                  <Check className="w-3.5 h-3.5 mr-1.5" />
+                )}
+                Approve Invoice
+              </Button>
+            )}
+            {status === "Approved" && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() => {
+                  if (
+                    confirm(
+                      "Start a new invoice revision? The current approved invoice will be archived and kept viewable, and the invoice reopens for editing.",
+                    )
+                  )
+                    runAction(
+                      "invoice-revision",
+                      `Revision R${revision + 1} started`,
+                    );
+                }}
+              >
+                {busy === "invoice-revision" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                ) : null}
+                Revision
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="sm:col-span-2">
           <Chk
             label="Invoice Approved"
             name="invoiceApproved"
             control={control}
-            hint="Marks Stage 5 complete"
+            hint="Marks this stage complete"
           />
         </div>
         <Inp
@@ -1430,6 +2023,7 @@ function Stage6({
           register={register}
           type="number"
           placeholder="0.00"
+          disabled={locked}
         />
         <Inp
           label="Misc Cost Rate (e.g. 0.10 = 10%)"
@@ -1437,6 +2031,7 @@ function Stage6({
           register={register}
           type="number"
           placeholder="0.10"
+          disabled={locked}
         />
         <div className="sm:col-span-2 grid grid-cols-4 gap-3 mb-1">
           {[
@@ -1484,16 +2079,32 @@ function Stage6({
             </div>
           ))}
         </div>
-        <Inp
-          label="Our Invoice No"
-          name="invoiceNo"
-          register={register}
-          placeholder="e.g. INV-2404_0061"
-        />
+        {nameLocked ? (
+          <F label="Our Invoice No">
+            <Input
+              className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+              value={(invoiceNo || "") + (revision > 0 ? ` R${revision}` : "")}
+              readOnly
+              disabled
+            />
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Locked once set — only a super admin can change the invoice
+              number.
+            </p>
+          </F>
+        ) : (
+          <Inp
+            label="Our Invoice No"
+            name="invoiceNo"
+            register={register}
+            placeholder="e.g. INV-2404_0061"
+          />
+        )}
         <F label="Invoice Date">
           <Input
             className="h-9 text-sm"
             type="date"
+            disabled={locked}
             {...register("invoiceDate")}
           />
         </F>
@@ -1505,9 +2116,10 @@ function Stage6({
               register={register}
               type="number"
               placeholder="0.00"
+              disabled={locked}
             />
           </div>
-          {hasMcsClaim && setValue && (
+          {hasMcsClaim && setValue && !locked && (
             <Button
               type="button"
               variant="outline"
@@ -1524,7 +2136,7 @@ function Stage6({
               )
             </Button>
           )}
-          {hasClaim && setValue && (
+          {hasClaim && setValue && !locked && (
             <Button
               type="button"
               variant="outline"
@@ -1543,6 +2155,9 @@ function Stage6({
           )}
         </div>
       </div>
+      {invoiceRevisionHistory && invoiceRevisionHistory.length > 0 && (
+        <InvoiceRevisionHistory history={invoiceRevisionHistory} />
+      )}
       {contractId && sorContractId ? (
         <ProposalTable
           contractId={contractId}
@@ -1567,63 +2182,6 @@ function Stage6({
           quotationAttention={quotationAttention}
         />
       )}
-    </div>
-  );
-}
-
-function Stage7({
-  control,
-  type,
-  mcsHasOt,
-}: {
-  control: Control;
-  type?: string | null;
-  mcsHasOt?: boolean | null;
-}) {
-  const monthly = type === "Monthly Manpower";
-  return (
-    <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">
-        Confirm the supporting documents collected for this SRF. Attendance
-        sheets are required for Monthly Manpower jobs; the OT form is required
-        when the linked Manpower Control Sheet contains overtime hours.
-      </p>
-      <Chk
-        label="Timesheet collected"
-        name="docTimesheet"
-        control={control}
-        hint="Worker timesheet / DO / DN"
-      />
-      <Chk
-        label="Attendance sheet collected"
-        name="docAttendance"
-        control={control}
-        hint={
-          monthly
-            ? "Required for Monthly Manpower"
-            : "Not required for this job type"
-        }
-      />
-      <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/40 border border-border">
-        <span className="text-xs text-muted-foreground">
-          Manpower Control Sheet overtime detected:
-        </span>
-        <span
-          className={`text-xs font-semibold ${mcsHasOt ? "text-amber-600" : "text-muted-foreground"}`}
-        >
-          {mcsHasOt ? "Yes — OT form required" : "No"}
-        </span>
-      </div>
-      <Chk
-        label="OT form collected"
-        name="docOtForm"
-        control={control}
-        hint={
-          mcsHasOt
-            ? "Required — Manpower Control Sheet has OT hours"
-            : "Not required (no OT in Manpower Control Sheet)"
-        }
-      />
     </div>
   );
 }
@@ -1665,6 +2223,7 @@ function Stage8({
             name="subSupportingDocs"
             control={control}
           />
+          <Chk label="OT Form" name="subOtForm" control={control} />
           <Chk label="Transmittal" name="subTransmittal" control={control} />
         </div>
       </div>
@@ -1830,7 +2389,7 @@ function Stage10({
       </F>
       <p className="sm:col-span-2 text-[11px] text-muted-foreground">
         This stage is optional — it never blocks completion. An SRF is
-        considered complete once Stage 8 (Payment) is done.
+        considered complete once Stage 7 (Payment) is done.
       </p>
     </div>
   );
@@ -2001,6 +2560,16 @@ export default function ContractForm() {
         loaDate: record.loaDate ?? "",
         contractStartDate: record.contractStartDate ?? "",
         contractEndDate: record.contractEndDate ?? "",
+        acv: record.acv ?? null,
+        acvTopups: record.acvTopups ?? [],
+        manpowerDetails: record.manpowerDetails ?? "",
+        otEstimation: record.otEstimation ?? false,
+        quotationStatus: record.quotationStatus ?? "Draft",
+        quotationRevision: record.quotationRevision ?? 0,
+        quotationRevisionHistory: record.quotationRevisionHistory ?? [],
+        invoiceStatus: record.invoiceStatus ?? "Draft",
+        invoiceRevision: record.invoiceRevision ?? 0,
+        invoiceRevisionHistory: record.invoiceRevisionHistory ?? [],
         dateStart: record.dateStart ?? "",
         dateEnd: record.dateEnd ?? "",
         contractOwners: record.contractOwners ?? [],
@@ -2027,6 +2596,7 @@ export default function ContractForm() {
         subMcs: record.subMcs ?? false,
         subInvoice: record.subInvoice ?? false,
         subSupportingDocs: record.subSupportingDocs ?? false,
+        subOtForm: record.subOtForm ?? false,
         subTransmittal: record.subTransmittal ?? false,
         cancelled: record.cancelled ?? false,
       };
@@ -2358,6 +2928,14 @@ export default function ContractForm() {
         <div className="bg-card border border-border rounded-xl p-5">
           <h2 className="font-semibold text-sm mb-4">Contract Details</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <F label="Description" col2={true}>
+              <Textarea
+                className="text-sm resize-none"
+                rows={3}
+                {...register("description")}
+                placeholder="Job description…"
+              />
+            </F>
             <Inp
               label="Plant"
               name="plant"
@@ -2398,6 +2976,14 @@ export default function ContractForm() {
               register={register}
               placeholder="e.g. Area 3"
             />
+            <Inp
+              label="ACV — Accumulated Contract Value (RM)"
+              name="acv"
+              register={register}
+              type="number"
+              placeholder="e.g. 5000000.00"
+            />
+            <AcvTopupsField control={control} setValue={setValue} />
             <Sel
               label="Payment Term (days)"
               name="paymentTermDays"
@@ -2428,14 +3014,6 @@ export default function ContractForm() {
             {/* Contract Owners (parent only) */}
             <ContractOwnersField control={control} />
             <SectionsField control={control} setValue={setValue} />
-            <F label="Description" col2={true}>
-              <Textarea
-                className="text-sm resize-none"
-                rows={3}
-                {...register("description")}
-                placeholder="Job description…"
-              />
-            </F>
           </div>
         </div>
       ) : (
@@ -2516,6 +3094,8 @@ export default function ContractForm() {
               {activeStage === 2 && (
                 <Stage2
                   register={register}
+                  control={control}
+                  id={id ?? undefined}
                   contractId={contractId}
                   parentContractId={vals.parentContractId}
                   onTotalChange={(t) =>
@@ -2524,8 +3104,13 @@ export default function ContractForm() {
                   quotationNo={vals.quotationNo}
                   quotationDate={vals.quotationDate}
                   quotationAttention={vals.quotationAttention}
+                  quotationValue={vals.quotationValue}
+                  quotationStatus={vals.quotationStatus}
+                  quotationRevision={vals.quotationRevision}
+                  quotationRevisionHistory={vals.quotationRevisionHistory}
                   srfReference={vals.srfReference}
                   description={vals.description}
+                  setValue={setValue}
                 />
               )}
               {activeStage === 3 && <Stage3 register={register} />}
@@ -2552,6 +3137,7 @@ export default function ContractForm() {
                 <Stage6
                   register={register}
                   control={control}
+                  id={id ?? undefined}
                   contractId={contractId}
                   parentContractId={vals.parentContractId}
                   quotationValue={vals.quotationValue}
@@ -2564,19 +3150,15 @@ export default function ContractForm() {
                   description={vals.description}
                   quotationAttention={vals.quotationAttention}
                   computed={computed}
+                  invoiceStatus={vals.invoiceStatus}
+                  invoiceRevision={vals.invoiceRevision}
+                  invoiceRevisionHistory={vals.invoiceRevisionHistory}
                 />
               )}
               {activeStage === 6 && (
-                <Stage7
-                  control={control}
-                  type={vals.type}
-                  mcsHasOt={vals.mcsHasOt}
-                />
-              )}
-              {activeStage === 7 && (
                 <Stage8 control={control} contractId={contractId} />
               )}
-              {activeStage === 8 && (
+              {activeStage === 7 && (
                 <Stage9
                   register={register}
                   control={control}
@@ -2586,7 +3168,7 @@ export default function ContractForm() {
                   paymentStatus={vals.paymentStatus}
                 />
               )}
-              {activeStage === 9 && (
+              {activeStage === 8 && (
                 <Stage10 register={register} control={control} />
               )}
 

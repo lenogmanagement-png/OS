@@ -35,11 +35,49 @@ export const contractsTable = pgTable("contracts", {
   loaDate: text("loa_date"),
   contractStartDate: text("contract_start_date"),
   contractEndDate: text("contract_end_date"),
+  // Accumulated Contract Value — the contract value budget assigned by the client.
+  acv: numeric("acv", { precision: 18, scale: 2 }),
+  acvTopups: jsonb("acv_topups").$type<
+    { amount: number; date: string; note: string | null }[] | null
+  >(),
 
   // Quotation
   quotationNo: text("quotation_no").notNull(),
   quotationValue: numeric("quotation_value", { precision: 18, scale: 2 }),
   quotationDate: text("quotation_date"),
+  // Manpower details free text + OT estimation flag — captured on Stage 1.
+  manpowerDetails: text("manpower_details"),
+  otEstimation: boolean("ot_estimation"),
+  // Quotation revision/approval workflow — quotationNo is the base name and
+  // never changes on its own; the displayed number appends "R{revision}"
+  // once revision > 0. Approved locks the quotation against edits unless a
+  // super admin overrides; the only sanctioned way to change an approved
+  // quotation's value is to start a new revision.
+  quotationStatus: text("quotation_status").notNull().default("Draft"), // "Draft" | "Finalised" | "Approved"
+  quotationRevision: integer("quotation_revision").notNull().default(0),
+  quotationRevisionHistory: jsonb("quotation_revision_history").$type<
+    | {
+        revision: number;
+        quotationNo: string;
+        quotationValue: number | null;
+        quotationDate: string | null;
+        archivedAt: string;
+      }[]
+    | null
+  >(),
+  // Same workflow, mirrored for the invoice.
+  invoiceStatus: text("invoice_status").notNull().default("Draft"), // "Draft" | "Finalised" | "Approved"
+  invoiceRevision: integer("invoice_revision").notNull().default(0),
+  invoiceRevisionHistory: jsonb("invoice_revision_history").$type<
+    | {
+        revision: number;
+        invoiceNo: string | null;
+        invoiceAmount: number | null;
+        invoiceDate: string | null;
+        archivedAt: string;
+      }[]
+    | null
+  >(),
   // Who the quotation is addressed to (e.g. "Zailin/Yakim/Zaidi") — filled in
   // by the user in Stage 2, printed on the generated Quotation document.
   quotationAttention: text("quotation_attention"),
@@ -109,6 +147,7 @@ export const contractsTable = pgTable("contracts", {
   subMcs: boolean("sub_mcs").notNull().default(false),
   subInvoice: boolean("sub_invoice").notNull().default(false),
   subSupportingDocs: boolean("sub_supporting_docs").notNull().default(false),
+  subOtForm: boolean("sub_ot_form").notNull().default(false),
   subTransmittal: boolean("sub_transmittal").notNull().default(false),
 
   // Stage 9 service confirmation status (SC date reuses scSubmissionDate above)

@@ -36,6 +36,34 @@ export const ListContractsResponseItem = zod.object({
   quotationValue: zod.number().nullish(),
   mcsClaimValue: zod.number().nullish(),
   quotationDate: zod.string().nullish(),
+  manpowerDetails: zod.string().nullish(),
+  otEstimation: zod.boolean().nullish(),
+  quotationStatus: zod.string().nullish(),
+  quotationRevision: zod.coerce.number().nullish(),
+  quotationRevisionHistory: zod
+    .array(
+      zod.object({
+        revision: zod.number(),
+        quotationNo: zod.string(),
+        quotationValue: zod.number().nullable(),
+        quotationDate: zod.string().nullable(),
+        archivedAt: zod.string(),
+      }),
+    )
+    .nullish(),
+  invoiceStatus: zod.string().nullish(),
+  invoiceRevision: zod.coerce.number().nullish(),
+  invoiceRevisionHistory: zod
+    .array(
+      zod.object({
+        revision: zod.number(),
+        invoiceNo: zod.string().nullable(),
+        invoiceAmount: zod.number().nullable(),
+        invoiceDate: zod.string().nullable(),
+        archivedAt: zod.string(),
+      }),
+    )
+    .nullish(),
   quotationAttention: zod.string().nullish(),
   poNo: zod.string().nullish(),
   initialPoValue: zod.number().nullish(),
@@ -46,6 +74,16 @@ export const ListContractsResponseItem = zod.object({
   loaDate: zod.string().nullish(),
   contractStartDate: zod.string().nullish(),
   contractEndDate: zod.string().nullish(),
+  acv: zod.number().nullish(),
+  acvTopups: zod
+    .array(
+      zod.object({
+        amount: zod.number(),
+        date: zod.string(),
+        note: zod.string().nullable(),
+      }),
+    )
+    .nullish(),
   type: zod.string().nullish(),
   jobType: zod.string().nullish(),
   section: zod.string().nullish(),
@@ -96,6 +134,7 @@ export const ListContractsResponseItem = zod.object({
   subMcs: zod.boolean().optional(),
   subInvoice: zod.boolean().optional(),
   subSupportingDocs: zod.boolean().optional(),
+  subOtForm: zod.boolean().optional(),
   subTransmittal: zod.boolean().optional(),
   scStatus: zod.string().nullish(),
   remarkPriority: zod.string().nullish(),
@@ -116,6 +155,34 @@ export const CreateContractBody = zod.object({
   quotationNo: zod.string().optional(),
   quotationValue: zod.number().nullish(),
   quotationDate: zod.string().nullish(),
+  manpowerDetails: zod.string().nullish(),
+  otEstimation: zod.boolean().nullish(),
+  quotationStatus: zod.string().nullish(),
+  quotationRevision: zod.coerce.number().nullish(),
+  quotationRevisionHistory: zod
+    .array(
+      zod.object({
+        revision: zod.number(),
+        quotationNo: zod.string(),
+        quotationValue: zod.number().nullable(),
+        quotationDate: zod.string().nullable(),
+        archivedAt: zod.string(),
+      }),
+    )
+    .nullish(),
+  invoiceStatus: zod.string().nullish(),
+  invoiceRevision: zod.coerce.number().nullish(),
+  invoiceRevisionHistory: zod
+    .array(
+      zod.object({
+        revision: zod.number(),
+        invoiceNo: zod.string().nullable(),
+        invoiceAmount: zod.number().nullable(),
+        invoiceDate: zod.string().nullable(),
+        archivedAt: zod.string(),
+      }),
+    )
+    .nullish(),
   quotationAttention: zod.string().nullish(),
   poNo: zod.string().nullish(),
   initialPoValue: zod.number().nullish(),
@@ -126,6 +193,16 @@ export const CreateContractBody = zod.object({
   loaDate: zod.string().nullish(),
   contractStartDate: zod.string().nullish(),
   contractEndDate: zod.string().nullish(),
+  acv: zod.number().nullish(),
+  acvTopups: zod
+    .array(
+      zod.object({
+        amount: zod.number(),
+        date: zod.string(),
+        note: zod.string().nullable(),
+      }),
+    )
+    .nullish(),
   type: zod.string().nullish(),
   jobType: zod.string().nullish(),
   section: zod.string().nullish(),
@@ -170,6 +247,7 @@ export const CreateContractBody = zod.object({
   subMcs: zod.boolean().optional(),
   subInvoice: zod.boolean().optional(),
   subSupportingDocs: zod.boolean().optional(),
+  subOtForm: zod.boolean().optional(),
   subTransmittal: zod.boolean().optional(),
   scStatus: zod.string().nullish(),
   remarkPriority: zod.string().nullish(),
@@ -195,6 +273,34 @@ export const GetContractResponse = zod.object({
   quotationValue: zod.number().nullish(),
   mcsClaimValue: zod.number().nullish(),
   quotationDate: zod.string().nullish(),
+  manpowerDetails: zod.string().nullish(),
+  otEstimation: zod.boolean().nullish(),
+  quotationStatus: zod.string().nullish(),
+  quotationRevision: zod.coerce.number().nullish(),
+  quotationRevisionHistory: zod
+    .array(
+      zod.object({
+        revision: zod.number(),
+        quotationNo: zod.string(),
+        quotationValue: zod.number().nullable(),
+        quotationDate: zod.string().nullable(),
+        archivedAt: zod.string(),
+      }),
+    )
+    .nullish(),
+  invoiceStatus: zod.string().nullish(),
+  invoiceRevision: zod.coerce.number().nullish(),
+  invoiceRevisionHistory: zod
+    .array(
+      zod.object({
+        revision: zod.number(),
+        invoiceNo: zod.string().nullable(),
+        invoiceAmount: zod.number().nullable(),
+        invoiceDate: zod.string().nullable(),
+        archivedAt: zod.string(),
+      }),
+    )
+    .nullish(),
   quotationAttention: zod.string().nullish(),
   poNo: zod.string().nullish(),
   initialPoValue: zod.number().nullish(),
@@ -205,6 +311,16 @@ export const GetContractResponse = zod.object({
   loaDate: zod.string().nullish(),
   contractStartDate: zod.string().nullish(),
   contractEndDate: zod.string().nullish(),
+  acv: zod.number().nullish(),
+  acvTopups: zod
+    .array(
+      zod.object({
+        amount: zod.number(),
+        date: zod.string(),
+        note: zod.string().nullable(),
+      }),
+    )
+    .nullish(),
   type: zod.string().nullish(),
   jobType: zod.string().nullish(),
   section: zod.string().nullish(),
@@ -255,6 +371,7 @@ export const GetContractResponse = zod.object({
   subMcs: zod.boolean().optional(),
   subInvoice: zod.boolean().optional(),
   subSupportingDocs: zod.boolean().optional(),
+  subOtForm: zod.boolean().optional(),
   subTransmittal: zod.boolean().optional(),
   scStatus: zod.string().nullish(),
   remarkPriority: zod.string().nullish(),
@@ -278,6 +395,34 @@ export const UpdateContractBody = zod.object({
   quotationNo: zod.string().optional(),
   quotationValue: zod.number().nullish(),
   quotationDate: zod.string().nullish(),
+  manpowerDetails: zod.string().nullish(),
+  otEstimation: zod.boolean().nullish(),
+  quotationStatus: zod.string().nullish(),
+  quotationRevision: zod.coerce.number().nullish(),
+  quotationRevisionHistory: zod
+    .array(
+      zod.object({
+        revision: zod.number(),
+        quotationNo: zod.string(),
+        quotationValue: zod.number().nullable(),
+        quotationDate: zod.string().nullable(),
+        archivedAt: zod.string(),
+      }),
+    )
+    .nullish(),
+  invoiceStatus: zod.string().nullish(),
+  invoiceRevision: zod.coerce.number().nullish(),
+  invoiceRevisionHistory: zod
+    .array(
+      zod.object({
+        revision: zod.number(),
+        invoiceNo: zod.string().nullable(),
+        invoiceAmount: zod.number().nullable(),
+        invoiceDate: zod.string().nullable(),
+        archivedAt: zod.string(),
+      }),
+    )
+    .nullish(),
   quotationAttention: zod.string().nullish(),
   poNo: zod.string().nullish(),
   initialPoValue: zod.number().nullish(),
@@ -288,6 +433,16 @@ export const UpdateContractBody = zod.object({
   loaDate: zod.string().nullish(),
   contractStartDate: zod.string().nullish(),
   contractEndDate: zod.string().nullish(),
+  acv: zod.number().nullish(),
+  acvTopups: zod
+    .array(
+      zod.object({
+        amount: zod.number(),
+        date: zod.string(),
+        note: zod.string().nullable(),
+      }),
+    )
+    .nullish(),
   type: zod.string().nullish(),
   jobType: zod.string().nullish(),
   section: zod.string().nullish(),
@@ -332,6 +487,7 @@ export const UpdateContractBody = zod.object({
   subMcs: zod.boolean().optional(),
   subInvoice: zod.boolean().optional(),
   subSupportingDocs: zod.boolean().optional(),
+  subOtForm: zod.boolean().optional(),
   subTransmittal: zod.boolean().optional(),
   scStatus: zod.string().nullish(),
   remarkPriority: zod.string().nullish(),
@@ -350,6 +506,34 @@ export const UpdateContractResponse = zod.object({
   quotationValue: zod.number().nullish(),
   mcsClaimValue: zod.number().nullish(),
   quotationDate: zod.string().nullish(),
+  manpowerDetails: zod.string().nullish(),
+  otEstimation: zod.boolean().nullish(),
+  quotationStatus: zod.string().nullish(),
+  quotationRevision: zod.coerce.number().nullish(),
+  quotationRevisionHistory: zod
+    .array(
+      zod.object({
+        revision: zod.number(),
+        quotationNo: zod.string(),
+        quotationValue: zod.number().nullable(),
+        quotationDate: zod.string().nullable(),
+        archivedAt: zod.string(),
+      }),
+    )
+    .nullish(),
+  invoiceStatus: zod.string().nullish(),
+  invoiceRevision: zod.coerce.number().nullish(),
+  invoiceRevisionHistory: zod
+    .array(
+      zod.object({
+        revision: zod.number(),
+        invoiceNo: zod.string().nullable(),
+        invoiceAmount: zod.number().nullable(),
+        invoiceDate: zod.string().nullable(),
+        archivedAt: zod.string(),
+      }),
+    )
+    .nullish(),
   quotationAttention: zod.string().nullish(),
   poNo: zod.string().nullish(),
   initialPoValue: zod.number().nullish(),
@@ -360,6 +544,16 @@ export const UpdateContractResponse = zod.object({
   loaDate: zod.string().nullish(),
   contractStartDate: zod.string().nullish(),
   contractEndDate: zod.string().nullish(),
+  acv: zod.number().nullish(),
+  acvTopups: zod
+    .array(
+      zod.object({
+        amount: zod.number(),
+        date: zod.string(),
+        note: zod.string().nullable(),
+      }),
+    )
+    .nullish(),
   type: zod.string().nullish(),
   jobType: zod.string().nullish(),
   section: zod.string().nullish(),
@@ -410,6 +604,7 @@ export const UpdateContractResponse = zod.object({
   subMcs: zod.boolean().optional(),
   subInvoice: zod.boolean().optional(),
   subSupportingDocs: zod.boolean().optional(),
+  subOtForm: zod.boolean().optional(),
   subTransmittal: zod.boolean().optional(),
   scStatus: zod.string().nullish(),
   remarkPriority: zod.string().nullish(),
@@ -442,6 +637,34 @@ export const GetContractChildrenResponseItem = zod.object({
   quotationValue: zod.number().nullish(),
   mcsClaimValue: zod.number().nullish(),
   quotationDate: zod.string().nullish(),
+  manpowerDetails: zod.string().nullish(),
+  otEstimation: zod.boolean().nullish(),
+  quotationStatus: zod.string().nullish(),
+  quotationRevision: zod.coerce.number().nullish(),
+  quotationRevisionHistory: zod
+    .array(
+      zod.object({
+        revision: zod.number(),
+        quotationNo: zod.string(),
+        quotationValue: zod.number().nullable(),
+        quotationDate: zod.string().nullable(),
+        archivedAt: zod.string(),
+      }),
+    )
+    .nullish(),
+  invoiceStatus: zod.string().nullish(),
+  invoiceRevision: zod.coerce.number().nullish(),
+  invoiceRevisionHistory: zod
+    .array(
+      zod.object({
+        revision: zod.number(),
+        invoiceNo: zod.string().nullable(),
+        invoiceAmount: zod.number().nullable(),
+        invoiceDate: zod.string().nullable(),
+        archivedAt: zod.string(),
+      }),
+    )
+    .nullish(),
   quotationAttention: zod.string().nullish(),
   poNo: zod.string().nullish(),
   initialPoValue: zod.number().nullish(),
@@ -452,6 +675,16 @@ export const GetContractChildrenResponseItem = zod.object({
   loaDate: zod.string().nullish(),
   contractStartDate: zod.string().nullish(),
   contractEndDate: zod.string().nullish(),
+  acv: zod.number().nullish(),
+  acvTopups: zod
+    .array(
+      zod.object({
+        amount: zod.number(),
+        date: zod.string(),
+        note: zod.string().nullable(),
+      }),
+    )
+    .nullish(),
   type: zod.string().nullish(),
   jobType: zod.string().nullish(),
   section: zod.string().nullish(),
@@ -502,6 +735,7 @@ export const GetContractChildrenResponseItem = zod.object({
   subMcs: zod.boolean().optional(),
   subInvoice: zod.boolean().optional(),
   subSupportingDocs: zod.boolean().optional(),
+  subOtForm: zod.boolean().optional(),
   subTransmittal: zod.boolean().optional(),
   scStatus: zod.string().nullish(),
   remarkPriority: zod.string().nullish(),

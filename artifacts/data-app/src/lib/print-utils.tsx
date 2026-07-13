@@ -7,7 +7,12 @@
  * printing (matched in index.css as `body.printing-mcs .mcs-print-area`,
  * etc.) so only the intended document shows, then removes it afterward.
  */
-export type PrintAreaKind = "cwc" | "quotation" | "mcs" | "invoice";
+export type PrintAreaKind =
+  | "cwc"
+  | "quotation"
+  | "mcs"
+  | "invoice"
+  | "transmittal";
 
 export function printArea(kind: PrintAreaKind) {
   const className = `printing-${kind}`;

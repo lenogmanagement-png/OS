@@ -40,6 +40,30 @@ export interface Contract {
   mcsClaimValue?: number | null;
   /** @nullable */
   quotationDate?: string | null;
+  manpowerDetails?: string | null;
+  otEstimation?: boolean | null;
+  quotationStatus?: string | null;
+  quotationRevision?: number | null;
+  quotationRevisionHistory?:
+    | {
+        revision: number;
+        quotationNo: string;
+        quotationValue: number | null;
+        quotationDate: string | null;
+        archivedAt: string;
+      }[]
+    | null;
+  invoiceStatus?: string | null;
+  invoiceRevision?: number | null;
+  invoiceRevisionHistory?:
+    | {
+        revision: number;
+        invoiceNo: string | null;
+        invoiceAmount: number | null;
+        invoiceDate: string | null;
+        archivedAt: string;
+      }[]
+    | null;
   quotationAttention?: string | null;
   /** @nullable */
   poNo?: string | null;
@@ -59,6 +83,9 @@ export interface Contract {
   contractStartDate?: string | null;
   /** @nullable */
   contractEndDate?: string | null;
+  /** @nullable */
+  acv?: number | null;
+  acvTopups?: { amount: number; date: string; note: string | null }[] | null;
   /** @nullable */
   type?: string | null;
   /** @nullable */
@@ -129,6 +156,7 @@ export interface Contract {
   subMcs?: boolean;
   subInvoice?: boolean;
   subSupportingDocs?: boolean;
+  subOtForm?: boolean;
   subTransmittal?: boolean;
   /** @nullable */
   scStatus?: string | null;
@@ -161,6 +189,30 @@ export interface ContractBody {
   quotationValue?: number | null;
   /** @nullable */
   quotationDate?: string | null;
+  manpowerDetails?: string | null;
+  otEstimation?: boolean | null;
+  quotationStatus?: string | null;
+  quotationRevision?: number | null;
+  quotationRevisionHistory?:
+    | {
+        revision: number;
+        quotationNo: string;
+        quotationValue: number | null;
+        quotationDate: string | null;
+        archivedAt: string;
+      }[]
+    | null;
+  invoiceStatus?: string | null;
+  invoiceRevision?: number | null;
+  invoiceRevisionHistory?:
+    | {
+        revision: number;
+        invoiceNo: string | null;
+        invoiceAmount: number | null;
+        invoiceDate: string | null;
+        archivedAt: string;
+      }[]
+    | null;
   quotationAttention?: string | null;
   /** @nullable */
   poNo?: string | null;
@@ -180,6 +232,9 @@ export interface ContractBody {
   contractStartDate?: string | null;
   /** @nullable */
   contractEndDate?: string | null;
+  /** @nullable */
+  acv?: number | null;
+  acvTopups?: { amount: number; date: string; note: string | null }[] | null;
   /** @nullable */
   type?: string | null;
   /** @nullable */
@@ -241,6 +296,7 @@ export interface ContractBody {
   subMcs?: boolean;
   subInvoice?: boolean;
   subSupportingDocs?: boolean;
+  subOtForm?: boolean;
   subTransmittal?: boolean;
   /** @nullable */
   scStatus?: string | null;

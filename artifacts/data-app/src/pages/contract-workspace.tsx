@@ -41,6 +41,7 @@ import {
   XCircle,
   Clock,
   Upload,
+  FileOutput,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -67,6 +68,7 @@ import { SrfImportDialog } from "@/components/srf-import-dialog";
 import { ManpowerImportDialog } from "@/components/manpower-import-dialog";
 import { SorImportDialog } from "@/components/sor-import-dialog";
 import { DiscardAllSrfsDialog } from "@/components/discard-all-srfs-dialog";
+import { SrfTransmittalDialog } from "@/components/srf-transmittal-dialog";
 import { useAuth } from "@/components/auth-provider";
 
 const PARENT_TABS = [
@@ -131,6 +133,7 @@ export default function ContractWorkspace() {
   });
   const [importOpen, setImportOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [transmittalOpen, setTransmittalOpen] = useState(false);
   const { user } = useAuth();
 
   const { data: contract, isLoading } = useGetContract(id as number, {
@@ -427,7 +430,11 @@ export default function ContractWorkspace() {
               <p>No SRF records to analyze yet.</p>
             </div>
           ) : (
-            <ContractAnalysis records={children.data as any[]} />
+            <ContractAnalysis
+              records={children.data as any[]}
+              acv={c.acv}
+              acvTopups={c.acvTopups}
+            />
           )}
         </TabsContent>
 
@@ -444,6 +451,15 @@ export default function ContractWorkspace() {
                 )}
               </h3>
               <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5 h-7 text-xs"
+                  onClick={() => setTransmittalOpen(true)}
+                >
+                  <FileOutput className="w-3.5 h-3.5" />
+                  Print Transmittal
+                </Button>
                 <Button
                   size="sm"
                   variant="outline"
@@ -517,6 +533,11 @@ export default function ContractWorkspace() {
               onDiscarded={() => children.refetch()}
             />
           )}
+          <SrfTransmittalDialog
+            records={(children.data ?? []) as any[]}
+            open={transmittalOpen}
+            onOpenChange={setTransmittalOpen}
+          />
         </TabsContent>
 
         {/* SRF Kanban Tab */}

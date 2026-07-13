@@ -8,6 +8,25 @@ function getRawId(req: { params: { id: string | string[] } }): string {
   return Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
 }
 
+// Once a quotation/invoice is Approved, its line items are locked along
+// with the summary value — editing a line item would otherwise silently
+// bypass the lock via recomputeQuotationTotal below. A super admin can
+// still make direct changes if genuinely needed.
+async function categoryIsLocked(
+  contractId: number,
+  category: string,
+): Promise<boolean> {
+  const [contract] = await db
+    .select()
+    .from(contractsTable)
+    .where(eq(contractsTable.id, contractId))
+    .limit(1);
+  if (!contract) return false;
+  if (category === "quotation") return contract.quotationStatus === "Approved";
+  if (category === "invoice") return contract.invoiceStatus === "Approved";
+  return false;
+}
+
 function computeProposal(row: Record<string, any>): Record<string, any> {
   const salary = Number(row.proposedSalary ?? 0);
   const rate = Number(row.contractItemRate ?? 0);
@@ -101,6 +120,17 @@ router.post("/contracts/:id/proposals", async (req, res): Promise<void> => {
   }
   const body = req.body as Record<string, unknown>;
   const category = (body.category as string) || "quotation";
+  if (
+    req.user?.role !== "super_admin" &&
+    (await categoryIsLocked(contractId, category))
+  ) {
+    res
+      .status(403)
+      .json({
+        error: `This ${category} is approved and locked. Start a new revision to change it, or ask a super admin to override.`,
+      });
+    return;
+  }
   // Anything created directly through this endpoint (as opposed to the MCS
   // accept-claim sync) is a manual entry — protects it from being silently
   // overwritten the next time Final Claim is accepted.
@@ -133,6 +163,17 @@ router.patch("/proposals/:id", async (req, res): Promise<void> => {
     .limit(1);
   if (!existing) {
     res.status(404).json({ error: "Not found" });
+    return;
+  }
+  if (
+    req.user?.role !== "super_admin" &&
+    (await categoryIsLocked(existing.contractId, existing.category))
+  ) {
+    res
+      .status(403)
+      .json({
+        error: `This ${existing.category} is approved and locked. Start a new revision to change it, or ask a super admin to override.`,
+      });
     return;
   }
   const oldContractId = existing.contractId;
@@ -177,6 +218,26 @@ router.delete("/proposals/:id", async (req, res): Promise<void> => {
   const id = parseInt(getRawId(req));
   if (isNaN(id)) {
     res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [existing] = await db
+    .select()
+    .from(manpowerProposalsTable)
+    .where(eq(manpowerProposalsTable.id, id))
+    .limit(1);
+  if (!existing) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+  if (
+    req.user?.role !== "super_admin" &&
+    (await categoryIsLocked(existing.contractId, existing.category))
+  ) {
+    res
+      .status(403)
+      .json({
+        error: `This ${existing.category} is approved and locked. Start a new revision to change it, or ask a super admin to override.`,
+      });
     return;
   }
   const [row] = await db

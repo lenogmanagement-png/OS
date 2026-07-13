@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 
 export type ChildRecord = {
   id: number;
+  cancelled?: boolean | null;
   quotationNo: string;
   quotationValue: number | null;
   quotationDate: string | null;
@@ -377,7 +378,9 @@ const SrfRow = memo(function SrfRow({
   onRowClick: (id: number) => void;
 }) {
   return (
-    <tr className="border-b border-border/60 hover:bg-muted/20">
+    <tr
+      className={`border-b border-border/60 hover:bg-muted/20 ${row.cancelled ? "opacity-50" : ""}`}
+    >
       <td className="px-2 py-2 text-muted-foreground sticky left-0 bg-card z-10">
         {idx + 1}
       </td>
@@ -398,6 +401,11 @@ const SrfRow = memo(function SrfRow({
         title="Open full record"
       >
         {row.srfReference || "—"}
+        {row.cancelled && (
+          <span className="ml-1.5 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 no-underline">
+            Cancelled
+          </span>
+        )}
         {savingField != null && (
           <Loader2 className="inline w-3 h-3 ml-1 animate-spin" />
         )}
