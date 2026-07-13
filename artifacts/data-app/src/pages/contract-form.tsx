@@ -2191,7 +2191,7 @@ export default function ContractForm() {
 
   if (!isNew && isLoading) {
     return (
-      <div className="p-6 space-y-4 max-w-5xl mx-auto">
+      <div className="p-6 space-y-4 max-w-[1800px] mx-auto">
         {Array.from({ length: 4 }).map((_, i) => (
           <Skeleton key={i} className="h-24 w-full rounded-xl" />
         ))}
@@ -2202,7 +2202,10 @@ export default function ContractForm() {
   const currentStageName = STAGES.find((s) => s.id === activeStage)?.name ?? "";
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="p-5 max-w-5xl mx-auto">
+    <form
+      onSubmit={handleSubmit(onSubmit)}
+      className="p-5 max-w-[1800px] mx-auto"
+    >
       {/* Header */}
       <div className="flex items-center justify-between gap-3 mb-5">
         <div className="flex items-center gap-2.5">

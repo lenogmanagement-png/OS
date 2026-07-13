@@ -1,13 +1,25 @@
 import { useMemo, useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { LayoutGrid, RefreshCw, SlidersHorizontal, ArrowUpDown } from "lucide-react";
+import {
+  LayoutGrid,
+  RefreshCw,
+  SlidersHorizontal,
+  ArrowUpDown,
+} from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from "@/components/ui/select";
-import KanbanBoard, { type SrfRecord, type ParentContract } from "@/components/kanban-board";
+import KanbanBoard, {
+  type SrfRecord,
+  type ParentContract,
+} from "@/components/kanban-board";
 
 function extractYear(s: string | null): string | null {
   if (!s) return null;
@@ -80,7 +92,9 @@ export default function Board() {
   const filtered = useMemo(() => {
     let rows = data ?? [];
     if (selectedContract !== ALL) {
-      rows = rows.filter((r) => r.parentContractId === Number(selectedContract));
+      rows = rows.filter(
+        (r) => r.parentContractId === Number(selectedContract),
+      );
     }
     if (selectedYear !== ALL) {
       rows = rows.filter((r) => {
@@ -91,8 +105,16 @@ export default function Board() {
     const sorted = [...rows];
     sorted.sort((a, b) => {
       switch (sortKey) {
-        case "value-desc": return (b.invoiceAmount ?? b.quotationValue ?? 0) - (a.invoiceAmount ?? a.quotationValue ?? 0);
-        case "value-asc": return (a.invoiceAmount ?? a.quotationValue ?? 0) - (b.invoiceAmount ?? b.quotationValue ?? 0);
+        case "value-desc":
+          return (
+            (b.invoiceAmount ?? b.quotationValue ?? 0) -
+            (a.invoiceAmount ?? a.quotationValue ?? 0)
+          );
+        case "value-asc":
+          return (
+            (a.invoiceAmount ?? a.quotationValue ?? 0) -
+            (b.invoiceAmount ?? b.quotationValue ?? 0)
+          );
         case "date-asc": {
           const da = bestDate(a) || "0";
           const db = bestDate(b) || "0";
@@ -108,10 +130,11 @@ export default function Board() {
     return sorted;
   }, [data, selectedContract, selectedYear, sortKey]);
 
-  const hasFilters = selectedContract !== ALL || selectedYear !== ALL || sortKey !== "date-desc";
+  const hasFilters =
+    selectedContract !== ALL || selectedYear !== ALL || sortKey !== "date-desc";
 
   return (
-    <div className="p-6 space-y-5 max-w-[1600px] mx-auto">
+    <div className="p-6 space-y-5 max-w-[1900px] mx-auto">
       {/* Header */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
@@ -125,8 +148,15 @@ export default function Board() {
             All SRF records grouped by their current stage.
           </p>
         </div>
-        <Button size="sm" variant="outline" className="gap-1.5" onClick={() => refetch()}>
-          <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`} />
+        <Button
+          size="sm"
+          variant="outline"
+          className="gap-1.5"
+          onClick={() => refetch()}
+        >
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`}
+          />
           Refresh
         </Button>
       </div>
@@ -149,15 +179,24 @@ export default function Board() {
         <div className="flex flex-wrap items-end gap-3">
           {/* Contract filter */}
           <div className="min-w-[220px] space-y-1.5">
-            <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Contract</label>
-            <Select value={selectedContract} onValueChange={setSelectedContract}>
+            <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
+              Contract
+            </label>
+            <Select
+              value={selectedContract}
+              onValueChange={setSelectedContract}
+            >
               <SelectTrigger className="h-9 text-xs">
                 <SelectValue placeholder="All contracts" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={ALL} className="text-xs">All contracts</SelectItem>
+                <SelectItem value={ALL} className="text-xs">
+                  All contracts
+                </SelectItem>
                 {contractOptions.map(([id, label]) => (
-                  <SelectItem key={id} value={String(id)} className="text-xs">{label}</SelectItem>
+                  <SelectItem key={id} value={String(id)} className="text-xs">
+                    {label}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -165,15 +204,21 @@ export default function Board() {
 
           {/* Year filter */}
           <div className="min-w-[140px] space-y-1.5">
-            <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Year</label>
+            <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
+              Year
+            </label>
             <Select value={selectedYear} onValueChange={setSelectedYear}>
               <SelectTrigger className="h-9 text-xs">
                 <SelectValue placeholder="All years" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={ALL} className="text-xs">All years</SelectItem>
+                <SelectItem value={ALL} className="text-xs">
+                  All years
+                </SelectItem>
                 {yearOptions.map((y) => (
-                  <SelectItem key={y} value={y} className="text-xs">{y}</SelectItem>
+                  <SelectItem key={y} value={y} className="text-xs">
+                    {y}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -181,8 +226,13 @@ export default function Board() {
 
           {/* Sort */}
           <div className="min-w-[180px] space-y-1.5">
-            <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Sort</label>
-            <Select value={sortKey} onValueChange={(v) => setSortKey(v as SortKey)}>
+            <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
+              Sort
+            </label>
+            <Select
+              value={sortKey}
+              onValueChange={(v) => setSortKey(v as SortKey)}
+            >
               <SelectTrigger className="h-9 text-xs">
                 <div className="flex items-center gap-1.5">
                   <ArrowUpDown className="w-3 h-3" />
@@ -190,10 +240,18 @@ export default function Board() {
                 </div>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="date-desc" className="text-xs">Date: newest first</SelectItem>
-                <SelectItem value="date-asc" className="text-xs">Date: oldest first</SelectItem>
-                <SelectItem value="value-desc" className="text-xs">Value: highest first</SelectItem>
-                <SelectItem value="value-asc" className="text-xs">Value: lowest first</SelectItem>
+                <SelectItem value="date-desc" className="text-xs">
+                  Date: newest first
+                </SelectItem>
+                <SelectItem value="date-asc" className="text-xs">
+                  Date: oldest first
+                </SelectItem>
+                <SelectItem value="value-desc" className="text-xs">
+                  Value: highest first
+                </SelectItem>
+                <SelectItem value="value-asc" className="text-xs">
+                  Value: lowest first
+                </SelectItem>
               </SelectContent>
             </Select>
           </div>

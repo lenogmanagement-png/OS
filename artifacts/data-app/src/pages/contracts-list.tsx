@@ -4,10 +4,23 @@ import { useQuery } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Search, ArrowRight, Calendar, FileText, DollarSign, TrendingUp } from "lucide-react";
+import {
+  Search,
+  ArrowRight,
+  Calendar,
+  FileText,
+  DollarSign,
+  TrendingUp,
+} from "lucide-react";
 
 const MYR = (n: number | null | undefined) =>
-  n == null ? "—" : "MYR " + n.toLocaleString("en-MY", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+  n == null
+    ? "—"
+    : "MYR " +
+      n.toLocaleString("en-MY", {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      });
 
 type ParentContract = {
   id: number;
@@ -27,7 +40,8 @@ type ParentContract = {
 };
 
 function ParentCard({ c }: { c: ParentContract }) {
-  const profitColor = c.profit != null && c.profit >= 0 ? "text-emerald-600" : "text-red-500";
+  const profitColor =
+    c.profit != null && c.profit >= 0 ? "text-emerald-600" : "text-red-500";
   return (
     <Link href={`/contracts/${c.id}`}>
       <div className="bg-card border border-border rounded-xl p-5 flex flex-col gap-4 hover:shadow-lg hover:border-primary/30 transition-all cursor-pointer group">
@@ -62,19 +76,31 @@ function ParentCard({ c }: { c: ParentContract }) {
         {/* Financial summary */}
         <div className="grid grid-cols-4 gap-3 border-t border-border pt-3">
           <div>
-            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">PO Value</p>
+            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
+              PO Value
+            </p>
             <p className="text-sm font-bold tabular-nums">{MYR(c.poValue)}</p>
           </div>
           <div>
-            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">Invoiced</p>
-            <p className="text-sm font-bold tabular-nums">{MYR(c.invoiceAmount)}</p>
+            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
+              Invoiced
+            </p>
+            <p className="text-sm font-bold tabular-nums">
+              {MYR(c.invoiceAmount)}
+            </p>
           </div>
           <div>
-            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">Profit</p>
-            <p className={`text-sm font-bold tabular-nums ${profitColor}`}>{MYR(c.profit)}</p>
+            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
+              Profit
+            </p>
+            <p className={`text-sm font-bold tabular-nums ${profitColor}`}>
+              {MYR(c.profit)}
+            </p>
           </div>
           <div>
-            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">Margin</p>
+            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
+              Margin
+            </p>
             <p className={`text-sm font-bold tabular-nums ${profitColor}`}>
               {c.margin != null ? `${(c.margin * 100).toFixed(1)}%` : "—"}
             </p>
@@ -112,21 +138,23 @@ export default function ContractsList() {
     if (!search) return data;
     const q = search.toLowerCase();
     return data.filter(
-      c =>
+      (c) =>
         (c.ctrNumber || "").toLowerCase().includes(q) ||
         (c.description || "").toLowerCase().includes(q) ||
-        (c.section || "").toLowerCase().includes(q)
+        (c.section || "").toLowerCase().includes(q),
     );
   }, [data, search]);
 
   return (
-    <div className="p-6 space-y-5 max-w-[1400px] mx-auto">
+    <div className="p-6 space-y-5 max-w-[1800px] mx-auto">
       {/* Header */}
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Contract Record</h1>
           <p className="text-muted-foreground text-sm mt-0.5">
-            {isLoading ? "Loading…" : `${rows.length} active contract${rows.length !== 1 ? "s" : ""}`}
+            {isLoading
+              ? "Loading…"
+              : `${rows.length} active contract${rows.length !== 1 ? "s" : ""}`}
           </p>
         </div>
         <Link href="/contracts/new">
@@ -145,7 +173,7 @@ export default function ContractsList() {
             className="pl-8 h-9 text-sm"
             placeholder="Search contract number, name, or section…"
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={(e) => setSearch(e.target.value)}
           />
         </div>
       </div>
@@ -160,13 +188,16 @@ export default function ContractsList() {
       ) : rows.length === 0 ? (
         <div className="text-center py-20">
           <p className="text-muted-foreground text-sm">No contracts found.</p>
-          <Link href="/contracts/new" className="text-primary underline text-sm mt-2 inline-block">
+          <Link
+            href="/contracts/new"
+            className="text-primary underline text-sm mt-2 inline-block"
+          >
             Add a new contract
           </Link>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {rows.map(c => (
+          {rows.map((c) => (
             <ParentCard key={c.id} c={c} />
           ))}
         </div>

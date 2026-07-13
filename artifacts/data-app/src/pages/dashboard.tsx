@@ -397,7 +397,7 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-full" style={{ backgroundColor: BG }}>
-      <div className="max-w-[1400px] mx-auto p-5 space-y-4">
+      <div className="max-w-[1900px] mx-auto p-5 space-y-4">
         {/* Header bar */}
         <div
           className="rounded-xl border flex items-center justify-between px-5 py-3 gap-4 flex-wrap"

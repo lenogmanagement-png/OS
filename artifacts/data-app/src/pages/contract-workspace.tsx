@@ -211,7 +211,7 @@ export default function ContractWorkspace() {
 
   if (isLoading) {
     return (
-      <div className="p-6 space-y-4 max-w-[1200px] mx-auto">
+      <div className="p-6 space-y-4 max-w-[1900px] mx-auto">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-32 w-full" />
         <Skeleton className="h-48 w-full" />
@@ -220,7 +220,7 @@ export default function ContractWorkspace() {
   }
   if (!contract) {
     return (
-      <div className="p-6 max-w-[1200px] mx-auto">
+      <div className="p-6 max-w-[1900px] mx-auto">
         <div className="text-center py-20">
           <p className="text-muted-foreground">Contract not found.</p>
           <Link
@@ -237,7 +237,7 @@ export default function ContractWorkspace() {
   const c = contract;
 
   return (
-    <div className="p-6 space-y-5 max-w-[1200px] mx-auto">
+    <div className="p-6 space-y-5 max-w-[1900px] mx-auto">
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>

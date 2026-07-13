@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect, memo, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
@@ -96,6 +96,7 @@ type ColumnDef = {
   width?: string;
   isPct?: boolean; // stored as decimal (0.1) but edited/shown as a percentage
   isCurrency?: boolean; // shows a fixed "RM" prefix beside the input
+  colorMap?: Record<string, string>; // status → color classes, applied to the select itself
 };
 
 /* ── Helpers ──────────────────────────────────────────────────────── */
@@ -112,11 +113,39 @@ const MYR = (n: number | null | undefined) =>
 const PCT = (n: number | null | undefined) =>
   n == null ? "—" : (n * 100).toFixed(1) + "%";
 
-const PAYMENT_COLORS: Record<string, string> = {
-  Paid: "bg-primary/15 text-primary border-primary/30",
-  Processing: "bg-accent/20 text-accent-foreground border-accent/30",
-  Payment: "bg-secondary/20 text-secondary-foreground border-secondary/30",
-  Pending: "bg-muted/40 text-muted-foreground border-border",
+// Semantic status colors — used consistently across every status-like field.
+// green = good/complete/yes, yellow = in progress/pending, orange = needs
+// attention, red = bad/blocked/critical, gray = neutral/not applicable.
+const GREEN = "bg-emerald-500/15 text-emerald-700 border-emerald-500/30";
+const YELLOW = "bg-yellow-500/15 text-yellow-700 border-yellow-500/30";
+const ORANGE = "bg-orange-500/15 text-orange-700 border-orange-500/30";
+const RED = "bg-red-500/15 text-red-700 border-red-500/30";
+const GRAY = "bg-muted/50 text-muted-foreground border-border";
+
+const YES_NO_COLORS: Record<string, string> = { Yes: GREEN, No: YELLOW };
+const MCS_DOC_COLORS: Record<string, string> = {
+  Signed: GREEN,
+  Approved: GREEN,
+  "Pending Approval": YELLOW,
+};
+const SRF_SUBMISSION_COLORS: Record<string, string> = {
+  Completed: GREEN,
+  Invoiced: GREEN,
+  "Pending Invoice": YELLOW,
+  "Pending Finance's Creation": ORANGE,
+  Cancelled: RED,
+};
+const PAYMENT_STATUS_COLORS: Record<string, string> = {
+  Paid: GREEN,
+  Payment: YELLOW,
+  Processing: ORANGE,
+  Pending: RED,
+};
+const PRIORITY_COLORS: Record<string, string> = {
+  None: GRAY,
+  Low: GREEN,
+  High: ORANGE,
+  Critical: RED,
 };
 
 function uniqueValues(
@@ -131,9 +160,43 @@ function uniqueValues(
   return Array.from(vals).sort();
 }
 
+// Bidirectional data bar for Margin %. Centered at 0 — positive values fill
+// rightward, negative values fill leftward. The fill width is capped at
+// ±50 percentage points as "full bar" (a margin swing beyond that is rare
+// enough that giving it more visual room isn't useful); the fill width
+// below that cap is directly proportional to the actual value, so 20%
+// really does fill to the 20-of-50 mark, not some normalized scale.
+const MARGIN_BAR_CAP = 50;
+function MarginBar({ value }: { value: number | null }) {
+  if (value == null)
+    return <span className="text-muted-foreground text-xs">—</span>;
+  const pct = value * 100;
+  const color =
+    pct <= 0 ? "bg-red-500" : pct >= 20 ? "bg-emerald-500" : "bg-orange-500";
+  const clamped = Math.max(-MARGIN_BAR_CAP, Math.min(MARGIN_BAR_CAP, pct));
+  const fillWidth = (Math.abs(clamped) / MARGIN_BAR_CAP) * 50; // each half of the track is 50%
+  const isNegative = clamped < 0;
+  return (
+    <div className="relative w-full h-5 bg-muted/40 rounded-sm overflow-hidden">
+      <div className="absolute left-1/2 top-0 bottom-0 w-px bg-border z-10" />
+      <div
+        className={`absolute top-0 bottom-0 ${color} transition-all`}
+        style={
+          isNegative
+            ? { right: "50%", width: `${fillWidth}%` }
+            : { left: "50%", width: `${fillWidth}%` }
+        }
+      />
+      <span className="relative z-20 flex items-center justify-center h-full text-[10px] font-semibold text-foreground/90 tabular-nums">
+        {pct.toFixed(1)}%
+      </span>
+    </div>
+  );
+}
+
 /* ── Editable cell ────────────────────────────────────────────────── */
 
-function EditableCell({
+const EditableCell = memo(function EditableCell({
   id,
   field,
   value,
@@ -170,12 +233,20 @@ function EditableCell({
   const baseTdClass = `p-0 ${saving ? "opacity-60" : ""}`;
 
   if (col.type === "readonly") {
+    if (col.key === "margin") {
+      return (
+        <td
+          className="px-2 py-1"
+          title="Auto-calculated, not directly editable"
+        >
+          <MarginBar value={value as number | null} />
+        </td>
+      );
+    }
     const shown =
       col.key === "totalCost" || col.key === "profit"
         ? MYR(value as number | null)
-        : col.key === "margin"
-          ? PCT(value as number | null)
-          : (value as string) || "—";
+        : (value as string) || "—";
     return (
       <td
         className={`px-2 py-2 text-muted-foreground ${alignClass}`}
@@ -202,13 +273,14 @@ function EditableCell({
   }
 
   if (col.type === "select") {
+    const colorClass = col.colorMap?.[(value as string) ?? ""] ?? "";
     return (
       <td className={baseTdClass}>
         <select
           value={(value as string) ?? ""}
           onChange={(e) => onSave(id, field, e.target.value || null)}
           disabled={saving}
-          className={`w-full h-full px-2 py-2 bg-transparent outline-none text-xs cursor-pointer hover:bg-muted/40 ${alignClass}`}
+          className={`w-full h-full px-2 py-2 outline-none text-xs cursor-pointer border font-medium ${colorClass || "bg-transparent border-transparent hover:bg-muted/40"} ${alignClass}`}
         >
           <option value=""></option>
           {(col.options ?? []).map((o) => (
@@ -279,7 +351,71 @@ function EditableCell({
       />
     </td>
   );
-}
+});
+
+/* ── Row — memoized so unaffected rows skip re-rendering entirely when a
+   different row is edited, or when the search/filter inputs change. ──── */
+const SrfRow = memo(function SrfRow({
+  row,
+  idx,
+  beforeCols,
+  afterCols,
+  savingField,
+  onSave,
+  onRowClick,
+}: {
+  row: ChildRecord;
+  idx: number;
+  beforeCols: ColumnDef[];
+  afterCols: ColumnDef[];
+  savingField: string | null;
+  onSave: (
+    id: number,
+    field: keyof ChildRecord,
+    value: string | number | null,
+  ) => void;
+  onRowClick: (id: number) => void;
+}) {
+  return (
+    <tr className="border-b border-border/60 hover:bg-muted/20">
+      <td className="px-2 py-2 text-muted-foreground sticky left-0 bg-card z-10">
+        {idx + 1}
+      </td>
+      {beforeCols.map((col) => (
+        <EditableCell
+          key={String(col.key)}
+          id={row.id}
+          field={col.key}
+          value={row[col.key] as string | number | null}
+          col={col}
+          saving={savingField === String(col.key)}
+          onSave={onSave}
+        />
+      ))}
+      <td
+        onClick={() => onRowClick(row.id)}
+        className="px-2 py-2 font-medium text-primary cursor-pointer hover:underline"
+        title="Open full record"
+      >
+        {row.srfReference || "—"}
+        {savingField != null && (
+          <Loader2 className="inline w-3 h-3 ml-1 animate-spin" />
+        )}
+      </td>
+      {afterCols.map((col) => (
+        <EditableCell
+          key={String(col.key)}
+          id={row.id}
+          field={col.key}
+          value={row[col.key] as string | number | null}
+          col={col}
+          saving={savingField === String(col.key)}
+          onSave={onSave}
+        />
+      ))}
+    </tr>
+  );
+});
 
 /* ── Column configuration — order matches the requested layout ──────── */
 function buildColumns(sectionOptions: string[]): ColumnDef[] {
@@ -312,7 +448,7 @@ function buildColumns(sectionOptions: string[]): ColumnDef[] {
       type: "select",
       options: sectionOptions,
     },
-    { key: "description", label: "Description", type: "textarea" },
+    { key: "description", label: "Description", type: "text" },
     { key: "requester", label: "Requester", type: "text" },
     { key: "dateStart", label: "Date Start", type: "date" },
     { key: "dateEnd", label: "Date End", type: "date" },
@@ -322,6 +458,7 @@ function buildColumns(sectionOptions: string[]): ColumnDef[] {
       type: "select",
       options: YES_NO,
       align: "center",
+      colorMap: YES_NO_COLORS,
     },
     {
       key: "tsFromWorker",
@@ -329,24 +466,28 @@ function buildColumns(sectionOptions: string[]): ColumnDef[] {
       type: "select",
       options: YES_NO,
       align: "center",
+      colorMap: YES_NO_COLORS,
     },
     {
       key: "mcsDocStatus",
       label: "MCS Doc Status",
       type: "select",
       options: MCS_STATUSES,
+      colorMap: MCS_DOC_COLORS,
     },
     {
       key: "cwcApproval",
       label: "CWC Approval",
       type: "select",
       options: YES_NO,
+      colorMap: YES_NO_COLORS,
     },
     {
       key: "srfSubmission",
       label: "SRF Submission Status",
       type: "select",
       options: SRF_STATUSES,
+      colorMap: SRF_SUBMISSION_COLORS,
     },
     { key: "invoiceNo", label: "Our Invoice No.", type: "text" },
     { key: "invoiceDate", label: "Invoice Date", type: "date" },
@@ -381,14 +522,16 @@ function buildColumns(sectionOptions: string[]): ColumnDef[] {
       label: "Status",
       type: "select",
       options: PAYMENT_STATUSES,
+      colorMap: PAYMENT_STATUS_COLORS,
     },
     { key: "expectedPayment", label: "Expected Payment", type: "readonly" },
-    { key: "remark", label: "Remark", type: "textarea" },
+    { key: "remark", label: "Remark", type: "text" },
     {
       key: "remarkPriority",
       label: "Remark Priority",
       type: "select",
       options: PRIORITIES,
+      colorMap: PRIORITY_COLORS,
     },
   ];
 }
@@ -409,6 +552,10 @@ export default function SrfList({
   const [globalSearch, setGlobalSearch] = useState("");
   const [colFilters, setColFilters] = useState<Record<string, string>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const ROW_HEIGHT = 33; // must match the actual rendered row height below
+  const VIEWPORT_HEIGHT = 560; // fixed height of the scrollable body area
+  const OVERSCAN = 10; // extra rows rendered above/below the visible window
 
   // Local optimistic overlay so edits show instantly without waiting on a
   // full refetch, while still calling the real API in the background.
@@ -428,60 +575,71 @@ export default function SrfList({
       buildColumns(
         sections && sections.length > 0
           ? sections
-          : uniqueValues(rows, "section"),
+          : uniqueValues(records, "section"),
       ),
-    [sections, rows],
+    [sections, records],
+  );
+  // Split the config-driven columns at the SRF Reference boundary (its
+  // position in the requested order — 6 columns before it). Computed once
+  // here rather than inside the row-mapping loop.
+  const beforeCols = useMemo(() => columns.slice(0, 6), [columns]);
+  const afterCols = useMemo(() => columns.slice(6), [columns]);
+
+  const handleSave = useCallback(
+    async (
+      id: number,
+      field: keyof ChildRecord,
+      value: string | number | null,
+    ) => {
+      const cellKey = `${id}:${String(field)}`;
+      setOverrides((prev) => ({
+        ...prev,
+        [id]: { ...prev[id], [field]: value },
+      }));
+      setSavingCell(cellKey);
+      try {
+        await updateContract(id, { [field]: value } as any);
+      } catch (err) {
+        toast({
+          title: "Failed to save",
+          description:
+            err instanceof Error
+              ? err.message
+              : `Couldn't update ${String(field)}`,
+          variant: "destructive",
+        });
+        // Roll back the optimistic value on failure
+        setOverrides((prev) => {
+          const next = { ...prev };
+          if (next[id]) {
+            const { [field]: _drop, ...rest } = next[id];
+            next[id] = rest;
+          }
+          return next;
+        });
+      } finally {
+        setSavingCell((cur) => (cur === cellKey ? null : cur));
+      }
+    },
+    [toast],
   );
 
-  async function handleSave(
-    id: number,
-    field: keyof ChildRecord,
-    value: string | number | null,
-  ) {
-    const cellKey = `${id}:${String(field)}`;
-    setOverrides((prev) => ({
-      ...prev,
-      [id]: { ...prev[id], [field]: value },
-    }));
-    setSavingCell(cellKey);
-    try {
-      await updateContract(id, { [field]: value } as any);
-    } catch (err) {
-      toast({
-        title: "Failed to save",
-        description:
-          err instanceof Error
-            ? err.message
-            : `Couldn't update ${String(field)}`,
-        variant: "destructive",
-      });
-      // Roll back the optimistic value on failure
-      setOverrides((prev) => {
-        const next = { ...prev };
-        if (next[id]) {
-          const { [field]: _drop, ...rest } = next[id];
-          next[id] = rest;
-        }
-        return next;
-      });
-    } finally {
-      setSavingCell((cur) => (cur === cellKey ? null : cur));
-    }
-  }
-
-  const typeOptions = useMemo(() => uniqueValues(rows, "type"), [rows]);
-  const jobTypeOptions = useMemo(() => uniqueValues(rows, "jobType"), [rows]);
+  const typeOptions = useMemo(() => uniqueValues(records, "type"), [records]);
+  const jobTypeOptions = useMemo(
+    () => uniqueValues(records, "jobType"),
+    [records],
+  );
   const sectionFilterOptions = useMemo(
-    () => uniqueValues(rows, "section"),
-    [rows],
+    () => uniqueValues(records, "section"),
+    [records],
   );
   const submissionOptions = useMemo(
-    () => uniqueValues(rows, "srfSubmission"),
-    [rows],
+    () => uniqueValues(records, "srfSubmission"),
+    [records],
   );
   const paymentOptions = useMemo(
-    () => uniqueValues(rows, "paymentStatus"),
-    [rows],
+    () => uniqueValues(records, "paymentStatus"),
+    [records],
   );
 
   const filteredRows = useMemo(() => {
@@ -548,6 +706,24 @@ export default function SrfList({
     });
   }, [rows, globalSearch, colFilters]);
 
+  useEffect(() => {
+    setScrollTop(0);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [globalSearch, colFilters]);
+
+  // Only render the rows actually within (or near) the visible scroll
+  // window — with 35 columns × potentially hundreds of SRFs, rendering
+  // every row's inputs at once is what was making this laggy.
+  const visibleCount = Math.ceil(VIEWPORT_HEIGHT / ROW_HEIGHT);
+  const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+  const endIndex = Math.min(
+    filteredRows.length,
+    startIndex + visibleCount + OVERSCAN * 2,
+  );
+  const visibleRows = filteredRows.slice(startIndex, endIndex);
+  const topSpacerHeight = startIndex * ROW_HEIGHT;
+  const bottomSpacerHeight = (filteredRows.length - endIndex) * ROW_HEIGHT;
+
   const updateFilter = (key: string, value: string) => {
     setColFilters((prev) => {
       const next = { ...prev };
@@ -612,9 +788,14 @@ export default function SrfList({
         >
           <ChevronRight className="w-4 h-4 text-muted-foreground" />
         </button>
-        <div ref={scrollRef} className="overflow-x-auto">
+        <div
+          ref={scrollRef}
+          className="overflow-auto"
+          style={{ maxHeight: VIEWPORT_HEIGHT }}
+          onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        >
           <table className="text-xs whitespace-nowrap border-collapse">
-            <thead>
+            <thead className="sticky top-0 z-20">
               <tr className="border-b border-border bg-muted/40">
                 <th className="text-left px-2 py-2 font-semibold text-muted-foreground sticky left-0 bg-muted/40 z-10">
                   No
@@ -813,7 +994,7 @@ export default function SrfList({
                 <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
                   Total Cost
                 </th>
-                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[80px]">
+                <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
                   Margin
                 </th>
                 <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[90px]">
@@ -867,54 +1048,34 @@ export default function SrfList({
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((r, idx) => {
-                  // Split the config-driven columns at the SRF Reference boundary
-                  // (its position in the requested order — 6 columns before it).
-                  const before = columns.slice(0, 6); // quotationNo..poDate
-                  const after = columns.slice(6); // srfDate..remarkPriority
-                  return (
-                    <tr
-                      key={r.id}
-                      className="border-b border-border/60 hover:bg-muted/20"
-                    >
-                      <td className="px-2 py-2 text-muted-foreground sticky left-0 bg-card z-10">
-                        {idx + 1}
-                      </td>
-                      {before.map((col) => (
-                        <EditableCell
-                          key={String(col.key)}
-                          id={r.id}
-                          field={col.key}
-                          value={r[col.key] as string | number | null}
-                          col={col}
-                          saving={savingCell === `${r.id}:${String(col.key)}`}
-                          onSave={handleSave}
-                        />
-                      ))}
-                      <td
-                        onClick={() => onRowClick(r.id)}
-                        className="px-2 py-2 font-medium text-primary cursor-pointer hover:underline"
-                        title="Open full record"
-                      >
-                        {r.srfReference || "—"}
-                        {savingCell?.startsWith(`${r.id}:`) && (
-                          <Loader2 className="inline w-3 h-3 ml-1 animate-spin" />
-                        )}
-                      </td>
-                      {after.map((col) => (
-                        <EditableCell
-                          key={String(col.key)}
-                          id={r.id}
-                          field={col.key}
-                          value={r[col.key] as string | number | null}
-                          col={col}
-                          saving={savingCell === `${r.id}:${String(col.key)}`}
-                          onSave={handleSave}
-                        />
-                      ))}
+                <>
+                  {topSpacerHeight > 0 && (
+                    <tr style={{ height: topSpacerHeight }} aria-hidden>
+                      <td colSpan={35} className="p-0" />
                     </tr>
-                  );
-                })
+                  )}
+                  {visibleRows.map((r, i) => (
+                    <SrfRow
+                      key={r.id}
+                      row={r}
+                      idx={startIndex + i}
+                      beforeCols={beforeCols}
+                      afterCols={afterCols}
+                      savingField={
+                        savingCell?.startsWith(`${r.id}:`)
+                          ? savingCell.slice(String(r.id).length + 1)
+                          : null
+                      }
+                      onSave={handleSave}
+                      onRowClick={onRowClick}
+                    />
+                  ))}
+                  {bottomSpacerHeight > 0 && (
+                    <tr style={{ height: bottomSpacerHeight }} aria-hidden>
+                      <td colSpan={35} className="p-0" />
+                    </tr>
+                  )}
+                </>
               )}
             </tbody>
             <tfoot>

@@ -1,7 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { formatDistanceToNow, format } from "date-fns";
-import { History, Plus, Pencil, Trash2, RefreshCw, FileText, ClipboardList } from "lucide-react";
+import {
+  History,
+  Plus,
+  Pencil,
+  Trash2,
+  RefreshCw,
+  FileText,
+  ClipboardList,
+} from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 
@@ -16,10 +24,28 @@ type Activity = {
   createdAt: string;
 };
 
-const ACTION_STYLE: Record<string, { icon: any; ring: string; chip: string; label: string }> = {
-  created: { icon: Plus, ring: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400", chip: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30", label: "Created" },
-  updated: { icon: Pencil, ring: "bg-blue-400/15 text-blue-600 dark:text-blue-400", chip: "bg-blue-400/15 text-blue-600 dark:text-blue-400 border-blue-400/30", label: "Updated" },
-  deleted: { icon: Trash2, ring: "bg-red-500/15 text-red-600 dark:text-red-400", chip: "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30", label: "Deleted" },
+const ACTION_STYLE: Record<
+  string,
+  { icon: any; ring: string; chip: string; label: string }
+> = {
+  created: {
+    icon: Plus,
+    ring: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+    chip: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
+    label: "Created",
+  },
+  updated: {
+    icon: Pencil,
+    ring: "bg-blue-400/15 text-blue-600 dark:text-blue-400",
+    chip: "bg-blue-400/15 text-blue-600 dark:text-blue-400 border-blue-400/30",
+    label: "Updated",
+  },
+  deleted: {
+    icon: Trash2,
+    ring: "bg-red-500/15 text-red-600 dark:text-red-400",
+    chip: "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30",
+    label: "Deleted",
+  },
 };
 
 function dayLabel(iso: string): string {
@@ -51,7 +77,7 @@ export default function ActivityPage() {
   });
 
   return (
-    <div className="p-6 space-y-5 max-w-[820px] mx-auto">
+    <div className="p-6 space-y-5 max-w-[1800px] mx-auto">
       <div className="flex items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
@@ -62,15 +88,24 @@ export default function ActivityPage() {
             A running history of every contract and SRF change.
           </p>
         </div>
-        <Button size="sm" variant="outline" className="gap-1.5" onClick={() => refetch()}>
-          <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`} />
+        <Button
+          size="sm"
+          variant="outline"
+          className="gap-1.5"
+          onClick={() => refetch()}
+        >
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`}
+          />
           Refresh
         </Button>
       </div>
 
       {isLoading ? (
         <div className="space-y-3">
-          {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-16 w-full" />)}
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-16 w-full" />
+          ))}
         </div>
       ) : !data || data.length === 0 ? (
         <div className="bg-card border rounded-xl p-12 text-center">
@@ -84,35 +119,58 @@ export default function ActivityPage() {
         <div className="space-y-6">
           {groups.map((g) => (
             <div key={g.label}>
-              <h2 className="text-[11px] uppercase tracking-widest font-semibold text-muted-foreground mb-3 px-1">{g.label}</h2>
+              <h2 className="text-[11px] uppercase tracking-widest font-semibold text-muted-foreground mb-3 px-1">
+                {g.label}
+              </h2>
               <div className="bg-card border rounded-xl divide-y">
                 {g.items.map((a) => {
                   const style = ACTION_STYLE[a.action] ?? ACTION_STYLE.updated;
                   const Icon = style.icon;
-                  const EntityIcon = a.entityType === "srf" ? ClipboardList : FileText;
-                  const clickable = a.action !== "deleted" && a.entityId != null;
+                  const EntityIcon =
+                    a.entityType === "srf" ? ClipboardList : FileText;
+                  const clickable =
+                    a.action !== "deleted" && a.entityId != null;
                   const inner = (
                     <div className="flex items-start gap-3 px-4 py-3 hover:bg-muted/20 transition-colors">
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${style.ring}`}>
+                      <div
+                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${style.ring}`}
+                      >
                         <Icon className="w-4 h-4" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`text-[10px] px-1.5 py-0.5 rounded border font-medium ${style.chip}`}>{style.label}</span>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded border font-medium ${style.chip}`}
+                          >
+                            {style.label}
+                          </span>
                           <span className="text-xs text-muted-foreground flex items-center gap-1">
                             <EntityIcon className="w-3 h-3" />
                             {a.entityType === "srf" ? "SRF" : "Contract"}
                           </span>
                           <span className="text-xs text-muted-foreground/60 ml-auto shrink-0">
-                            {formatDistanceToNow(new Date(a.createdAt), { addSuffix: true })}
+                            {formatDistanceToNow(new Date(a.createdAt), {
+                              addSuffix: true,
+                            })}
                           </span>
                         </div>
-                        <p className="text-sm mt-1 truncate">{a.summary || `${a.entityLabel ?? "Record"} ${a.action}`}</p>
+                        <p className="text-sm mt-1 truncate">
+                          {a.summary ||
+                            `${a.entityLabel ?? "Record"} ${a.action}`}
+                        </p>
                       </div>
                     </div>
                   );
                   return clickable ? (
-                    <Link key={a.id} href={a.entityType === "srf" ? `/contracts/${a.entityId}/edit` : `/contracts/${a.entityId}`} className="block">
+                    <Link
+                      key={a.id}
+                      href={
+                        a.entityType === "srf"
+                          ? `/contracts/${a.entityId}/edit`
+                          : `/contracts/${a.entityId}`
+                      }
+                      className="block"
+                    >
                       {inner}
                     </Link>
                   ) : (
