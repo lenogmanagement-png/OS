@@ -1,6 +1,11 @@
 import { Router, type IRouter } from "express";
 import { eq, ilike, and, or, sql, desc, isNotNull, ne } from "drizzle-orm";
-import { db, contractsTable, activityLogTable, srfManpowerTable } from "@workspace/db";
+import {
+  db,
+  contractsTable,
+  activityLogTable,
+  srfManpowerTable,
+} from "@workspace/db";
 import {
   CreateContractBody,
   UpdateContractBody,
@@ -12,6 +17,7 @@ import {
   GetContractResponse,
   UpdateContractResponse,
 } from "@workspace/api-zod";
+import { requireSuperAdmin } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -43,27 +49,35 @@ function computeFields(row: typeof contractsTable.$inferSelect) {
   const miscCost = toNum(row.miscCost);
   const totalCost = cost > 0 ? +(cost * (1 + miscCost)).toFixed(2) : null;
   const invoiceAmount = toNumOrNull(row.invoiceAmount);
-  const profit = totalCost !== null && invoiceAmount !== null
-    ? +((invoiceAmount - totalCost).toFixed(2))
-    : null;
-  const margin = profit !== null && invoiceAmount !== null && invoiceAmount > 0
-    ? +((profit / invoiceAmount).toFixed(6))
-    : null;
+  const profit =
+    totalCost !== null && invoiceAmount !== null
+      ? +(invoiceAmount - totalCost).toFixed(2)
+      : null;
+  const margin =
+    profit !== null && invoiceAmount !== null && invoiceAmount > 0
+      ? +(profit / invoiceAmount).toFixed(6)
+      : null;
 
   return {
     ...row,
-    quotationValue:  toNumOrNull(row.quotationValue),
-    mcsClaimValue:   toNumOrNull(row.mcsClaimValue),
-    initialPoValue:  toNumOrNull(row.initialPoValue),
-    poValue:         toNumOrNull(row.poValue),
+    quotationValue: toNumOrNull(row.quotationValue),
+    mcsClaimValue: toNumOrNull(row.mcsClaimValue),
+    initialPoValue: toNumOrNull(row.initialPoValue),
+    poValue: toNumOrNull(row.poValue),
     invoiceAmount,
-    cost:            toNumOrNull(row.cost),
-    miscCost:        toNumOrNull(row.miscCost),
+    cost: toNumOrNull(row.cost),
+    miscCost: toNumOrNull(row.miscCost),
     totalCost,
     profit,
     margin,
-    createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
-    updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt,
+    createdAt:
+      row.createdAt instanceof Date
+        ? row.createdAt.toISOString()
+        : row.createdAt,
+    updatedAt:
+      row.updatedAt instanceof Date
+        ? row.updatedAt.toISOString()
+        : row.updatedAt,
   };
 }
 
@@ -89,7 +103,12 @@ router.get("/contracts", async (req, res): Promise<void> => {
   const qp = ListContractsQueryParams.safeParse(req.query);
   const { paymentStatus, type, section, search } = qp.success
     ? qp.data
-    : { paymentStatus: undefined, type: undefined, section: undefined, search: undefined };
+    : {
+        paymentStatus: undefined,
+        type: undefined,
+        section: undefined,
+        search: undefined,
+      };
 
   // Check if production has any records with parent_contract_id set (dev mode).
   // If not, we group by ctr_number so each CTR becomes a "parent".
@@ -104,9 +123,10 @@ router.get("/contracts", async (req, res): Promise<void> => {
   if (hasHierarchy) {
     conditions.push(sql`${contractsTable.parentContractId} IS NULL`);
   }
-  if (paymentStatus) conditions.push(eq(contractsTable.paymentStatus, paymentStatus));
-  if (type)          conditions.push(eq(contractsTable.type, type));
-  if (section)       conditions.push(eq(contractsTable.section, section));
+  if (paymentStatus)
+    conditions.push(eq(contractsTable.paymentStatus, paymentStatus));
+  if (type) conditions.push(eq(contractsTable.type, type));
+  if (section) conditions.push(eq(contractsTable.section, section));
   if (search) {
     conditions.push(
       sql`(${ilike(contractsTable.quotationNo, `%${search}%`)}
@@ -114,7 +134,7 @@ router.get("/contracts", async (req, res): Promise<void> => {
         OR ${ilike(contractsTable.srfReference, `%${search}%`)}
         OR ${ilike(contractsTable.invoiceNo, `%${search}%`)}
         OR ${ilike(contractsTable.requester, `%${search}%`)}
-        OR ${ilike(contractsTable.client, `%${search}%`)})`
+        OR ${ilike(contractsTable.client, `%${search}%`)})`,
     );
   }
 
@@ -128,12 +148,14 @@ router.get("/contracts", async (req, res): Promise<void> => {
 
   if (!hasHierarchy) {
     // Production mode: de-duplicate by ctr_number, keep the first record per CTR.
-    const seen = new Map<string, typeof rows[number]>();
+    const seen = new Map<string, (typeof rows)[number]>();
     for (const r of rows) {
       const key = r.ctrNumber || `id-${r.id}`;
       if (!seen.has(key)) seen.set(key, r);
     }
-    res.json(ListContractsResponse.parse([...seen.values()].map(computeFields)));
+    res.json(
+      ListContractsResponse.parse([...seen.values()].map(computeFields)),
+    );
     return;
   }
 
@@ -173,7 +195,10 @@ router.get("/contracts/srfs", async (_req, res): Promise<void> => {
 // Global search across contracts + SRFs
 router.get("/search", async (req, res): Promise<void> => {
   const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
-  if (!q) { res.json([]); return; }
+  if (!q) {
+    res.json([]);
+    return;
+  }
   const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   const rows = await db
     .select()
@@ -198,7 +223,9 @@ router.get("/search", async (req, res): Promise<void> => {
       id: r.id,
       kind: r.parentContractId ? "srf" : "contract",
       parentContractId: r.parentContractId,
-      label: r.parentContractId ? (r.quotationNo || `#${r.id}`) : (r.ctrNumber || `#${r.id}`),
+      label: r.parentContractId
+        ? r.quotationNo || `#${r.id}`
+        : r.ctrNumber || `#${r.id}`,
       description: r.description,
       section: r.section,
       srfReference: r.srfReference,
@@ -222,7 +249,7 @@ router.get("/contracts/:id/children", async (req, res): Promise<void> => {
 
   const hasHierarchy = (parentCheck?.count ?? 0) > 0;
 
-  let rows: typeof contractsTable.$inferSelect[];
+  let rows: (typeof contractsTable.$inferSelect)[];
 
   if (hasHierarchy) {
     // Dev hierarchy model: children via parentContractId.
@@ -247,10 +274,12 @@ router.get("/contracts/:id/children", async (req, res): Promise<void> => {
       rows = await db
         .select()
         .from(contractsTable)
-        .where(and(
-          eq(contractsTable.ctrNumber, parent.ctrNumber),
-          ne(contractsTable.id, parent.id)
-        ))
+        .where(
+          and(
+            eq(contractsTable.ctrNumber, parent.ctrNumber),
+            ne(contractsTable.id, parent.id),
+          ),
+        )
         .orderBy(contractsTable.createdAt);
     } else {
       rows = [];
@@ -270,16 +299,22 @@ router.post("/contracts", async (req, res): Promise<void> => {
     return;
   }
   const body = parsed.data as Record<string, unknown>;
-  const [row] = await db.insert(contractsTable).values(body as any).returning();
+  const [row] = await db
+    .insert(contractsTable)
+    .values(body as any)
+    .returning();
   const isSrf = !!row.parentContractId;
   if (isSrf && row.parentContractId) {
-    await db.insert(srfManpowerTable).values({
-      contractId: row.parentContractId,
-      srfId: row.id,
-      workerName: "",
-      position: "",
-      hourlyRate: "0",
-    }).onConflictDoNothing();
+    await db
+      .insert(srfManpowerTable)
+      .values({
+        contractId: row.parentContractId,
+        srfId: row.id,
+        workerName: "",
+        position: "",
+        hourlyRate: "0",
+      })
+      .onConflictDoNothing();
   }
   await logActivity({
     entityType: isSrf ? "srf" : "contract",
@@ -297,8 +332,14 @@ router.get("/contracts/:id", async (req, res): Promise<void> => {
     res.status(400).json({ error: params.error.message });
     return;
   }
-  const [row] = await db.select().from(contractsTable).where(eq(contractsTable.id, params.data.id));
-  if (!row) { res.status(404).json({ error: "Record not found" }); return; }
+  const [row] = await db
+    .select()
+    .from(contractsTable)
+    .where(eq(contractsTable.id, params.data.id));
+  if (!row) {
+    res.status(404).json({ error: "Record not found" });
+    return;
+  }
   res.json(GetContractResponse.parse(computeFields(row)));
 });
 
@@ -314,8 +355,14 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  const [existing] = await db.select().from(contractsTable).where(eq(contractsTable.id, params.data.id));
-  if (!existing) { res.status(404).json({ error: "Record not found" }); return; }
+  const [existing] = await db
+    .select()
+    .from(contractsTable)
+    .where(eq(contractsTable.id, params.data.id));
+  if (!existing) {
+    res.status(404).json({ error: "Record not found" });
+    return;
+  }
 
   const patch = { ...(parsed.data as Record<string, unknown>) };
   const next = { ...existing, ...patch } as typeof contractsTable.$inferSelect;
@@ -347,7 +394,10 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     .set({ ...(patch as any), updatedAt: new Date() })
     .where(eq(contractsTable.id, params.data.id))
     .returning();
-  if (!row) { res.status(404).json({ error: "Record not found" }); return; }
+  if (!row) {
+    res.status(404).json({ error: "Record not found" });
+    return;
+  }
   const isSrfU = !!row.parentContractId;
   await logActivity({
     entityType: isSrfU ? "srf" : "contract",
@@ -367,13 +417,28 @@ router.delete("/contracts/:id", async (req, res): Promise<void> => {
   }
   const id = params.data.id;
   // Prevent deleting a parent contract that still has children
-  const children = await db.select().from(contractsTable).where(eq(contractsTable.parentContractId, id)).limit(1);
+  const children = await db
+    .select()
+    .from(contractsTable)
+    .where(eq(contractsTable.parentContractId, id))
+    .limit(1);
   if (children.length > 0) {
-    res.status(409).json({ error: "Cannot delete a contract that has child records. Please reassign or delete the children first." });
+    res
+      .status(409)
+      .json({
+        error:
+          "Cannot delete a contract that has child records. Please reassign or delete the children first.",
+      });
     return;
   }
-  const [row] = await db.delete(contractsTable).where(eq(contractsTable.id, id)).returning();
-  if (!row) { res.status(404).json({ error: "Record not found" }); return; }
+  const [row] = await db
+    .delete(contractsTable)
+    .where(eq(contractsTable.id, id))
+    .returning();
+  if (!row) {
+    res.status(404).json({ error: "Record not found" });
+    return;
+  }
   const isSrfD = !!row.parentContractId;
   await logActivity({
     entityType: isSrfD ? "srf" : "contract",
@@ -384,5 +449,52 @@ router.delete("/contracts/:id", async (req, res): Promise<void> => {
   });
   res.sendStatus(204);
 });
+
+// Discard/delete every SRF under a contract in one action — super admin only.
+// This is intentionally a separate, more heavily gated endpoint from the
+// regular single-record delete above, since it's destructive at scale.
+router.delete(
+  "/contracts/:id/children",
+  requireSuperAdmin,
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params["id"] as string, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "Invalid contract id" });
+      return;
+    }
+
+    const [parent] = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.id, id));
+    if (!parent) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+
+    const children = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.parentContractId, id));
+    if (children.length === 0) {
+      res.json({ deleted: 0 });
+      return;
+    }
+
+    await db
+      .delete(contractsTable)
+      .where(eq(contractsTable.parentContractId, id));
+
+    await logActivity({
+      entityType: "contract",
+      entityId: parent.id,
+      entityLabel: labelOf(parent),
+      action: "deleted",
+      summary: `${children.length} SRF record(s) discarded under ${labelOf(parent)} by a super admin`,
+    });
+
+    res.json({ deleted: children.length });
+  },
+);
 
 export default router;

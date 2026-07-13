@@ -1,45 +1,18 @@
 import { useState, useEffect, useMemo, Fragment } from "react";
 import { useParams, Link, useLocation } from "wouter";
 import {
-  useGetContract,
-  useGetContractChildren,
-  getGetContractQueryKey,
-  getGetContractChildrenQueryKey,
-  useGetManpowerByContract,
-  useCreateManpower,
-  useUpdateManpower,
-  useDeleteManpower,
-  useGetSorByContract,
-  useCreateSor,
-  useUpdateSor,
-  useDeleteSor,
+  useGetContract, useGetContractChildren,
+  getGetContractQueryKey, getGetContractChildrenQueryKey,
+  useGetManpowerByContract, useCreateManpower, useUpdateManpower, useDeleteManpower,
+  useGetSorByContract, useCreateSor, useUpdateSor, useDeleteSor,
 } from "@workspace/api-client-react";
 import type { Contract } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft,
-  FileText,
-  ClipboardList,
-  Plus,
-  Users,
-  ListChecks,
-  Trash2,
-  Pencil,
-  X,
-  Check,
-  LayoutGrid,
-  BarChart3,
-  DollarSign,
-  Receipt,
-  FileClock,
-  Wallet,
-  Coins,
-  Percent,
-  Inbox,
-  Loader,
-  CheckCircle2,
-  XCircle,
-  Clock,
+  ArrowLeft, FileText, ClipboardList, Plus,
+  Users, ListChecks, Trash2, Pencil, X, Check,
+  LayoutGrid, BarChart3, DollarSign, Receipt, FileClock,
+  Wallet, Coins, Percent, Inbox, Loader, CheckCircle2, XCircle, Clock, Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -47,21 +20,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { srfStatus } from "@/lib/srf-stages";
 import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
 import ManpowerPlanner from "@/components/manpower-planner";
 import ContractAnalysis from "@/components/contract-analysis";
-import SrfList, {
-  type ChildRecord as SrfChildRecord,
-} from "@/components/srf-list";
+import SrfList, { type ChildRecord as SrfChildRecord } from "@/components/srf-list";
+import { SrfImportDialog } from "@/components/srf-import-dialog";
+import { DiscardAllSrfsDialog } from "@/components/discard-all-srfs-dialog";
+import { useAuth } from "@/components/auth-provider";
 
 const PARENT_TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
@@ -72,44 +40,19 @@ const PARENT_TABS = [
   { id: "manpower", label: "Active Manpower", icon: Users },
   { id: "sor", label: "Schedule of Rate", icon: ListChecks },
 ] as const;
-type TabId = (typeof PARENT_TABS)[number]["id"];
+type TabId = typeof PARENT_TABS[number]["id"];
 
 const MYR = (n: number | null | undefined) =>
-  n == null
-    ? "—"
-    : "RM " +
-      n.toLocaleString("en-MY", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      });
+  n == null ? "—" : "RM " + n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const RMINT = (n: number | null | undefined) =>
-  n == null
-    ? "—"
-    : n.toLocaleString("en-MY", {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 0,
-      });
+  n == null ? "—" : n.toLocaleString("en-MY", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 
 const PCT = (n: number | null | undefined) =>
   n == null ? "—" : (n * 100).toFixed(1) + "%";
 
-const formInput = (
-  key: string,
-  placeholder: string,
-  formState: Record<string, string>,
-  setFormState: React.Dispatch<React.SetStateAction<Record<string, string>>>,
-  type = "text",
-) => (
-  <Input
-    type={type}
-    value={formState[key] ?? ""}
-    onChange={(e) =>
-      setFormState((prev) => ({ ...prev, [key]: e.target.value }))
-    }
-    placeholder={placeholder}
-    className="h-7 text-xs px-2"
-  />
+const formInput = (key: string, placeholder: string, formState: Record<string, string>, setFormState: React.Dispatch<React.SetStateAction<Record<string, string>>>, type = "text") => (
+  <Input type={type} value={formState[key] ?? ""} onChange={e => setFormState(prev => ({ ...prev, [key]: e.target.value }))} placeholder={placeholder} className="h-7 text-xs px-2" />
 );
 
 export default function ContractWorkspace() {
@@ -117,64 +60,46 @@ export default function ContractWorkspace() {
   const [, setLocation] = useLocation();
   const id = params.id ? parseInt(params.id) : null;
   const [tab, setTab] = useState<TabId>(() => {
-    const hash =
-      typeof window !== "undefined"
-        ? window.location.hash.replace("#", "")
-        : "";
+    const hash = typeof window !== "undefined" ? window.location.hash.replace("#", "") : "";
     return (hash as TabId) || "overview";
   });
+  const [importOpen, setImportOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const { user } = useAuth();
 
   const { data: contract, isLoading } = useGetContract(id as number, {
     query: { enabled: !!id, queryKey: getGetContractQueryKey(id as number) },
   });
   const children = useGetContractChildren(id as number, {
-    query: {
-      enabled: !!id,
-      queryKey: getGetContractChildrenQueryKey(id as number),
-    },
+    query: { enabled: !!id, queryKey: getGetContractChildrenQueryKey(id as number) },
   });
 
-  const { data: manpower, isLoading: mpLoading } = useGetManpowerByContract(
-    id as number,
-    {
-      query: {
-        enabled: !!id && !contract?.parentContractId,
-        queryKey: ["manpower", id],
-      },
-    },
-  );
-  const { data: sor, isLoading: sorLoading } = useGetSorByContract(
-    id as number,
-    {
-      query: {
-        enabled: !!id && !contract?.parentContractId,
-        queryKey: ["sor", id],
-      },
-    },
-  );
+  const { data: manpower, isLoading: mpLoading } = useGetManpowerByContract(id as number, {
+    query: { enabled: !!id && !contract?.parentContractId, queryKey: ["manpower", id] },
+  });
+  const { data: sor, isLoading: sorLoading } = useGetSorByContract(id as number, {
+    query: { enabled: !!id && !contract?.parentContractId, queryKey: ["sor", id] },
+  });
 
   // Aggregate rollups across all SRF children for the Overview metric cards.
   const rollup = useMemo(() => {
     const rows = (children.data ?? []) as any[];
     // Money rollups exclude cancelled SRFs (their revenue/cost never realizes);
     // the count cards below still tally every SRF including cancelled ones.
-    const active = rows.filter((r) => srfStatus(r) !== "Cancelled");
+    const active = rows.filter(r => srfStatus(r) !== "Cancelled");
     const sum = (fn: (r: any) => number | null | undefined) =>
       active.reduce((s, r) => s + (fn(r) ?? 0), 0);
-    const totalPo = sum((r) => r.poValue);
-    const totalInvoiced = sum((r) => r.invoiceAmount);
+    const totalPo = sum(r => r.poValue);
+    const totalInvoiced = sum(r => r.invoiceAmount);
     const pendingSc = active
-      .filter((r) => r.scStatus !== "Submitted")
+      .filter(r => r.scStatus !== "Submitted")
       .reduce((s, r) => s + (r.invoiceAmount ?? 0), 0);
     const paymentReceived = active
-      .filter((r) => r.paymentStatus === "Paid")
+      .filter(r => r.paymentStatus === "Paid")
       .reduce((s, r) => s + (r.invoiceAmount ?? 0), 0);
-    const totalCost = sum((r) => r.totalCost);
-    const margin =
-      totalInvoiced > 0 ? (totalInvoiced - totalCost) / totalInvoiced : null;
-    let ongoing = 0,
-      closed = 0,
-      cancelled = 0;
+    const totalCost = sum(r => r.totalCost);
+    const margin = totalInvoiced > 0 ? (totalInvoiced - totalCost) / totalInvoiced : null;
+    let ongoing = 0, closed = 0, cancelled = 0;
     for (const r of rows) {
       const s = srfStatus(r);
       if (s === "Ongoing") ongoing++;
@@ -182,16 +107,8 @@ export default function ContractWorkspace() {
       else cancelled++;
     }
     return {
-      totalPo,
-      totalInvoiced,
-      pendingSc,
-      paymentReceived,
-      totalCost,
-      margin,
-      received: rows.length,
-      ongoing,
-      closed,
-      cancelled,
+      totalPo, totalInvoiced, pendingSc, paymentReceived, totalCost, margin,
+      received: rows.length, ongoing, closed, cancelled,
     };
   }, [children.data]);
 
@@ -216,10 +133,7 @@ export default function ContractWorkspace() {
       <div className="p-6 max-w-[1200px] mx-auto">
         <div className="text-center py-20">
           <p className="text-muted-foreground">Contract not found.</p>
-          <Link
-            href="/contracts"
-            className="text-primary underline text-sm mt-2 inline-block"
-          >
+          <Link href="/contracts" className="text-primary underline text-sm mt-2 inline-block">
             Back to Contract Record
           </Link>
         </div>
@@ -235,41 +149,24 @@ export default function ContractWorkspace() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
-            <Link
-              href="/contracts"
-              className="hover:text-foreground flex items-center gap-1"
-            >
+            <Link href="/contracts" className="hover:text-foreground flex items-center gap-1">
               <ArrowLeft className="w-3.5 h-3.5" />
               Contract Record
             </Link>
             <span className="text-muted-foreground/40">/</span>
-            <span className="text-foreground font-medium">
-              {c.ctrNumber || c.srfReference || c.quotationNo}
-            </span>
+            <span className="text-foreground font-medium">{c.ctrNumber || c.srfReference || c.quotationNo}</span>
           </div>
           <h1 className="text-xl font-bold">{c.description || "—"}</h1>
           <div className="flex flex-wrap items-center gap-2 mt-1.5">
-            <Badge variant="outline" className="text-[10px]">
-              {c.type || "—"}
-            </Badge>
-            <Badge variant="outline" className="text-[10px]">
-              {c.section || "—"}
-            </Badge>
-            <Badge variant="outline" className="text-[10px]">
-              {c.jobType || "—"}
-            </Badge>
+            <Badge variant="outline" className="text-[10px]">{c.type || "—"}</Badge>
+            <Badge variant="outline" className="text-[10px]">{c.section || "—"}</Badge>
+            <Badge variant="outline" className="text-[10px]">{c.jobType || "—"}</Badge>
             {c.paymentStatus && (
-              <Badge
-                className={`text-[10px] ${
-                  c.paymentStatus === "Paid"
-                    ? "bg-emerald-100 text-emerald-800"
-                    : c.paymentStatus === "Processing"
-                      ? "bg-blue-100 text-blue-800"
-                      : "bg-amber-100 text-amber-800"
-                }`}
-              >
-                {c.paymentStatus}
-              </Badge>
+              <Badge className={`text-[10px] ${
+                c.paymentStatus === "Paid" ? "bg-emerald-100 text-emerald-800" :
+                c.paymentStatus === "Processing" ? "bg-blue-100 text-blue-800" :
+                "bg-amber-100 text-amber-800"
+              }`}>{c.paymentStatus}</Badge>
             )}
           </div>
         </div>
@@ -284,22 +181,12 @@ export default function ContractWorkspace() {
       </div>
 
       {/* Tabs */}
-      <Tabs
-        value={tab}
-        onValueChange={(v) => {
-          setTab(v as TabId);
-          if (typeof window !== "undefined") window.location.hash = v;
-        }}
-      >
+      <Tabs value={tab} onValueChange={v => { setTab(v as TabId); if (typeof window !== "undefined") window.location.hash = v; }}>
         <TabsList className="h-9 flex-wrap gap-y-1">
-          {PARENT_TABS.map((t) => {
+          {PARENT_TABS.map(t => {
             const Icon = t.icon;
             return (
-              <TabsTrigger
-                key={t.id}
-                value={t.id}
-                className="text-xs gap-1.5 px-3"
-              >
+              <TabsTrigger key={t.id} value={t.id} className="text-xs gap-1.5 px-3">
                 <Icon className="w-3.5 h-3.5" />
                 {t.label}
               </TabsTrigger>
@@ -315,58 +202,24 @@ export default function ContractWorkspace() {
               <h3 className="text-sm font-semibold">Contract Details</h3>
             </div>
             <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
-              <Detail
-                label="Contract Value"
-                value={MYR(c.poValue ?? c.quotationValue ?? c.initialPoValue)}
-              />
+              <Detail label="Contract Value" value={MYR(c.poValue ?? c.quotationValue ?? c.initialPoValue)} />
               <Detail label="Contract Code" value={c.ctrNumber} />
               <Detail label="Contract Details" value={c.description} />
               <Detail label="CTR Number" value={c.ctrNumber} />
               <Detail label="Client" value={c.client} />
               <Detail label="OPU / Plant" value={c.plant} />
-              <Detail
-                label="Contract Start Date"
-                value={c.contractStartDate ?? c.dateStart}
-              />
-              <Detail
-                label="Contract End Date"
-                value={c.contractEndDate ?? c.dateEnd}
-              />
+              <Detail label="Contract Start Date" value={c.contractStartDate ?? c.dateStart} />
+              <Detail label="Contract End Date" value={c.contractEndDate ?? c.dateEnd} />
             </div>
           </div>
 
           {/* Financial rollups */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <MetricCard
-              label="Total PO Value Received"
-              value={MYR(rollup.totalPo)}
-              icon={DollarSign}
-              tone="primary"
-            />
-            <MetricCard
-              label="Total Invoiced"
-              value={MYR(rollup.totalInvoiced)}
-              icon={Receipt}
-              tone="blue"
-            />
-            <MetricCard
-              label="Total Pending SC"
-              value={MYR(rollup.pendingSc)}
-              icon={FileClock}
-              tone="amber"
-            />
-            <MetricCard
-              label="Total Payment Received"
-              value={MYR(rollup.paymentReceived)}
-              icon={Wallet}
-              tone="emerald"
-            />
-            <MetricCard
-              label="Total Cost"
-              value={MYR(rollup.totalCost)}
-              icon={Coins}
-              tone="rose"
-            />
+            <MetricCard label="Total PO Value Received" value={MYR(rollup.totalPo)} icon={DollarSign} tone="primary" />
+            <MetricCard label="Total Invoiced" value={MYR(rollup.totalInvoiced)} icon={Receipt} tone="blue" />
+            <MetricCard label="Total Pending SC" value={MYR(rollup.pendingSc)} icon={FileClock} tone="amber" />
+            <MetricCard label="Total Payment Received" value={MYR(rollup.paymentReceived)} icon={Wallet} tone="emerald" />
+            <MetricCard label="Total Cost" value={MYR(rollup.totalCost)} icon={Coins} tone="rose" />
             <MetricCard
               label="Overall Profit Margin"
               value={PCT(rollup.margin)}
@@ -377,30 +230,10 @@ export default function ContractWorkspace() {
 
           {/* SRF count rollups */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <MetricCard
-              label="Total SRF Received"
-              value={rollup.received}
-              icon={Inbox}
-              tone="primary"
-            />
-            <MetricCard
-              label="Total SRF Ongoing"
-              value={rollup.ongoing}
-              icon={Loader}
-              tone="amber"
-            />
-            <MetricCard
-              label="Total SRF Closed"
-              value={rollup.closed}
-              icon={CheckCircle2}
-              tone="emerald"
-            />
-            <MetricCard
-              label="Total SRF Cancelled"
-              value={rollup.cancelled}
-              icon={XCircle}
-              tone="rose"
-            />
+            <MetricCard label="Total SRF Received" value={rollup.received} icon={Inbox} tone="primary" />
+            <MetricCard label="Total SRF Ongoing" value={rollup.ongoing} icon={Loader} tone="amber" />
+            <MetricCard label="Total SRF Closed" value={rollup.closed} icon={CheckCircle2} tone="emerald" />
+            <MetricCard label="Total SRF Cancelled" value={rollup.cancelled} icon={XCircle} tone="rose" />
           </div>
         </TabsContent>
 
@@ -408,9 +241,7 @@ export default function ContractWorkspace() {
         <TabsContent value="analysis" className="mt-4">
           {children.isLoading ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-72 w-full" />
-              ))}
+              {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-72 w-full" />)}
             </div>
           ) : !children.data || children.data.length === 0 ? (
             <div className="bg-card border rounded-lg p-10 text-center text-muted-foreground text-sm">
@@ -428,18 +259,26 @@ export default function ContractWorkspace() {
             <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
               <h3 className="text-sm font-semibold">
                 SRF Records for {c.ctrNumber || c.srfReference || c.quotationNo}
-                {children.data && (
-                  <span className="ml-2 text-xs text-muted-foreground font-normal">
-                    ({children.data.length} records)
-                  </span>
-                )}
+                {children.data && <span className="ml-2 text-xs text-muted-foreground font-normal">({children.data.length} records)</span>}
               </h3>
-              <Link href={`/contracts/new?parentId=${id}`}>
-                <Button size="sm" className="gap-1.5 h-7 text-xs">
-                  <Plus className="w-3.5 h-3.5" />
-                  New SRF
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" className="gap-1.5 h-7 text-xs" onClick={() => setImportOpen(true)}>
+                  <Upload className="w-3.5 h-3.5" />
+                  Import
                 </Button>
-              </Link>
+                {user?.role === "super_admin" && children.data && children.data.length > 0 && (
+                  <Button size="sm" variant="outline" className="gap-1.5 h-7 text-xs text-destructive border-destructive/40 hover:bg-destructive/10" onClick={() => setDiscardOpen(true)}>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Discard All
+                  </Button>
+                )}
+                <Link href={`/contracts/new?parentId=${id}`}>
+                  <Button size="sm" className="gap-1.5 h-7 text-xs">
+                    <Plus className="w-3.5 h-3.5" />
+                    New SRF
+                  </Button>
+                </Link>
+              </div>
             </div>
             {children.isLoading ? (
               <div className="p-6 space-y-3">
@@ -451,10 +290,7 @@ export default function ContractWorkspace() {
               <div className="p-8 text-center text-muted-foreground text-sm">
                 <FileText className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
                 <p>No SRF records under this contract yet.</p>
-                <Link
-                  href={`/contracts/new?parentId=${id}`}
-                  className="text-primary underline text-xs mt-2 inline-block"
-                >
+                <Link href={`/contracts/new?parentId=${id}`} className="text-primary underline text-xs mt-2 inline-block">
                   Add a new SRF record
                 </Link>
               </div>
@@ -465,6 +301,24 @@ export default function ContractWorkspace() {
               />
             )}
           </div>
+          {id && (
+            <SrfImportDialog
+              parentContractId={id}
+              open={importOpen}
+              onOpenChange={setImportOpen}
+              onImported={() => children.refetch()}
+            />
+          )}
+          {id && (
+            <DiscardAllSrfsDialog
+              contractId={id}
+              ctrNumber={c.ctrNumber}
+              srfCount={children.data?.length ?? 0}
+              open={discardOpen}
+              onOpenChange={setDiscardOpen}
+              onDiscarded={() => children.refetch()}
+            />
+          )}
         </TabsContent>
 
         {/* SRF Kanban Tab */}
@@ -473,11 +327,7 @@ export default function ContractWorkspace() {
             <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
               <h3 className="text-sm font-semibold">
                 SRF Kanban for {c.ctrNumber || c.srfReference || c.quotationNo}
-                {children.data && (
-                  <span className="ml-2 text-xs text-muted-foreground font-normal">
-                    ({children.data.length} records)
-                  </span>
-                )}
+                {children.data && <span className="ml-2 text-xs text-muted-foreground font-normal">({children.data.length} records)</span>}
               </h3>
               <Link href={`/contracts/new?parentId=${id}`}>
                 <Button size="sm" className="gap-1.5 h-7 text-xs">
@@ -496,10 +346,7 @@ export default function ContractWorkspace() {
               <div className="p-8 text-center text-muted-foreground text-sm">
                 <FileText className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
                 <p>No SRF records under this contract yet.</p>
-                <Link
-                  href={`/contracts/new?parentId=${id}`}
-                  className="text-primary underline text-xs mt-2 inline-block"
-                >
+                <Link href={`/contracts/new?parentId=${id}`} className="text-primary underline text-xs mt-2 inline-block">
                   Add a new SRF record
                 </Link>
               </div>
@@ -519,13 +366,8 @@ export default function ContractWorkspace() {
           <div className="bg-card border rounded-lg overflow-hidden">
             <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
               <h3 className="text-sm font-semibold">
-                Manpower Planner for{" "}
-                {c.ctrNumber || c.srfReference || c.quotationNo}
-                {children.data && (
-                  <span className="ml-2 text-xs text-muted-foreground font-normal">
-                    ({children.data.length} SRFs)
-                  </span>
-                )}
+                Manpower Planner for {c.ctrNumber || c.srfReference || c.quotationNo}
+                {children.data && <span className="ml-2 text-xs text-muted-foreground font-normal">({children.data.length} SRFs)</span>}
               </h3>
               <Link href={`/contracts/new?parentId=${id}`}>
                 <Button size="sm" className="gap-1.5 h-7 text-xs">
@@ -553,39 +395,23 @@ export default function ContractWorkspace() {
 
         {/* Active Manpower Tab */}
         <TabsContent value="manpower" className="mt-4">
-          <ManpowerTable
-            contractId={id as number}
-            data={manpower ?? []}
-            isLoading={mpLoading}
-            sorData={sor ?? []}
-          />
+          <ManpowerTable contractId={id as number} data={manpower ?? []} isLoading={mpLoading} sorData={sor ?? []} />
         </TabsContent>
 
         {/* Schedule of Rate Tab */}
         <TabsContent value="sor" className="mt-4">
-          <SorTable
-            contractId={id as number}
-            data={sor ?? []}
-            isLoading={sorLoading}
-          />
+          <SorTable contractId={id as number} data={sor ?? []} isLoading={sorLoading} />
         </TabsContent>
+
       </Tabs>
     </div>
   );
 }
 
-function Detail({
-  label,
-  value,
-}: {
-  label: string;
-  value: string | null | undefined;
-}) {
+function Detail({ label, value }: { label: string; value: string | null | undefined }) {
   return (
     <div>
-      <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-        {label}
-      </p>
+      <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">{label}</p>
       <p className="text-sm mt-0.5">{value || "—"}</p>
     </div>
   );
@@ -600,10 +426,7 @@ const METRIC_TONES: Record<string, { icon: string; bg: string }> = {
 };
 
 function MetricCard({
-  label,
-  value,
-  icon: Icon,
-  tone = "primary",
+  label, value, icon: Icon, tone = "primary",
 }: {
   label: string;
   value: string | number;
@@ -613,15 +436,11 @@ function MetricCard({
   const t = METRIC_TONES[tone] ?? METRIC_TONES.primary;
   return (
     <div className="bg-card border rounded-lg p-3.5 flex flex-col gap-2">
-      <div
-        className={`w-8 h-8 rounded-md flex items-center justify-center ${t.bg}`}
-      >
+      <div className={`w-8 h-8 rounded-md flex items-center justify-center ${t.bg}`}>
         <Icon className={`w-4 h-4 ${t.icon}`} />
       </div>
       <div>
-        <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold leading-tight">
-          {label}
-        </p>
+        <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold leading-tight">{label}</p>
         <p className="text-lg font-bold mt-1 tabular-nums">{value}</p>
       </div>
     </div>
@@ -629,17 +448,7 @@ function MetricCard({
 }
 
 /* ───────── Manpower Table ───────── */
-function ManpowerTable({
-  contractId,
-  data,
-  isLoading,
-  sorData,
-}: {
-  contractId: number;
-  data: any[];
-  isLoading: boolean;
-  sorData: any[];
-}) {
+function ManpowerTable({ contractId, data, isLoading, sorData }: { contractId: number; data: any[]; isLoading: boolean; sorData: any[] }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [adding, setAdding] = useState(false);
@@ -650,46 +459,22 @@ function ManpowerTable({
   const deleteM = useDeleteManpower();
 
   const emptyRow = {
-    position: "",
-    reportingSection: "",
-    reportingDepartment: "",
-    contractDuration: "",
-    contractItem: "",
-    contractItemRate: "",
-    salary: "",
-    basicCosting: "",
-    profitMargin: "",
+    position: "", reportingSection: "", reportingDepartment: "", contractDuration: "",
+    contractItem: "", contractItemRate: "", salary: "", basicCosting: "", profitMargin: "",
   };
   const [form, setForm] = useState<Record<string, string>>(emptyRow);
   const [editForm, setEditForm] = useState<Record<string, string>>(emptyRow);
 
-  const sorItems = sorData.map((s: any) => ({
-    label: s.itemDescription,
-    value: String(s.itemDescription),
-    rate: s.monthlyRate ?? s.dailyNormal ?? s.hourlyNormal ?? null,
-  }));
+  const sorItems = sorData.map((s: any) => ({ label: s.itemDescription, value: String(s.itemDescription), rate: s.monthlyRate ?? s.dailyNormal ?? s.hourlyNormal ?? null }));
 
   const handleAdd = async () => {
-    if (!form.position.trim()) {
-      toast({ title: "Position is required", variant: "destructive" });
-      return;
-    }
+    if (!form.position.trim()) { toast({ title: "Position is required", variant: "destructive" }); return; }
     try {
       const salaryNum = form.salary ? Number(form.salary) : null;
-      const basicCostingNum = form.basicCosting
-        ? Number(form.basicCosting)
-        : null;
-      const itemRateNum = form.contractItemRate
-        ? Number(form.contractItemRate)
-        : null;
-      const totalMonthlyCost =
-        salaryNum != null && basicCostingNum != null
-          ? salaryNum * (basicCostingNum + 1)
-          : null;
-      const computedMargin =
-        itemRateNum != null && totalMonthlyCost != null
-          ? itemRateNum - totalMonthlyCost
-          : null;
+      const basicCostingNum = form.basicCosting ? Number(form.basicCosting) : null;
+      const itemRateNum = form.contractItemRate ? Number(form.contractItemRate) : null;
+      const totalMonthlyCost = salaryNum != null && basicCostingNum != null ? salaryNum * (basicCostingNum + 1) : null;
+      const computedMargin = itemRateNum != null && totalMonthlyCost != null ? itemRateNum - totalMonthlyCost : null;
       const body: any = {
         position: form.position,
         reportingSection: form.reportingSection || null,
@@ -719,8 +504,7 @@ function ManpowerTable({
       reportingDepartment: row.reportingDepartment || "",
       contractDuration: row.contractDuration || "",
       contractItem: row.contractItem || "",
-      contractItemRate:
-        row.contractItemRate != null ? String(row.contractItemRate) : "",
+      contractItemRate: row.contractItemRate != null ? String(row.contractItemRate) : "",
       salary: row.salary != null ? String(row.salary) : "",
       basicCosting: row.basicCosting != null ? String(row.basicCosting) : "",
       profitMargin: row.profitMargin != null ? String(row.profitMargin) : "",
@@ -730,20 +514,10 @@ function ManpowerTable({
   const handleUpdate = async (id: number) => {
     try {
       const salaryNum = editForm.salary ? Number(editForm.salary) : null;
-      const basicCostingNum = editForm.basicCosting
-        ? Number(editForm.basicCosting)
-        : null;
-      const itemRateNum = editForm.contractItemRate
-        ? Number(editForm.contractItemRate)
-        : null;
-      const totalMonthlyCost =
-        salaryNum != null && basicCostingNum != null
-          ? salaryNum * (basicCostingNum + 1)
-          : null;
-      const computedMargin =
-        itemRateNum != null && totalMonthlyCost != null
-          ? itemRateNum - totalMonthlyCost
-          : null;
+      const basicCostingNum = editForm.basicCosting ? Number(editForm.basicCosting) : null;
+      const itemRateNum = editForm.contractItemRate ? Number(editForm.contractItemRate) : null;
+      const totalMonthlyCost = salaryNum != null && basicCostingNum != null ? salaryNum * (basicCostingNum + 1) : null;
+      const computedMargin = itemRateNum != null && totalMonthlyCost != null ? itemRateNum - totalMonthlyCost : null;
       const body: any = {
         position: editForm.position,
         reportingSection: editForm.reportingSection || null,
@@ -780,11 +554,7 @@ function ManpowerTable({
       <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
         <h3 className="text-sm font-semibold">Active Manpower List</h3>
         {!adding && (
-          <Button
-            size="sm"
-            className="gap-1.5 h-7 text-xs"
-            onClick={() => setAdding(true)}
-          >
+          <Button size="sm" className="gap-1.5 h-7 text-xs" onClick={() => setAdding(true)}>
             <Plus className="w-3.5 h-3.5" /> Add Manpower
           </Button>
         )}
@@ -795,13 +565,7 @@ function ManpowerTable({
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
             <div className="space-y-0.5">
               <Label className="text-[10px]">Position *</Label>
-              {formInput(
-                "position",
-                "e.g. Electrical Technician",
-                form,
-                setForm,
-                "text",
-              )}
+              {formInput("position", "e.g. Electrical Technician", form, setForm, "text")}
             </div>
             <div className="space-y-0.5">
               <Label className="text-[10px]">Reporting Section</Label>
@@ -813,27 +577,15 @@ function ManpowerTable({
             </div>
             <div className="space-y-0.5">
               <Label className="text-[10px]">Contract Duration</Label>
-              {formInput(
-                "contractDuration",
-                "e.g. Jan - Dec 2024",
-                form,
-                setForm,
-              )}
+              {formInput("contractDuration", "e.g. Jan - Dec 2024", form, setForm)}
             </div>
             <div className="space-y-0.5">
               <Label className="text-[10px]">Contract Item</Label>
               <Select
                 value={form.contractItem}
-                onValueChange={(v) => {
+                onValueChange={v => {
                   const found = sorItems.find((s: any) => s.value === v);
-                  setForm((prev) => ({
-                    ...prev,
-                    contractItem: v,
-                    contractItemRate:
-                      found?.rate != null
-                        ? String(found.rate)
-                        : prev.contractItemRate,
-                  }));
+                  setForm(prev => ({ ...prev, contractItem: v, contractItemRate: found?.rate != null ? String(found.rate) : prev.contractItemRate }));
                 }}
               >
                 <SelectTrigger className="h-7 text-xs px-2">
@@ -841,9 +593,7 @@ function ManpowerTable({
                 </SelectTrigger>
                 <SelectContent>
                   {sorItems.map((s: any) => (
-                    <SelectItem key={s.value} value={s.value}>
-                      {s.label}
-                    </SelectItem>
+                    <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -857,26 +607,12 @@ function ManpowerTable({
               {formInput("salary", "0.00", form, setForm, "number")}
             </div>
             <div className="space-y-0.5">
-              <Label className="text-[10px]">
-                Basic Costing (e.g. 0.10 = 10%)
-              </Label>
+              <Label className="text-[10px]">Basic Costing (e.g. 0.10 = 10%)</Label>
               {formInput("basicCosting", "0.10", form, setForm, "number")}
             </div>
             <div className="flex items-end gap-1">
-              <Button size="sm" className="h-7 text-xs" onClick={handleAdd}>
-                <Check className="w-3.5 h-3.5" /> Save
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs"
-                onClick={() => {
-                  setAdding(false);
-                  setForm(emptyRow);
-                }}
-              >
-                <X className="w-3.5 h-3.5" />
-              </Button>
+              <Button size="sm" className="h-7 text-xs" onClick={handleAdd}><Check className="w-3.5 h-3.5" /> Save</Button>
+              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setAdding(false); setForm(emptyRow); }}><X className="w-3.5 h-3.5" /></Button>
             </div>
           </div>
         </div>
@@ -893,12 +629,7 @@ function ManpowerTable({
           <Users className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
           <p>No active manpower assigned to this contract yet.</p>
           {!adding && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-primary underline text-xs mt-2"
-              onClick={() => setAdding(true)}
-            >
+            <Button size="sm" variant="ghost" className="text-primary underline text-xs mt-2" onClick={() => setAdding(true)}>
               Add a manpower record
             </Button>
           )}
@@ -908,92 +639,35 @@ function ManpowerTable({
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-border bg-muted/40">
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Position
-                </th>
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Reporting Section
-                </th>
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Department
-                </th>
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Duration
-                </th>
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Contract Item
-                </th>
-                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                  Item Rate
-                </th>
-                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                  Salary
-                </th>
-                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                  Basic Costing (%)
-                </th>
-                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                  Total Monthly Cost
-                </th>
-                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                  Profit Margin
-                </th>
-                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                  Profit Margin %
-                </th>
+                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Position</th>
+                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Reporting Section</th>
+                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Department</th>
+                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Duration</th>
+                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">Contract Item</th>
+                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">Item Rate</th>
+                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">Salary</th>
+                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">Basic Costing (%)</th>
+                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">Total Monthly Cost</th>
+                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">Profit Margin</th>
+                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">Profit Margin %</th>
                 <th className="px-3 py-2.5 w-16"></th>
               </tr>
             </thead>
             <tbody>
               {data.map((row: any) => (
-                <tr
-                  key={row.id}
-                  className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors"
-                >
+                <tr key={row.id} className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors">
                   {editingId === row.id ? (
                     <>
-                      <td className="px-3 py-2">
-                        {formInput("position", "", editForm, setEditForm)}
-                      </td>
-                      <td className="px-3 py-2">
-                        {formInput(
-                          "reportingSection",
-                          "",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        {formInput(
-                          "reportingDepartment",
-                          "",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        {formInput(
-                          "contractDuration",
-                          "",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
+                      <td className="px-3 py-2">{formInput("position", "", editForm, setEditForm)}</td>
+                      <td className="px-3 py-2">{formInput("reportingSection", "", editForm, setEditForm)}</td>
+                      <td className="px-3 py-2">{formInput("reportingDepartment", "", editForm, setEditForm)}</td>
+                      <td className="px-3 py-2">{formInput("contractDuration", "", editForm, setEditForm)}</td>
                       <td className="px-3 py-2">
                         <Select
                           value={editForm.contractItem}
-                          onValueChange={(v) => {
-                            const found = sorItems.find(
-                              (s: any) => s.value === v,
-                            );
-                            setEditForm((prev) => ({
-                              ...prev,
-                              contractItem: v,
-                              contractItemRate:
-                                found?.rate != null
-                                  ? String(found.rate)
-                                  : prev.contractItemRate,
-                            }));
+                          onValueChange={v => {
+                            const found = sorItems.find((s: any) => s.value === v);
+                            setEditForm(prev => ({ ...prev, contractItem: v, contractItemRate: found?.rate != null ? String(found.rate) : prev.contractItemRate }));
                           }}
                         >
                           <SelectTrigger className="h-7 text-xs px-2">
@@ -1001,145 +675,60 @@ function ManpowerTable({
                           </SelectTrigger>
                           <SelectContent>
                             {sorItems.map((s: any) => (
-                              <SelectItem key={s.value} value={s.value}>
-                                {s.label}
-                              </SelectItem>
+                              <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
                       </td>
-                      <td className="px-3 py-2">
-                        {formInput(
-                          "contractItemRate",
-                          "",
-                          editForm,
-                          setEditForm,
-                          "number",
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        {formInput(
-                          "salary",
-                          "",
-                          editForm,
-                          setEditForm,
-                          "number",
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        {formInput(
-                          "basicCosting",
-                          "",
-                          editForm,
-                          setEditForm,
-                          "number",
-                        )}
-                      </td>
+                      <td className="px-3 py-2">{formInput("contractItemRate", "", editForm, setEditForm, "number")}</td>
+                      <td className="px-3 py-2">{formInput("salary", "", editForm, setEditForm, "number")}</td>
+                      <td className="px-3 py-2">{formInput("basicCosting", "", editForm, setEditForm, "number")}</td>
                       <td className="px-3 py-2 text-right text-muted-foreground tabular-nums">
-                        {MYR(
-                          editForm.salary && editForm.basicCosting
-                            ? Number(editForm.salary) *
-                                (Number(editForm.basicCosting) + 1)
-                            : null,
-                        )}
+                        {MYR(editForm.salary && editForm.basicCosting ? Number(editForm.salary) * (Number(editForm.basicCosting) + 1) : null)}
                       </td>
                       <td className="px-3 py-2 text-right text-muted-foreground tabular-nums">
                         {(() => {
-                          const tmc =
-                            editForm.salary && editForm.basicCosting
-                              ? Number(editForm.salary) *
-                                (Number(editForm.basicCosting) + 1)
-                              : null;
-                          const margin =
-                            editForm.contractItemRate && tmc != null
-                              ? Number(editForm.contractItemRate) - tmc
-                              : null;
+                          const tmc = editForm.salary && editForm.basicCosting ? Number(editForm.salary) * (Number(editForm.basicCosting) + 1) : null;
+                          const margin = editForm.contractItemRate && tmc != null ? Number(editForm.contractItemRate) - tmc : null;
                           return MYR(margin);
                         })()}
                       </td>
                       <td className="px-3 py-2 text-right text-muted-foreground tabular-nums">
                         {(() => {
-                          const tmc =
-                            editForm.salary && editForm.basicCosting
-                              ? Number(editForm.salary) *
-                                (Number(editForm.basicCosting) + 1)
-                              : null;
-                          const rate = editForm.contractItemRate
-                            ? Number(editForm.contractItemRate)
-                            : null;
-                          const margin =
-                            rate != null && tmc != null ? rate - tmc : null;
-                          return margin != null && rate
-                            ? PCT(margin / rate)
-                            : "—";
+                          const tmc = editForm.salary && editForm.basicCosting ? Number(editForm.salary) * (Number(editForm.basicCosting) + 1) : null;
+                          const rate = editForm.contractItemRate ? Number(editForm.contractItemRate) : null;
+                          const margin = rate != null && tmc != null ? rate - tmc : null;
+                          return margin != null && rate ? PCT(margin / rate) : "—";
                         })()}
                       </td>
                       <td className="px-3 py-2 flex gap-1">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 w-6 p-0"
-                          onClick={() => handleUpdate(row.id)}
-                        >
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 w-6 p-0"
-                          onClick={() => setEditingId(null)}
-                        >
-                          <X className="w-3.5 h-3.5 text-red-500" />
-                        </Button>
+                        <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleUpdate(row.id)}><Check className="w-3.5 h-3.5 text-emerald-600" /></Button>
+                        <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => setEditingId(null)}><X className="w-3.5 h-3.5 text-red-500" /></Button>
                       </td>
                     </>
                   ) : (
                     <>
                       <td className="px-3 py-2 font-medium">{row.position}</td>
-                      <td className="px-3 py-2">
-                        {row.reportingSection || "—"}
-                      </td>
-                      <td className="px-3 py-2">
-                        {row.reportingDepartment || "—"}
-                      </td>
-                      <td className="px-3 py-2">
-                        {row.contractDuration || "—"}
-                      </td>
+                      <td className="px-3 py-2">{row.reportingSection || "—"}</td>
+                      <td className="px-3 py-2">{row.reportingDepartment || "—"}</td>
+                      <td className="px-3 py-2">{row.contractDuration || "—"}</td>
                       <td className="px-3 py-2">{row.contractItem || "—"}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{MYR(row.contractItemRate)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{MYR(row.salary)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{row.basicCosting != null ? PCT(row.basicCosting) : "—"}</td>
                       <td className="px-3 py-2 text-right tabular-nums">
-                        {MYR(row.contractItemRate)}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
-                        {MYR(row.salary)}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
-                        {row.basicCosting != null ? PCT(row.basicCosting) : "—"}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
-                        {row.salary != null && row.basicCosting != null
-                          ? MYR(row.salary * (row.basicCosting + 1))
-                          : "—"}
+                        {row.salary != null && row.basicCosting != null ? MYR(row.salary * (row.basicCosting + 1)) : "—"}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {(() => {
-                          if (
-                            row.salary == null ||
-                            row.basicCosting == null ||
-                            row.contractItemRate == null
-                          )
-                            return "—";
+                          if (row.salary == null || row.basicCosting == null || row.contractItemRate == null) return "—";
                           const tmc = row.salary * (row.basicCosting + 1);
                           return MYR(row.contractItemRate - tmc);
                         })()}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {(() => {
-                          if (
-                            row.salary == null ||
-                            row.basicCosting == null ||
-                            !row.contractItemRate
-                          )
-                            return "—";
+                          if (row.salary == null || row.basicCosting == null || !row.contractItemRate) return "—";
                           const tmc = row.salary * (row.basicCosting + 1);
                           const margin = row.contractItemRate - tmc;
                           return PCT(margin / row.contractItemRate);
@@ -1147,22 +736,8 @@ function ManpowerTable({
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex gap-1">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 w-6 p-0"
-                            onClick={() => startEdit(row)}
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 w-6 p-0"
-                            onClick={() => handleDelete(row.id)}
-                          >
-                            <Trash2 className="w-3.5 h-3.5 text-red-500" />
-                          </Button>
+                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => startEdit(row)}><Pencil className="w-3.5 h-3.5" /></Button>
+                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleDelete(row.id)}><Trash2 className="w-3.5 h-3.5 text-red-500" /></Button>
                         </div>
                       </td>
                     </>
@@ -1178,15 +753,7 @@ function ManpowerTable({
 }
 
 /* ───────── Schedule of Rate Table ───────── */
-function SorTable({
-  contractId,
-  data,
-  isLoading,
-}: {
-  contractId: number;
-  data: any[];
-  isLoading: boolean;
-}) {
+function SorTable({ contractId, data, isLoading }: { contractId: number; data: any[]; isLoading: boolean }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [adding, setAdding] = useState(false);
@@ -1196,27 +763,12 @@ function SorTable({
   const updateS = useUpdateSor();
   const deleteS = useDeleteSor();
 
-  const emptyRow = {
-    itemDescription: "",
-    hourlyNormal: "",
-    hourlyNormalCode: "",
-    dailyNormal: "",
-    dailyNormalCode: "",
-    monthlyRate: "",
-    monthlyRateCode: "",
-    otHourlyNormal: "",
-    otHourlyNormalCode: "",
-    otHourlySunday: "",
-    otHourlySundayCode: "",
-  };
+  const emptyRow = { itemDescription: "", hourlyNormal: "", hourlyNormalCode: "", dailyNormal: "", dailyNormalCode: "", monthlyRate: "", monthlyRateCode: "", otHourlyNormal: "", otHourlyNormalCode: "", otHourlySunday: "", otHourlySundayCode: "" };
   const [form, setForm] = useState<Record<string, string>>(emptyRow);
   const [editForm, setEditForm] = useState<Record<string, string>>(emptyRow);
 
   const handleAdd = async () => {
-    if (!form.itemDescription.trim()) {
-      toast({ title: "Item Description is required", variant: "destructive" });
-      return;
-    }
+    if (!form.itemDescription.trim()) { toast({ title: "Item Description is required", variant: "destructive" }); return; }
     try {
       const body: any = {
         itemDescription: form.itemDescription,
@@ -1226,13 +778,9 @@ function SorTable({
         dailyNormalCode: form.dailyNormalCode || null,
         monthlyRate: form.monthlyRate ? Number(form.monthlyRate) : null,
         monthlyRateCode: form.monthlyRateCode || null,
-        otHourlyNormal: form.otHourlyNormal
-          ? Number(form.otHourlyNormal)
-          : null,
+        otHourlyNormal: form.otHourlyNormal ? Number(form.otHourlyNormal) : null,
         otHourlyNormalCode: form.otHourlyNormalCode || null,
-        otHourlySunday: form.otHourlySunday
-          ? Number(form.otHourlySunday)
-          : null,
+        otHourlySunday: form.otHourlySunday ? Number(form.otHourlySunday) : null,
         otHourlySundayCode: form.otHourlySundayCode || null,
       };
       await createS.mutateAsync({ id: contractId, data: body });
@@ -1255,11 +803,9 @@ function SorTable({
       dailyNormalCode: row.dailyNormalCode || "",
       monthlyRate: row.monthlyRate != null ? String(row.monthlyRate) : "",
       monthlyRateCode: row.monthlyRateCode || "",
-      otHourlyNormal:
-        row.otHourlyNormal != null ? String(row.otHourlyNormal) : "",
+      otHourlyNormal: row.otHourlyNormal != null ? String(row.otHourlyNormal) : "",
       otHourlyNormalCode: row.otHourlyNormalCode || "",
-      otHourlySunday:
-        row.otHourlySunday != null ? String(row.otHourlySunday) : "",
+      otHourlySunday: row.otHourlySunday != null ? String(row.otHourlySunday) : "",
       otHourlySundayCode: row.otHourlySundayCode || "",
     });
   };
@@ -1268,21 +814,15 @@ function SorTable({
     try {
       const body: any = {
         itemDescription: editForm.itemDescription,
-        hourlyNormal: editForm.hourlyNormal
-          ? Number(editForm.hourlyNormal)
-          : null,
+        hourlyNormal: editForm.hourlyNormal ? Number(editForm.hourlyNormal) : null,
         hourlyNormalCode: editForm.hourlyNormalCode || null,
         dailyNormal: editForm.dailyNormal ? Number(editForm.dailyNormal) : null,
         dailyNormalCode: editForm.dailyNormalCode || null,
         monthlyRate: editForm.monthlyRate ? Number(editForm.monthlyRate) : null,
         monthlyRateCode: editForm.monthlyRateCode || null,
-        otHourlyNormal: editForm.otHourlyNormal
-          ? Number(editForm.otHourlyNormal)
-          : null,
+        otHourlyNormal: editForm.otHourlyNormal ? Number(editForm.otHourlyNormal) : null,
         otHourlyNormalCode: editForm.otHourlyNormalCode || null,
-        otHourlySunday: editForm.otHourlySunday
-          ? Number(editForm.otHourlySunday)
-          : null,
+        otHourlySunday: editForm.otHourlySunday ? Number(editForm.otHourlySunday) : null,
         otHourlySundayCode: editForm.otHourlySundayCode || null,
       };
       await updateS.mutateAsync({ id, data: body });
@@ -1310,11 +850,7 @@ function SorTable({
       <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
         <h3 className="text-sm font-semibold">Schedule of Rate</h3>
         {!adding && (
-          <Button
-            size="sm"
-            className="gap-1.5 h-7 text-xs"
-            onClick={() => setAdding(true)}
-          >
+          <Button size="sm" className="gap-1.5 h-7 text-xs" onClick={() => setAdding(true)}>
             <Plus className="w-3.5 h-3.5" /> Add Rate
           </Button>
         )}
@@ -1325,12 +861,7 @@ function SorTable({
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
             <div className="space-y-0.5">
               <Label className="text-[10px]">Item Description *</Label>
-              {formInput(
-                "itemDescription",
-                "e.g. Electrical Technician",
-                form,
-                setForm,
-              )}
+              {formInput("itemDescription", "e.g. Electrical Technician", form, setForm)}
             </div>
             <div className="space-y-0.5">
               <Label className="text-[10px]">Hourly Normal</Label>
@@ -1358,20 +889,8 @@ function SorTable({
               {formInput("otHourlySundayCode", "Item code", form, setForm)}
             </div>
             <div className="flex items-end gap-1 col-span-full">
-              <Button size="sm" className="h-7 text-xs" onClick={handleAdd}>
-                <Check className="w-3.5 h-3.5" /> Save
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs"
-                onClick={() => {
-                  setAdding(false);
-                  setForm(emptyRow);
-                }}
-              >
-                <X className="w-3.5 h-3.5" />
-              </Button>
+              <Button size="sm" className="h-7 text-xs" onClick={handleAdd}><Check className="w-3.5 h-3.5" /> Save</Button>
+              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setAdding(false); setForm(emptyRow); }}><X className="w-3.5 h-3.5" /></Button>
             </div>
           </div>
         </div>
@@ -1388,12 +907,7 @@ function SorTable({
           <ListChecks className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
           <p>No Schedule of Rate entries for this contract yet.</p>
           {!adding && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-primary underline text-xs mt-2"
-              onClick={() => setAdding(true)}
-            >
+            <Button size="sm" variant="ghost" className="text-primary underline text-xs mt-2" onClick={() => setAdding(true)}>
               Add a rate entry
             </Button>
           )}
@@ -1403,22 +917,13 @@ function SorTable({
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-border">
-                <th
-                  className="text-left px-3 py-2.5 font-semibold text-primary-foreground bg-primary"
-                  rowSpan={2}
-                >
+                <th className="text-left px-3 py-2.5 font-semibold text-primary-foreground bg-primary" rowSpan={2}>
                   ITEM DESCRIPTION
                 </th>
-                <th
-                  colSpan={2}
-                  className="text-center px-3 py-1.5 font-semibold text-primary-foreground bg-emerald-700 border-b border-emerald-600"
-                >
+                <th colSpan={2} className="text-center px-3 py-1.5 font-semibold text-primary-foreground bg-emerald-700 border-b border-emerald-600">
                   Contract Rate
                 </th>
-                <th
-                  colSpan={3}
-                  className="text-center px-3 py-1.5 font-semibold text-primary-foreground bg-primary border-b border-primary/60"
-                >
+                <th colSpan={3} className="text-center px-3 py-1.5 font-semibold text-primary-foreground bg-primary border-b border-primary/60">
                   Contract Rate
                 </th>
               </tr>
@@ -1440,9 +945,7 @@ function SorTable({
                   <div className="font-normal opacity-90">Working Days [C]</div>
                 </th>
                 <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary">
-                  <div className="leading-tight">
-                    OT Hourly (Sunday / PH Days)
-                  </div>
+                  <div className="leading-tight">OT Hourly (Sunday / PH Days)</div>
                   <div className="font-normal opacity-90">[D]</div>
                 </th>
                 <th className="px-3 py-2 w-16 bg-muted/40"></th>
@@ -1450,222 +953,47 @@ function SorTable({
             </thead>
             <tbody>
               {data.map((row: any) => (
-                <tr
-                  key={row.id}
-                  className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors"
-                >
+                <tr key={row.id} className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors">
                   {editingId === row.id ? (
                     <>
-                      <td className="px-2 py-2">
-                        {formInput(
-                          "itemDescription",
-                          "",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
-                      <td className="px-2 py-2 space-y-1">
-                        {formInput(
-                          "hourlyNormal",
-                          "",
-                          editForm,
-                          setEditForm,
-                          "number",
-                        )}
-                        {formInput(
-                          "hourlyNormalCode",
-                          "Item code",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
-                      <td className="px-2 py-2 space-y-1">
-                        {formInput(
-                          "dailyNormal",
-                          "",
-                          editForm,
-                          setEditForm,
-                          "number",
-                        )}
-                        {formInput(
-                          "dailyNormalCode",
-                          "Item code",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
-                      <td className="px-2 py-2 space-y-1">
-                        {formInput(
-                          "monthlyRate",
-                          "",
-                          editForm,
-                          setEditForm,
-                          "number",
-                        )}
-                        {formInput(
-                          "monthlyRateCode",
-                          "Item code",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
-                      <td className="px-2 py-2 space-y-1">
-                        {formInput(
-                          "otHourlyNormal",
-                          "",
-                          editForm,
-                          setEditForm,
-                          "number",
-                        )}
-                        {formInput(
-                          "otHourlyNormalCode",
-                          "Item code",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
-                      <td className="px-2 py-2 space-y-1">
-                        {formInput(
-                          "otHourlySunday",
-                          "",
-                          editForm,
-                          setEditForm,
-                          "number",
-                        )}
-                        {formInput(
-                          "otHourlySundayCode",
-                          "Item code",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
+                      <td className="px-2 py-2">{formInput("itemDescription", "", editForm, setEditForm)}</td>
+                      <td className="px-2 py-2 space-y-1">{formInput("hourlyNormal", "", editForm, setEditForm, "number")}{formInput("hourlyNormalCode", "Item code", editForm, setEditForm)}</td>
+                      <td className="px-2 py-2 space-y-1">{formInput("dailyNormal", "", editForm, setEditForm, "number")}{formInput("dailyNormalCode", "Item code", editForm, setEditForm)}</td>
+                      <td className="px-2 py-2 space-y-1">{formInput("monthlyRate", "", editForm, setEditForm, "number")}{formInput("monthlyRateCode", "Item code", editForm, setEditForm)}</td>
+                      <td className="px-2 py-2 space-y-1">{formInput("otHourlyNormal", "", editForm, setEditForm, "number")}{formInput("otHourlyNormalCode", "Item code", editForm, setEditForm)}</td>
+                      <td className="px-2 py-2 space-y-1">{formInput("otHourlySunday", "", editForm, setEditForm, "number")}{formInput("otHourlySundayCode", "Item code", editForm, setEditForm)}</td>
                       <td className="px-2 py-2 flex gap-1">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 w-6 p-0"
-                          onClick={() => handleUpdate(row.id)}
-                        >
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 w-6 p-0"
-                          onClick={() => setEditingId(null)}
-                        >
-                          <X className="w-3.5 h-3.5 text-red-500" />
-                        </Button>
+                        <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleUpdate(row.id)}><Check className="w-3.5 h-3.5 text-emerald-600" /></Button>
+                        <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => setEditingId(null)}><X className="w-3.5 h-3.5 text-red-500" /></Button>
                       </td>
                     </>
                   ) : (
                     <>
-                      <td className="px-3 py-2 font-medium bg-sky-50/40">
-                        {row.itemDescription}
+                      <td className="px-3 py-2 font-medium bg-sky-50/40">{row.itemDescription}</td>
+                      <td className="px-3 py-2 text-right tabular-nums bg-teal-50/20">
+                        {row.hourlyNormal != null ? <>RM <span className="font-medium">{RMINT(row.hourlyNormal)}</span></> : "—"}
+                        {row.hourlyNormalCode && <div className="text-[10px] text-muted-foreground font-normal mt-0.5">{row.hourlyNormalCode}</div>}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums bg-teal-50/20">
-                        {row.hourlyNormal != null ? (
-                          <>
-                            RM{" "}
-                            <span className="font-medium">
-                              {RMINT(row.hourlyNormal)}
-                            </span>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                        {row.hourlyNormalCode && (
-                          <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
-                            {row.hourlyNormalCode}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums bg-teal-50/20">
-                        {row.dailyNormal != null ? (
-                          <>
-                            RM{" "}
-                            <span className="font-medium">
-                              {RMINT(row.dailyNormal)}
-                            </span>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                        {row.dailyNormalCode && (
-                          <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
-                            {row.dailyNormalCode}
-                          </div>
-                        )}
+                        {row.dailyNormal != null ? <>RM <span className="font-medium">{RMINT(row.dailyNormal)}</span></> : "—"}
+                        {row.dailyNormalCode && <div className="text-[10px] text-muted-foreground font-normal mt-0.5">{row.dailyNormalCode}</div>}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums bg-amber-50/20">
-                        {row.monthlyRate != null ? (
-                          <>
-                            RM{" "}
-                            <span className="font-medium">
-                              {RMINT(row.monthlyRate)}
-                            </span>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                        {row.monthlyRateCode && (
-                          <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
-                            {row.monthlyRateCode}
-                          </div>
-                        )}
+                        {row.monthlyRate != null ? <>RM <span className="font-medium">{RMINT(row.monthlyRate)}</span></> : "—"}
+                        {row.monthlyRateCode && <div className="text-[10px] text-muted-foreground font-normal mt-0.5">{row.monthlyRateCode}</div>}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums bg-amber-50/20">
-                        {row.otHourlyNormal != null ? (
-                          <>
-                            RM{" "}
-                            <span className="font-medium">
-                              {RMINT(row.otHourlyNormal)}
-                            </span>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                        {row.otHourlyNormalCode && (
-                          <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
-                            {row.otHourlyNormalCode}
-                          </div>
-                        )}
+                        {row.otHourlyNormal != null ? <>RM <span className="font-medium">{RMINT(row.otHourlyNormal)}</span></> : "—"}
+                        {row.otHourlyNormalCode && <div className="text-[10px] text-muted-foreground font-normal mt-0.5">{row.otHourlyNormalCode}</div>}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums bg-amber-50/20">
-                        {row.otHourlySunday != null ? (
-                          <>
-                            RM{" "}
-                            <span className="font-medium">
-                              {RMINT(row.otHourlySunday)}
-                            </span>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                        {row.otHourlySundayCode && (
-                          <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
-                            {row.otHourlySundayCode}
-                          </div>
-                        )}
+                        {row.otHourlySunday != null ? <>RM <span className="font-medium">{RMINT(row.otHourlySunday)}</span></> : "—"}
+                        {row.otHourlySundayCode && <div className="text-[10px] text-muted-foreground font-normal mt-0.5">{row.otHourlySundayCode}</div>}
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex gap-1">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 w-6 p-0"
-                            onClick={() => startEdit(row)}
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 w-6 p-0"
-                            onClick={() => handleDelete(row.id)}
-                          >
-                            <Trash2 className="w-3.5 h-3.5 text-red-500" />
-                          </Button>
+                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => startEdit(row)}><Pencil className="w-3.5 h-3.5" /></Button>
+                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleDelete(row.id)}><Trash2 className="w-3.5 h-3.5 text-red-500" /></Button>
                         </div>
                       </td>
                     </>
