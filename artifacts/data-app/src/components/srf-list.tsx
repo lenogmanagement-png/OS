@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useCallback } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
@@ -8,12 +8,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Search, X, ChevronLeft, ChevronRight } from "lucide-react";
-import {
-  completedStages,
-  isFullyComplete,
-  REQUIRED_STAGES,
-} from "@/lib/srf-stages";
+import { Search, X, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { updateContract } from "@workspace/api-client-react";
+import { useToast } from "@/hooks/use-toast";
 
 /* ── Types ────────────────────────────────────────────────────────── */
 
@@ -21,34 +18,84 @@ export type ChildRecord = {
   id: number;
   quotationNo: string;
   quotationValue: number | null;
-  description: string | null;
-  section: string | null;
-  jobType: string | null;
-  srfReference: string | null;
+  quotationDate: string | null;
   poNo: string | null;
   poValue: number | null;
-  invoiceNo: string | null;
-  invoiceAmount: number | null;
-  cost: number | null;
-  totalCost: number | null;
-  profit: number | null;
-  margin: number | null;
-  srfSubmission: string | null;
-  paymentStatus: string | null;
-  scStatus: string | null;
-  erpDate: string | null;
-  expectedPayment: string | null;
-  mcsApproved: boolean | null;
-  invoiceApproved: boolean | null;
-  cwcApproval: string | null;
-  subSrfForm: boolean | null;
-  subCwc: boolean | null;
-  subMcs: boolean | null;
-  subInvoice: boolean | null;
-  subSupportingDocs: boolean | null;
-  subTransmittal: boolean | null;
+  poDate: string | null;
+  srfReference: string | null;
+  srfDate: string | null;
+  type: string | null;
+  jobType: string | null;
+  section: string | null;
+  description: string | null;
+  requester: string | null;
   dateStart: string | null;
   dateEnd: string | null;
+  jobCompleted: string | null;
+  tsFromWorker: string | null;
+  mcsDocStatus: string | null;
+  cwcApproval: string | null;
+  srfSubmission: string | null;
+  invoiceNo: string | null;
+  invoiceDate: string | null;
+  invoiceAmount: number | null;
+  scSubmissionDate: string | null;
+  cost: number | null;
+  miscCost: number | null;
+  totalCost: number | null;
+  margin: number | null;
+  profit: number | null;
+  erpDate: string | null;
+  paymentStatus: string | null;
+  expectedPayment: string | null;
+  remark: string | null;
+  remarkPriority: string | null;
+};
+
+/* ── Option lists — kept identical to the SRF form's own dropdowns ──── */
+const JOB_TYPES = [
+  "E-Work",
+  "LAP",
+  "Pitstop",
+  "Shutdown",
+  "Turnaround",
+  "Unplanned",
+];
+const TYPES = [
+  "Daily Manpower",
+  "Monthly Manpower",
+  "Material Supply",
+  "Project/Other Services",
+];
+const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
+const SRF_STATUSES = [
+  "Completed",
+  "Invoiced",
+  "Pending Invoice",
+  "Pending Finance's Creation",
+  "Cancelled",
+];
+const PAYMENT_STATUSES = ["Paid", "Processing", "Payment", "Pending"];
+const PRIORITIES = ["None", "Low", "High", "Critical"];
+const YES_NO = ["Yes", "No"];
+
+type FieldType =
+  | "text"
+  | "number"
+  | "date"
+  | "select"
+  | "textarea"
+  | "readonly";
+
+type ColumnDef = {
+  key: keyof ChildRecord;
+  label: string;
+  type: FieldType;
+  options?: string[];
+  align?: "left" | "right" | "center";
+  width?: string;
+  isPct?: boolean; // stored as decimal (0.1) but edited/shown as a percentage
+  isCurrency?: boolean; // shows a fixed "RM" prefix beside the input
 };
 
 /* ── Helpers ──────────────────────────────────────────────────────── */
@@ -72,79 +119,6 @@ const PAYMENT_COLORS: Record<string, string> = {
   Pending: "bg-muted/40 text-muted-foreground border-border",
 };
 
-export function docApprovalStatus(r: ChildRecord): string {
-  const mcs = r.mcsApproved;
-  const cwc = r.cwcApproval === "Yes";
-  const inv = r.invoiceApproved;
-  const anySet = mcs || cwc || inv;
-  if (!anySet) return "Blank";
-  const allSet = mcs && cwc && inv;
-  if (!allSet) return "Pending";
-  const subComplete =
-    r.subSrfForm &&
-    r.subCwc &&
-    r.subMcs &&
-    r.subInvoice &&
-    r.subSupportingDocs &&
-    r.subTransmittal;
-  return subComplete ? "Completed" : "Approved";
-}
-
-export function docSubmissionStatus(r: ChildRecord): {
-  label: string;
-  variant: string;
-} {
-  const items = [
-    r.subSrfForm,
-    r.subCwc,
-    r.subMcs,
-    r.subInvoice,
-    r.subSupportingDocs,
-    r.subTransmittal,
-  ];
-  const done = items.filter(Boolean).length;
-  if (done === items.length)
-    return {
-      label: "Complete",
-      variant: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30",
-    };
-  if (done > 0)
-    return {
-      label: "Ongoing",
-      variant: "bg-amber-500/15 text-amber-700 border-amber-500/30",
-    };
-  return {
-    label: "Pending",
-    variant: "bg-muted/40 text-muted-foreground border-border",
-  };
-}
-
-function StageBadge({ r }: { r: ChildRecord }) {
-  const done = completedStages(r);
-  const complete = isFullyComplete(r);
-  return (
-    <div className="flex items-center gap-1.5 min-w-[70px]">
-      <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
-        <div
-          className={`h-full rounded-full ${complete ? "bg-emerald-500" : "bg-primary"}`}
-          style={{
-            width: `${complete ? 100 : (done / REQUIRED_STAGES) * 100}%`,
-          }}
-        />
-      </div>
-      <span
-        className={`text-[9px] tabular-nums shrink-0 ${complete ? "text-emerald-600" : "text-muted-foreground"}`}
-      >
-        {complete
-          ? `${REQUIRED_STAGES}/${REQUIRED_STAGES}`
-          : `${done}/${REQUIRED_STAGES}`}
-      </span>
-    </div>
-  );
-}
-
-/* ── Filter helpers ───────────────────────────────────────────────── */
-
 function uniqueValues(
   records: ChildRecord[],
   key: keyof ChildRecord,
@@ -157,43 +131,362 @@ function uniqueValues(
   return Array.from(vals).sort();
 }
 
+/* ── Editable cell ────────────────────────────────────────────────── */
+
+function EditableCell({
+  id,
+  field,
+  value,
+  col,
+  saving,
+  onSave,
+}: {
+  id: number;
+  field: keyof ChildRecord;
+  value: string | number | null;
+  col: ColumnDef;
+  saving: boolean;
+  onSave: (
+    id: number,
+    field: keyof ChildRecord,
+    value: string | number | null,
+  ) => void;
+}) {
+  const displayValue =
+    col.isPct && typeof value === "number" ? value * 100 : value;
+  const [local, setLocal] = useState<string>(
+    displayValue == null ? "" : String(displayValue),
+  );
+  useEffect(() => {
+    setLocal(displayValue == null ? "" : String(displayValue));
+  }, [displayValue]);
+
+  const alignClass =
+    col.align === "right"
+      ? "text-right"
+      : col.align === "center"
+        ? "text-center"
+        : "text-left";
+  const baseTdClass = `p-0 ${saving ? "opacity-60" : ""}`;
+
+  if (col.type === "readonly") {
+    const shown =
+      col.key === "totalCost" || col.key === "profit"
+        ? MYR(value as number | null)
+        : col.key === "margin"
+          ? PCT(value as number | null)
+          : (value as string) || "—";
+    return (
+      <td
+        className={`px-2 py-2 text-muted-foreground ${alignClass}`}
+        title="Auto-calculated, not directly editable"
+      >
+        {shown}
+      </td>
+    );
+  }
+
+  function commitText() {
+    const raw = local.trim();
+    let out: string | number | null = raw === "" ? null : raw;
+    if (col.type === "number") {
+      out = raw === "" ? null : Number(raw);
+      if (col.isPct && typeof out === "number") out = out / 100;
+    }
+    if (
+      out !== (col.isPct && typeof value === "number" ? value * 100 : value) &&
+      !(out === null && value == null)
+    ) {
+      onSave(id, field, out);
+    }
+  }
+
+  if (col.type === "select") {
+    return (
+      <td className={baseTdClass}>
+        <select
+          value={(value as string) ?? ""}
+          onChange={(e) => onSave(id, field, e.target.value || null)}
+          disabled={saving}
+          className={`w-full h-full px-2 py-2 bg-transparent outline-none text-xs cursor-pointer hover:bg-muted/40 ${alignClass}`}
+        >
+          <option value=""></option>
+          {(col.options ?? []).map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </select>
+      </td>
+    );
+  }
+
+  if (col.type === "textarea") {
+    return (
+      <td className={baseTdClass}>
+        <textarea
+          value={local}
+          onChange={(e) => setLocal(e.target.value)}
+          onBlur={commitText}
+          disabled={saving}
+          rows={1}
+          className="w-full min-w-[180px] px-2 py-2 bg-transparent outline-none text-xs resize-y hover:bg-muted/40 focus:bg-yellow-50"
+        />
+      </td>
+    );
+  }
+
+  if (col.isCurrency) {
+    return (
+      <td className={baseTdClass}>
+        <div className="flex items-center gap-1 px-2 hover:bg-muted/40 focus-within:bg-yellow-50">
+          <span className="text-muted-foreground shrink-0">RM</span>
+          <input
+            type="number"
+            step="0.01"
+            value={local}
+            onChange={(e) => setLocal(e.target.value)}
+            onBlur={commitText}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            }}
+            disabled={saving}
+            className={`w-full py-2 bg-transparent outline-none text-xs ${alignClass}`}
+          />
+        </div>
+      </td>
+    );
+  }
+
+  return (
+    <td className={baseTdClass}>
+      <input
+        type={
+          col.type === "number"
+            ? "number"
+            : col.type === "date"
+              ? "date"
+              : "text"
+        }
+        value={local}
+        onChange={(e) => setLocal(e.target.value)}
+        onBlur={commitText}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        }}
+        disabled={saving}
+        className={`w-full px-2 py-2 bg-transparent outline-none text-xs hover:bg-muted/40 focus:bg-yellow-50 ${alignClass}`}
+      />
+    </td>
+  );
+}
+
+/* ── Column configuration — order matches the requested layout ──────── */
+function buildColumns(sectionOptions: string[]): ColumnDef[] {
+  return [
+    { key: "quotationNo", label: "Quotation No", type: "text" },
+    {
+      key: "quotationValue",
+      label: "Quotation Value",
+      type: "number",
+      align: "right",
+      isCurrency: true,
+    },
+    { key: "quotationDate", label: "Quotation Date", type: "date" },
+    { key: "poNo", label: "PO No.", type: "text" },
+    {
+      key: "poValue",
+      label: "PO Value",
+      type: "number",
+      align: "right",
+      isCurrency: true,
+    },
+    { key: "poDate", label: "PO Date", type: "date" },
+    // srfReference handled separately as the link column
+    { key: "srfDate", label: "SRF Date", type: "date" },
+    { key: "type", label: "Type", type: "select", options: TYPES },
+    { key: "jobType", label: "Job Type", type: "select", options: JOB_TYPES },
+    {
+      key: "section",
+      label: "Section",
+      type: "select",
+      options: sectionOptions,
+    },
+    { key: "description", label: "Description", type: "textarea" },
+    { key: "requester", label: "Requester", type: "text" },
+    { key: "dateStart", label: "Date Start", type: "date" },
+    { key: "dateEnd", label: "Date End", type: "date" },
+    {
+      key: "jobCompleted",
+      label: "Job Completed",
+      type: "select",
+      options: YES_NO,
+      align: "center",
+    },
+    {
+      key: "tsFromWorker",
+      label: "TS From Worker",
+      type: "select",
+      options: YES_NO,
+      align: "center",
+    },
+    {
+      key: "mcsDocStatus",
+      label: "MCS Doc Status",
+      type: "select",
+      options: MCS_STATUSES,
+    },
+    {
+      key: "cwcApproval",
+      label: "CWC Approval",
+      type: "select",
+      options: YES_NO,
+    },
+    {
+      key: "srfSubmission",
+      label: "SRF Submission Status",
+      type: "select",
+      options: SRF_STATUSES,
+    },
+    { key: "invoiceNo", label: "Our Invoice No.", type: "text" },
+    { key: "invoiceDate", label: "Invoice Date", type: "date" },
+    {
+      key: "invoiceAmount",
+      label: "Invoice Amount",
+      type: "number",
+      align: "right",
+      isCurrency: true,
+    },
+    { key: "scSubmissionDate", label: "SC Submission Date", type: "date" },
+    {
+      key: "cost",
+      label: "Cost",
+      type: "number",
+      align: "right",
+      isCurrency: true,
+    },
+    {
+      key: "miscCost",
+      label: "Misc Cost %",
+      type: "number",
+      align: "right",
+      isPct: true,
+    },
+    { key: "totalCost", label: "Total Cost", type: "readonly", align: "right" },
+    { key: "margin", label: "Margin", type: "readonly", align: "right" },
+    { key: "profit", label: "Profit", type: "readonly", align: "right" },
+    { key: "erpDate", label: "ERP Date", type: "date" },
+    {
+      key: "paymentStatus",
+      label: "Status",
+      type: "select",
+      options: PAYMENT_STATUSES,
+    },
+    { key: "expectedPayment", label: "Expected Payment", type: "readonly" },
+    { key: "remark", label: "Remark", type: "textarea" },
+    {
+      key: "remarkPriority",
+      label: "Remark Priority",
+      type: "select",
+      options: PRIORITIES,
+    },
+  ];
+}
+
 /* ── Component ────────────────────────────────────────────────────── */
 
 export default function SrfList({
   records,
   onRowClick,
+  sections,
 }: {
   records: ChildRecord[];
   onRowClick: (id: number) => void;
+  // Sections registered on the parent contract — populates the Section dropdown.
+  sections?: string[];
 }) {
+  const { toast } = useToast();
   const [globalSearch, setGlobalSearch] = useState("");
   const [colFilters, setColFilters] = useState<Record<string, string>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const allRows = useMemo(() => records, [records]);
+  // Local optimistic overlay so edits show instantly without waiting on a
+  // full refetch, while still calling the real API in the background.
+  const [overrides, setOverrides] = useState<
+    Record<number, Partial<ChildRecord>>
+  >({});
+  const [savingCell, setSavingCell] = useState<string | null>(null); // `${id}:${field}`
 
-  // Derive unique filter options from the FULL dataset (not filtered)
-  const docAppOptions = useMemo(() => {
-    const vals = new Set<string>();
-    for (const r of allRows) vals.add(docApprovalStatus(r));
-    return Array.from(vals).sort();
-  }, [allRows]);
+  const rows: ChildRecord[] = useMemo(
+    () =>
+      records.map((r) => (overrides[r.id] ? { ...r, ...overrides[r.id] } : r)),
+    [records, overrides],
+  );
 
-  const docSubOptions = useMemo(() => {
-    const vals = new Set<string>();
-    for (const r of allRows) vals.add(docSubmissionStatus(r).label);
-    return Array.from(vals).sort();
-  }, [allRows]);
+  const columns = useMemo(
+    () =>
+      buildColumns(
+        sections && sections.length > 0
+          ? sections
+          : uniqueValues(rows, "section"),
+      ),
+    [sections, rows],
+  );
 
+  async function handleSave(
+    id: number,
+    field: keyof ChildRecord,
+    value: string | number | null,
+  ) {
+    const cellKey = `${id}:${String(field)}`;
+    setOverrides((prev) => ({
+      ...prev,
+      [id]: { ...prev[id], [field]: value },
+    }));
+    setSavingCell(cellKey);
+    try {
+      await updateContract(id, { [field]: value } as any);
+    } catch (err) {
+      toast({
+        title: "Failed to save",
+        description:
+          err instanceof Error
+            ? err.message
+            : `Couldn't update ${String(field)}`,
+        variant: "destructive",
+      });
+      // Roll back the optimistic value on failure
+      setOverrides((prev) => {
+        const next = { ...prev };
+        if (next[id]) {
+          const { [field]: _drop, ...rest } = next[id];
+          next[id] = rest;
+        }
+        return next;
+      });
+    } finally {
+      setSavingCell((cur) => (cur === cellKey ? null : cur));
+    }
+  }
+
+  const typeOptions = useMemo(() => uniqueValues(rows, "type"), [rows]);
+  const jobTypeOptions = useMemo(() => uniqueValues(rows, "jobType"), [rows]);
+  const sectionFilterOptions = useMemo(
+    () => uniqueValues(rows, "section"),
+    [rows],
+  );
+  const submissionOptions = useMemo(
+    () => uniqueValues(rows, "srfSubmission"),
+    [rows],
+  );
   const paymentOptions = useMemo(
-    () => uniqueValues(allRows, "paymentStatus"),
-    [allRows],
+    () => uniqueValues(rows, "paymentStatus"),
+    [rows],
   );
 
   const filteredRows = useMemo(() => {
     const q = globalSearch.toLowerCase().trim();
-    return allRows.filter((r) => {
-      // Global search
+    return rows.filter((r) => {
       if (q) {
         const hay = [
           r.srfReference,
@@ -201,49 +494,59 @@ export default function SrfList({
           r.quotationNo,
           r.poNo,
           r.invoiceNo,
-          r.scStatus,
-          r.paymentStatus,
+          r.requester,
+          r.section,
+          r.type,
+          r.jobType,
+          r.remark,
         ]
           .filter(Boolean)
           .join(" ")
           .toLowerCase();
         if (!hay.includes(q)) return false;
       }
-      // Column filters
-      if (colFilters.docApp && docApprovalStatus(r) !== colFilters.docApp)
-        return false;
       if (
-        colFilters.docSub &&
-        docSubmissionStatus(r).label !== colFilters.docSub
+        colFilters.srfRef &&
+        !(r.srfReference || "")
+          .toLowerCase()
+          .includes(colFilters.srfRef.toLowerCase())
       )
         return false;
-      if (colFilters.payment && r.paymentStatus !== colFilters.payment)
+      if (
+        colFilters.quotationNo &&
+        !(r.quotationNo || "")
+          .toLowerCase()
+          .includes(colFilters.quotationNo.toLowerCase())
+      )
         return false;
-      if (colFilters.scStatus && r.scStatus !== colFilters.scStatus)
+      if (
+        colFilters.poNo &&
+        !(r.poNo || "").toLowerCase().includes(colFilters.poNo.toLowerCase())
+      )
         return false;
-      if (colFilters.srfRef) {
-        const v = (r.srfReference || "").toLowerCase();
-        if (!v.includes(colFilters.srfRef.toLowerCase())) return false;
-      }
-      if (colFilters.description) {
-        const v = (r.description || "").toLowerCase();
-        if (!v.includes(colFilters.description.toLowerCase())) return false;
-      }
-      if (colFilters.quotationNo) {
-        const v = (r.quotationNo || "").toLowerCase();
-        if (!v.includes(colFilters.quotationNo.toLowerCase())) return false;
-      }
-      if (colFilters.poNo) {
-        const v = (r.poNo || "").toLowerCase();
-        if (!v.includes(colFilters.poNo.toLowerCase())) return false;
-      }
-      if (colFilters.invoiceNo) {
-        const v = (r.invoiceNo || "").toLowerCase();
-        if (!v.includes(colFilters.invoiceNo.toLowerCase())) return false;
-      }
+      if (
+        colFilters.invoiceNo &&
+        !(r.invoiceNo || "")
+          .toLowerCase()
+          .includes(colFilters.invoiceNo.toLowerCase())
+      )
+        return false;
+      if (colFilters.type && r.type !== colFilters.type) return false;
+      if (colFilters.jobType && r.jobType !== colFilters.jobType) return false;
+      if (colFilters.section && r.section !== colFilters.section) return false;
+      if (
+        colFilters.srfSubmission &&
+        r.srfSubmission !== colFilters.srfSubmission
+      )
+        return false;
+      if (
+        colFilters.paymentStatus &&
+        r.paymentStatus !== colFilters.paymentStatus
+      )
+        return false;
       return true;
     });
-  }, [allRows, globalSearch, colFilters]);
+  }, [rows, globalSearch, colFilters]);
 
   const updateFilter = (key: string, value: string) => {
     setColFilters((prev) => {
@@ -259,22 +562,13 @@ export default function SrfList({
     setGlobalSearch("");
   };
 
-  const hasActiveFilters = globalSearch || Object.keys(colFilters).length > 0;
-
-  const docAppColor = (status: string) =>
-    status === "Completed"
-      ? "bg-emerald-500/15 text-emerald-700 border-emerald-500/30"
-      : status === "Approved"
-        ? "bg-primary/15 text-primary border-primary/30"
-        : status === "Pending"
-          ? "bg-amber-500/15 text-amber-700 border-amber-500/30"
-          : "bg-muted/40 text-muted-foreground border-border";
+  const hasActiveFilters = !!globalSearch || Object.keys(colFilters).length > 0;
 
   return (
     <div className="flex flex-col">
       {/* Global search */}
-      <div className="px-3 py-2 border-b flex items-center gap-2">
-        <div className="relative flex-1">
+      <div className="px-3 py-2 border-b flex items-center justify-between gap-2">
+        <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
           <Input
             value={globalSearch}
@@ -283,14 +577,19 @@ export default function SrfList({
             className="pl-7 h-7 text-xs"
           />
         </div>
-        {hasActiveFilters && (
-          <button
-            onClick={clearAllFilters}
-            className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1 shrink-0"
-          >
-            <X className="w-3 h-3" /> Clear filters
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          <p className="text-[11px] text-muted-foreground">
+            Click any field to edit — SRF Reference opens the full record.
+          </p>
+          {hasActiveFilters && (
+            <button
+              onClick={clearAllFilters}
+              className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1 shrink-0"
+            >
+              <X className="w-3 h-3" /> Clear filters
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Scrollable table container with side buttons */}
@@ -314,39 +613,16 @@ export default function SrfList({
           <ChevronRight className="w-4 h-4 text-muted-foreground" />
         </button>
         <div ref={scrollRef} className="overflow-x-auto">
-          <table className="text-xs whitespace-nowrap">
+          <table className="text-xs whitespace-nowrap border-collapse">
             <thead>
               <tr className="border-b border-border bg-muted/40">
                 <th className="text-left px-2 py-2 font-semibold text-muted-foreground sticky left-0 bg-muted/40 z-10">
                   No
                 </th>
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                {/* Static header block up through PO Date */}
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
                   <div className="flex items-center justify-between gap-1">
-                    <span>SRF No</span>
-                    <Input
-                      value={colFilters.srfRef || ""}
-                      onChange={(e) => updateFilter("srfRef", e.target.value)}
-                      placeholder="Filter…"
-                      className="h-6 w-14 text-[10px] px-1.5 py-0"
-                    />
-                  </div>
-                </th>
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[260px]">
-                  <div className="flex items-center justify-between gap-1">
-                    <span>Description</span>
-                    <Input
-                      value={colFilters.description || ""}
-                      onChange={(e) =>
-                        updateFilter("description", e.target.value)
-                      }
-                      placeholder="Filter…"
-                      className="h-6 w-20 text-[10px] px-1.5 py-0"
-                    />
-                  </div>
-                </th>
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
-                  <div className="flex items-center justify-between gap-1">
-                    <span>QT No</span>
+                    <span>Quotation No</span>
                     <Input
                       value={colFilters.quotationNo || ""}
                       onChange={(e) =>
@@ -357,12 +633,15 @@ export default function SrfList({
                     />
                   </div>
                 </th>
-                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[80px]">
-                  QT Value
+                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                  Quotation Value
                 </th>
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                  Quotation Date
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
                   <div className="flex items-center justify-between gap-1">
-                    <span>PO No</span>
+                    <span>PO No.</span>
                     <Input
                       value={colFilters.poNo || ""}
                       onChange={(e) => updateFilter("poNo", e.target.value)}
@@ -371,57 +650,141 @@ export default function SrfList({
                     />
                   </div>
                 </th>
-                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[80px]">
+                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
                   PO Value
                 </th>
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[90px]">
-                  Stage
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                  PO Date
                 </th>
+
+                {/* SRF Reference — the link column */}
                 <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
                   <div className="flex items-center justify-between gap-1">
-                    <span>Doc Approval</span>
-                    <Select
-                      value={colFilters.docApp || "__all__"}
-                      onValueChange={(v) => updateFilter("docApp", v)}
-                    >
-                      <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                        <SelectValue placeholder="All" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__all__">All</SelectItem>
-                        {docAppOptions.map((o) => (
-                          <SelectItem key={o} value={o}>
-                            {o}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <span>SRF Reference</span>
+                    <Input
+                      value={colFilters.srfRef || ""}
+                      onChange={(e) => updateFilter("srfRef", e.target.value)}
+                      placeholder="Filter…"
+                      className="h-6 w-14 text-[10px] px-1.5 py-0"
+                    />
                   </div>
                 </th>
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                  <div className="flex items-center justify-between gap-1">
-                    <span>Doc Submission</span>
-                    <Select
-                      value={colFilters.docSub || "__all__"}
-                      onValueChange={(v) => updateFilter("docSub", v)}
-                    >
-                      <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                        <SelectValue placeholder="All" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__all__">All</SelectItem>
-                        {docSubOptions.map((o) => (
-                          <SelectItem key={o} value={o}>
-                            {o}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+
+                {/* SRF Date through Remark Priority, driven by the config, with dropdown filters spliced in at the right spots */}
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                  SRF Date
                 </th>
                 <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
                   <div className="flex items-center justify-between gap-1">
-                    <span>Invoice No</span>
+                    <span>Type</span>
+                    <Select
+                      value={colFilters.type || "__all__"}
+                      onValueChange={(v) => updateFilter("type", v)}
+                    >
+                      <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                        <SelectValue placeholder="All" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__all__">All</SelectItem>
+                        {typeOptions.map((o) => (
+                          <SelectItem key={o} value={o}>
+                            {o}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                  <div className="flex items-center justify-between gap-1">
+                    <span>Job Type</span>
+                    <Select
+                      value={colFilters.jobType || "__all__"}
+                      onValueChange={(v) => updateFilter("jobType", v)}
+                    >
+                      <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                        <SelectValue placeholder="All" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__all__">All</SelectItem>
+                        {jobTypeOptions.map((o) => (
+                          <SelectItem key={o} value={o}>
+                            {o}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                  <div className="flex items-center justify-between gap-1">
+                    <span>Section</span>
+                    <Select
+                      value={colFilters.section || "__all__"}
+                      onValueChange={(v) => updateFilter("section", v)}
+                    >
+                      <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                        <SelectValue placeholder="All" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__all__">All</SelectItem>
+                        {sectionFilterOptions.map((o) => (
+                          <SelectItem key={o} value={o}>
+                            {o}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[220px]">
+                  Description
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                  Requester
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                  Date Start
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                  Date End
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                  Job Completed
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                  TS From Worker
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                  MCS Doc Status
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                  CWC Approval
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                  <div className="flex items-center justify-between gap-1">
+                    <span>SRF Submission</span>
+                    <Select
+                      value={colFilters.srfSubmission || "__all__"}
+                      onValueChange={(v) => updateFilter("srfSubmission", v)}
+                    >
+                      <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                        <SelectValue placeholder="All" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__all__">All</SelectItem>
+                        {submissionOptions.map((o) => (
+                          <SelectItem key={o} value={o}>
+                            {o}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                  <div className="flex items-center justify-between gap-1">
+                    <span>Our Invoice No.</span>
                     <Input
                       value={colFilters.invoiceNo || ""}
                       onChange={(e) =>
@@ -432,26 +795,41 @@ export default function SrfList({
                     />
                   </div>
                 </th>
-                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[80px]">
-                  Invoice Value
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                  Invoice Date
                 </th>
-                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[70px]">
+                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                  Invoice Amount
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                  SC Submission Date
+                </th>
+                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
                   Cost
                 </th>
-                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[70px]">
-                  Total
+                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                  Misc Cost %
                 </th>
-                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[60px]">
+                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                  Total Cost
+                </th>
+                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[80px]">
                   Margin
                 </th>
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
+                <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[90px]">
+                  Profit
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                  ERP Date
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
                   <div className="flex items-center justify-between gap-1">
-                    <span>ERP</span>
+                    <span>Status</span>
                     <Select
-                      value={colFilters.payment || "__all__"}
-                      onValueChange={(v) => updateFilter("payment", v)}
+                      value={colFilters.paymentStatus || "__all__"}
+                      onValueChange={(v) => updateFilter("paymentStatus", v)}
                     >
-                      <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-14">
+                      <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
                         <SelectValue placeholder="All" />
                       </SelectTrigger>
                       <SelectContent>
@@ -465,101 +843,98 @@ export default function SrfList({
                     </Select>
                   </div>
                 </th>
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[90px]">
-                  Expected
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
+                  Expected Payment
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[180px]">
+                  Remark
+                </th>
+                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                  Remark Priority
                 </th>
               </tr>
             </thead>
             <tbody>
-              {filteredRows.map((r, idx) => {
-                const da = docApprovalStatus(r);
-                const ds = docSubmissionStatus(r);
-                return (
-                  <tr
-                    key={r.id}
-                    className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors cursor-pointer"
-                    onClick={() => onRowClick(r.id)}
+              {filteredRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={35}
+                    className="px-3 py-8 text-center text-muted-foreground"
                   >
-                    <td className="px-2 py-1.5 text-center tabular-nums text-muted-foreground sticky left-0 bg-card z-10">
-                      {idx + 1}
-                    </td>
-                    <td className="px-2 py-1.5 font-medium text-primary">
-                      {r.srfReference || "—"}
-                    </td>
-                    <td
-                      className="px-2 py-1.5 text-muted-foreground max-w-[260px] truncate"
-                      title={r.description || ""}
+                    {hasActiveFilters
+                      ? "No SRF records match your search/filters."
+                      : "No SRF records yet."}
+                  </td>
+                </tr>
+              ) : (
+                filteredRows.map((r, idx) => {
+                  // Split the config-driven columns at the SRF Reference boundary
+                  // (its position in the requested order — 6 columns before it).
+                  const before = columns.slice(0, 6); // quotationNo..poDate
+                  const after = columns.slice(6); // srfDate..remarkPriority
+                  return (
+                    <tr
+                      key={r.id}
+                      className="border-b border-border/60 hover:bg-muted/20"
                     >
-                      {r.description || "—"}
-                    </td>
-                    <td className="px-2 py-1.5">{r.quotationNo || "—"}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">
-                      {MYR(r.quotationValue)}
-                    </td>
-                    <td className="px-2 py-1.5">{r.poNo || "—"}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">
-                      {MYR(r.poValue)}
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <StageBadge r={r} />
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <Badge
-                        variant="outline"
-                        className={`text-[10px] px-1.5 py-0 ${docAppColor(da)}`}
+                      <td className="px-2 py-2 text-muted-foreground sticky left-0 bg-card z-10">
+                        {idx + 1}
+                      </td>
+                      {before.map((col) => (
+                        <EditableCell
+                          key={String(col.key)}
+                          id={r.id}
+                          field={col.key}
+                          value={r[col.key] as string | number | null}
+                          col={col}
+                          saving={savingCell === `${r.id}:${String(col.key)}`}
+                          onSave={handleSave}
+                        />
+                      ))}
+                      <td
+                        onClick={() => onRowClick(r.id)}
+                        className="px-2 py-2 font-medium text-primary cursor-pointer hover:underline"
+                        title="Open full record"
                       >
-                        {da}
-                      </Badge>
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <Badge
-                        variant="outline"
-                        className={`text-[10px] px-1.5 py-0 ${ds.variant}`}
-                      >
-                        {ds.label}
-                      </Badge>
-                    </td>
-                    <td className="px-2 py-1.5">{r.invoiceNo || "—"}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">
-                      {MYR(r.invoiceAmount)}
-                    </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">
-                      {MYR(r.cost)}
-                    </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">
-                      {MYR(r.totalCost)}
-                    </td>
-                    <td
-                      className={`px-2 py-1.5 text-right tabular-nums ${(r.margin ?? 0) >= 0 ? "text-emerald-600" : "text-red-500"}`}
-                    >
-                      {PCT(r.margin)}
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <Badge
-                        variant="outline"
-                        className={`text-[10px] px-1.5 py-0 ${PAYMENT_COLORS[r.paymentStatus || ""] ?? PAYMENT_COLORS["Pending"]}`}
-                      >
-                        {r.paymentStatus || "Pending"}
-                      </Badge>
-                    </td>
-                    <td className="px-2 py-1.5 text-muted-foreground">
-                      {r.expectedPayment || "—"}
-                    </td>
-                  </tr>
-                );
-              })}
+                        {r.srfReference || "—"}
+                        {savingCell?.startsWith(`${r.id}:`) && (
+                          <Loader2 className="inline w-3 h-3 ml-1 animate-spin" />
+                        )}
+                      </td>
+                      {after.map((col) => (
+                        <EditableCell
+                          key={String(col.key)}
+                          id={r.id}
+                          field={col.key}
+                          value={r[col.key] as string | number | null}
+                          col={col}
+                          saving={savingCell === `${r.id}:${String(col.key)}`}
+                          onSave={handleSave}
+                        />
+                      ))}
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-border bg-muted/30 font-semibold">
-                <td className="px-2 py-2 sticky left-0 bg-muted/30 z-10" />
-                <td className="px-2 py-2" colSpan={9}>
-                  Total ({filteredRows.length} of {records.length} SRF records)
-                  {hasActiveFilters && (
-                    <span className="text-muted-foreground font-normal ml-1">
-                      — filtered
-                    </span>
+                <td className="px-2 py-2 sticky left-0 bg-muted/30" colSpan={2}>
+                  Total ({filteredRows.length} of {records.length})
+                </td>
+                <td className="px-2 py-2 text-right tabular-nums">
+                  {MYR(
+                    filteredRows.reduce(
+                      (s, r) => s + (r.quotationValue ?? 0),
+                      0,
+                    ),
                   )}
                 </td>
+                <td colSpan={2} />
+                <td className="px-2 py-2 text-right tabular-nums">
+                  {MYR(filteredRows.reduce((s, r) => s + (r.poValue ?? 0), 0))}
+                </td>
+                <td colSpan={17} />
                 <td className="px-2 py-2 text-right tabular-nums">
                   {MYR(
                     filteredRows.reduce(
@@ -568,9 +943,11 @@ export default function SrfList({
                     ),
                   )}
                 </td>
+                <td />
                 <td className="px-2 py-2 text-right tabular-nums">
                   {MYR(filteredRows.reduce((s, r) => s + (r.cost ?? 0), 0))}
                 </td>
+                <td />
                 <td className="px-2 py-2 text-right tabular-nums">
                   {MYR(
                     filteredRows.reduce((s, r) => s + (r.totalCost ?? 0), 0),
@@ -591,7 +968,10 @@ export default function SrfList({
                       : "—";
                   })()}
                 </td>
-                <td className="px-2 py-2" colSpan={3} />
+                <td className="px-2 py-2 text-right tabular-nums">
+                  {MYR(filteredRows.reduce((s, r) => s + (r.profit ?? 0), 0))}
+                </td>
+                <td colSpan={5} />
               </tr>
             </tfoot>
           </table>
