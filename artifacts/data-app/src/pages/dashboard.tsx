@@ -25,6 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import logoUrl from "@assets/logo_lenog_1783142058982.jpeg";
 
 // ─── Theme-aware structural colors — these follow the app's own light/dark
@@ -378,6 +379,8 @@ export default function Dashboard() {
   const [, navigate] = useLocation();
   const [year, setYear] = useState("__all__");
   const [ctrNumber, setCtrNumber] = useState("__all__");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
 
   const contracts = useQuery<ContractOption[]>({
     queryKey: ["dashboard", "contracts"],
@@ -385,7 +388,10 @@ export default function Dashboard() {
     staleTime: 60_000,
   });
 
-  const filters = useMemo(() => ({ year, ctrNumber }), [year, ctrNumber]);
+  const filters = useMemo(
+    () => ({ year, ctrNumber, fromDate, toDate }),
+    [year, ctrNumber, fromDate, toDate],
+  );
   const qs = useMemo(() => buildQs(filters), [filters]);
 
   const summary = useQuery<CommercialSummary>({
@@ -439,7 +445,8 @@ export default function Dashboard() {
       (await fetch(`/api/dashboard/aging-invoices?${qs}`)).json(),
   });
 
-  const hasFilters = year !== "__all__" || ctrNumber !== "__all__";
+  const hasFilters =
+    year !== "__all__" || ctrNumber !== "__all__" || !!fromDate || !!toDate;
   const activeContract = contracts.data?.find((c) => c.ctrNumber === ctrNumber);
   const contractOptions = contracts.data ?? [];
   const d = summary.data;
@@ -479,7 +486,7 @@ export default function Dashboard() {
         <div className="flex items-center gap-2 flex-wrap justify-between">
           <p className="text-[11px]" style={{ color: MUTED }}>
             {hasFilters
-              ? `Filtered by${year !== "__all__" ? ` Year: ${year}` : ""}${ctrNumber !== "__all__" ? ` · Contract: ${activeContract?.ctrNumber}` : ""}`
+              ? `Filtered by${year !== "__all__" ? ` Year: ${year}` : ""}${ctrNumber !== "__all__" ? ` · Contract: ${activeContract?.ctrNumber}` : ""}${fromDate || toDate ? ` · ${fromDate || "…"} to ${toDate || "…"}` : ""}`
               : "All contracts across all years"}
           </p>
           <div className="flex items-center gap-2 flex-wrap">
@@ -522,11 +529,40 @@ export default function Dashboard() {
                 ))}
               </SelectContent>
             </Select>
+            <div className="flex items-center gap-1.5">
+              <Input
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                className="h-8 text-xs w-[135px]"
+                style={{
+                  backgroundColor: PANEL,
+                  borderColor: BORDER,
+                  color: TEXT,
+                }}
+              />
+              <span style={{ color: MUTED }} className="text-[11px]">
+                to
+              </span>
+              <Input
+                type="date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                className="h-8 text-xs w-[135px]"
+                style={{
+                  backgroundColor: PANEL,
+                  borderColor: BORDER,
+                  color: TEXT,
+                }}
+              />
+            </div>
             {hasFilters && (
               <button
                 onClick={() => {
                   setYear("__all__");
                   setCtrNumber("__all__");
+                  setFromDate("");
+                  setToDate("");
                 }}
                 className="flex items-center gap-1 text-[10px] border rounded-md px-2 py-1.5 transition-colors"
                 style={{

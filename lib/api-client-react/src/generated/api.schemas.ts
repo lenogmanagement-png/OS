@@ -43,6 +43,8 @@ export interface Contract {
   manpowerDetails?: string | null;
   otEstimation?: boolean | null;
   quotationStatus?: string | null;
+  quotationReviewStatus?: string | null;
+  quotationSubmissionStatus?: string | null;
   quotationRevision?: number | null;
   quotationRevisionHistory?:
     | {
@@ -192,6 +194,8 @@ export interface ContractBody {
   manpowerDetails?: string | null;
   otEstimation?: boolean | null;
   quotationStatus?: string | null;
+  quotationReviewStatus?: string | null;
+  quotationSubmissionStatus?: string | null;
   quotationRevision?: number | null;
   quotationRevisionHistory?:
     | {

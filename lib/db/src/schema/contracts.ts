@@ -50,10 +50,21 @@ export const contractsTable = pgTable("contracts", {
   otEstimation: boolean("ot_estimation"),
   // Quotation revision/approval workflow — quotationNo is the base name and
   // never changes on its own; the displayed number appends "R{revision}"
-  // once revision > 0. Approved locks the quotation against edits unless a
-  // super admin overrides; the only sanctioned way to change an approved
-  // quotation's value is to start a new revision.
-  quotationStatus: text("quotation_status").notNull().default("Draft"), // "Draft" | "Finalised" | "Approved"
+  // once revision > 0.
+  //
+  // Three-stage flow: Draft (computed from quotationNo/Value being filled,
+  // no stored status needed) -> Reviewal (Finance accepts/rejects; a
+  // rejection sends it back to Draft with the SAME quotation number, no
+  // revision bump) -> Submission (marked submitted once sent to the client;
+  // if the client asks for a revision AFTER submission, that's what
+  // triggers the real revision bump — R1, R2 etc — and resets the flow).
+  quotationStatus: text("quotation_status").notNull().default("Draft"), // legacy, unused by the new flow but kept for backward compatibility
+  quotationReviewStatus: text("quotation_review_status")
+    .notNull()
+    .default("Pending"), // "Pending" | "Rejected" | "Complete"
+  quotationSubmissionStatus: text("quotation_submission_status")
+    .notNull()
+    .default("Pending"), // "Pending" | "Complete" | "Require Revision"
   quotationRevision: integer("quotation_revision").notNull().default(0),
   quotationRevisionHistory: jsonb("quotation_revision_history").$type<
     | {

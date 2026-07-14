@@ -72,6 +72,8 @@ const schema = z.object({
   quotationValue: z.coerce.number().optional().nullable(),
   quotationDate: z.string().optional().nullable(),
   quotationStatus: z.string().optional().nullable(),
+  quotationReviewStatus: z.string().optional().nullable(),
+  quotationSubmissionStatus: z.string().optional().nullable(),
   quotationRevision: z.number().optional().nullable(),
   quotationRevisionHistory: z
     .array(
@@ -214,6 +216,8 @@ const EMPTY: FormValues = {
   manpowerDetails: "",
   otEstimation: false,
   quotationStatus: "Draft",
+  quotationReviewStatus: "Pending",
+  quotationSubmissionStatus: "Pending",
   quotationRevision: 0,
   quotationRevisionHistory: [],
   invoiceStatus: "Draft",
@@ -1325,6 +1329,35 @@ const QUOTATION_STATUS_COLORS: Record<string, string> = {
   Approved: "bg-emerald-50 text-emerald-700 border-emerald-300",
 };
 
+const FLOW_COLORS: Record<"green" | "yellow" | "red", string> = {
+  green:
+    "border-emerald-400 bg-emerald-50 text-emerald-700 shadow-[0_0_0_3px_rgba(16,185,129,0.15)]",
+  yellow:
+    "border-amber-400 bg-amber-50 text-amber-700 shadow-[0_0_0_3px_rgba(245,158,11,0.15)]",
+  red: "border-red-400 bg-red-50 text-red-700 shadow-[0_0_0_3px_rgba(239,68,68,0.15)]",
+};
+
+function FlowCard({
+  label,
+  status,
+  color,
+}: {
+  label: string;
+  status: string;
+  color: "green" | "yellow" | "red";
+}) {
+  return (
+    <div
+      className={`flex-1 rounded-xl border p-4 text-center transition-colors ${FLOW_COLORS[color]}`}
+    >
+      <p className="text-[11px] font-semibold uppercase tracking-wide opacity-80">
+        {label}
+      </p>
+      <p className="text-sm font-bold mt-1">{status}</p>
+    </div>
+  );
+}
+
 function Stage2({
   register,
   control,
@@ -1336,7 +1369,8 @@ function Stage2({
   quotationDate,
   quotationAttention,
   quotationValue,
-  quotationStatus,
+  quotationReviewStatus,
+  quotationSubmissionStatus,
   quotationRevision,
   quotationRevisionHistory,
   srfReference,
@@ -1353,7 +1387,8 @@ function Stage2({
   quotationDate?: string | null;
   quotationAttention?: string | null;
   quotationValue?: number | null;
-  quotationStatus?: string | null;
+  quotationReviewStatus?: string | null;
+  quotationSubmissionStatus?: string | null;
   quotationRevision?: number | null;
   quotationRevisionHistory?:
     | {
@@ -1373,17 +1408,33 @@ function Stage2({
   const { toast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const isSuperAdmin = user?.role === "super_admin";
-  const status = quotationStatus || "Draft";
+
+  const draftStatus: "Pending" | "Complete" =
+    quotationNo && quotationValue ? "Complete" : "Pending";
+  const reviewStatus = quotationReviewStatus || "Pending";
+  const submissionStatus = quotationSubmissionStatus || "Pending";
   const revision = quotationRevision || 0;
   const nameLocked = !!quotationNo && !isSuperAdmin;
-  const locked = status === "Approved" && !isSuperAdmin;
+  const locked = submissionStatus === "Complete" && !isSuperAdmin;
   const displayQuotationNo =
     (quotationNo || "") + (revision > 0 ? ` R${revision}` : "");
 
-  async function runAction(
-    action: "quotation-finalise" | "quotation-approve" | "quotation-revision",
-    successMsg: string,
-  ) {
+  const draftColor: "green" | "yellow" =
+    draftStatus === "Complete" ? "green" : "yellow";
+  const reviewColor: "green" | "yellow" | "red" =
+    reviewStatus === "Complete"
+      ? "green"
+      : reviewStatus === "Rejected"
+        ? "red"
+        : "yellow";
+  const submissionColor: "green" | "yellow" | "red" =
+    submissionStatus === "Complete"
+      ? "green"
+      : submissionStatus === "Require Revision"
+        ? "red"
+        : "yellow";
+
+  async function runAction(action: string, successMsg: string) {
     if (!id) return;
     setBusy(action);
     try {
@@ -1392,7 +1443,10 @@ function Stage2({
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body?.error || "Action failed");
-      setValue?.("quotationStatus", body.quotationStatus, {
+      setValue?.("quotationReviewStatus", body.quotationReviewStatus, {
+        shouldDirty: false,
+      });
+      setValue?.("quotationSubmissionStatus", body.quotationSubmissionStatus, {
         shouldDirty: false,
       });
       setValue?.("quotationRevision", body.quotationRevision, {
@@ -1417,62 +1471,99 @@ function Stage2({
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2">
-          <span
-            className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-1 rounded-full border ${QUOTATION_STATUS_COLORS[status] || QUOTATION_STATUS_COLORS.Draft}`}
-          >
-            {status}
-          </span>
-          {revision > 0 && (
-            <span className="text-[10px] text-muted-foreground">
-              Revision R{revision}
-            </span>
-          )}
-          {locked && (
-            <span className="text-[11px] text-muted-foreground">
-              This quotation is approved and locked — start a revision to change
-              it.
-            </span>
-          )}
+      {/* Draft -> Reviewal -> Submission flow */}
+      <div className="flex items-stretch gap-2">
+        <FlowCard label="Draft" status={draftStatus} color={draftColor} />
+        <div className="flex items-center shrink-0">
+          <ChevronRight className="w-5 h-5 text-muted-foreground" />
         </div>
-        {id && (
+        <FlowCard label="Reviewal" status={reviewStatus} color={reviewColor} />
+        <div className="flex items-center shrink-0">
+          <ChevronRight className="w-5 h-5 text-muted-foreground" />
+        </div>
+        <FlowCard
+          label="Submission"
+          status={submissionStatus}
+          color={submissionColor}
+        />
+      </div>
+
+      {id && (
+        <div className="flex items-center justify-between gap-3 flex-wrap bg-muted/30 border border-border rounded-lg px-4 py-3">
+          <p className="text-[11px] text-muted-foreground">
+            {locked
+              ? "This quotation has been submitted and is locked — request a revision to change it."
+              : draftStatus !== "Complete"
+                ? "Fill in Quotation No and Value to complete the Draft."
+                : reviewStatus === "Pending"
+                  ? "Waiting on Finance to review this quotation."
+                  : reviewStatus === "Rejected"
+                    ? "Rejected — edit the quotation, it will automatically go back to Pending review."
+                    : submissionStatus !== "Complete"
+                      ? "Reviewed — ready to submit to the client."
+                      : "Submitted — awaiting client feedback."}
+          </p>
           <div className="flex items-center gap-2">
-            {status === "Draft" && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={busy !== null}
-                onClick={() =>
-                  runAction("quotation-finalise", "Quotation finalised")
-                }
-              >
-                {busy === "quotation-finalise" ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                ) : null}
-                Finalise Quotation
-              </Button>
+            {draftStatus === "Complete" && reviewStatus !== "Complete" && (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="text-red-600 border-red-300 hover:bg-red-50"
+                  disabled={busy !== null}
+                  onClick={() =>
+                    runAction(
+                      "quotation-review-reject",
+                      "Quotation review rejected",
+                    )
+                  }
+                >
+                  {busy === "quotation-review-reject" ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                  ) : null}
+                  Reject
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="bg-emerald-600 hover:bg-emerald-700"
+                  disabled={busy !== null}
+                  onClick={() =>
+                    runAction(
+                      "quotation-review-accept",
+                      "Quotation review accepted",
+                    )
+                  }
+                >
+                  {busy === "quotation-review-accept" ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5 mr-1.5" />
+                  )}
+                  Accept Review
+                </Button>
+              </>
             )}
-            {status === "Finalised" && (
+            {reviewStatus === "Complete" && submissionStatus !== "Complete" && (
               <Button
                 type="button"
                 size="sm"
                 className="bg-emerald-600 hover:bg-emerald-700"
                 disabled={busy !== null}
                 onClick={() =>
-                  runAction("quotation-approve", "Quotation approved")
+                  runAction("quotation-submit", "Quotation submitted")
                 }
               >
-                {busy === "quotation-approve" ? (
+                {busy === "quotation-submit" ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
                 ) : (
                   <Check className="w-3.5 h-3.5 mr-1.5" />
                 )}
-                Approve Quotation
+                Mark Submitted
               </Button>
             )}
-            {status === "Approved" && (
+            {submissionStatus === "Complete" && (
               <Button
                 type="button"
                 size="sm"
@@ -1481,24 +1572,24 @@ function Stage2({
                 onClick={() => {
                   if (
                     confirm(
-                      "Start a new quotation revision? The current approved quotation will be archived and kept viewable, and the quotation reopens for editing.",
+                      `Client requested a revision? This archives the current quotation (still viewable), reopens it as Draft, and the quotation number becomes R${revision + 1}.`,
                     )
                   )
                     runAction(
-                      "quotation-revision",
+                      "quotation-request-revision",
                       `Revision R${revision + 1} started`,
                     );
                 }}
               >
-                {busy === "quotation-revision" ? (
+                {busy === "quotation-request-revision" ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
                 ) : null}
-                Revision
+                Client Requested Revision
               </Button>
             )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {nameLocked ? (
@@ -2565,6 +2656,9 @@ export default function ContractForm() {
         manpowerDetails: record.manpowerDetails ?? "",
         otEstimation: record.otEstimation ?? false,
         quotationStatus: record.quotationStatus ?? "Draft",
+        quotationReviewStatus: record.quotationReviewStatus ?? "Pending",
+        quotationSubmissionStatus:
+          record.quotationSubmissionStatus ?? "Pending",
         quotationRevision: record.quotationRevision ?? 0,
         quotationRevisionHistory: record.quotationRevisionHistory ?? [],
         invoiceStatus: record.invoiceStatus ?? "Draft",
@@ -3105,7 +3199,8 @@ export default function ContractForm() {
                   quotationDate={vals.quotationDate}
                   quotationAttention={vals.quotationAttention}
                   quotationValue={vals.quotationValue}
-                  quotationStatus={vals.quotationStatus}
+                  quotationReviewStatus={vals.quotationReviewStatus}
+                  quotationSubmissionStatus={vals.quotationSubmissionStatus}
                   quotationRevision={vals.quotationRevision}
                   quotationRevisionHistory={vals.quotationRevisionHistory}
                   srfReference={vals.srfReference}

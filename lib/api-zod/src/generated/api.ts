@@ -39,6 +39,8 @@ export const ListContractsResponseItem = zod.object({
   manpowerDetails: zod.string().nullish(),
   otEstimation: zod.boolean().nullish(),
   quotationStatus: zod.string().nullish(),
+  quotationReviewStatus: zod.string().nullish(),
+  quotationSubmissionStatus: zod.string().nullish(),
   quotationRevision: zod.coerce.number().nullish(),
   quotationRevisionHistory: zod
     .array(
@@ -158,6 +160,8 @@ export const CreateContractBody = zod.object({
   manpowerDetails: zod.string().nullish(),
   otEstimation: zod.boolean().nullish(),
   quotationStatus: zod.string().nullish(),
+  quotationReviewStatus: zod.string().nullish(),
+  quotationSubmissionStatus: zod.string().nullish(),
   quotationRevision: zod.coerce.number().nullish(),
   quotationRevisionHistory: zod
     .array(
@@ -276,6 +280,8 @@ export const GetContractResponse = zod.object({
   manpowerDetails: zod.string().nullish(),
   otEstimation: zod.boolean().nullish(),
   quotationStatus: zod.string().nullish(),
+  quotationReviewStatus: zod.string().nullish(),
+  quotationSubmissionStatus: zod.string().nullish(),
   quotationRevision: zod.coerce.number().nullish(),
   quotationRevisionHistory: zod
     .array(
@@ -398,6 +404,8 @@ export const UpdateContractBody = zod.object({
   manpowerDetails: zod.string().nullish(),
   otEstimation: zod.boolean().nullish(),
   quotationStatus: zod.string().nullish(),
+  quotationReviewStatus: zod.string().nullish(),
+  quotationSubmissionStatus: zod.string().nullish(),
   quotationRevision: zod.coerce.number().nullish(),
   quotationRevisionHistory: zod
     .array(
@@ -509,6 +517,8 @@ export const UpdateContractResponse = zod.object({
   manpowerDetails: zod.string().nullish(),
   otEstimation: zod.boolean().nullish(),
   quotationStatus: zod.string().nullish(),
+  quotationReviewStatus: zod.string().nullish(),
+  quotationSubmissionStatus: zod.string().nullish(),
   quotationRevision: zod.coerce.number().nullish(),
   quotationRevisionHistory: zod
     .array(
@@ -640,6 +650,8 @@ export const GetContractChildrenResponseItem = zod.object({
   manpowerDetails: zod.string().nullish(),
   otEstimation: zod.boolean().nullish(),
   quotationStatus: zod.string().nullish(),
+  quotationReviewStatus: zod.string().nullish(),
+  quotationSubmissionStatus: zod.string().nullish(),
   quotationRevision: zod.coerce.number().nullish(),
   quotationRevisionHistory: zod
     .array(

@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { srfStatus, type SrfStatus } from "@/lib/srf-stages";
 
 const ALL = "__all__";
@@ -135,6 +136,8 @@ export default function ContractAnalysis({
   const [month, setMonth] = useState<string>(ALL);
   const [jobType, setJobType] = useState<string>(ALL);
   const [status, setStatus] = useState<string>(ALL);
+  const [fromDate, setFromDate] = useState<string>("");
+  const [toDate, setToDate] = useState<string>("");
 
   // ── Filter option lists ──────────────────────────────────────────────
   const locationOptions = useMemo(
@@ -171,11 +174,13 @@ export default function ContractAnalysis({
 
   // Period test against a specific date column (used per-chart).
   const inPeriod = (d?: string | null): boolean => {
-    if (year === ALL && month === ALL) return true;
+    if (year === ALL && month === ALL && !fromDate && !toDate) return true;
     const dt = parseDate(d);
     if (!dt) return false;
     if (year !== ALL && dt.getFullYear() !== Number(year)) return false;
     if (month !== ALL && dt.getMonth() + 1 !== Number(month)) return false;
+    if (fromDate && d! < fromDate) return false;
+    if (toDate && d! > toDate) return false;
     return true;
   };
 
@@ -362,13 +367,17 @@ export default function ContractAnalysis({
     setMonth(ALL);
     setJobType(ALL);
     setStatus(ALL);
+    setFromDate("");
+    setToDate("");
   };
   const filtersActive =
     location !== ALL ||
     year !== ALL ||
     month !== ALL ||
     jobType !== ALL ||
-    status !== ALL;
+    status !== ALL ||
+    !!fromDate ||
+    !!toDate;
 
   const axisProps = {
     tick: { fontSize: 11, fill: "hsl(var(--muted-foreground))" },
@@ -382,6 +391,48 @@ export default function ContractAnalysis({
       fontSize: 12,
     },
   };
+
+  // ── Aging Invoices Without Service Confirmation — same criteria as the
+  // main Dashboard's version, scoped to just this contract's SRFs.
+  const agingInvoices = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    function bucketFor(days: number): "30" | "60" | "90" | "100+" | null {
+      if (days >= 100) return "100+";
+      if (days >= 90) return "90";
+      if (days >= 60) return "60";
+      if (days >= 30) return "30";
+      return null;
+    }
+    const items = base
+      .filter(
+        (r) =>
+          r.invoiceDate &&
+          !r.scSubmissionDate &&
+          parseDate(r.invoiceDate) &&
+          inPeriod(r.invoiceDate),
+      )
+      .map((r) => {
+        const inv = parseDate(r.invoiceDate)!;
+        const daysAging = Math.floor(
+          (today.getTime() - inv.getTime()) / 86400000,
+        );
+        return { ...r, daysAging, bucket: bucketFor(daysAging) };
+      })
+      .filter((r) => r.bucket !== null)
+      .sort((a, b) => b.daysAging - a.daysAging);
+
+    const buckets = ["30", "60", "90", "100+"] as const;
+    const chartData = buckets.map((b) => {
+      const inBucket = items.filter((r) => r.bucket === b);
+      return {
+        bucket: `${b} days`,
+        count: inBucket.length,
+        value: inBucket.reduce((s, r) => s + Number(r.invoiceAmount || 0), 0),
+      };
+    });
+    return { items, chartData };
+  }, [base]);
 
   // ── ACV Utilization: ACV ceiling (initial + top-ups) vs cumulative PO vs
   // cumulative Invoice, by month. Deduction rule: an SRF draws from ACV via
@@ -549,6 +600,22 @@ export default function ContractAnalysis({
               <SelectItem value="Cancelled">Cancelled</SelectItem>
             </SelectContent>
           </Select>
+        </Filter>
+        <Filter label="From Date">
+          <Input
+            type="date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            className="h-8 w-36 text-xs"
+          />
+        </Filter>
+        <Filter label="To Date">
+          <Input
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            className="h-8 w-36 text-xs"
+          />
         </Filter>
         {filtersActive && (
           <button
@@ -822,6 +889,102 @@ export default function ContractAnalysis({
           )}
         </ChartCard>
       </div>
+
+      {/* Aging Invoices Without Service Confirmation */}
+      {agingInvoices.items.length > 0 && (
+        <div className="space-y-3">
+          <ChartCard
+            title="Aging Invoices Without SC"
+            subtitle="Invoiced but no Service Confirmation yet, bucketed by days since invoice date"
+          >
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart
+                data={agingInvoices.chartData}
+                margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
+              >
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke="hsl(var(--border))"
+                />
+                <XAxis dataKey="bucket" {...axisProps} />
+                <YAxis {...axisProps} />
+                <Tooltip
+                  {...tooltipStyle}
+                  formatter={(v: number, name: string) =>
+                    name === "Invoice Value" ? MYR(v) : v
+                  }
+                />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Bar
+                  dataKey="count"
+                  name="SRF Count"
+                  fill="hsl(var(--chart-4))"
+                  radius={[3, 3, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartCard>
+          <div className="border border-border rounded-lg overflow-hidden">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-border bg-muted/20 text-muted-foreground">
+                  <th className="text-left px-3 py-2 font-medium">
+                    SRF Reference
+                  </th>
+                  <th className="text-left px-3 py-2 font-medium">
+                    Invoice No
+                  </th>
+                  <th className="text-left px-3 py-2 font-medium">
+                    Invoice Date
+                  </th>
+                  <th className="text-right px-3 py-2 font-medium">
+                    Invoice Value
+                  </th>
+                  <th className="text-right px-3 py-2 font-medium">
+                    Days Aging
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {agingInvoices.items.map((r) => (
+                  <tr
+                    key={r.id}
+                    className="border-b border-border/60 last:border-0"
+                  >
+                    <td className="px-3 py-2 font-medium">
+                      {r.srfReference || "—"}
+                    </td>
+                    <td className="px-3 py-2 text-muted-foreground">
+                      {r.invoiceNo || "—"}
+                    </td>
+                    <td className="px-3 py-2 text-muted-foreground">
+                      {r.invoiceDate || "—"}
+                    </td>
+                    <td className="px-3 py-2 text-right text-muted-foreground">
+                      {MYR(Number(r.invoiceAmount || 0))}
+                    </td>
+                    <td
+                      className="px-3 py-2 text-right font-semibold"
+                      style={{
+                        color:
+                          r.bucket === "100+"
+                            ? "#dc2626"
+                            : r.bucket === "90"
+                              ? "#ea580c"
+                              : r.bucket === "60"
+                                ? "#f59e0b"
+                                : "#ca8a04",
+                      }}
+                    >
+                      {r.daysAging}d
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* ACV Utilization */}
       {acv != null && (

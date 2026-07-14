@@ -135,6 +135,8 @@ function filterRows(
   rows: (typeof contractsTable.$inferSelect)[],
   ctrNumber?: string,
   year?: string,
+  fromDate?: string,
+  toDate?: string,
 ) {
   return rows.filter((r) => {
     if (r.cancelled) return false; // cancelled SRFs are kept in the list but excluded from all analysis
@@ -154,14 +156,26 @@ function filterRows(
         r.createdAt.toISOString().startsWith(y);
       if (!inYear) return false;
     }
+    if (fromDate || toDate) {
+      const dates = [r.quotationDate, r.poDate, r.dateStart, r.dateEnd].filter(
+        (d): d is string => !!d,
+      );
+      const inRange = dates.some(
+        (d) => (!fromDate || d >= fromDate) && (!toDate || d <= toDate),
+      );
+      if (dates.length === 0 || !inRange) return false;
+    }
     return true;
   });
 }
 
 router.get("/dashboard/summary", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year } = req.query as Record<string, string>;
-  const rows = filterRows(allRows, ctrNumber, year);
+  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+    string,
+    string
+  >;
+  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
 
   let totalQuotationValue = 0;
   let totalPoValue = 0;
@@ -226,8 +240,11 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
 
 router.get("/dashboard/by-payment-status", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year } = req.query as Record<string, string>;
-  const rows = filterRows(allRows, ctrNumber, year);
+  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+    string,
+    string
+  >;
+  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
   const groups: Record<
     string,
     { count: number; totalInvoiced: number; totalProfit: number }
@@ -257,8 +274,11 @@ router.get("/dashboard/by-payment-status", async (req, res): Promise<void> => {
 
 router.get("/dashboard/by-srf-status", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year } = req.query as Record<string, string>;
-  const rows = filterRows(allRows, ctrNumber, year);
+  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+    string,
+    string
+  >;
+  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
   const groups: Record<string, { count: number; totalInvoiced: number }> = {};
 
   for (const r of rows) {
@@ -281,8 +301,11 @@ router.get("/dashboard/by-srf-status", async (req, res): Promise<void> => {
 
 router.get("/dashboard/by-section", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year } = req.query as Record<string, string>;
-  const rows = filterRows(allRows, ctrNumber, year);
+  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+    string,
+    string
+  >;
+  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
   const groups: Record<
     string,
     {
@@ -336,8 +359,11 @@ router.get("/dashboard/by-section", async (req, res): Promise<void> => {
 
 router.get("/dashboard/monthly-trend", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year } = req.query as Record<string, string>;
-  const rows = filterRows(allRows, ctrNumber, year);
+  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+    string,
+    string
+  >;
+  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
   const monthMap: Record<
     string,
     { quotationValue: number; invoiced: number; profit: number }
@@ -381,8 +407,11 @@ router.get("/dashboard/contracts", async (req, res): Promise<void> => {
 
 router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year } = req.query as Record<string, string>;
-  const rows = filterRows(allRows, ctrNumber, year);
+  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+    string,
+    string
+  >;
+  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -448,8 +477,11 @@ router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
 // it's been since the invoice date: "30", "60", "90", "100+" days.
 router.get("/dashboard/aging-invoices", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year } = req.query as Record<string, string>;
-  const rows = filterRows(allRows, ctrNumber, year);
+  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+    string,
+    string
+  >;
+  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -524,8 +556,11 @@ const MTCE_SECTIONS = new Set([
 
 router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year } = req.query as Record<string, string>;
-  const rows = filterRows(allRows, ctrNumber, year);
+  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+    string,
+    string
+  >;
+  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
 
   // ── KPI row ──
   let poReceived = 0,

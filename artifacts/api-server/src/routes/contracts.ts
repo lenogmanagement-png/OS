@@ -368,9 +368,9 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
   const patch = { ...(parsed.data as Record<string, unknown>) };
   const isSuperAdmin = req.user?.role === "super_admin";
 
-  // Once a quotation/invoice is Approved, its value fields are locked — the
-  // only sanctioned way to change an approved quotation/invoice is to start
-  // a new revision. A super admin can still override directly if genuinely needed.
+  // Once a quotation/invoice has been Submitted, its value fields are locked
+  // — the only sanctioned way to change it afterwards is a client-requested
+  // revision (which bumps the revision number) or a super admin override.
   const QUOTATION_LOCKED_FIELDS = ["quotationValue", "quotationDate"];
   const INVOICE_LOCKED_FIELDS = ["invoiceAmount", "invoiceDate"];
   if (!isSuperAdmin) {
@@ -404,14 +404,14 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
       return;
     }
     if (
-      existing.quotationStatus === "Approved" &&
+      existing.quotationSubmissionStatus === "Complete" &&
       QUOTATION_LOCKED_FIELDS.some((f) => f in patch)
     ) {
       res
         .status(403)
         .json({
           error:
-            "This quotation is approved and locked. Start a new revision to change its value, or ask a super admin to override.",
+            "This quotation has been submitted and is locked. Request a revision to change its value, or ask a super admin to override.",
         });
       return;
     }
@@ -427,6 +427,16 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
         });
       return;
     }
+  }
+
+  // Editing the quotation's value after Finance rejected it during review
+  // means it's been revised — send it back to "needs review" automatically
+  // rather than leaving it stuck showing Rejected.
+  if (
+    existing.quotationReviewStatus === "Rejected" &&
+    ("quotationValue" in patch || "quotationNo" in patch)
+  ) {
+    patch["quotationReviewStatus"] = "Pending";
   }
 
   // Quotation date follows the day the quotation is actually created (first
@@ -627,10 +637,14 @@ router.post(
   },
 );
 
-// ── Quotation workflow: Finalise → Approve → (locked) → Revision to change ──
+// ── Quotation workflow: Draft (computed) -> Reviewal (accept/reject) ->
+// Submission (submit / client requests revision). A rejection during
+// review sends it back to Draft with the SAME quotation number — no
+// revision bump. Only a client-requested revision AFTER submission bumps
+// the revision number (R1, R2, ...) and archives the prior state.
 
 router.post(
-  "/contracts/:id/quotation-finalise",
+  "/contracts/:id/quotation-review-accept",
   async (req, res): Promise<void> => {
     const id = parseInt(req.params["id"] as string, 10);
     if (isNaN(id)) {
@@ -649,44 +663,14 @@ router.post(
       res
         .status(400)
         .json({
-          error: "Quotation No and Value are required before finalising",
+          error:
+            "Quotation No and Value are required before it can be reviewed",
         });
       return;
     }
     const [row] = await db
       .update(contractsTable)
-      .set({ quotationStatus: "Finalised" })
-      .where(eq(contractsTable.id, id))
-      .returning();
-    res.json(computeFields(row));
-  },
-);
-
-router.post(
-  "/contracts/:id/quotation-approve",
-  async (req, res): Promise<void> => {
-    const id = parseInt(req.params["id"] as string, 10);
-    if (isNaN(id)) {
-      res.status(400).json({ error: "Invalid contract id" });
-      return;
-    }
-    const [existing] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "Contract not found" });
-      return;
-    }
-    if (existing.quotationStatus !== "Finalised") {
-      res
-        .status(400)
-        .json({ error: "Finalise the quotation before approving it" });
-      return;
-    }
-    const [row] = await db
-      .update(contractsTable)
-      .set({ quotationStatus: "Approved" })
+      .set({ quotationReviewStatus: "Complete" })
       .where(eq(contractsTable.id, id))
       .returning();
     await logActivity({
@@ -694,19 +678,14 @@ router.post(
       entityId: row.id,
       entityLabel: labelOf(row),
       action: "updated",
-      summary: `Quotation approved for ${labelOf(row)}`,
+      summary: `Quotation review accepted for ${labelOf(row)}`,
     });
     res.json(computeFields(row));
   },
 );
 
-// Starts a new quotation revision: archives the current quotation into
-// history (still viewable, read-only), bumps the revision counter (the
-// quotation NUMBER'S base never changes, only super admin can change that —
-// the displayed number gets "R{n}" appended client-side), and resets status
-// to Draft so the value can be edited again.
 router.post(
-  "/contracts/:id/quotation-revision",
+  "/contracts/:id/quotation-review-reject",
   async (req, res): Promise<void> => {
     const id = parseInt(req.params["id"] as string, 10);
     if (isNaN(id)) {
@@ -719,6 +698,91 @@ router.post(
       .where(eq(contractsTable.id, id));
     if (!existing) {
       res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+    const [row] = await db
+      .update(contractsTable)
+      .set({ quotationReviewStatus: "Rejected" })
+      .where(eq(contractsTable.id, id))
+      .returning();
+    await logActivity({
+      entityType: "srf",
+      entityId: row.id,
+      entityLabel: labelOf(row),
+      action: "updated",
+      summary: `Quotation review rejected for ${labelOf(row)} — back to Draft, same quotation number`,
+    });
+    res.json(computeFields(row));
+  },
+);
+
+router.post(
+  "/contracts/:id/quotation-submit",
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params["id"] as string, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "Invalid contract id" });
+      return;
+    }
+    const [existing] = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+    if (existing.quotationReviewStatus !== "Complete") {
+      res
+        .status(400)
+        .json({
+          error: "The quotation must pass review before it can be submitted",
+        });
+      return;
+    }
+    const [row] = await db
+      .update(contractsTable)
+      .set({ quotationSubmissionStatus: "Complete" })
+      .where(eq(contractsTable.id, id))
+      .returning();
+    await logActivity({
+      entityType: "srf",
+      entityId: row.id,
+      entityLabel: labelOf(row),
+      action: "updated",
+      summary: `Quotation submitted for ${labelOf(row)}`,
+    });
+    res.json(computeFields(row));
+  },
+);
+
+// The client asked for a revision after submission — this is the only
+// action that actually bumps the revision number. Archives the current
+// quotation into history (still viewable, read-only) and reopens the whole
+// flow at Draft with a new "R{n}" suffix on the displayed quotation number.
+router.post(
+  "/contracts/:id/quotation-request-revision",
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params["id"] as string, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "Invalid contract id" });
+      return;
+    }
+    const [existing] = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+    if (existing.quotationSubmissionStatus !== "Complete") {
+      res
+        .status(400)
+        .json({
+          error:
+            "Only a submitted quotation can have a client-requested revision",
+        });
       return;
     }
 
@@ -744,7 +808,8 @@ router.post(
       .update(contractsTable)
       .set({
         quotationRevision: existing.quotationRevision + 1,
-        quotationStatus: "Draft",
+        quotationReviewStatus: "Pending",
+        quotationSubmissionStatus: "Require Revision",
         quotationRevisionHistory: history,
       })
       .where(eq(contractsTable.id, id))
@@ -755,7 +820,7 @@ router.post(
       entityId: row.id,
       entityLabel: labelOf(row),
       action: "updated",
-      summary: `Quotation revision R${row.quotationRevision} started for ${labelOf(row)}`,
+      summary: `Client requested a revision for ${labelOf(row)} — now revision R${row.quotationRevision}`,
     });
     res.json(computeFields(row));
   },
