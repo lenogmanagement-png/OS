@@ -621,13 +621,10 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     else if (ps === "Paid") paid++;
 
     // SRF Status donut: Submitted / Pending Submission / Ongoing Job
-    if (r.jobCompleted !== "Yes") srfOngoing++;
-    else if (
-      str(r.srfSubmission) &&
-      r.srfSubmission !== "Pending Invoice" &&
-      r.srfSubmission !== "Pending Finance's Creation"
-    )
-      srfSubmitted++;
+    // Same rule as the SRF Closure chart on each contract's Analysis tab —
+    // SRF Submission Status = "Complete" is what determines completion.
+    if (r.srfSubmission === "Complete") srfSubmitted++;
+    else if (r.jobCompleted !== "Yes") srfOngoing++;
     else srfPendingSubmission++;
 
     // CWC Submission donut
