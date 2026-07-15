@@ -29,7 +29,7 @@ import { useToast } from "@/hooks/use-toast";
 const TEMPLATE_COLUMNS = [
   {
     key: "srfReference",
-    label: "SRF Reference*",
+    label: "SRF Reference (blank = Cancelled)",
     example: "P1 02525",
     isDate: false,
   },
@@ -84,6 +84,12 @@ const TEMPLATE_COLUMNS = [
     example: "2026-07-01",
     isDate: true,
   },
+  {
+    key: "quotationValue",
+    label: "Quotation Value",
+    example: "15000.00",
+    isDate: false,
+  },
   { key: "poNo", label: "PO No", example: "3400547681", isDate: false },
   { key: "poValue", label: "PO Value", example: "12500.00", isDate: false },
   {
@@ -118,6 +124,38 @@ const TEMPLATE_COLUMNS = [
     isDate: false,
   },
   {
+    key: "invoiceNo",
+    label: "Our Invoice No",
+    example: "INV-2607_0001",
+    isDate: false,
+  },
+  {
+    key: "invoiceDate",
+    label: "Invoice Date (YYYY-MM-DD)",
+    example: "2026-07-10",
+    isDate: true,
+  },
+  {
+    key: "invoiceAmount",
+    label: "Invoice Amount",
+    example: "12500.00",
+    isDate: false,
+  },
+  {
+    key: "scSubmissionDate",
+    label: "SC Submission Date (YYYY-MM-DD)",
+    example: "",
+    isDate: true,
+  },
+  { key: "cost", label: "Cost", example: "9500.00", isDate: false },
+  {
+    key: "miscCost",
+    label: "Misc Cost Rate (e.g. 0.10 = 10%)",
+    example: "0.10",
+    isDate: false,
+  },
+  { key: "erpDate", label: "ERP Date (YYYY-MM-DD)", example: "", isDate: true },
+  {
     key: "paymentStatus",
     label: "Payment Status",
     example: "Pending",
@@ -125,7 +163,11 @@ const TEMPLATE_COLUMNS = [
   },
 ] as const;
 
-type ParsedRow = { _row: number; _error?: string } & Record<string, string>;
+type ParsedRow = {
+  _row: number;
+  _error?: string;
+  _cancelled?: boolean;
+} & Record<string, string>;
 
 function parseDateCell(v: unknown): string {
   if (v == null || v === "") return "";
@@ -201,7 +243,7 @@ export function SrfImportDialog({
                 ? parseDateCell(cell)
                 : String(cell ?? "").trim();
             }
-            if (!row.srfReference) row._error = "SRF Reference is required";
+            if (!row.srfReference) row._cancelled = true;
             return row;
           })
           // Drop fully blank rows (e.g. trailing empty rows in the sheet)
@@ -262,7 +304,7 @@ export function SrfImportDialog({
       try {
         await createContract({
           parentContractId,
-          srfReference: row.srfReference,
+          srfReference: row.srfReference || null,
           description: row.description || null,
           type: row.type || "Daily Manpower",
           jobType: row.jobType || null,
@@ -273,6 +315,9 @@ export function SrfImportDialog({
           dateStart: row.dateStart || null,
           dateEnd: row.dateEnd || null,
           quotationDate: row.quotationDate || null,
+          quotationValue: row.quotationValue
+            ? Number(row.quotationValue)
+            : null,
           poNo: row.poNo || null,
           poValue: row.poValue ? Number(row.poValue) : null,
           poDate: row.poDate || null,
@@ -282,7 +327,15 @@ export function SrfImportDialog({
           mcsDocStatus: row.mcsDocStatus || null,
           cwcApproval: row.cwcApproval || null,
           srfSubmission: row.srfSubmission || null,
+          invoiceNo: row.invoiceNo || null,
+          invoiceDate: row.invoiceDate || null,
+          invoiceAmount: row.invoiceAmount ? Number(row.invoiceAmount) : null,
+          scSubmissionDate: row.scSubmissionDate || null,
+          cost: row.cost ? Number(row.cost) : null,
+          miscCost: row.miscCost ? Number(row.miscCost) : null,
+          erpDate: row.erpDate || null,
           paymentStatus: row.paymentStatus || null,
+          cancelled: !!row._cancelled,
         } as any);
         ok++;
       } catch (err) {
@@ -363,12 +416,21 @@ export function SrfImportDialog({
                   <FileSpreadsheet className="w-3.5 h-3.5" /> {rows.length}{" "}
                   row(s) found
                 </span>
-                {rows.some((r) => r._error) && (
-                  <span className="flex items-center gap-1 text-amber-600">
-                    <AlertTriangle className="w-3.5 h-3.5" />{" "}
-                    {rows.filter((r) => r._error).length} row(s) will be skipped
-                  </span>
-                )}
+                <div className="flex items-center gap-3">
+                  {rows.some((r) => r._cancelled) && (
+                    <span className="flex items-center gap-1 text-amber-600">
+                      {rows.filter((r) => r._cancelled).length} row(s) will
+                      import as Cancelled (no SRF Reference)
+                    </span>
+                  )}
+                  {rows.some((r) => r._error) && (
+                    <span className="flex items-center gap-1 text-amber-600">
+                      <AlertTriangle className="w-3.5 h-3.5" />{" "}
+                      {rows.filter((r) => r._error).length} row(s) will be
+                      skipped
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="border border-border rounded-lg overflow-hidden max-h-64 overflow-y-auto">
                 <table className="w-full text-xs">
@@ -385,7 +447,7 @@ export function SrfImportDialog({
                     {rows.map((r) => (
                       <tr
                         key={r._row}
-                        className={`border-t border-border ${r._error ? "bg-red-50" : ""}`}
+                        className={`border-t border-border ${r._error ? "bg-red-50" : r._cancelled ? "bg-amber-50" : ""}`}
                       >
                         <td className="px-2 py-1.5 text-muted-foreground">
                           {r._row}
@@ -399,6 +461,10 @@ export function SrfImportDialog({
                           {r._error ? (
                             <span className="text-red-600 text-[11px]">
                               {r._error}
+                            </span>
+                          ) : r._cancelled ? (
+                            <span className="text-amber-600 text-[11px]">
+                              No SRF Ref — will import as Cancelled
                             </span>
                           ) : (
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
