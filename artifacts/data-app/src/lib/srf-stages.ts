@@ -26,6 +26,7 @@ export type StageInput = {
   subSupportingDocs?: boolean | null;
   subOtForm?: boolean | null;
   subTransmittal?: boolean | null;
+  srfSubmission?: string | null;
   // Stage 7 — payment
   scStatus?: string | null;
   paymentStatus?: string | null;
@@ -144,8 +145,12 @@ export function totalCompletedStages(v: StageInput): number {
   return SRF_STAGES.filter((s) => s.isDone(v)).length;
 }
 
+// An SRF is considered fully complete once its SRF Submission status is
+// marked "Complete" — the individual stage checklist (used for the progress
+// bar / stage nav) still tracks granular progress, but this single field is
+// what actually determines whether the SRF as a whole is done.
 export function isFullyComplete(v: StageInput): boolean {
-  return completedStages(v) === REQUIRED_STAGES;
+  return v.srfSubmission === "Complete";
 }
 
 export type SrfStatus = "Ongoing" | "Closed" | "Cancelled";
