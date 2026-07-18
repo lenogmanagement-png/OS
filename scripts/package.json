@@ -6,6 +6,7 @@
   "scripts": {
     "hello": "tsx ./src/hello.ts",
     "seed:admin": "tsx ./src/seed-super-admin.ts",
+    "reset:password": "tsx ./src/reset-password.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

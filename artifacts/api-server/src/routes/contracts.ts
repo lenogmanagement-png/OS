@@ -1,11 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, ilike, and, or, sql, desc, isNotNull, ne } from "drizzle-orm";
-import {
-  db,
-  contractsTable,
-  activityLogTable,
-  srfManpowerTable,
-} from "@workspace/db";
+import { db, contractsTable, activityLogTable, srfManpowerTable } from "@workspace/db";
 import {
   CreateContractBody,
   UpdateContractBody,
@@ -18,6 +13,7 @@ import {
   UpdateContractResponse,
 } from "@workspace/api-zod";
 import { requireSuperAdmin } from "../middlewares/auth";
+import { broadcastContractUpdate, broadcastChildrenChanged } from "../realtime";
 
 const router: IRouter = Router();
 
@@ -49,36 +45,28 @@ function computeFields(row: typeof contractsTable.$inferSelect) {
   const miscCost = toNum(row.miscCost);
   const totalCost = cost > 0 ? +(cost * (1 + miscCost)).toFixed(2) : null;
   const invoiceAmount = toNumOrNull(row.invoiceAmount);
-  const profit =
-    totalCost !== null && invoiceAmount !== null
-      ? +(invoiceAmount - totalCost).toFixed(2)
-      : null;
-  const margin =
-    profit !== null && invoiceAmount !== null && invoiceAmount > 0
-      ? +(profit / invoiceAmount).toFixed(6)
-      : null;
+  const profit = totalCost !== null && invoiceAmount !== null
+    ? +((invoiceAmount - totalCost).toFixed(2))
+    : null;
+  const margin = profit !== null && invoiceAmount !== null && invoiceAmount > 0
+    ? +((profit / invoiceAmount).toFixed(6))
+    : null;
 
   return {
     ...row,
-    quotationValue: toNumOrNull(row.quotationValue),
-    mcsClaimValue: toNumOrNull(row.mcsClaimValue),
-    initialPoValue: toNumOrNull(row.initialPoValue),
-    poValue: toNumOrNull(row.poValue),
+    quotationValue:  toNumOrNull(row.quotationValue),
+    mcsClaimValue:   toNumOrNull(row.mcsClaimValue),
+    initialPoValue:  toNumOrNull(row.initialPoValue),
+    poValue:         toNumOrNull(row.poValue),
     invoiceAmount,
-    cost: toNumOrNull(row.cost),
-    miscCost: toNumOrNull(row.miscCost),
-    acv: toNumOrNull(row.acv),
+    cost:            toNumOrNull(row.cost),
+    miscCost:        toNumOrNull(row.miscCost),
+    acv:             toNumOrNull(row.acv),
     totalCost,
     profit,
     margin,
-    createdAt:
-      row.createdAt instanceof Date
-        ? row.createdAt.toISOString()
-        : row.createdAt,
-    updatedAt:
-      row.updatedAt instanceof Date
-        ? row.updatedAt.toISOString()
-        : row.updatedAt,
+    createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
+    updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt,
   };
 }
 
@@ -104,12 +92,7 @@ router.get("/contracts", async (req, res): Promise<void> => {
   const qp = ListContractsQueryParams.safeParse(req.query);
   const { paymentStatus, type, section, search } = qp.success
     ? qp.data
-    : {
-        paymentStatus: undefined,
-        type: undefined,
-        section: undefined,
-        search: undefined,
-      };
+    : { paymentStatus: undefined, type: undefined, section: undefined, search: undefined };
 
   // Check if production has any records with parent_contract_id set (dev mode).
   // If not, we group by ctr_number so each CTR becomes a "parent".
@@ -124,10 +107,9 @@ router.get("/contracts", async (req, res): Promise<void> => {
   if (hasHierarchy) {
     conditions.push(sql`${contractsTable.parentContractId} IS NULL`);
   }
-  if (paymentStatus)
-    conditions.push(eq(contractsTable.paymentStatus, paymentStatus));
-  if (type) conditions.push(eq(contractsTable.type, type));
-  if (section) conditions.push(eq(contractsTable.section, section));
+  if (paymentStatus) conditions.push(eq(contractsTable.paymentStatus, paymentStatus));
+  if (type)          conditions.push(eq(contractsTable.type, type));
+  if (section)       conditions.push(eq(contractsTable.section, section));
   if (search) {
     conditions.push(
       sql`(${ilike(contractsTable.quotationNo, `%${search}%`)}
@@ -135,7 +117,7 @@ router.get("/contracts", async (req, res): Promise<void> => {
         OR ${ilike(contractsTable.srfReference, `%${search}%`)}
         OR ${ilike(contractsTable.invoiceNo, `%${search}%`)}
         OR ${ilike(contractsTable.requester, `%${search}%`)}
-        OR ${ilike(contractsTable.client, `%${search}%`)})`,
+        OR ${ilike(contractsTable.client, `%${search}%`)})`
     );
   }
 
@@ -149,14 +131,12 @@ router.get("/contracts", async (req, res): Promise<void> => {
 
   if (!hasHierarchy) {
     // Production mode: de-duplicate by ctr_number, keep the first record per CTR.
-    const seen = new Map<string, (typeof rows)[number]>();
+    const seen = new Map<string, typeof rows[number]>();
     for (const r of rows) {
       const key = r.ctrNumber || `id-${r.id}`;
       if (!seen.has(key)) seen.set(key, r);
     }
-    res.json(
-      ListContractsResponse.parse([...seen.values()].map(computeFields)),
-    );
+    res.json(ListContractsResponse.parse([...seen.values()].map(computeFields)));
     return;
   }
 
@@ -196,10 +176,7 @@ router.get("/contracts/srfs", async (_req, res): Promise<void> => {
 // Global search across contracts + SRFs
 router.get("/search", async (req, res): Promise<void> => {
   const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
-  if (!q) {
-    res.json([]);
-    return;
-  }
+  if (!q) { res.json([]); return; }
   const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   const rows = await db
     .select()
@@ -224,9 +201,7 @@ router.get("/search", async (req, res): Promise<void> => {
       id: r.id,
       kind: r.parentContractId ? "srf" : "contract",
       parentContractId: r.parentContractId,
-      label: r.parentContractId
-        ? r.quotationNo || `#${r.id}`
-        : r.ctrNumber || `#${r.id}`,
+      label: r.parentContractId ? (r.quotationNo || `#${r.id}`) : (r.ctrNumber || `#${r.id}`),
       description: r.description,
       section: r.section,
       srfReference: r.srfReference,
@@ -250,7 +225,7 @@ router.get("/contracts/:id/children", async (req, res): Promise<void> => {
 
   const hasHierarchy = (parentCheck?.count ?? 0) > 0;
 
-  let rows: (typeof contractsTable.$inferSelect)[];
+  let rows: typeof contractsTable.$inferSelect[];
 
   if (hasHierarchy) {
     // Dev hierarchy model: children via parentContractId.
@@ -275,12 +250,10 @@ router.get("/contracts/:id/children", async (req, res): Promise<void> => {
       rows = await db
         .select()
         .from(contractsTable)
-        .where(
-          and(
-            eq(contractsTable.ctrNumber, parent.ctrNumber),
-            ne(contractsTable.id, parent.id),
-          ),
-        )
+        .where(and(
+          eq(contractsTable.ctrNumber, parent.ctrNumber),
+          ne(contractsTable.id, parent.id)
+        ))
         .orderBy(contractsTable.createdAt);
     } else {
       rows = [];
@@ -300,22 +273,16 @@ router.post("/contracts", async (req, res): Promise<void> => {
     return;
   }
   const body = parsed.data as Record<string, unknown>;
-  const [row] = await db
-    .insert(contractsTable)
-    .values(body as any)
-    .returning();
+  const [row] = await db.insert(contractsTable).values(body as any).returning();
   const isSrf = !!row.parentContractId;
   if (isSrf && row.parentContractId) {
-    await db
-      .insert(srfManpowerTable)
-      .values({
-        contractId: row.parentContractId,
-        srfId: row.id,
-        workerName: "",
-        position: "",
-        hourlyRate: "0",
-      })
-      .onConflictDoNothing();
+    await db.insert(srfManpowerTable).values({
+      contractId: row.parentContractId,
+      srfId: row.id,
+      workerName: "",
+      position: "",
+      hourlyRate: "0",
+    }).onConflictDoNothing();
   }
   await logActivity({
     entityType: isSrf ? "srf" : "contract",
@@ -324,6 +291,9 @@ router.post("/contracts", async (req, res): Promise<void> => {
     action: "created",
     summary: `${isSrf ? "SRF" : "Contract"} ${labelOf(row)} created${row.description ? ` — ${row.description}` : ""}`,
   });
+  if (row.parentContractId) {
+    broadcastChildrenChanged(row.parentContractId, req.user ? { id: req.user.id, firstName: req.user.firstName, lastName: req.user.lastName } : null);
+  }
   res.status(201).json(GetContractResponse.parse(computeFields(row)));
 });
 
@@ -333,14 +303,8 @@ router.get("/contracts/:id", async (req, res): Promise<void> => {
     res.status(400).json({ error: params.error.message });
     return;
   }
-  const [row] = await db
-    .select()
-    .from(contractsTable)
-    .where(eq(contractsTable.id, params.data.id));
-  if (!row) {
-    res.status(404).json({ error: "Record not found" });
-    return;
-  }
+  const [row] = await db.select().from(contractsTable).where(eq(contractsTable.id, params.data.id));
+  if (!row) { res.status(404).json({ error: "Record not found" }); return; }
   res.json(GetContractResponse.parse(computeFields(row)));
 });
 
@@ -356,14 +320,8 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  const [existing] = await db
-    .select()
-    .from(contractsTable)
-    .where(eq(contractsTable.id, params.data.id));
-  if (!existing) {
-    res.status(404).json({ error: "Record not found" });
-    return;
-  }
+  const [existing] = await db.select().from(contractsTable).where(eq(contractsTable.id, params.data.id));
+  if (!existing) { res.status(404).json({ error: "Record not found" }); return; }
 
   const patch = { ...(parsed.data as Record<string, unknown>) };
   const isSuperAdmin = req.user?.role === "super_admin";
@@ -377,54 +335,20 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     // The quotation/invoice number's base name is locked the moment it's
     // first set, independent of approval status — only a super admin may
     // ever change it.
-    if (
-      "quotationNo" in patch &&
-      existing.quotationNo &&
-      patch["quotationNo"] !== existing.quotationNo
-    ) {
-      res
-        .status(403)
-        .json({
-          error:
-            "The quotation number is locked once set. Only a super admin can change it.",
-        });
+    if ("quotationNo" in patch && existing.quotationNo && patch["quotationNo"] !== existing.quotationNo) {
+      res.status(403).json({ error: "The quotation number is locked once set. Only a super admin can change it." });
       return;
     }
-    if (
-      "invoiceNo" in patch &&
-      existing.invoiceNo &&
-      patch["invoiceNo"] !== existing.invoiceNo
-    ) {
-      res
-        .status(403)
-        .json({
-          error:
-            "The invoice number is locked once set. Only a super admin can change it.",
-        });
+    if ("invoiceNo" in patch && existing.invoiceNo && patch["invoiceNo"] !== existing.invoiceNo) {
+      res.status(403).json({ error: "The invoice number is locked once set. Only a super admin can change it." });
       return;
     }
-    if (
-      existing.quotationSubmissionStatus === "Complete" &&
-      QUOTATION_LOCKED_FIELDS.some((f) => f in patch)
-    ) {
-      res
-        .status(403)
-        .json({
-          error:
-            "This quotation has been submitted and is locked. Request a revision to change its value, or ask a super admin to override.",
-        });
+    if (existing.quotationSubmissionStatus === "Complete" && QUOTATION_LOCKED_FIELDS.some((f) => f in patch)) {
+      res.status(403).json({ error: "This quotation has been submitted and is locked. Request a revision to change its value, or ask a super admin to override." });
       return;
     }
-    if (
-      existing.invoiceStatus === "Approved" &&
-      INVOICE_LOCKED_FIELDS.some((f) => f in patch)
-    ) {
-      res
-        .status(403)
-        .json({
-          error:
-            "This invoice is approved and locked. Start a new revision to change its value, or ask a super admin to override.",
-        });
+    if (existing.invoiceStatus === "Approved" && INVOICE_LOCKED_FIELDS.some((f) => f in patch)) {
+      res.status(403).json({ error: "This invoice is approved and locked. Start a new revision to change its value, or ask a super admin to override." });
       return;
     }
   }
@@ -432,20 +356,14 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
   // Editing the quotation's value after Finance rejected it during review
   // means it's been revised — send it back to "needs review" automatically
   // rather than leaving it stuck showing Rejected.
-  if (
-    existing.quotationReviewStatus === "Rejected" &&
-    ("quotationValue" in patch || "quotationNo" in patch)
-  ) {
+  if (existing.quotationReviewStatus === "Rejected" && ("quotationValue" in patch || "quotationNo" in patch)) {
     patch["quotationReviewStatus"] = "Pending";
   }
 
   // Quotation date follows the day the quotation is actually created (first
   // time a real value is entered), not a manually-typed date — except a
   // super admin may override it directly.
-  const enteringQuotationValue =
-    "quotationValue" in patch &&
-    Number(patch["quotationValue"]) > 0 &&
-    !Number(existing.quotationValue);
+  const enteringQuotationValue = "quotationValue" in patch && Number(patch["quotationValue"]) > 0 && !Number(existing.quotationValue);
   if (enteringQuotationValue && !existing.quotationDate) {
     patch["quotationDate"] = todayStr();
   } else if ("quotationDate" in patch && !isSuperAdmin) {
@@ -481,10 +399,7 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     .set({ ...(patch as any), updatedAt: new Date() })
     .where(eq(contractsTable.id, params.data.id))
     .returning();
-  if (!row) {
-    res.status(404).json({ error: "Record not found" });
-    return;
-  }
+  if (!row) { res.status(404).json({ error: "Record not found" }); return; }
   const isSrfU = !!row.parentContractId;
   await logActivity({
     entityType: isSrfU ? "srf" : "contract",
@@ -493,7 +408,15 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     action: "updated",
     summary: `${isSrfU ? "SRF" : "Contract"} ${labelOf(row)} updated`,
   });
-  res.json(UpdateContractResponse.parse(computeFields(row)));
+  const computed = computeFields(row);
+  broadcastContractUpdate(row.id, computed, req.user ? { id: req.user.id, firstName: req.user.firstName, lastName: req.user.lastName } : null);
+  // SRFs are usually viewed from within their parent contract's workspace
+  // page too (the SRF list tab) — broadcast there as well so that view
+  // updates live without needing its own separate subscription per row.
+  if (row.parentContractId) {
+    broadcastContractUpdate(row.parentContractId, computed, req.user ? { id: req.user.id, firstName: req.user.firstName, lastName: req.user.lastName } : null);
+  }
+  res.json(UpdateContractResponse.parse(computed));
 });
 
 router.delete("/contracts/:id", async (req, res): Promise<void> => {
@@ -504,28 +427,13 @@ router.delete("/contracts/:id", async (req, res): Promise<void> => {
   }
   const id = params.data.id;
   // Prevent deleting a parent contract that still has children
-  const children = await db
-    .select()
-    .from(contractsTable)
-    .where(eq(contractsTable.parentContractId, id))
-    .limit(1);
+  const children = await db.select().from(contractsTable).where(eq(contractsTable.parentContractId, id)).limit(1);
   if (children.length > 0) {
-    res
-      .status(409)
-      .json({
-        error:
-          "Cannot delete a contract that has child records. Please reassign or delete the children first.",
-      });
+    res.status(409).json({ error: "Cannot delete a contract that has child records. Please reassign or delete the children first." });
     return;
   }
-  const [row] = await db
-    .delete(contractsTable)
-    .where(eq(contractsTable.id, id))
-    .returning();
-  if (!row) {
-    res.status(404).json({ error: "Record not found" });
-    return;
-  }
+  const [row] = await db.delete(contractsTable).where(eq(contractsTable.id, id)).returning();
+  if (!row) { res.status(404).json({ error: "Record not found" }); return; }
   const isSrfD = !!row.parentContractId;
   await logActivity({
     entityType: isSrfD ? "srf" : "contract",
@@ -534,108 +442,84 @@ router.delete("/contracts/:id", async (req, res): Promise<void> => {
     action: "deleted",
     summary: `${isSrfD ? "SRF" : "Contract"} ${labelOf(row)} deleted`,
   });
+  if (row.parentContractId) {
+    broadcastChildrenChanged(row.parentContractId, req.user ? { id: req.user.id, firstName: req.user.firstName, lastName: req.user.lastName } : null);
+  }
   res.sendStatus(204);
 });
 
 // Discard/delete every SRF under a contract in one action — super admin only.
 // This is intentionally a separate, more heavily gated endpoint from the
 // regular single-record delete above, since it's destructive at scale.
-router.delete(
-  "/contracts/:id/children",
-  requireSuperAdmin,
-  async (req, res): Promise<void> => {
-    const id = parseInt(req.params["id"] as string, 10);
-    if (isNaN(id)) {
-      res.status(400).json({ error: "Invalid contract id" });
-      return;
-    }
+router.delete("/contracts/:id/children", requireSuperAdmin, async (req, res): Promise<void> => {
+  const id = parseInt(req.params["id"] as string, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "Invalid contract id" });
+    return;
+  }
 
-    const [parent] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, id));
-    if (!parent) {
-      res.status(404).json({ error: "Contract not found" });
-      return;
-    }
+  const [parent] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
+  if (!parent) {
+    res.status(404).json({ error: "Contract not found" });
+    return;
+  }
 
-    const children = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.parentContractId, id));
-    if (children.length === 0) {
-      res.json({ deleted: 0 });
-      return;
-    }
+  const children = await db.select().from(contractsTable).where(eq(contractsTable.parentContractId, id));
+  if (children.length === 0) {
+    res.json({ deleted: 0 });
+    return;
+  }
 
-    await db
-      .delete(contractsTable)
-      .where(eq(contractsTable.parentContractId, id));
+  await db.delete(contractsTable).where(eq(contractsTable.parentContractId, id));
 
-    await logActivity({
-      entityType: "contract",
-      entityId: parent.id,
-      entityLabel: labelOf(parent),
-      action: "deleted",
-      summary: `${children.length} SRF record(s) discarded under ${labelOf(parent)} by a super admin`,
-    });
+  await logActivity({
+    entityType: "contract",
+    entityId: parent.id,
+    entityLabel: labelOf(parent),
+    action: "deleted",
+    summary: `${children.length} SRF record(s) discarded under ${labelOf(parent)} by a super admin`,
+  });
 
-    res.json({ deleted: children.length });
-  },
-);
+  res.json({ deleted: children.length });
+});
 
 // Super admin reviews a Pending Approval MCS and approves it — this is the
 // gate the whole downstream invoice/payment workflow waits on. Approving
 // also moves the SRF into "Pending Invoice" so it shows up as a due task
 // for Finance.
-router.post(
-  "/contracts/:id/mcs-approve",
-  requireSuperAdmin,
-  async (req, res): Promise<void> => {
-    const id = parseInt(req.params["id"] as string, 10);
-    if (isNaN(id)) {
-      res.status(400).json({ error: "Invalid contract id" });
-      return;
-    }
+router.post("/contracts/:id/mcs-approve", requireSuperAdmin, async (req, res): Promise<void> => {
+  const id = parseInt(req.params["id"] as string, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "Invalid contract id" });
+    return;
+  }
 
-    const [existing] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "Contract not found" });
-      return;
-    }
-    if (existing.mcsDocStatus !== "Pending Approval") {
-      res
-        .status(400)
-        .json({
-          error: "This SRF's Manpower Control Sheet isn't pending approval",
-        });
-      return;
-    }
+  const [existing] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "Contract not found" });
+    return;
+  }
+  if (existing.mcsDocStatus !== "Pending Approval") {
+    res.status(400).json({ error: "This SRF's Manpower Control Sheet isn't pending approval" });
+    return;
+  }
 
-    const [updated] = await db
-      .update(contractsTable)
-      .set({
-        mcsDocStatus: "Approved",
-        mcsApproved: true,
-        srfSubmission: "Pending Invoice",
-      })
-      .where(eq(contractsTable.id, id))
-      .returning();
+  const [updated] = await db
+    .update(contractsTable)
+    .set({ mcsDocStatus: "Approved", mcsApproved: true, srfSubmission: "Pending Invoice" })
+    .where(eq(contractsTable.id, id))
+    .returning();
 
-    await logActivity({
-      entityType: "contract",
-      entityId: updated.id,
-      entityLabel: labelOf(updated),
-      action: "updated",
-      summary: `Manpower Control Sheet approved for ${labelOf(updated)} — now Pending Invoice`,
-    });
+  await logActivity({
+    entityType: "contract",
+    entityId: updated.id,
+    entityLabel: labelOf(updated),
+    action: "updated",
+    summary: `Manpower Control Sheet approved for ${labelOf(updated)} — now Pending Invoice`,
+  });
 
-    res.json(computeFields(updated));
-  },
-);
+  res.json(computeFields(updated));
+});
 
 // ── Quotation workflow: Draft (computed) -> Reviewal (accept/reject) ->
 // Submission (submit / client requests revision). A rejection during
@@ -643,314 +527,138 @@ router.post(
 // revision bump. Only a client-requested revision AFTER submission bumps
 // the revision number (R1, R2, ...) and archives the prior state.
 
-router.post(
-  "/contracts/:id/quotation-review-accept",
-  async (req, res): Promise<void> => {
-    const id = parseInt(req.params["id"] as string, 10);
-    if (isNaN(id)) {
-      res.status(400).json({ error: "Invalid contract id" });
-      return;
-    }
-    const [existing] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "Contract not found" });
-      return;
-    }
-    if (!existing.quotationNo || !existing.quotationValue) {
-      res
-        .status(400)
-        .json({
-          error:
-            "Quotation No and Value are required before it can be reviewed",
-        });
-      return;
-    }
-    const [row] = await db
-      .update(contractsTable)
-      .set({ quotationReviewStatus: "Complete" })
-      .where(eq(contractsTable.id, id))
-      .returning();
-    await logActivity({
-      entityType: "srf",
-      entityId: row.id,
-      entityLabel: labelOf(row),
-      action: "updated",
-      summary: `Quotation review accepted for ${labelOf(row)}`,
-    });
-    res.json(computeFields(row));
-  },
-);
+router.post("/contracts/:id/quotation-review-accept", async (req, res): Promise<void> => {
+  const id = parseInt(req.params["id"] as string, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid contract id" }); return; }
+  const [existing] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
+  if (!existing) { res.status(404).json({ error: "Contract not found" }); return; }
+  if (!existing.quotationNo || !existing.quotationValue) {
+    res.status(400).json({ error: "Quotation No and Value are required before it can be reviewed" });
+    return;
+  }
+  const [row] = await db.update(contractsTable).set({ quotationReviewStatus: "Complete" }).where(eq(contractsTable.id, id)).returning();
+  await logActivity({ entityType: "srf", entityId: row.id, entityLabel: labelOf(row), action: "updated", summary: `Quotation review accepted for ${labelOf(row)}` });
+  res.json(computeFields(row));
+});
 
-router.post(
-  "/contracts/:id/quotation-review-reject",
-  async (req, res): Promise<void> => {
-    const id = parseInt(req.params["id"] as string, 10);
-    if (isNaN(id)) {
-      res.status(400).json({ error: "Invalid contract id" });
-      return;
-    }
-    const [existing] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "Contract not found" });
-      return;
-    }
-    const [row] = await db
-      .update(contractsTable)
-      .set({ quotationReviewStatus: "Rejected" })
-      .where(eq(contractsTable.id, id))
-      .returning();
-    await logActivity({
-      entityType: "srf",
-      entityId: row.id,
-      entityLabel: labelOf(row),
-      action: "updated",
-      summary: `Quotation review rejected for ${labelOf(row)} — back to Draft, same quotation number`,
-    });
-    res.json(computeFields(row));
-  },
-);
+router.post("/contracts/:id/quotation-review-reject", async (req, res): Promise<void> => {
+  const id = parseInt(req.params["id"] as string, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid contract id" }); return; }
+  const [existing] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
+  if (!existing) { res.status(404).json({ error: "Contract not found" }); return; }
+  const [row] = await db.update(contractsTable).set({ quotationReviewStatus: "Rejected" }).where(eq(contractsTable.id, id)).returning();
+  await logActivity({ entityType: "srf", entityId: row.id, entityLabel: labelOf(row), action: "updated", summary: `Quotation review rejected for ${labelOf(row)} — back to Draft, same quotation number` });
+  res.json(computeFields(row));
+});
 
-router.post(
-  "/contracts/:id/quotation-submit",
-  async (req, res): Promise<void> => {
-    const id = parseInt(req.params["id"] as string, 10);
-    if (isNaN(id)) {
-      res.status(400).json({ error: "Invalid contract id" });
-      return;
-    }
-    const [existing] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "Contract not found" });
-      return;
-    }
-    if (existing.quotationReviewStatus !== "Complete") {
-      res
-        .status(400)
-        .json({
-          error: "The quotation must pass review before it can be submitted",
-        });
-      return;
-    }
-    const [row] = await db
-      .update(contractsTable)
-      .set({ quotationSubmissionStatus: "Complete" })
-      .where(eq(contractsTable.id, id))
-      .returning();
-    await logActivity({
-      entityType: "srf",
-      entityId: row.id,
-      entityLabel: labelOf(row),
-      action: "updated",
-      summary: `Quotation submitted for ${labelOf(row)}`,
-    });
-    res.json(computeFields(row));
-  },
-);
+router.post("/contracts/:id/quotation-submit", async (req, res): Promise<void> => {
+  const id = parseInt(req.params["id"] as string, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid contract id" }); return; }
+  const [existing] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
+  if (!existing) { res.status(404).json({ error: "Contract not found" }); return; }
+  if (existing.quotationReviewStatus !== "Complete") {
+    res.status(400).json({ error: "The quotation must pass review before it can be submitted" });
+    return;
+  }
+  const [row] = await db.update(contractsTable).set({ quotationSubmissionStatus: "Complete" }).where(eq(contractsTable.id, id)).returning();
+  await logActivity({ entityType: "srf", entityId: row.id, entityLabel: labelOf(row), action: "updated", summary: `Quotation submitted for ${labelOf(row)}` });
+  res.json(computeFields(row));
+});
 
 // The client asked for a revision after submission — this is the only
 // action that actually bumps the revision number. Archives the current
 // quotation into history (still viewable, read-only) and reopens the whole
 // flow at Draft with a new "R{n}" suffix on the displayed quotation number.
-router.post(
-  "/contracts/:id/quotation-request-revision",
-  async (req, res): Promise<void> => {
-    const id = parseInt(req.params["id"] as string, 10);
-    if (isNaN(id)) {
-      res.status(400).json({ error: "Invalid contract id" });
-      return;
-    }
-    const [existing] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "Contract not found" });
-      return;
-    }
-    if (existing.quotationSubmissionStatus !== "Complete") {
-      res
-        .status(400)
-        .json({
-          error:
-            "Only a submitted quotation can have a client-requested revision",
-        });
-      return;
-    }
+router.post("/contracts/:id/quotation-request-revision", async (req, res): Promise<void> => {
+  const id = parseInt(req.params["id"] as string, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid contract id" }); return; }
+  const [existing] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
+  if (!existing) { res.status(404).json({ error: "Contract not found" }); return; }
+  if (existing.quotationSubmissionStatus !== "Complete") {
+    res.status(400).json({ error: "Only a submitted quotation can have a client-requested revision" });
+    return;
+  }
 
-    const history = (existing.quotationRevisionHistory ?? []) as {
-      revision: number;
-      quotationNo: string;
-      quotationValue: number | null;
-      quotationDate: string | null;
-      archivedAt: string;
-    }[];
-    history.push({
-      revision: existing.quotationRevision,
-      quotationNo: existing.quotationNo,
-      quotationValue:
-        existing.quotationValue == null
-          ? null
-          : Number(existing.quotationValue),
-      quotationDate: existing.quotationDate,
-      archivedAt: new Date().toISOString(),
-    });
+  const history = (existing.quotationRevisionHistory ?? []) as { revision: number; quotationNo: string; quotationValue: number | null; quotationDate: string | null; archivedAt: string }[];
+  history.push({
+    revision: existing.quotationRevision,
+    quotationNo: existing.quotationNo,
+    quotationValue: existing.quotationValue == null ? null : Number(existing.quotationValue),
+    quotationDate: existing.quotationDate,
+    archivedAt: new Date().toISOString(),
+  });
 
-    const [row] = await db
-      .update(contractsTable)
-      .set({
-        quotationRevision: existing.quotationRevision + 1,
-        quotationReviewStatus: "Pending",
-        quotationSubmissionStatus: "Require Revision",
-        quotationRevisionHistory: history,
-      })
-      .where(eq(contractsTable.id, id))
-      .returning();
+  const [row] = await db
+    .update(contractsTable)
+    .set({
+      quotationRevision: existing.quotationRevision + 1,
+      quotationReviewStatus: "Pending",
+      quotationSubmissionStatus: "Require Revision",
+      quotationRevisionHistory: history,
+    })
+    .where(eq(contractsTable.id, id))
+    .returning();
 
-    await logActivity({
-      entityType: "srf",
-      entityId: row.id,
-      entityLabel: labelOf(row),
-      action: "updated",
-      summary: `Client requested a revision for ${labelOf(row)} — now revision R${row.quotationRevision}`,
-    });
-    res.json(computeFields(row));
-  },
-);
+  await logActivity({ entityType: "srf", entityId: row.id, entityLabel: labelOf(row), action: "updated", summary: `Client requested a revision for ${labelOf(row)} — now revision R${row.quotationRevision}` });
+  res.json(computeFields(row));
+});
 
 // ── Invoice workflow — mirrors the quotation workflow above ──
 
-router.post(
-  "/contracts/:id/invoice-finalise",
-  async (req, res): Promise<void> => {
-    const id = parseInt(req.params["id"] as string, 10);
-    if (isNaN(id)) {
-      res.status(400).json({ error: "Invalid contract id" });
-      return;
-    }
-    const [existing] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "Contract not found" });
-      return;
-    }
-    if (!existing.invoiceNo || !existing.invoiceAmount) {
-      res
-        .status(400)
-        .json({
-          error: "Invoice No and Amount are required before finalising",
-        });
-      return;
-    }
-    const [row] = await db
-      .update(contractsTable)
-      .set({ invoiceStatus: "Finalised" })
-      .where(eq(contractsTable.id, id))
-      .returning();
-    res.json(computeFields(row));
-  },
-);
+router.post("/contracts/:id/invoice-finalise", async (req, res): Promise<void> => {
+  const id = parseInt(req.params["id"] as string, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid contract id" }); return; }
+  const [existing] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
+  if (!existing) { res.status(404).json({ error: "Contract not found" }); return; }
+  if (!existing.invoiceNo || !existing.invoiceAmount) {
+    res.status(400).json({ error: "Invoice No and Amount are required before finalising" });
+    return;
+  }
+  const [row] = await db.update(contractsTable).set({ invoiceStatus: "Finalised" }).where(eq(contractsTable.id, id)).returning();
+  res.json(computeFields(row));
+});
 
-router.post(
-  "/contracts/:id/invoice-approve",
-  async (req, res): Promise<void> => {
-    const id = parseInt(req.params["id"] as string, 10);
-    if (isNaN(id)) {
-      res.status(400).json({ error: "Invalid contract id" });
-      return;
-    }
-    const [existing] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "Contract not found" });
-      return;
-    }
-    if (existing.invoiceStatus !== "Finalised") {
-      res
-        .status(400)
-        .json({ error: "Finalise the invoice before approving it" });
-      return;
-    }
-    const [row] = await db
-      .update(contractsTable)
-      .set({ invoiceStatus: "Approved" })
-      .where(eq(contractsTable.id, id))
-      .returning();
-    await logActivity({
-      entityType: "srf",
-      entityId: row.id,
-      entityLabel: labelOf(row),
-      action: "updated",
-      summary: `Invoice approved for ${labelOf(row)}`,
-    });
-    res.json(computeFields(row));
-  },
-);
+router.post("/contracts/:id/invoice-approve", async (req, res): Promise<void> => {
+  const id = parseInt(req.params["id"] as string, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid contract id" }); return; }
+  const [existing] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
+  if (!existing) { res.status(404).json({ error: "Contract not found" }); return; }
+  if (existing.invoiceStatus !== "Finalised") {
+    res.status(400).json({ error: "Finalise the invoice before approving it" });
+    return;
+  }
+  const [row] = await db.update(contractsTable).set({ invoiceStatus: "Approved" }).where(eq(contractsTable.id, id)).returning();
+  await logActivity({ entityType: "srf", entityId: row.id, entityLabel: labelOf(row), action: "updated", summary: `Invoice approved for ${labelOf(row)}` });
+  res.json(computeFields(row));
+});
 
-router.post(
-  "/contracts/:id/invoice-revision",
-  async (req, res): Promise<void> => {
-    const id = parseInt(req.params["id"] as string, 10);
-    if (isNaN(id)) {
-      res.status(400).json({ error: "Invalid contract id" });
-      return;
-    }
-    const [existing] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "Contract not found" });
-      return;
-    }
+router.post("/contracts/:id/invoice-revision", async (req, res): Promise<void> => {
+  const id = parseInt(req.params["id"] as string, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid contract id" }); return; }
+  const [existing] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
+  if (!existing) { res.status(404).json({ error: "Contract not found" }); return; }
 
-    const history = (existing.invoiceRevisionHistory ?? []) as {
-      revision: number;
-      invoiceNo: string | null;
-      invoiceAmount: number | null;
-      invoiceDate: string | null;
-      archivedAt: string;
-    }[];
-    history.push({
-      revision: existing.invoiceRevision,
-      invoiceNo: existing.invoiceNo,
-      invoiceAmount:
-        existing.invoiceAmount == null ? null : Number(existing.invoiceAmount),
-      invoiceDate: existing.invoiceDate,
-      archivedAt: new Date().toISOString(),
-    });
+  const history = (existing.invoiceRevisionHistory ?? []) as { revision: number; invoiceNo: string | null; invoiceAmount: number | null; invoiceDate: string | null; archivedAt: string }[];
+  history.push({
+    revision: existing.invoiceRevision,
+    invoiceNo: existing.invoiceNo,
+    invoiceAmount: existing.invoiceAmount == null ? null : Number(existing.invoiceAmount),
+    invoiceDate: existing.invoiceDate,
+    archivedAt: new Date().toISOString(),
+  });
 
-    const [row] = await db
-      .update(contractsTable)
-      .set({
-        invoiceRevision: existing.invoiceRevision + 1,
-        invoiceStatus: "Draft",
-        invoiceRevisionHistory: history,
-      })
-      .where(eq(contractsTable.id, id))
-      .returning();
+  const [row] = await db
+    .update(contractsTable)
+    .set({
+      invoiceRevision: existing.invoiceRevision + 1,
+      invoiceStatus: "Draft",
+      invoiceRevisionHistory: history,
+    })
+    .where(eq(contractsTable.id, id))
+    .returning();
 
-    await logActivity({
-      entityType: "srf",
-      entityId: row.id,
-      entityLabel: labelOf(row),
-      action: "updated",
-      summary: `Invoice revision R${row.invoiceRevision} started for ${labelOf(row)}`,
-    });
-    res.json(computeFields(row));
-  },
-);
+  await logActivity({ entityType: "srf", entityId: row.id, entityLabel: labelOf(row), action: "updated", summary: `Invoice revision R${row.invoiceRevision} started for ${labelOf(row)}` });
+  res.json(computeFields(row));
+});
 
 export default router;

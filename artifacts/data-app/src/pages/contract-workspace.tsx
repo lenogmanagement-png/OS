@@ -57,6 +57,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { useContractRealtime } from "@/lib/realtime";
 import { srfStatus } from "@/lib/srf-stages";
 import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
 import ManpowerPlanner from "@/components/manpower-planner";
@@ -136,6 +137,8 @@ export default function ContractWorkspace() {
   const [hasUnsavedSrfEdits, setHasUnsavedSrfEdits] = useState(false);
   const [transmittalOpen, setTransmittalOpen] = useState(false);
   const { user } = useAuth();
+  const qc = useQueryClient();
+  const { toast } = useToast();
 
   const { data: contract, isLoading } = useGetContract(id as number, {
     query: { enabled: !!id, queryKey: getGetContractQueryKey(id as number) },
@@ -144,6 +147,38 @@ export default function ContractWorkspace() {
     query: {
       enabled: !!id,
       queryKey: getGetContractChildrenQueryKey(id as number),
+    },
+  });
+
+  // Live updates — when another user saves a change to this exact record
+  // (or an SRF under it) while this page is open, merge it straight into
+  // the query cache instead of waiting for a manual refresh. This page is
+  // mostly a read/overview surface rather than an active edit form, so a
+  // silent merge here is safe — nothing in progress can get clobbered.
+  useContractRealtime(id, {
+    onUpdate: (row, updatedBy) => {
+      if (row["id"] === id) {
+        qc.setQueryData(getGetContractQueryKey(id as number), row);
+      } else {
+        // An SRF child was updated — refetch the list rather than trying
+        // to splice a single row into the cached array by hand.
+        children.refetch();
+      }
+      if (updatedBy && updatedBy.id !== user?.id) {
+        toast({
+          title: "Updated live",
+          description: `${updatedBy.firstName} ${updatedBy.lastName} just made a change here.`,
+        });
+      }
+    },
+    onChildrenChanged: (updatedBy) => {
+      children.refetch();
+      if (updatedBy && updatedBy.id !== user?.id) {
+        toast({
+          title: "SRF list updated",
+          description: `${updatedBy.firstName} ${updatedBy.lastName} added or removed an SRF.`,
+        });
+      }
     },
   });
 

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth-provider";
+import { useContractRealtime } from "@/lib/realtime";
 import {
   ArrowLeft,
   Save,
@@ -2561,11 +2562,27 @@ export default function ContractForm() {
   const search = useSearch();
   const { toast } = useToast();
   const qc = useQueryClient();
+  const { user: currentUser } = useAuth();
 
   const isNew = !params.id || params.id === "new" || params.id === "edit";
   const id = isNew ? null : parseInt(params.id!);
   const searchParams = new URLSearchParams(search);
   const parentId = isNew ? searchParams.get("parentId") : null;
+
+  // Live-edit awareness — this form holds react-hook-form state that the
+  // person may be mid-edit on, so a change from another user is never
+  // silently merged in here (that could clobber an in-progress keystroke).
+  // Instead this surfaces a persistent notice with a manual reload option.
+  const [liveUpdateNotice, setLiveUpdateNotice] = useState<string | null>(null);
+  useContractRealtime(id, {
+    onUpdate: (_row, updatedBy) => {
+      if (updatedBy && updatedBy.id !== currentUser?.id) {
+        setLiveUpdateNotice(
+          `${updatedBy.firstName} ${updatedBy.lastName} just saved a change to this record.`,
+        );
+      }
+    },
+  });
 
   const urlStage = searchParams.get("stage");
   const [activeStage, setActiveStage] = useState<number>(() => {
@@ -3016,6 +3033,33 @@ export default function ContractForm() {
           </Button>
         </div>
       </div>
+
+      {liveUpdateNotice && (
+        <div className="flex items-center justify-between gap-3 bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5 mb-4 text-sm">
+          <p className="text-blue-800">
+            {liveUpdateNotice} Your unsaved changes here are safe, but the saved
+            values on screen may be out of date.
+          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs"
+              onClick={() => window.location.reload()}
+            >
+              Reload
+            </Button>
+            <button
+              type="button"
+              onClick={() => setLiveUpdateNotice(null)}
+              className="text-blue-400 hover:text-blue-700"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ── Parent Contract mode (new or edit — no stage wizard) ── */}
       {isParentRecord ? (

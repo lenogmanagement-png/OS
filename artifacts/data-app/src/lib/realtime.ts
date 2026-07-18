@@ -1,0 +1,57 @@
+import { useEffect, useRef } from "react";
+import { io, type Socket } from "socket.io-client";
+
+let socket: Socket | null = null;
+
+// One shared connection for the whole app — every page that needs live
+// updates joins/leaves its own "room" on this same socket rather than each
+// opening a separate connection.
+function getSocket(): Socket {
+  if (!socket) {
+    socket = io({ withCredentials: true, path: "/socket.io" });
+  }
+  return socket;
+}
+
+export type RealtimeUser = { id: number; firstName: string; lastName: string };
+
+// Subscribes to live updates for a single contract/SRF record. Fires
+// `onUpdate` whenever another client saves a change to this exact record
+// (id match is checked here so a shared socket handling multiple rooms at
+// once doesn't cross-fire), and `onChildrenChanged` whenever an SRF is
+// created or deleted under this contract (list-level change, no single row
+// to hand back — the caller should refetch the list).
+export function useContractRealtime(
+  contractId: number | null | undefined,
+  handlers: {
+    onUpdate?: (row: Record<string, unknown>, updatedBy: RealtimeUser | null) => void;
+    onChildrenChanged?: (updatedBy: RealtimeUser | null) => void;
+  },
+) {
+  // Keep the latest handlers in a ref so the effect below doesn't need to
+  // re-subscribe every time the caller passes a new inline function.
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+
+  useEffect(() => {
+    if (!contractId) return;
+    const s = getSocket();
+    s.emit("join-contract", contractId);
+
+    function onUpdated(payload: { contractId: number; row: Record<string, unknown>; updatedBy: RealtimeUser | null }) {
+      if (payload.contractId === contractId) handlersRef.current.onUpdate?.(payload.row, payload.updatedBy);
+    }
+    function onChildrenChanged(payload: { parentContractId: number; updatedBy: RealtimeUser | null }) {
+      if (payload.parentContractId === contractId) handlersRef.current.onChildrenChanged?.(payload.updatedBy);
+    }
+
+    s.on("contract:updated", onUpdated);
+    s.on("contract:children-changed", onChildrenChanged);
+
+    return () => {
+      s.emit("leave-contract", contractId);
+      s.off("contract:updated", onUpdated);
+      s.off("contract:children-changed", onChildrenChanged);
+    };
+  }, [contractId]);
+}

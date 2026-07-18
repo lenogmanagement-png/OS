@@ -82,6 +82,7 @@
     "papaparse": "^5.5.3",
     "pdfjs-dist": "^6.1.200",
     "react-csv": "^2.2.2",
+    "socket.io-client": "^4.8.3",
     "xlsx": "^0.18.5"
   }
 }
