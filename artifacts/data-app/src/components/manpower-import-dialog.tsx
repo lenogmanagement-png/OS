@@ -22,7 +22,9 @@ import { createManpower } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
 
 const TEMPLATE_COLUMNS = [
+  { key: "name", label: "Name", example: "Ahmad Zaki" },
   { key: "position", label: "Position*", example: "Electrical Technician" },
+  { key: "attachedTo", label: "Attached To", example: "Plant 1" },
   {
     key: "reportingSection",
     label: "Reporting Section",
@@ -33,19 +35,31 @@ const TEMPLATE_COLUMNS = [
     label: "Reporting Department",
     example: "Operation",
   },
-  { key: "contractDuration", label: "Contract Duration", example: "12 months" },
+  { key: "contractOwner", label: "Contract Owner", example: "" },
+  {
+    key: "contractStartDate",
+    label: "Contract Start Date (YYYY-MM-DD)",
+    example: "2026-01-01",
+  },
+  {
+    key: "contractEndDate",
+    label: "Contract End Date (YYYY-MM-DD)",
+    example: "2026-12-31",
+  },
   {
     key: "contractItem",
-    label: "Contract Item",
+    label: "Contract Position (SoR)",
     example: "Technician - Monthly",
   },
-  { key: "contractItemRate", label: "Item Rate", example: "4500.00" },
-  { key: "salary", label: "Salary", example: "2800.00" },
+  { key: "contractItemRate", label: "Contract Item Rate", example: "4500.00" },
+  { key: "claimMarkup", label: "Claim Markup (RM)", example: "200.00" },
+  { key: "salary", label: "Basic Salary", example: "2800.00" },
   {
     key: "basicCosting",
-    label: "Basic Costing (e.g. 0.10 = 10%)",
+    label: "Cost Mark Up (e.g. 0.10 = 10%)",
     example: "0.15",
   },
+  { key: "status", label: "Status (Active/Inactive)", example: "Active" },
 ] as const;
 
 type ParsedRow = { _row: number; _error?: string } & Record<string, string>;
@@ -170,24 +184,33 @@ export function ManpowerImportDialog({
         const itemRateNum = row.contractItemRate
           ? Number(row.contractItemRate)
           : null;
-        const totalMonthlyCost =
+        const claimMarkupNum = row.claimMarkup ? Number(row.claimMarkup) : null;
+        const claimRate =
+          itemRateNum != null || claimMarkupNum != null
+            ? (itemRateNum ?? 0) + (claimMarkupNum ?? 0)
+            : null;
+        const totalCost =
           salaryNum != null && basicCostingNum != null
             ? salaryNum * (basicCostingNum + 1)
             : null;
         const profitMargin =
-          itemRateNum != null && totalMonthlyCost != null
-            ? itemRateNum - totalMonthlyCost
-            : null;
+          claimRate != null && totalCost != null ? claimRate - totalCost : null;
         await createManpower(contractId, {
+          name: row.name || null,
           position: row.position,
+          attachedTo: row.attachedTo || null,
           reportingSection: row.reportingSection || null,
           reportingDepartment: row.reportingDepartment || null,
-          contractDuration: row.contractDuration || null,
+          contractOwner: row.contractOwner || null,
+          contractStartDate: row.contractStartDate || null,
+          contractEndDate: row.contractEndDate || null,
           contractItem: row.contractItem || null,
           contractItemRate: itemRateNum,
+          claimMarkup: claimMarkupNum,
           salary: salaryNum,
           basicCosting: basicCostingNum,
           profitMargin,
+          status: row.status || "Active",
         } as any);
         ok++;
       } catch (err) {

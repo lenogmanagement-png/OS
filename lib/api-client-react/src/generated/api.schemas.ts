@@ -359,29 +359,43 @@ export interface MonthlyTrendPoint {
 export interface Manpower {
   id: number;
   contractId: number;
+  name?: string | null;
   position: string;
+  attachedTo?: string | null;
   reportingSection?: string | null;
   reportingDepartment?: string | null;
   contractDuration?: string | null;
+  contractOwner?: string | null;
+  contractStartDate?: string | null;
+  contractEndDate?: string | null;
   contractItem?: string | null;
   contractItemRate?: number | null;
+  claimMarkup?: number | null;
   salary?: number | null;
   basicCosting?: number | null;
   profitMargin?: number | null;
+  status?: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface ManpowerBody {
+  name?: string | null;
   position: string;
+  attachedTo?: string | null;
   reportingSection?: string | null;
   reportingDepartment?: string | null;
   contractDuration?: string | null;
+  contractOwner?: string | null;
+  contractStartDate?: string | null;
+  contractEndDate?: string | null;
   contractItem?: string | null;
   contractItemRate?: number | null;
+  claimMarkup?: number | null;
   salary?: number | null;
   basicCosting?: number | null;
   profitMargin?: number | null;
+  status?: string | null;
 }
 
 export interface ScheduleOfRate {

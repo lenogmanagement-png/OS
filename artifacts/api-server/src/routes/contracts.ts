@@ -1,5 +1,15 @@
 import { Router, type IRouter } from "express";
-import { eq, ilike, and, or, sql, desc, isNotNull, ne } from "drizzle-orm";
+import {
+  eq,
+  ilike,
+  and,
+  or,
+  sql,
+  desc,
+  isNotNull,
+  ne,
+  inArray,
+} from "drizzle-orm";
 import {
   db,
   contractsTable,
@@ -152,6 +162,51 @@ router.get("/contracts", async (req, res): Promise<void> => {
     .where(whereClause)
     .orderBy(desc(contractsTable.ctrNumber));
 
+  // Sum each parent's children's PO/Invoice/Profit so the Contracts List
+  // cards show real totals instead of the parent's own (naturally empty)
+  // fields — PO/Invoice/Profit live on the child SRFs, not the parent row.
+  const parentIds = hasHierarchy
+    ? rows.filter((r) => !r.parentContractId).map((r) => r.id)
+    : [];
+  const childTotals = new Map<
+    number,
+    { poValue: number; invoiceAmount: number; profit: number }
+  >();
+  if (parentIds.length > 0) {
+    const children = await db
+      .select()
+      .from(contractsTable)
+      .where(inArray(contractsTable.parentContractId, parentIds));
+    for (const child of children) {
+      if (!child.parentContractId || child.cancelled) continue; // cancelled SRFs excluded from totals, same rule as everywhere else
+      const computed = computeFields(child);
+      const entry = childTotals.get(child.parentContractId) ?? {
+        poValue: 0,
+        invoiceAmount: 0,
+        profit: 0,
+      };
+      entry.poValue += computed.poValue ?? 0;
+      entry.invoiceAmount += computed.invoiceAmount ?? 0;
+      entry.profit += computed.profit ?? 0;
+      childTotals.set(child.parentContractId, entry);
+    }
+  }
+  function withChildTotals(row: typeof contractsTable.$inferSelect) {
+    const computed = computeFields(row);
+    if (row.parentContractId) return computed; // only parents get aggregated totals
+    const totals = childTotals.get(row.id);
+    if (!totals) return computed;
+    const margin =
+      totals.invoiceAmount > 0 ? totals.profit / totals.invoiceAmount : null;
+    return {
+      ...computed,
+      poValue: totals.poValue,
+      invoiceAmount: totals.invoiceAmount,
+      profit: totals.profit,
+      margin,
+    };
+  }
+
   if (!hasHierarchy) {
     // Production mode: de-duplicate by ctr_number, keep the first record per CTR.
     const seen = new Map<string, (typeof rows)[number]>();
@@ -165,7 +220,7 @@ router.get("/contracts", async (req, res): Promise<void> => {
     return;
   }
 
-  res.json(ListContractsResponse.parse(rows.map(computeFields)));
+  res.json(ListContractsResponse.parse(rows.map(withChildTotals)));
 });
 
 // All SRF child records across every parent contract (for the workflow board)
@@ -297,7 +352,7 @@ router.get("/contracts/:id/children", async (req, res): Promise<void> => {
 
 router.post("/contracts", async (req, res): Promise<void> => {
   if (!req.body.quotationNo) {
-    req.body.quotationNo = `AUTO-${Date.now()}`;
+    req.body.quotationNo = "";
   }
   // Auto-continue the running number sequence for a brand new SRF (not a
   // partial claim, which sets its own decimal-suffixed number directly) —

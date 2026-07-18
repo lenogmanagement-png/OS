@@ -226,8 +226,15 @@ const EditableCell = memo(function EditableCell({
     value: string | number | null,
   ) => void;
 }) {
-  const displayValue =
-    col.isPct && typeof value === "number" ? value * 100 : value;
+  const isAutoPlaceholder =
+    col.key === "quotationNo" &&
+    typeof value === "string" &&
+    value.startsWith("AUTO-");
+  const displayValue = isAutoPlaceholder
+    ? null
+    : col.isPct && typeof value === "number"
+      ? value * 100
+      : value;
   const [local, setLocal] = useState<string>(
     displayValue == null ? "" : String(displayValue),
   );

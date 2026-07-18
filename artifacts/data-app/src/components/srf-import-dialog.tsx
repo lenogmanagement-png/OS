@@ -30,7 +30,7 @@ const TEMPLATE_COLUMNS = [
   { key: "runningNumber", label: "Running No", example: "176", isDate: false },
   {
     key: "srfReference",
-    label: "SRF Reference (blank = Cancelled)",
+    label: "SRF Reference",
     example: "P1 02525",
     isDate: false,
   },
@@ -164,11 +164,7 @@ const TEMPLATE_COLUMNS = [
   },
 ] as const;
 
-type ParsedRow = {
-  _row: number;
-  _error?: string;
-  _cancelled?: boolean;
-} & Record<string, string>;
+type ParsedRow = { _row: number; _error?: string } & Record<string, string>;
 
 function parseDateCell(v: unknown): string {
   if (v == null || v === "") return "";
@@ -244,7 +240,7 @@ export function SrfImportDialog({
                 ? parseDateCell(cell)
                 : String(cell ?? "").trim();
             }
-            if (!row.srfReference) row._cancelled = true;
+            // Blank SRF Reference is allowed and no longer implies Cancelled — the row imports as-is.
             return row;
           })
           // Drop fully blank rows (e.g. trailing empty rows in the sheet)
@@ -337,7 +333,7 @@ export function SrfImportDialog({
           miscCost: row.miscCost ? Number(row.miscCost) : null,
           erpDate: row.erpDate || null,
           paymentStatus: row.paymentStatus || null,
-          cancelled: !!row._cancelled,
+          cancelled: false,
         } as any);
         ok++;
       } catch (err) {
@@ -419,12 +415,6 @@ export function SrfImportDialog({
                   row(s) found
                 </span>
                 <div className="flex items-center gap-3">
-                  {rows.some((r) => r._cancelled) && (
-                    <span className="flex items-center gap-1 text-amber-600">
-                      {rows.filter((r) => r._cancelled).length} row(s) will
-                      import as Cancelled (no SRF Reference)
-                    </span>
-                  )}
                   {rows.some((r) => r._error) && (
                     <span className="flex items-center gap-1 text-amber-600">
                       <AlertTriangle className="w-3.5 h-3.5" />{" "}
@@ -449,7 +439,7 @@ export function SrfImportDialog({
                     {rows.map((r) => (
                       <tr
                         key={r._row}
-                        className={`border-t border-border ${r._error ? "bg-red-50" : r._cancelled ? "bg-amber-50" : ""}`}
+                        className={`border-t border-border ${r._error ? "bg-red-50" : ""}`}
                       >
                         <td className="px-2 py-1.5 text-muted-foreground">
                           {r._row}
@@ -463,10 +453,6 @@ export function SrfImportDialog({
                           {r._error ? (
                             <span className="text-red-600 text-[11px]">
                               {r._error}
-                            </span>
-                          ) : r._cancelled ? (
-                            <span className="text-amber-600 text-[11px]">
-                              No SRF Ref — will import as Cancelled
                             </span>
                           ) : (
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />

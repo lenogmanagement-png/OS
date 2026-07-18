@@ -2974,11 +2974,7 @@ export default function ContractForm() {
         ...clean
       } = data;
       if (isNew) {
-        const body = {
-          ...clean,
-          quotationNo: clean.quotationNo || `AUTO-${Date.now()}`,
-          type: clean.type || "Daily Manpower",
-        } as any;
+        const body = { ...clean, type: clean.type || "Daily Manpower" } as any;
         const result = (await createMutation.mutateAsync({ data: body })) as {
           id: number;
         };
@@ -3228,6 +3224,12 @@ export default function ContractForm() {
                 name="plant"
                 register={register}
                 placeholder="e.g. P1"
+              />
+              <Inp
+                label="Client"
+                name="client"
+                register={register}
+                placeholder="e.g. PETRONAS"
               />
               <div>
                 <Inp

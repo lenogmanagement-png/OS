@@ -839,15 +839,22 @@ export const GetManpowerByContractParams = zod.object({
 export const GetManpowerByContractResponseItem = zod.object({
   id: zod.number(),
   contractId: zod.number(),
+  name: zod.string().nullish(),
   position: zod.string(),
+  attachedTo: zod.string().nullish(),
   reportingSection: zod.string().nullish(),
   reportingDepartment: zod.string().nullish(),
   contractDuration: zod.string().nullish(),
+  contractOwner: zod.string().nullish(),
+  contractStartDate: zod.string().nullish(),
+  contractEndDate: zod.string().nullish(),
   contractItem: zod.string().nullish(),
   contractItemRate: zod.number().nullish(),
+  claimMarkup: zod.number().nullish(),
   salary: zod.number().nullish(),
   basicCosting: zod.number().nullish(),
   profitMargin: zod.number().nullish(),
+  status: zod.string().nullish(),
   createdAt: zod.coerce.date(),
   updatedAt: zod.coerce.date(),
 });
@@ -863,15 +870,22 @@ export const CreateManpowerParams = zod.object({
 });
 
 export const CreateManpowerBody = zod.object({
+  name: zod.string().nullish(),
   position: zod.string(),
+  attachedTo: zod.string().nullish(),
   reportingSection: zod.string().nullish(),
   reportingDepartment: zod.string().nullish(),
   contractDuration: zod.string().nullish(),
+  contractOwner: zod.string().nullish(),
+  contractStartDate: zod.string().nullish(),
+  contractEndDate: zod.string().nullish(),
   contractItem: zod.string().nullish(),
   contractItemRate: zod.number().nullish(),
+  claimMarkup: zod.number().nullish(),
   salary: zod.number().nullish(),
   basicCosting: zod.number().nullish(),
   profitMargin: zod.number().nullish(),
+  status: zod.string().nullish(),
 });
 
 /**
@@ -882,29 +896,43 @@ export const UpdateManpowerParams = zod.object({
 });
 
 export const UpdateManpowerBody = zod.object({
+  name: zod.string().nullish(),
   position: zod.string(),
+  attachedTo: zod.string().nullish(),
   reportingSection: zod.string().nullish(),
   reportingDepartment: zod.string().nullish(),
   contractDuration: zod.string().nullish(),
+  contractOwner: zod.string().nullish(),
+  contractStartDate: zod.string().nullish(),
+  contractEndDate: zod.string().nullish(),
   contractItem: zod.string().nullish(),
   contractItemRate: zod.number().nullish(),
+  claimMarkup: zod.number().nullish(),
   salary: zod.number().nullish(),
   basicCosting: zod.number().nullish(),
   profitMargin: zod.number().nullish(),
+  status: zod.string().nullish(),
 });
 
 export const UpdateManpowerResponse = zod.object({
   id: zod.number(),
   contractId: zod.number(),
+  name: zod.string().nullish(),
   position: zod.string(),
+  attachedTo: zod.string().nullish(),
   reportingSection: zod.string().nullish(),
   reportingDepartment: zod.string().nullish(),
   contractDuration: zod.string().nullish(),
+  contractOwner: zod.string().nullish(),
+  contractStartDate: zod.string().nullish(),
+  contractEndDate: zod.string().nullish(),
   contractItem: zod.string().nullish(),
   contractItemRate: zod.number().nullish(),
+  claimMarkup: zod.number().nullish(),
   salary: zod.number().nullish(),
   basicCosting: zod.number().nullish(),
   profitMargin: zod.number().nullish(),
+  status: zod.string().nullish(),
   createdAt: zod.coerce.date(),
   updatedAt: zod.coerce.date(),
 });
