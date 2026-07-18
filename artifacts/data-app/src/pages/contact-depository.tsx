@@ -45,6 +45,7 @@ import {
 
 const formSchema = z.object({
   fullName: z.string().min(1, "Full name is required"),
+  position: z.string().optional().nullable(),
   phoneNumber: z.string().optional().nullable(),
   email: z
     .string()
@@ -54,24 +55,29 @@ const formSchema = z.object({
     .or(z.literal("")),
   department: z.string().optional().nullable(),
   section: z.string().optional().nullable(),
+  claimResponsibility: z.string().optional().nullable(),
 });
 type FormValues = z.infer<typeof formSchema>;
 
 const EMPTY_FORM: FormValues = {
   fullName: "",
+  position: "",
   phoneNumber: "",
   email: "",
   department: "",
   section: "",
+  claimResponsibility: "",
 };
 
 function toFormValues(c: Contact): FormValues {
   return {
     fullName: c.fullName,
+    position: c.position ?? "",
     phoneNumber: c.phoneNumber ?? "",
     email: c.email ?? "",
     department: c.department ?? "",
     section: c.section ?? "",
+    claimResponsibility: c.claimResponsibility ?? "",
   };
 }
 
@@ -156,9 +162,11 @@ export default function ContactDepository() {
     const payload = {
       ...values,
       email: values.email || null,
+      position: values.position || null,
       phoneNumber: values.phoneNumber || null,
       department: values.department || null,
       section: values.section || null,
+      claimResponsibility: values.claimResponsibility || null,
     };
     if (editing) updateMutation.mutate({ ...payload, id: editing.id });
     else createMutation.mutate(payload);
@@ -189,7 +197,7 @@ export default function ContactDepository() {
         <div className="relative flex-1 min-w-[220px] max-w-sm">
           <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search by name, phone, email, department, section…"
+            placeholder="Search by name, position, phone, email, department, section, claim responsibility…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="h-9 pl-8 text-sm"
@@ -234,10 +242,12 @@ export default function ContactDepository() {
             <TableHeader>
               <TableRow>
                 <TableHead>Full Name</TableHead>
+                <TableHead>Position/Title</TableHead>
                 <TableHead>Phone Number</TableHead>
                 <TableHead>Email Address</TableHead>
                 <TableHead>Department</TableHead>
                 <TableHead>Section</TableHead>
+                <TableHead>Claim Responsibility</TableHead>
                 <TableHead className="w-20" />
               </TableRow>
             </TableHeader>
@@ -245,6 +255,9 @@ export default function ContactDepository() {
               {contacts.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell className="font-medium">{c.fullName}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {c.position || "—"}
+                  </TableCell>
                   <TableCell className="text-muted-foreground">
                     {c.phoneNumber || "—"}
                   </TableCell>
@@ -256,6 +269,9 @@ export default function ContactDepository() {
                   </TableCell>
                   <TableCell className="text-muted-foreground">
                     {c.section || "—"}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {c.claimResponsibility || "—"}
                   </TableCell>
                   <TableCell>
                     <div className="flex gap-1 justify-end">
@@ -298,6 +314,11 @@ export default function ContactDepository() {
                     <p className="font-semibold text-sm truncate">
                       {c.fullName}
                     </p>
+                    {c.position && (
+                      <p className="text-[11px] text-primary/80 truncate">
+                        {c.position}
+                      </p>
+                    )}
                     {c.department && (
                       <p className="text-[11px] text-muted-foreground truncate">
                         {c.department}
@@ -336,12 +357,21 @@ export default function ContactDepository() {
                     <Mail className="w-3 h-3 shrink-0" /> {c.email}
                   </p>
                 )}
-                {!c.phoneNumber && !c.email && !c.department && (
-                  <p className="flex items-center gap-1.5 italic">
-                    <Building2 className="w-3 h-3 shrink-0" /> No further
-                    details
+                {c.claimResponsibility && (
+                  <p className="flex items-center gap-1.5 truncate">
+                    <Building2 className="w-3 h-3 shrink-0" /> Claims:{" "}
+                    {c.claimResponsibility}
                   </p>
                 )}
+                {!c.phoneNumber &&
+                  !c.email &&
+                  !c.department &&
+                  !c.claimResponsibility && (
+                    <p className="flex items-center gap-1.5 italic">
+                      <Building2 className="w-3 h-3 shrink-0" /> No further
+                      details
+                    </p>
+                  )}
               </div>
             </div>
           ))}
@@ -368,6 +398,14 @@ export default function ContactDepository() {
                   {errors.fullName.message}
                 </p>
               )}
+            </div>
+            <div>
+              <Label htmlFor="position">Position/Title</Label>
+              <Input
+                id="position"
+                {...register("position")}
+                placeholder="e.g. Project Manager"
+              />
             </div>
             <div>
               <Label htmlFor="phoneNumber">Phone Number</Label>
@@ -405,6 +443,14 @@ export default function ContactDepository() {
                 id="section"
                 {...register("section")}
                 placeholder="e.g. Mechanical"
+              />
+            </div>
+            <div>
+              <Label htmlFor="claimResponsibility">Claim Responsibility</Label>
+              <Input
+                id="claimResponsibility"
+                {...register("claimResponsibility")}
+                placeholder="e.g. Invoice submission, PO follow-up"
               />
             </div>
             <DialogFooter>

@@ -133,6 +133,7 @@ export default function ContractWorkspace() {
   });
   const [importOpen, setImportOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [hasUnsavedSrfEdits, setHasUnsavedSrfEdits] = useState(false);
   const [transmittalOpen, setTransmittalOpen] = useState(false);
   const { user } = useAuth();
 
@@ -299,6 +300,13 @@ export default function ContractWorkspace() {
       <Tabs
         value={tab}
         onValueChange={(v) => {
+          if (
+            hasUnsavedSrfEdits &&
+            !confirm(
+              "Some changes on the SRF list haven't finished saving yet. Leave this tab anyway? Unsaved changes may be lost.",
+            )
+          )
+            return;
           setTab(v as TabId);
           if (typeof window !== "undefined") window.location.hash = v;
         }}
@@ -510,8 +518,19 @@ export default function ContractWorkspace() {
             ) : (
               <SrfList
                 records={(children.data ?? []) as SrfChildRecord[]}
-                onRowClick={(id) => setLocation(`/contracts/${id}`)}
+                onRowClick={(id) => {
+                  if (
+                    hasUnsavedSrfEdits &&
+                    !confirm(
+                      "Some changes on the SRF list haven't finished saving yet. Open this record anyway? Unsaved changes may be lost.",
+                    )
+                  )
+                    return;
+                  setLocation(`/contracts/${id}`);
+                }}
                 sections={c.sections ?? undefined}
+                onUnsavedChange={setHasUnsavedSrfEdits}
+                onSaved={() => children.refetch()}
               />
             )}
           </div>

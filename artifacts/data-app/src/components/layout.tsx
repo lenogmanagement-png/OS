@@ -1,6 +1,6 @@
 import { ReactNode, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   LayoutDashboard,
   FileText,
@@ -18,8 +18,10 @@ import {
   Briefcase,
   Settings,
   Contact,
+  RefreshCw,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { useToast } from "@/hooks/use-toast";
 import {
   Sidebar,
   SidebarContent,
@@ -54,6 +56,7 @@ const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
   { href: "/contracts", label: "Contract Record", icon: FileText },
   { href: "/board", label: "Workflow Board", icon: LayoutGrid },
   { href: "/performance", label: "Performance", icon: Gauge },
+  { href: "/contact-depository", label: "Contact Depository", icon: Contact },
 ];
 
 const HSE_ITEMS: NavItem[] = [
@@ -81,7 +84,6 @@ const HSE_ITEMS: NavItem[] = [
 const SYSTEM_ITEMS: NavItem[] = [
   { href: "/workflow", label: "Digital Workflow", icon: Workflow },
   { href: "/activity", label: "Activity Log", icon: History },
-  { href: "/contact-depository", label: "Contact Depository", icon: Contact },
 ];
 
 const ADMIN_ITEMS: NavItem[] = [
@@ -210,6 +212,29 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const canSeeSystem = hasModule("system");
   const canSeeAdmin = user?.role === "super_admin";
 
+  const [refreshing, setRefreshing] = useState(false);
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  async function handleRefreshAll() {
+    setRefreshing(true);
+    try {
+      // Refetches every currently-active query on screen — covers whichever
+      // page the person is on without needing a refresh button wired into
+      // every individual page.
+      await qc.invalidateQueries();
+      toast({ title: "Refreshed" });
+    } catch {
+      toast({
+        title: "Refresh failed",
+        description: "Some data may not have updated.",
+        variant: "destructive",
+      });
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   // Due-task count for the Personal Workspace badge — refreshed periodically
   // so it stays roughly current without the user needing to visit the page.
   const { data: taskData } = useQuery<{ categories: { count: number }[] }>({
@@ -328,6 +353,16 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <div className="w-48">
               <GlobalSearch />
             </div>
+            <button
+              onClick={handleRefreshAll}
+              disabled={refreshing}
+              className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+              title="Refresh data on this page"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+              />
+            </button>
             <button
               onClick={toggleTheme}
               className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"

@@ -8,7 +8,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Search, X, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import {
+  Search,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  AlertTriangle,
+  Save,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { updateContract } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
 
@@ -69,13 +78,7 @@ const TYPES = [
   "Project/Other Services",
 ];
 const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
-const SRF_STATUSES = [
-  "Completed",
-  "Invoiced",
-  "Pending Invoice",
-  "Pending Finance's Creation",
-  "Cancelled",
-];
+const SRF_STATUSES = ["Pending Invoice", "Invoiced", "Signed", "Complete"];
 const PAYMENT_STATUSES = ["Paid", "Processing", "Payment", "Pending"];
 const PRIORITIES = ["None", "Low", "High", "Critical"];
 const YES_NO = ["Yes", "No"];
@@ -130,11 +133,10 @@ const MCS_DOC_COLORS: Record<string, string> = {
   "Pending Approval": YELLOW,
 };
 const SRF_SUBMISSION_COLORS: Record<string, string> = {
-  Completed: GREEN,
-  Invoiced: GREEN,
   "Pending Invoice": YELLOW,
-  "Pending Finance's Creation": ORANGE,
-  Cancelled: RED,
+  Invoiced: ORANGE,
+  Signed: ORANGE,
+  Complete: GREEN,
 };
 const PAYMENT_STATUS_COLORS: Record<string, string> = {
   Paid: GREEN,
@@ -550,11 +552,22 @@ export default function SrfList({
   records,
   onRowClick,
   sections,
+  onUnsavedChange,
+  onSaved,
 }: {
   records: ChildRecord[];
   onRowClick: (id: number) => void;
   // Sections registered on the parent contract — populates the Section dropdown.
   sections?: string[];
+  // Lets the parent guard tab switches / navigation while a save is still
+  // in flight or has failed and is waiting to be retried.
+  onUnsavedChange?: (hasUnsaved: boolean) => void;
+  // Called (debounced) after a successful save so the parent can refetch
+  // the underlying list — the optimistic `overrides` below only live in
+  // this component's local state, so without this the cached query data
+  // never actually catches up, and a remount (e.g. switching tabs and back)
+  // would show the stale pre-edit value even though the save succeeded.
+  onSaved?: () => void;
 }) {
   const { toast } = useToast();
   const [globalSearch, setGlobalSearch] = useState("");
@@ -571,6 +584,17 @@ export default function SrfList({
     Record<number, Partial<ChildRecord>>
   >({});
   const [savingCell, setSavingCell] = useState<string | null>(null); // `${id}:${field}`
+  // Cells currently in flight, and cells whose save failed and are waiting
+  // to be retried — surfaced in a persistent banner so a failed edit is
+  // never silently lost, and the browser warns before leaving the page.
+  const [pendingCells, setPendingCells] = useState<Set<string>>(new Set());
+  const [failedEdits, setFailedEdits] = useState<
+    Record<
+      string,
+      { id: number; field: keyof ChildRecord; value: string | number | null }
+    >
+  >({});
+  const refetchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const rows: ChildRecord[] = useMemo(
     () =>
@@ -605,32 +629,79 @@ export default function SrfList({
         [id]: { ...prev[id], [field]: value },
       }));
       setSavingCell(cellKey);
+      setPendingCells((prev) => new Set(prev).add(cellKey));
+      setFailedEdits((prev) => {
+        const { [cellKey]: _drop, ...rest } = prev;
+        return rest;
+      }); // clear any prior failure for this cell
       try {
         await updateContract(id, { [field]: value } as any);
+        setPendingCells((prev) => {
+          const next = new Set(prev);
+          next.delete(cellKey);
+          return next;
+        });
+        if (onSaved) {
+          if (refetchDebounceRef.current)
+            clearTimeout(refetchDebounceRef.current);
+          refetchDebounceRef.current = setTimeout(() => onSaved(), 800);
+        }
       } catch (err) {
         toast({
           title: "Failed to save",
           description:
             err instanceof Error
               ? err.message
-              : `Couldn't update ${String(field)}`,
+              : `Couldn't update ${String(field)}. It's kept here so you can retry.`,
           variant: "destructive",
         });
-        // Roll back the optimistic value on failure
-        setOverrides((prev) => {
-          const next = { ...prev };
-          if (next[id]) {
-            const { [field]: _drop, ...rest } = next[id];
-            next[id] = rest;
-          }
+        setPendingCells((prev) => {
+          const next = new Set(prev);
+          next.delete(cellKey);
           return next;
         });
+        setFailedEdits((prev) => ({
+          ...prev,
+          [cellKey]: { id, field, value },
+        }));
+        // Keep the optimistic value on screen (don't roll back) so the edit
+        // isn't visually lost — it stays flagged as failed until retried.
       } finally {
         setSavingCell((cur) => (cur === cellKey ? null : cur));
       }
     },
-    [toast],
+    [toast, onSaved],
   );
+
+  const failedCount = Object.keys(failedEdits).length;
+  const pendingCount = pendingCells.size;
+
+  const retryAllFailed = useCallback(() => {
+    const entries = Object.values(failedEdits);
+    for (const e of entries) handleSave(e.id, e.field, e.value);
+  }, [failedEdits, handleSave]);
+
+  // Warn before leaving the page (refresh, close, back) while anything is
+  // still saving or has failed to save.
+  useEffect(() => {
+    if (pendingCount === 0 && failedCount === 0) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [pendingCount, failedCount]);
+
+  useEffect(() => {
+    onUnsavedChange?.(pendingCount > 0 || failedCount > 0);
+  }, [pendingCount, failedCount, onUnsavedChange]);
+
+  useEffect(() => {
+    return () => {
+      if (refetchDebounceRef.current) clearTimeout(refetchDebounceRef.current);
+    };
+  }, []);
 
   const typeOptions = useMemo(() => uniqueValues(records, "type"), [records]);
   const jobTypeOptions = useMemo(
@@ -750,6 +821,37 @@ export default function SrfList({
 
   return (
     <div className="flex flex-col">
+      {(pendingCount > 0 || failedCount > 0) && (
+        <div
+          className={`px-3 py-2 border-b flex items-center justify-between gap-2 text-xs ${failedCount > 0 ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700"}`}
+        >
+          <span className="flex items-center gap-1.5">
+            {failedCount > 0 ? (
+              <>
+                <AlertTriangle className="w-3.5 h-3.5" />
+                {failedCount} change{failedCount === 1 ? "" : "s"} failed to
+                save
+                {pendingCount > 0 && ` — ${pendingCount} still saving…`}
+              </>
+            ) : (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Saving {pendingCount} change{pendingCount === 1 ? "" : "s"}…
+              </>
+            )}
+          </span>
+          {failedCount > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 text-xs gap-1.5 border-red-300 text-red-700 hover:bg-red-100"
+              onClick={retryAllFailed}
+            >
+              <Save className="w-3 h-3" /> Retry & Save
+            </Button>
+          )}
+        </div>
+      )}
       {/* Global search */}
       <div className="px-3 py-2 border-b flex items-center justify-between gap-2">
         <div className="relative flex-1 max-w-sm">

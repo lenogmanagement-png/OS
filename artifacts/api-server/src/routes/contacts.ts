@@ -17,10 +17,12 @@ router.get("/contacts", async (req, res): Promise<void> => {
         .where(
           or(
             ilike(contactsTable.fullName, `%${search}%`),
+            ilike(contactsTable.position, `%${search}%`),
             ilike(contactsTable.phoneNumber, `%${search}%`),
             ilike(contactsTable.email, `%${search}%`),
             ilike(contactsTable.department, `%${search}%`),
             ilike(contactsTable.section, `%${search}%`),
+            ilike(contactsTable.claimResponsibility, `%${search}%`),
           ),
         )
         .orderBy(contactsTable.fullName)
@@ -31,30 +33,56 @@ router.get("/contacts", async (req, res): Promise<void> => {
 // Create contact
 router.post("/contacts", async (req, res): Promise<void> => {
   const body = req.body as Record<string, unknown>;
-  if (!body.fullName || typeof body.fullName !== "string" || !body.fullName.trim()) {
+  if (
+    !body.fullName ||
+    typeof body.fullName !== "string" ||
+    !body.fullName.trim()
+  ) {
     res.status(400).json({ error: "Full name is required" });
     return;
   }
-  const [row] = await db.insert(contactsTable).values(body as any).returning();
+  const [row] = await db
+    .insert(contactsTable)
+    .values(body as any)
+    .returning();
   res.status(201).json(row);
 });
 
 // Update contact
 router.patch("/contacts/:id", async (req, res): Promise<void> => {
   const id = parseInt(getRawId(req));
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  if (isNaN(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
   const body = req.body as Record<string, unknown>;
-  const [row] = await db.update(contactsTable).set(body as any).where(eq(contactsTable.id, id)).returning();
-  if (!row) { res.status(404).json({ error: "Not found" }); return; }
+  const [row] = await db
+    .update(contactsTable)
+    .set(body as any)
+    .where(eq(contactsTable.id, id))
+    .returning();
+  if (!row) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
   res.json(row);
 });
 
 // Delete contact
 router.delete("/contacts/:id", async (req, res): Promise<void> => {
   const id = parseInt(getRawId(req));
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [row] = await db.delete(contactsTable).where(eq(contactsTable.id, id)).returning();
-  if (!row) { res.status(404).json({ error: "Not found" }); return; }
+  if (isNaN(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [row] = await db
+    .delete(contactsTable)
+    .where(eq(contactsTable.id, id))
+    .returning();
+  if (!row) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
   res.sendStatus(204);
 });
 
