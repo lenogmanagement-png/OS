@@ -2802,7 +2802,10 @@ export default function ContractForm() {
         scSubmissionDate: record.scSubmissionDate ?? "",
         erpDate: record.erpDate ?? "",
         expectedPayment: record.expectedPayment ?? "",
-        paymentTermDays: record.paymentTermDays ?? null,
+        paymentTermDays:
+          record.paymentTermDays == null
+            ? null
+            : Number(record.paymentTermDays),
         scStatus: record.scStatus ?? "",
         remark: record.remark ?? "",
         remarkPriority: record.remarkPriority ?? "",
@@ -2973,6 +2976,13 @@ export default function ContractForm() {
         mcsClaimValue: _cv,
         ...clean
       } = data;
+      // Force this to a genuine number (or null) right here rather than
+      // trusting it arrived as one — this is the only number-backed Select
+      // in the whole form (every other dropdown is a plain string), and it
+      // was silently not surviving a save, so this removes any dependency
+      // on the coercion happening correctly earlier in the pipeline.
+      clean.paymentTermDays =
+        clean.paymentTermDays == null ? null : Number(clean.paymentTermDays);
       if (isNew) {
         const body = { ...clean, type: clean.type || "Daily Manpower" } as any;
         const result = (await createMutation.mutateAsync({ data: body })) as {

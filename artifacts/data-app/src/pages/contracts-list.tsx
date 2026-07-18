@@ -11,6 +11,8 @@ import {
   FileText,
   DollarSign,
   TrendingUp,
+  LayoutGrid,
+  List as ListIcon,
 } from "lucide-react";
 
 const MYR = (n: number | null | undefined) =>
@@ -25,9 +27,10 @@ const MYR = (n: number | null | undefined) =>
 type ParentContract = {
   id: number;
   ctrNumber: string | null;
+  srfReference: string | null;
   description: string | null;
-  dateStart: string | null;
-  dateEnd: string | null;
+  contractStartDate: string | null;
+  contractEndDate: string | null;
   quotationValue: number | null;
   poValue: number | null;
   invoiceAmount: number | null;
@@ -38,6 +41,25 @@ type ParentContract = {
   srfSubmission: string | null;
   section: string | null;
 };
+
+// Splits into alternating text/number chunks so "C24-7" sorts before
+// "C24-12" — a plain string compare would put "C24-12" first since "1" < "7".
+function naturalCompare(a: string, b: string): number {
+  const chunk = (s: string) => s.match(/\d+|\D+/g) ?? [];
+  const ca = chunk(a);
+  const cb = chunk(b);
+  const len = Math.max(ca.length, cb.length);
+  for (let i = 0; i < len; i++) {
+    const x = ca[i] ?? "";
+    const y = cb[i] ?? "";
+    if (x === y) continue;
+    const nx = Number(x);
+    const ny = Number(y);
+    if (!isNaN(nx) && !isNaN(ny)) return nx - ny;
+    return x < y ? -1 : 1;
+  }
+  return 0;
+}
 
 function ParentCard({ c }: { c: ParentContract }) {
   const profitColor =
@@ -52,6 +74,11 @@ function ParentCard({ c }: { c: ParentContract }) {
               <span className="text-sm font-bold text-primary group-hover:underline">
                 {c.ctrNumber || `ID ${c.id}`}
               </span>
+              {c.srfReference && (
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold">
+                  {c.srfReference}
+                </span>
+              )}
               {c.section && (
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">
                   {c.section}
@@ -68,9 +95,9 @@ function ParentCard({ c }: { c: ParentContract }) {
         {/* Date range */}
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Calendar className="w-3.5 h-3.5" />
-          <span className="tabular-nums">{c.dateStart || "—"}</span>
+          <span className="tabular-nums">{c.contractStartDate || "—"}</span>
           <span className="text-muted-foreground/50">→</span>
-          <span className="tabular-nums">{c.dateEnd || "—"}</span>
+          <span className="tabular-nums">{c.contractEndDate || "—"}</span>
         </div>
 
         {/* Financial summary */}
@@ -122,8 +149,69 @@ function ParentCard({ c }: { c: ParentContract }) {
   );
 }
 
+function ParentListRow({ c }: { c: ParentContract }) {
+  const profitColor =
+    c.profit != null && c.profit >= 0 ? "text-emerald-600" : "text-red-500";
+  return (
+    <Link href={`/contracts/${c.id}`}>
+      <div className="flex items-center gap-4 px-4 py-3 border-b border-border last:border-0 hover:bg-muted/30 transition-colors cursor-pointer group">
+        <div className="w-32 shrink-0">
+          <p className="text-sm font-bold text-primary group-hover:underline truncate">
+            {c.ctrNumber || `ID ${c.id}`}
+          </p>
+          {c.srfReference && (
+            <p className="text-[11px] text-muted-foreground truncate">
+              {c.srfReference}
+            </p>
+          )}
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-medium truncate">
+            {c.description || "No description"}
+          </p>
+          <p className="text-[11px] text-muted-foreground tabular-nums">
+            {c.contractStartDate || "—"} → {c.contractEndDate || "—"}
+          </p>
+        </div>
+        {c.section && (
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-medium shrink-0">
+            {c.section}
+          </span>
+        )}
+        <div className="w-24 text-right shrink-0">
+          <p className="text-[10px] text-muted-foreground uppercase tracking-wide">
+            PO Value
+          </p>
+          <p className="text-sm font-bold tabular-nums">{MYR(c.poValue)}</p>
+        </div>
+        <div className="w-24 text-right shrink-0">
+          <p className="text-[10px] text-muted-foreground uppercase tracking-wide">
+            Invoiced
+          </p>
+          <p className="text-sm font-bold tabular-nums">
+            {MYR(c.invoiceAmount)}
+          </p>
+        </div>
+        <div className="w-20 text-right shrink-0">
+          <p className="text-[10px] text-muted-foreground uppercase tracking-wide">
+            Margin
+          </p>
+          <p className={`text-sm font-bold tabular-nums ${profitColor}`}>
+            {c.margin != null ? `${(c.margin * 100).toFixed(1)}%` : "—"}
+          </p>
+        </div>
+        <span className="text-[10px] text-muted-foreground/60 bg-muted px-2 py-0.5 rounded-full shrink-0 w-24 text-center">
+          {c.paymentStatus || "Pending"}
+        </span>
+        <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-primary shrink-0" />
+      </div>
+    </Link>
+  );
+}
+
 export default function ContractsList() {
   const [search, setSearch] = useState("");
+  const [view, setView] = useState<"card" | "list">("card");
 
   const { data, isLoading, isError, error, refetch } = useQuery<
     ParentContract[]
@@ -147,13 +235,21 @@ export default function ContractsList() {
 
   const rows = useMemo(() => {
     if (!data) return [];
-    if (!search) return data;
-    const q = search.toLowerCase();
-    return data.filter(
-      (c) =>
-        (c.ctrNumber || "").toLowerCase().includes(q) ||
-        (c.description || "").toLowerCase().includes(q) ||
-        (c.section || "").toLowerCase().includes(q),
+    const filtered = !search
+      ? data
+      : data.filter(
+          (c) =>
+            (c.ctrNumber || "").toLowerCase().includes(search.toLowerCase()) ||
+            (c.srfReference || "")
+              .toLowerCase()
+              .includes(search.toLowerCase()) ||
+            (c.description || "")
+              .toLowerCase()
+              .includes(search.toLowerCase()) ||
+            (c.section || "").toLowerCase().includes(search.toLowerCase()),
+        );
+    return [...filtered].sort((a, b) =>
+      naturalCompare(a.srfReference || "", b.srfReference || ""),
     );
   }, [data, search]);
 
@@ -178,7 +274,7 @@ export default function ContractsList() {
       </div>
 
       {/* Search */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 items-center justify-between">
         <div className="relative flex-1 min-w-[260px] max-w-[400px]">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
           <Input
@@ -187,6 +283,22 @@ export default function ContractsList() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+        </div>
+        <div className="flex items-center gap-1 border border-border rounded-lg p-0.5">
+          <button
+            onClick={() => setView("card")}
+            className={`p-1.5 rounded-md transition-colors ${view === "card" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+            title="Card view"
+          >
+            <LayoutGrid className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setView("list")}
+            className={`p-1.5 rounded-md transition-colors ${view === "list" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+            title="List view"
+          >
+            <ListIcon className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
@@ -222,10 +334,16 @@ export default function ContractsList() {
             Add a new contract
           </Link>
         </div>
-      ) : (
+      ) : view === "card" ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           {rows.map((c) => (
             <ParentCard key={c.id} c={c} />
+          ))}
+        </div>
+      ) : (
+        <div className="bg-card border border-border rounded-xl overflow-hidden">
+          {rows.map((c) => (
+            <ParentListRow key={c.id} c={c} />
           ))}
         </div>
       )}
