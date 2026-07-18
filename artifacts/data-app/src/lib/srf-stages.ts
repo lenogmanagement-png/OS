@@ -134,6 +134,25 @@ export function detectCurrentStage(v: StageInput): number {
   return TOTAL_STAGES;
 }
 
+// Kanban board placement: unlike detectCurrentStage (which stops at the
+// FIRST incomplete stage, useful for a linear wizard telling someone what
+// to fix next), this looks for the LATEST stage with real progress and
+// places the card just after it. This matters because real data isn't
+// always filled in strictly in order — e.g. an SRF can have its MCS
+// approved while an earlier field like Quotation Value was simply never
+// entered. A kanban card representing "what's the next actionable step"
+// shouldn't get stuck behind that kind of gap once clearly more progress
+// has happened downstream.
+export function detectKanbanStage(v: StageInput): number {
+  let lastDoneId = 0;
+  for (const s of SRF_STAGES) {
+    if (s.isDone(v)) lastDoneId = s.id;
+  }
+  if (lastDoneId === 0) return SRF_STAGES[0].id;
+  if (lastDoneId >= TOTAL_STAGES) return TOTAL_STAGES;
+  return lastDoneId + 1;
+}
+
 // Number of completed required stages (0..7), used for completion logic.
 export function completedStages(v: StageInput): number {
   return SRF_STAGES.filter((s) => !s.optional && s.isDone(v)).length;

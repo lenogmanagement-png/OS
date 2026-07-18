@@ -1,9 +1,29 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
-import { LayoutGrid, CheckCircle2, FileText, ChevronDown, ChevronUp } from "lucide-react";
+import {
+  LayoutGrid,
+  CheckCircle2,
+  FileText,
+  ChevronDown,
+  ChevronUp,
+  Search,
+  X,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SRF_STAGES, detectCurrentStage, isFullyComplete } from "@/lib/srf-stages";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  SRF_STAGES,
+  detectKanbanStage,
+  isFullyComplete,
+} from "@/lib/srf-stages";
 import { formatMYR } from "@/lib/format";
 
 export type SrfRecord = {
@@ -64,16 +84,79 @@ export default function KanbanBoard({
   emptyMessage?: string;
 }) {
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [search, setSearch] = useState("");
+  const [section, setSection] = useState<string>("__all__");
+  const [jobType, setJobType] = useState<string>("__all__");
+  const [paymentStatus, setPaymentStatus] = useState<string>("__all__");
+
+  const sectionOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(records.map((r) => r.section).filter(Boolean)),
+      ) as string[],
+    [records],
+  );
+  const jobTypeOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(records.map((r) => r.jobType).filter(Boolean)),
+      ) as string[],
+    [records],
+  );
+  const paymentStatusOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(records.map((r) => r.paymentStatus).filter(Boolean)),
+      ) as string[],
+    [records],
+  );
+
+  const filteredRecords = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return records.filter((r) => {
+      if (section !== "__all__" && r.section !== section) return false;
+      if (jobType !== "__all__" && r.jobType !== jobType) return false;
+      if (paymentStatus !== "__all__" && r.paymentStatus !== paymentStatus)
+        return false;
+      if (q) {
+        const haystack = [
+          r.srfReference,
+          r.quotationNo,
+          r.description,
+          r.ctrNumber,
+          r.poNo,
+          r.invoiceNo,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [records, search, section, jobType, paymentStatus]);
+
+  const filtersActive =
+    !!search ||
+    section !== "__all__" ||
+    jobType !== "__all__" ||
+    paymentStatus !== "__all__";
+  const clearFilters = () => {
+    setSearch("");
+    setSection("__all__");
+    setJobType("__all__");
+    setPaymentStatus("__all__");
+  };
 
   const byColumn = useMemo(() => {
     const map = new Map<number, SrfRecord[]>();
     SRF_STAGES.forEach((s) => map.set(s.id, []));
-    records.forEach((r) => {
-      const col = detectCurrentStage(r);
+    filteredRecords.forEach((r) => {
+      const col = detectKanbanStage(r);
       map.get(col)?.push(r);
     });
     return map;
-  }, [records]);
+  }, [filteredRecords]);
 
   const toggleExpand = (colId: number) => {
     setExpanded((prev) => {
@@ -85,74 +168,150 @@ export default function KanbanBoard({
   };
 
   return (
-    <div className="flex gap-4 overflow-x-auto pb-4">
-      {isLoading ? (
-        Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="w-64 shrink-0 space-y-3">
-            <Skeleton className="h-8 w-full" />
-            <Skeleton className="h-20 w-full" />
-            <Skeleton className="h-20 w-full" />
-          </div>
-        ))
-      ) : (
-        SRF_STAGES.map((col) => {
-          const allItems = byColumn.get(col.id) ?? [];
-          const isExpanded = expanded.has(col.id);
-          const items = isExpanded ? allItems : allItems.slice(0, CARD_LIMIT);
-          const hasMore = allItems.length > CARD_LIMIT;
+    <div className="space-y-3">
+      {/* Search & filters */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="relative w-64">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search SRF, quotation, PO, invoice…"
+            className="pl-8 h-8 text-xs"
+          />
+        </div>
+        <Select value={section} onValueChange={setSection}>
+          <SelectTrigger className="h-8 w-36 text-xs">
+            <SelectValue placeholder="Section" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All Sections</SelectItem>
+            {sectionOptions.map((s) => (
+              <SelectItem key={s} value={s}>
+                {s}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={jobType} onValueChange={setJobType}>
+          <SelectTrigger className="h-8 w-36 text-xs">
+            <SelectValue placeholder="Job Type" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All Job Types</SelectItem>
+            {jobTypeOptions.map((s) => (
+              <SelectItem key={s} value={s}>
+                {s}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={paymentStatus} onValueChange={setPaymentStatus}>
+          <SelectTrigger className="h-8 w-36 text-xs">
+            <SelectValue placeholder="Payment Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All Payment Status</SelectItem>
+            {paymentStatusOptions.map((s) => (
+              <SelectItem key={s} value={s}>
+                {s}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {filtersActive && (
+          <button
+            onClick={clearFilters}
+            className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground border border-border rounded-md px-2 py-1.5"
+          >
+            <X className="w-3 h-3" /> Clear
+          </button>
+        )}
+        {filtersActive && (
+          <span className="text-[11px] text-muted-foreground">
+            {filteredRecords.length} of {records.length} SRFs shown
+          </span>
+        )}
+      </div>
 
-          return (
-            <div key={col.id} className="w-64 shrink-0 flex flex-col">
-              {/* Column header */}
-              <div className="flex items-center justify-between px-3 py-2 rounded-t-lg border-b-2 bg-muted/50 border-primary/40">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="w-4 h-4 rounded-full bg-primary/15 text-primary text-[9px] font-bold flex items-center justify-center shrink-0">
-                    {col.id}
-                  </span>
-                  <span className="text-xs font-semibold truncate">{col.short}</span>
-                </div>
-                <Badge variant="secondary" className="text-[10px] shrink-0">{allItems.length}</Badge>
+      <div className="flex gap-4 overflow-x-auto pb-4">
+        {isLoading
+          ? Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="w-64 shrink-0 space-y-3">
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-20 w-full" />
+                <Skeleton className="h-20 w-full" />
               </div>
+            ))
+          : SRF_STAGES.map((col) => {
+              const allItems = byColumn.get(col.id) ?? [];
+              const isExpanded = expanded.has(col.id);
+              const items = isExpanded
+                ? allItems
+                : allItems.slice(0, CARD_LIMIT);
+              const hasMore = allItems.length > CARD_LIMIT;
 
-              {/* Cards */}
-              <div className="flex-1 bg-muted/20 rounded-b-lg p-2 space-y-2 min-h-[120px]">
-                {allItems.length === 0 ? (
-                  <div className="text-center text-[11px] text-muted-foreground/60 py-6">
-                    {emptyMessage}
+              return (
+                <div key={col.id} className="w-64 shrink-0 flex flex-col">
+                  {/* Column header */}
+                  <div className="flex items-center justify-between px-3 py-2 rounded-t-lg border-b-2 bg-muted/50 border-primary/40">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="w-4 h-4 rounded-full bg-primary/15 text-primary text-[9px] font-bold flex items-center justify-center shrink-0">
+                        {col.id}
+                      </span>
+                      <span className="text-xs font-semibold truncate">
+                        {col.short}
+                      </span>
+                    </div>
+                    <Badge variant="secondary" className="text-[10px] shrink-0">
+                      {allItems.length}
+                    </Badge>
                   </div>
-                ) : (
-                  <>
-                    {items.map((r) => (
-                      <KanbanCard
-                        key={r.id}
-                        record={r}
-                        parent={showParent && r.parentContractId ? parentMap?.get(r.parentContractId) : null}
-                      />
-                    ))}
-                    {hasMore && (
-                      <button
-                        type="button"
-                        onClick={() => toggleExpand(col.id)}
-                        className="w-full flex items-center justify-center gap-1 text-[11px] text-primary hover:underline py-1"
-                      >
-                        {isExpanded ? (
-                          <>
-                            <ChevronUp className="w-3 h-3" /> Show less
-                          </>
-                        ) : (
-                          <>
-                            <ChevronDown className="w-3 h-3" /> Show all ({allItems.length})
-                          </>
+
+                  {/* Cards */}
+                  <div className="flex-1 bg-muted/20 rounded-b-lg p-2 space-y-2 min-h-[120px]">
+                    {allItems.length === 0 ? (
+                      <div className="text-center text-[11px] text-muted-foreground/60 py-6">
+                        {emptyMessage}
+                      </div>
+                    ) : (
+                      <>
+                        {items.map((r) => (
+                          <KanbanCard
+                            key={r.id}
+                            record={r}
+                            parent={
+                              showParent && r.parentContractId
+                                ? parentMap?.get(r.parentContractId)
+                                : null
+                            }
+                          />
+                        ))}
+                        {hasMore && (
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(col.id)}
+                            className="w-full flex items-center justify-center gap-1 text-[11px] text-primary hover:underline py-1"
+                          >
+                            {isExpanded ? (
+                              <>
+                                <ChevronUp className="w-3 h-3" /> Show less
+                              </>
+                            ) : (
+                              <>
+                                <ChevronDown className="w-3 h-3" /> Show all (
+                                {allItems.length})
+                              </>
+                            )}
+                          </button>
                         )}
-                      </button>
+                      </>
                     )}
-                  </>
-                )}
-              </div>
-            </div>
-          );
-        })
-      )}
+                  </div>
+                </div>
+              );
+            })}
+      </div>
     </div>
   );
 }
