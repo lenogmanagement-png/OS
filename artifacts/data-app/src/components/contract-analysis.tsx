@@ -38,9 +38,9 @@ const COLORS = [
 ];
 
 const STATUS_COLORS: Record<SrfStatus, string> = {
-  Ongoing: "hsl(var(--chart-3))",
-  Closed: "hsl(var(--chart-1))",
-  Cancelled: "hsl(var(--chart-4))",
+  Ongoing: "#eab308",
+  Closed: "#22c55e",
+  Cancelled: "#ef4444",
 };
 
 const MONTHS = [
@@ -267,7 +267,20 @@ export default function ContractAnalysis({
       }));
   }, [base, year, month]);
 
-  // ── Chart 4: Net Transaction — PO vs Invoice at month SRF is paid ────
+  // Same underlying monthly PO/Invoice totals as poVsInvoice above, just
+  // shown as a running cumulative total instead of per-month bars — makes
+  // it easy to see the overall gap between what's been received vs
+  // invoiced building (or closing) over time.
+  const poVsInvoiceCumulative = useMemo(() => {
+    let runningPo = 0;
+    let runningInvoice = 0;
+    return poVsInvoice.map((d) => {
+      runningPo += d.po;
+      runningInvoice += d.invoice;
+      return { month: d.month, po: runningPo, invoice: runningInvoice };
+    });
+  }, [poVsInvoice]);
+
   const netTransaction = useMemo(() => {
     const map = new Map<string, { po: number; invoice: number }>();
     for (const r of base) {
@@ -760,6 +773,54 @@ export default function ContractAnalysis({
           )}
         </ChartCard>
 
+        {/* 3b. PO Received vs Invoiced — cumulative */}
+        <ChartCard
+          title="PO Received vs Invoiced (Cumulative)"
+          subtitle="Running total across the contract, month by month"
+        >
+          {poVsInvoiceCumulative.length === 0 ? (
+            <EmptyChart />
+          ) : (
+            <ResponsiveContainer width="100%" height={260}>
+              <LineChart
+                data={poVsInvoiceCumulative}
+                margin={{ left: 8, right: 8 }}
+              >
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke="hsl(var(--border))"
+                  vertical={false}
+                />
+                <XAxis dataKey="month" {...axisProps} />
+                <YAxis
+                  tickFormatter={(v) => `${Math.round(v / 1000)}k`}
+                  {...axisProps}
+                />
+                <Tooltip formatter={(v: number) => MYR(v)} {...tooltipStyle} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Line
+                  type="monotone"
+                  dataKey="po"
+                  name="PO Received"
+                  stroke="hsl(var(--chart-1))"
+                  strokeWidth={2}
+                  dot={{ r: 2 }}
+                  isAnimationActive={false}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="invoice"
+                  name="Invoiced"
+                  stroke="hsl(var(--chart-2))"
+                  strokeWidth={2}
+                  dot={{ r: 2 }}
+                  isAnimationActive={false}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
+        </ChartCard>
+
         {/* 4. Net Transaction at payment month */}
         <ChartCard
           title="Contract Net Transaction"
@@ -1063,15 +1124,6 @@ export default function ContractAnalysis({
                     formatter={(v: number) => MYR(v)}
                   />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Line
-                    type="stepAfter"
-                    dataKey="acv"
-                    name="ACV Ceiling"
-                    stroke="hsl(var(--chart-1))"
-                    strokeWidth={2}
-                    dot={false}
-                    isAnimationActive={false}
-                  />
                   <Line
                     type="monotone"
                     dataKey="cumulativePo"

@@ -27,6 +27,7 @@ import { useToast } from "@/hooks/use-toast";
 // Name, CTR Number) aren't part of the template at all, they're always set
 // from the parent automatically, same as creating one SRF at a time.
 const TEMPLATE_COLUMNS = [
+  { key: "runningNumber", label: "Running No", example: "176", isDate: false },
   {
     key: "srfReference",
     label: "SRF Reference (blank = Cancelled)",
@@ -304,6 +305,7 @@ export function SrfImportDialog({
       try {
         await createContract({
           parentContractId,
+          runningNumber: row.runningNumber || null,
           srfReference: row.srfReference || null,
           description: row.description || null,
           type: row.type || "Daily Manpower",
@@ -321,7 +323,7 @@ export function SrfImportDialog({
           poNo: row.poNo || null,
           poValue: row.poValue ? Number(row.poValue) : null,
           poDate: row.poDate || null,
-          quotationNo: row.quotationNo || `AUTO-${Date.now()}-${row._row}`,
+          quotationNo: row.quotationNo || "",
           jobCompleted: row.jobCompleted || null,
           tsFromWorker: row.tsFromWorker || null,
           mcsDocStatus: row.mcsDocStatus || null,

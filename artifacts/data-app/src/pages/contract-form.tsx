@@ -6,7 +6,7 @@ import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth-provider";
-import { useContractRealtime } from "@/lib/realtime";
+import { useContractRealtime, type RealtimeUser } from "@/lib/realtime";
 import {
   ArrowLeft,
   Save,
@@ -14,6 +14,7 @@ import {
   Check,
   ChevronRight,
   Loader2,
+  Lock,
   Upload,
   X,
   FileText,
@@ -30,10 +31,12 @@ import { QuotationDocument } from "@/components/quotation-document";
 import { InvoiceDocument } from "@/components/invoice-document";
 import {
   useGetContract,
+  useGetContractChildren,
   useCreateContract,
   useUpdateContract,
   useDeleteContract,
   getGetContractQueryKey,
+  getGetContractChildrenQueryKey,
   getGetDashboardSummaryQueryKey,
   useGetProposalsByContract,
   getGetProposalsByContractQueryKey,
@@ -110,6 +113,7 @@ const schema = z.object({
   poValue: z.coerce.number().optional().nullable(),
   poDate: z.string().optional().nullable(),
   srfReference: z.string().min(1, "SRF Reference is required"),
+  runningNumber: z.string().optional().nullable(),
   srfDate: z.string().optional().nullable(),
   loaDate: z.string().optional().nullable(),
   contractStartDate: z.string().optional().nullable(),
@@ -208,6 +212,7 @@ const EMPTY: FormValues = {
   poValue: null,
   poDate: "",
   srfReference: "",
+  runningNumber: "",
   srfDate: "",
   loaDate: "",
   contractStartDate: "",
@@ -1069,15 +1074,97 @@ function Stage1({
   errors,
   isParent,
   parentSections,
+  id,
+  runningNumber,
+  contractId,
+  parentContractId,
+  setLocation,
 }: {
   register: Register;
   control: Control;
   errors: Errors;
   isParent: boolean;
   parentSections: string[];
+  id?: number | null;
+  runningNumber?: string | null;
+  contractId?: number;
+  parentContractId?: number | null;
+  setLocation?: (path: string) => void;
 }) {
+  const { toast } = useToast();
+  const [openingPartial, setOpeningPartial] = useState(false);
+
+  async function handleOpenPartialClaim() {
+    if (!id) return;
+    if (!runningNumber) {
+      toast({
+        title: "Set a running number first",
+        description:
+          "A running number is required before opening a partial claim.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (
+      !confirm(
+        `Open a partial claim against SRF ${runningNumber}? This creates a new SRF copying the PO, Quotation, and identity details — the description and everything else starts fresh.`,
+      )
+    )
+      return;
+    setOpeningPartial(true);
+    try {
+      const res = await fetch(`/api/contracts/${id}/partial-claim`, {
+        method: "POST",
+      });
+      const body = await res.json();
+      if (!res.ok)
+        throw new Error(body?.error || "Failed to open partial claim");
+      toast({ title: `Partial claim ${body.runningNumber} created` });
+      setLocation?.(`/contracts/${body.id}/edit`);
+    } catch (err) {
+      toast({
+        title: "Failed to open partial claim",
+        description: err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      });
+    } finally {
+      setOpeningPartial(false);
+    }
+  }
+
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {!isParent && (
+        <div className="sm:col-span-2 flex items-end gap-3">
+          <div className="flex-1">
+            <Inp
+              label="Running No"
+              name="runningNumber"
+              register={register}
+              placeholder="e.g. 176"
+            />
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Partial claims append a decimal — e.g. 176.1, 176.2 — handled
+              automatically by the button alongside.
+            </p>
+          </div>
+          {id && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={openingPartial}
+              onClick={handleOpenPartialClaim}
+              className="mb-0.5 shrink-0"
+            >
+              {openingPartial ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+              ) : null}
+              Open Partial Claim
+            </Button>
+          )}
+        </div>
+      )}
       <F label="Description" col2={true}>
         <Textarea
           className="text-sm resize-none"
@@ -2574,6 +2661,12 @@ export default function ContractForm() {
   // silently merged in here (that could clobber an in-progress keystroke).
   // Instead this surfaces a persistent notice with a manual reload option.
   const [liveUpdateNotice, setLiveUpdateNotice] = useState<string | null>(null);
+  // Whole-record hard lock — whoever opens this record first holds it
+  // until they leave. Everyone else's form goes read-only, with a clear
+  // banner naming who has it. null = not yet known (assume unlocked while
+  // waiting for the server's initial lock-status reply, rather than
+  // flashing a false "locked" state for a moment on every page load).
+  const [lockedBy, setLockedBy] = useState<RealtimeUser | null>(null);
   useContractRealtime(id, {
     onUpdate: (_row, updatedBy) => {
       if (updatedBy && updatedBy.id !== currentUser?.id) {
@@ -2582,7 +2675,11 @@ export default function ContractForm() {
         );
       }
     },
+    onLockChange: (status) => {
+      setLockedBy(status.locked && !status.isMine ? status.holder : null);
+    },
   });
+  const isLocked = !!lockedBy && currentUser?.role !== "super_admin";
 
   const urlStage = searchParams.get("stage");
   const [activeStage, setActiveStage] = useState<number>(() => {
@@ -2640,6 +2737,20 @@ export default function ContractForm() {
 
   const initializedFor = useRef<number | null | "new">(null);
 
+  // Only fetched when creating a brand new SRF under a parent contract —
+  // used purely to suggest the next running number below.
+  const siblingsForSuggestion = useGetContractChildren(
+    parentId ? Number(parentId) : (0 as number),
+    {
+      query: {
+        enabled: isNew && !!parentId,
+        queryKey: getGetContractChildrenQueryKey(
+          parentId ? Number(parentId) : 0,
+        ),
+      },
+    },
+  );
+
   useEffect(() => {
     if (isNew && initializedFor.current !== "new") {
       initializedFor.current = "new";
@@ -2657,6 +2768,7 @@ export default function ContractForm() {
         contractorName: record.contractorName ?? "",
         subLocation: record.subLocation ?? "",
         srfReference: record.srfReference ?? "",
+        runningNumber: record.runningNumber ?? "",
         type: record.type ?? "",
         quotationNo: record.quotationNo ?? "",
         quotationDate: record.quotationDate ?? "",
@@ -2718,6 +2830,24 @@ export default function ContractForm() {
       );
     }
   }, [record, isNew, id, reset]);
+
+  // Suggest the next running number for a brand new SRF — highest whole
+  // number among the parent's existing SRFs, plus one. Only touches the
+  // field while it's still empty, so it never overwrites something the
+  // person already typed (e.g. if they started typing before this loads).
+  useEffect(() => {
+    if (!isNew || !parentId || !siblingsForSuggestion.data) return;
+    if (getValues("runningNumber")) return;
+    let maxWhole = 0;
+    for (const s of siblingsForSuggestion.data as {
+      runningNumber?: string | null;
+    }[]) {
+      if (!s.runningNumber) continue;
+      const whole = parseInt(s.runningNumber.split(".")[0], 10);
+      if (Number.isFinite(whole) && whole > maxWhole) maxWhole = whole;
+    }
+    setValue("runningNumber", String(maxWhole + 1), { shouldDirty: false });
+  }, [isNew, parentId, siblingsForSuggestion.data, getValues, setValue]);
 
   // mcsClaimValue is server-derived and read-only; the reset above only seeds it
   // once per record. After the Manpower Control Sheet editor recomputes and persists it (and the
@@ -3025,7 +3155,7 @@ export default function ContractForm() {
           <Button
             type="submit"
             size="sm"
-            disabled={isSubmitting}
+            disabled={isSubmitting || isLocked}
             className="bg-primary hover:bg-primary/90"
           >
             <Save className="w-3.5 h-3.5 mr-1" />
@@ -3033,6 +3163,21 @@ export default function ContractForm() {
           </Button>
         </div>
       </div>
+
+      {lockedBy && (
+        <div className="flex items-center gap-3 bg-amber-50 border border-amber-300 rounded-lg px-4 py-3 mb-4 text-sm">
+          <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+          <p className="text-amber-800">
+            <span className="font-semibold">
+              {lockedBy.firstName} {lockedBy.lastName}
+            </span>{" "}
+            currently has this record open.
+            {currentUser?.role === "super_admin"
+              ? " As a super admin you can still edit and save, but changes may conflict with theirs."
+              : " It's read-only here until they leave. This updates automatically the moment they're done."}
+          </p>
+        </div>
+      )}
 
       {liveUpdateNotice && (
         <div className="flex items-center justify-between gap-3 bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5 mb-4 text-sm">
@@ -3061,292 +3206,302 @@ export default function ContractForm() {
         </div>
       )}
 
-      {/* ── Parent Contract mode (new or edit — no stage wizard) ── */}
-      {isParentRecord ? (
-        <div className="bg-card border border-border rounded-xl p-5">
-          <h2 className="font-semibold text-sm mb-4">Contract Details</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <F label="Description" col2={true}>
-              <Textarea
-                className="text-sm resize-none"
-                rows={3}
-                {...register("description")}
-                placeholder="Job description…"
-              />
-            </F>
-            <Inp
-              label="Plant"
-              name="plant"
-              register={register}
-              placeholder="e.g. P1"
-            />
-            <div>
+      <fieldset
+        disabled={isLocked}
+        className={isLocked ? "opacity-60 pointer-events-none select-none" : ""}
+      >
+        {/* ── Parent Contract mode (new or edit — no stage wizard) ── */}
+        {isParentRecord ? (
+          <div className="bg-card border border-border rounded-xl p-5">
+            <h2 className="font-semibold text-sm mb-4">Contract Details</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <F label="Description" col2={true}>
+                <Textarea
+                  className="text-sm resize-none"
+                  rows={3}
+                  {...register("description")}
+                  placeholder="Job description…"
+                />
+              </F>
               <Inp
-                label="CTR Number"
-                name="ctrNumber"
+                label="Plant"
+                name="plant"
                 register={register}
-                placeholder="e.g. CTR-00017475"
-                required
+                placeholder="e.g. P1"
               />
-              {errors.ctrNumber && (
-                <p className="text-red-500 text-[11px] mt-1">
-                  {errors.ctrNumber.message}
-                </p>
-              )}
-            </div>
-            <div>
-              <Inp
-                label="Contract Reference"
-                name="srfReference"
-                register={register}
-                placeholder="e.g. P1 02525"
-                required
-              />
-              {errors.srfReference && (
-                <p className="text-red-500 text-[11px] mt-1">
-                  {errors.srfReference.message}
-                </p>
-              )}
-            </div>
-            <Inp
-              label="Sub Location"
-              name="subLocation"
-              register={register}
-              placeholder="e.g. Area 3"
-            />
-            <Inp
-              label="ACV — Accumulated Contract Value (RM)"
-              name="acv"
-              register={register}
-              type="number"
-              placeholder="e.g. 5000000.00"
-            />
-            <AcvTopupsField control={control} setValue={setValue} />
-            <Sel
-              label="Payment Term (days)"
-              name="paymentTermDays"
-              options={PAYMENT_TERMS}
-              control={control}
-            />
-            <F label="LOA Date">
-              <Input
-                className="h-9 text-sm"
-                type="date"
-                {...register("loaDate")}
-              />
-            </F>
-            <F label="Contract Start Date">
-              <Input
-                className="h-9 text-sm"
-                type="date"
-                {...register("contractStartDate")}
-              />
-            </F>
-            <F label="Contract End Date">
-              <Input
-                className="h-9 text-sm"
-                type="date"
-                {...register("contractEndDate")}
-              />
-            </F>
-            {/* Contract Owners (parent only) */}
-            <ContractOwnersField control={control} />
-            <SectionsField control={control} setValue={setValue} />
-          </div>
-        </div>
-      ) : (
-        /* ── SRF edit / new mode (10-stage wizard) ── */
-        <div className="flex gap-5">
-          {/* Stage navigator */}
-          <div className="w-56 shrink-0">
-            <div className="bg-card border border-border rounded-xl p-3 sticky top-4">
-              <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest px-3 pb-2">
-                Stages
-              </p>
-              <StageNav
-                active={activeStage}
-                stageStatuses={stageStatuses}
-                onSelect={setActiveStage}
-              />
-              <div className="mt-3 px-3 pt-3 border-t border-border">
-                <div className="flex justify-between text-[11px] text-muted-foreground mb-1">
-                  <span>Progress</span>
-                  <span>
-                    {totalCompleted} / {REQUIRED_STAGES}
-                  </span>
-                </div>
-                <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-primary rounded-full transition-all"
-                    style={{
-                      width: `${srfComplete ? 100 : (totalCompleted / REQUIRED_STAGES) * 100}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Stage content */}
-          <div className="flex-1 min-w-0">
-            <div className="bg-card border border-border rounded-xl p-5">
-              {/* Stage header */}
-              <div className="flex items-center justify-between mb-5">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold shrink-0">
-                    {activeStage}
-                  </div>
-                  <div>
-                    <h2 className="font-semibold text-sm leading-none">
-                      {currentStageName}
-                    </h2>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      {STAGES.find((s) => s.id === activeStage)?.desc}
-                    </p>
-                  </div>
-                </div>
-                {stageStatuses[activeStage - 1] === "done" && (
-                  <span className="flex items-center gap-1 text-xs text-emerald-600 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full font-medium">
-                    <Check className="w-3 h-3" /> Complete
-                  </span>
+              <div>
+                <Inp
+                  label="CTR Number"
+                  name="ctrNumber"
+                  register={register}
+                  placeholder="e.g. CTR-00017475"
+                  required
+                />
+                {errors.ctrNumber && (
+                  <p className="text-red-500 text-[11px] mt-1">
+                    {errors.ctrNumber.message}
+                  </p>
                 )}
               </div>
+              <div>
+                <Inp
+                  label="Contract Reference"
+                  name="srfReference"
+                  register={register}
+                  placeholder="e.g. P1 02525"
+                  required
+                />
+                {errors.srfReference && (
+                  <p className="text-red-500 text-[11px] mt-1">
+                    {errors.srfReference.message}
+                  </p>
+                )}
+              </div>
+              <Inp
+                label="Sub Location"
+                name="subLocation"
+                register={register}
+                placeholder="e.g. Area 3"
+              />
+              <Inp
+                label="ACV — Accumulated Contract Value (RM)"
+                name="acv"
+                register={register}
+                type="number"
+                placeholder="e.g. 5000000.00"
+              />
+              <AcvTopupsField control={control} setValue={setValue} />
+              <Sel
+                label="Payment Term (days)"
+                name="paymentTermDays"
+                options={PAYMENT_TERMS}
+                control={control}
+              />
+              <F label="LOA Date">
+                <Input
+                  className="h-9 text-sm"
+                  type="date"
+                  {...register("loaDate")}
+                />
+              </F>
+              <F label="Contract Start Date">
+                <Input
+                  className="h-9 text-sm"
+                  type="date"
+                  {...register("contractStartDate")}
+                />
+              </F>
+              <F label="Contract End Date">
+                <Input
+                  className="h-9 text-sm"
+                  type="date"
+                  {...register("contractEndDate")}
+                />
+              </F>
+              {/* Contract Owners (parent only) */}
+              <ContractOwnersField control={control} />
+              <SectionsField control={control} setValue={setValue} />
+            </div>
+          </div>
+        ) : (
+          /* ── SRF edit / new mode (10-stage wizard) ── */
+          <div className="flex gap-5">
+            {/* Stage navigator */}
+            <div className="w-56 shrink-0">
+              <div className="bg-card border border-border rounded-xl p-3 sticky top-4">
+                <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest px-3 pb-2">
+                  Stages
+                </p>
+                <StageNav
+                  active={activeStage}
+                  stageStatuses={stageStatuses}
+                  onSelect={setActiveStage}
+                />
+                <div className="mt-3 px-3 pt-3 border-t border-border">
+                  <div className="flex justify-between text-[11px] text-muted-foreground mb-1">
+                    <span>Progress</span>
+                    <span>
+                      {totalCompleted} / {REQUIRED_STAGES}
+                    </span>
+                  </div>
+                  <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-primary rounded-full transition-all"
+                      style={{
+                        width: `${srfComplete ? 100 : (totalCompleted / REQUIRED_STAGES) * 100}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
 
-              {/* Stage fields */}
-              {activeStage === 1 && (
-                <>
-                  <Stage1
+            {/* Stage content */}
+            <div className="flex-1 min-w-0">
+              <div className="bg-card border border-border rounded-xl p-5">
+                {/* Stage header */}
+                <div className="flex items-center justify-between mb-5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold shrink-0">
+                      {activeStage}
+                    </div>
+                    <div>
+                      <h2 className="font-semibold text-sm leading-none">
+                        {currentStageName}
+                      </h2>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        {STAGES.find((s) => s.id === activeStage)?.desc}
+                      </p>
+                    </div>
+                  </div>
+                  {stageStatuses[activeStage - 1] === "done" && (
+                    <span className="flex items-center gap-1 text-xs text-emerald-600 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full font-medium">
+                      <Check className="w-3 h-3" /> Complete
+                    </span>
+                  )}
+                </div>
+
+                {/* Stage fields */}
+                {activeStage === 1 && (
+                  <>
+                    <Stage1
+                      register={register}
+                      control={control}
+                      errors={errors}
+                      isParent={isParentRecord}
+                      parentSections={parentContract?.sections ?? []}
+                      id={id}
+                      runningNumber={vals.runningNumber}
+                      contractId={contractId}
+                      parentContractId={vals.parentContractId}
+                      setLocation={setLocation}
+                    />
+                    <SrfUploadZone
+                      category="stage1"
+                      uploadLabel="Stage 1 Attachments"
+                      {...makeUp("stage1")}
+                    />
+                  </>
+                )}
+                {activeStage === 2 && (
+                  <Stage2
                     register={register}
                     control={control}
-                    errors={errors}
-                    isParent={isParentRecord}
-                    parentSections={parentContract?.sections ?? []}
+                    id={id ?? undefined}
+                    contractId={contractId}
+                    parentContractId={vals.parentContractId}
+                    onTotalChange={(t) =>
+                      setValue("quotationValue", t, { shouldDirty: false })
+                    }
+                    quotationNo={vals.quotationNo}
+                    quotationDate={vals.quotationDate}
+                    quotationAttention={vals.quotationAttention}
+                    quotationValue={vals.quotationValue}
+                    quotationReviewStatus={vals.quotationReviewStatus}
+                    quotationSubmissionStatus={vals.quotationSubmissionStatus}
+                    quotationRevision={vals.quotationRevision}
+                    quotationRevisionHistory={vals.quotationRevisionHistory}
+                    srfReference={vals.srfReference}
+                    description={vals.description}
+                    setValue={setValue}
                   />
-                  <SrfUploadZone
-                    category="stage1"
-                    uploadLabel="Stage 1 Attachments"
-                    {...makeUp("stage1")}
-                  />
-                </>
-              )}
-              {activeStage === 2 && (
-                <Stage2
-                  register={register}
-                  control={control}
-                  id={id ?? undefined}
-                  contractId={contractId}
-                  parentContractId={vals.parentContractId}
-                  onTotalChange={(t) =>
-                    setValue("quotationValue", t, { shouldDirty: false })
-                  }
-                  quotationNo={vals.quotationNo}
-                  quotationDate={vals.quotationDate}
-                  quotationAttention={vals.quotationAttention}
-                  quotationValue={vals.quotationValue}
-                  quotationReviewStatus={vals.quotationReviewStatus}
-                  quotationSubmissionStatus={vals.quotationSubmissionStatus}
-                  quotationRevision={vals.quotationRevision}
-                  quotationRevisionHistory={vals.quotationRevisionHistory}
-                  srfReference={vals.srfReference}
-                  description={vals.description}
-                  setValue={setValue}
-                />
-              )}
-              {activeStage === 3 && <Stage3 register={register} />}
-              {/* This stage stays mounted once first visited (instead of unmounting like the
+                )}
+                {activeStage === 3 && <Stage3 register={register} />}
+                {/* This stage stays mounted once first visited (instead of unmounting like the
                   other stages) because MCSEditor keeps its Manpower Control Sheet grid in local
                   component state, not in the shared react-hook-form state like every other
                   stage. Unmounting it on stage switch was silently discarding unsaved MCS
                   entries the moment the user navigated to a different stage. */}
-              {(activeStage === 4 || visitedStage5.current) && (
-                <div className={activeStage === 4 ? "" : "hidden"}>
-                  <Stage5
+                {(activeStage === 4 || visitedStage5.current) && (
+                  <div className={activeStage === 4 ? "" : "hidden"}>
+                    <Stage5
+                      register={register}
+                      control={control}
+                      contractId={contractId}
+                      parentContractId={vals.parentContractId}
+                      id={id ?? undefined}
+                      mcsDocStatus={vals.mcsDocStatus}
+                      setValue={setValue}
+                    />
+                    <Stage5CWC record={buildCwcRecord(vals)} />
+                  </div>
+                )}
+                {activeStage === 5 && (
+                  <Stage6
                     register={register}
                     control={control}
+                    id={id ?? undefined}
                     contractId={contractId}
                     parentContractId={vals.parentContractId}
-                    id={id ?? undefined}
-                    mcsDocStatus={vals.mcsDocStatus}
+                    quotationValue={vals.quotationValue}
+                    mcsClaimValue={vals.mcsClaimValue}
                     setValue={setValue}
+                    invoiceNo={vals.invoiceNo}
+                    invoiceDate={vals.invoiceDate}
+                    srfReference={vals.srfReference}
+                    poNo={vals.poNo}
+                    description={vals.description}
+                    quotationAttention={vals.quotationAttention}
+                    computed={computed}
+                    invoiceStatus={vals.invoiceStatus}
+                    invoiceRevision={vals.invoiceRevision}
+                    invoiceRevisionHistory={vals.invoiceRevisionHistory}
                   />
-                  <Stage5CWC record={buildCwcRecord(vals)} />
-                </div>
-              )}
-              {activeStage === 5 && (
-                <Stage6
-                  register={register}
-                  control={control}
-                  id={id ?? undefined}
-                  contractId={contractId}
-                  parentContractId={vals.parentContractId}
-                  quotationValue={vals.quotationValue}
-                  mcsClaimValue={vals.mcsClaimValue}
-                  setValue={setValue}
-                  invoiceNo={vals.invoiceNo}
-                  invoiceDate={vals.invoiceDate}
-                  srfReference={vals.srfReference}
-                  poNo={vals.poNo}
-                  description={vals.description}
-                  quotationAttention={vals.quotationAttention}
-                  computed={computed}
-                  invoiceStatus={vals.invoiceStatus}
-                  invoiceRevision={vals.invoiceRevision}
-                  invoiceRevisionHistory={vals.invoiceRevisionHistory}
-                />
-              )}
-              {activeStage === 6 && (
-                <Stage8 control={control} contractId={contractId} />
-              )}
-              {activeStage === 7 && (
-                <Stage9
-                  register={register}
-                  control={control}
-                  expectedPayment={vals.expectedPayment}
-                  scSubmissionDate={vals.scSubmissionDate}
-                  erpDate={vals.erpDate}
-                  paymentStatus={vals.paymentStatus}
-                />
-              )}
-              {activeStage === 8 && (
-                <Stage10 register={register} control={control} />
-              )}
+                )}
+                {activeStage === 6 && (
+                  <Stage8 control={control} contractId={contractId} />
+                )}
+                {activeStage === 7 && (
+                  <Stage9
+                    register={register}
+                    control={control}
+                    expectedPayment={vals.expectedPayment}
+                    scSubmissionDate={vals.scSubmissionDate}
+                    erpDate={vals.erpDate}
+                    paymentStatus={vals.paymentStatus}
+                  />
+                )}
+                {activeStage === 8 && (
+                  <Stage10 register={register} control={control} />
+                )}
 
-              {/* Footer */}
-              <div className="flex items-center justify-between mt-6 pt-4 border-t border-border">
-                <button
-                  type="button"
-                  disabled={activeStage === 1}
-                  className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40"
-                  onClick={() =>
-                    activeStage > 1 && setActiveStage((s) => s - 1)
-                  }
-                >
-                  ← Previous
-                </button>
-                {activeStage < TOTAL_STAGES ? (
+                {/* Footer */}
+                <div className="flex items-center justify-between mt-6 pt-4 border-t border-border">
                   <button
                     type="button"
-                    onClick={() => setActiveStage((s) => s + 1)}
-                    className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                    disabled={activeStage === 1}
+                    className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40"
+                    onClick={() =>
+                      activeStage > 1 && setActiveStage((s) => s - 1)
+                    }
                   >
-                    Next stage <ChevronRight className="w-3.5 h-3.5" />
+                    ← Previous
                   </button>
-                ) : (
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={isSubmitting}
-                    className="bg-primary hover:bg-primary/90"
-                  >
-                    <Save className="w-3.5 h-3.5 mr-1" />
-                    {isSubmitting ? "Saving…" : "Save Record"}
-                  </Button>
-                )}
+                  {activeStage < TOTAL_STAGES ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveStage((s) => s + 1)}
+                      className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                    >
+                      Next stage <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={isSubmitting}
+                      className="bg-primary hover:bg-primary/90"
+                    >
+                      <Save className="w-3.5 h-3.5 mr-1" />
+                      {isSubmitting ? "Saving…" : "Save Record"}
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </fieldset>
     </form>
   );
 }

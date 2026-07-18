@@ -14,18 +14,22 @@ function getSocket(): Socket {
 }
 
 export type RealtimeUser = { id: number; firstName: string; lastName: string };
+export type LockStatus = { locked: boolean; holder: RealtimeUser | null; isMine: boolean };
 
 // Subscribes to live updates for a single contract/SRF record. Fires
 // `onUpdate` whenever another client saves a change to this exact record
 // (id match is checked here so a shared socket handling multiple rooms at
-// once doesn't cross-fire), and `onChildrenChanged` whenever an SRF is
-// created or deleted under this contract (list-level change, no single row
-// to hand back — the caller should refetch the list).
+// once doesn't cross-fire), `onChildrenChanged` whenever an SRF is created
+// or deleted under this contract (list-level change, no single row to hand
+// back — the caller should refetch the list), and `onLockChange` for the
+// whole-record editing lock — whoever opens the record first holds it
+// until they leave; everyone else is told who's holding it.
 export function useContractRealtime(
   contractId: number | null | undefined,
   handlers: {
     onUpdate?: (row: Record<string, unknown>, updatedBy: RealtimeUser | null) => void;
     onChildrenChanged?: (updatedBy: RealtimeUser | null) => void;
+    onLockChange?: (status: LockStatus) => void;
   },
 ) {
   // Keep the latest handlers in a ref so the effect below doesn't need to
@@ -44,14 +48,43 @@ export function useContractRealtime(
     function onChildrenChanged(payload: { parentContractId: number; updatedBy: RealtimeUser | null }) {
       if (payload.parentContractId === contractId) handlersRef.current.onChildrenChanged?.(payload.updatedBy);
     }
+    function onLockStatus(payload: { contractId: number; locked: boolean; holder: RealtimeUser | null; isMine: boolean }) {
+      if (payload.contractId === contractId) handlersRef.current.onLockChange?.({ locked: payload.locked, holder: payload.holder, isMine: payload.isMine });
+    }
+    function onLockChanged(payload: { contractId: number; locked: boolean; holder: RealtimeUser | null }) {
+      if (payload.contractId === contractId) handlersRef.current.onLockChange?.({ locked: payload.locked, holder: payload.holder, isMine: false });
+    }
 
     s.on("contract:updated", onUpdated);
     s.on("contract:children-changed", onChildrenChanged);
+    s.on("contract:lock-status", onLockStatus);
+    s.on("contract:lock-changed", onLockChanged);
 
     return () => {
       s.emit("leave-contract", contractId);
       s.off("contract:updated", onUpdated);
       s.off("contract:children-changed", onChildrenChanged);
+      s.off("contract:lock-status", onLockStatus);
+      s.off("contract:lock-changed", onLockChanged);
     };
   }, [contractId]);
+}
+
+// Watches lock changes for every SRF under a parent contract at once —
+// used by the SRF list table to show an "in use" indicator per row.
+// Requires the parent's own room to already be joined (contract-workspace's
+// useContractRealtime call on the parent id does this), so this just adds
+// a listener rather than joining anything itself.
+export function useChildLockWatcher(onLockChange: (contractId: number, status: LockStatus) => void) {
+  const handlerRef = useRef(onLockChange);
+  handlerRef.current = onLockChange;
+
+  useEffect(() => {
+    const s = getSocket();
+    function onLockChanged(payload: { contractId: number; locked: boolean; holder: RealtimeUser | null }) {
+      handlerRef.current(payload.contractId, { locked: payload.locked, holder: payload.holder, isMine: false });
+    }
+    s.on("contract:lock-changed", onLockChanged);
+    return () => { s.off("contract:lock-changed", onLockChanged); };
+  }, []);
 }

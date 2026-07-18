@@ -76,6 +76,7 @@ export interface Contract {
   /** @nullable */
   poDate?: string | null;
   /** @nullable */
+  runningNumber?: string | null;
   srfReference?: string | null;
   /** @nullable */
   srfDate?: string | null;
@@ -227,6 +228,7 @@ export interface ContractBody {
   /** @nullable */
   poDate?: string | null;
   /** @nullable */
+  runningNumber?: string | null;
   srfReference?: string | null;
   /** @nullable */
   srfDate?: string | null;

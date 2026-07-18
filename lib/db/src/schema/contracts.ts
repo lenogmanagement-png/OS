@@ -103,6 +103,11 @@ export const contractsTable = pgTable("contracts", {
   poDate: text("po_date"),
 
   // SRF
+  // The running number shown as the leftmost column in the SRF list and on
+  // the transmittal. Stored as text (not a number) because partial claims
+  // append a decimal suffix — e.g. "176", then "176.1", "176.2" for the
+  // follow-up partial claims against the same original number.
+  runningNumber: text("running_number"),
   srfReference: text("srf_reference"),
   srfDate: text("srf_date"),
 
