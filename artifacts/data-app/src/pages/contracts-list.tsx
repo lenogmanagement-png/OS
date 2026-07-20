@@ -14,6 +14,10 @@ import {
   LayoutGrid,
   List as ListIcon,
 } from "lucide-react";
+import {
+  contractLifecycleStatus,
+  CONTRACT_STATUS_COLORS,
+} from "@/lib/contract-status";
 
 const MYR = (n: number | null | undefined) =>
   n == null
@@ -40,6 +44,7 @@ type ParentContract = {
   paymentStatus: string | null;
   srfSubmission: string | null;
   section: string | null;
+  allSrfsClosed?: boolean;
 };
 
 // Splits into alternating text/number chunks so "C24-7" sorts before
@@ -64,6 +69,7 @@ function naturalCompare(a: string, b: string): number {
 function ParentCard({ c }: { c: ParentContract }) {
   const profitColor =
     c.profit != null && c.profit >= 0 ? "text-emerald-600" : "text-red-500";
+  const lifecycle = contractLifecycleStatus(c, c.allSrfsClosed ?? null);
   return (
     <Link href={`/contracts/${c.id}`}>
       <div className="bg-card border border-border rounded-xl p-5 flex flex-col gap-4 hover:shadow-lg hover:border-primary/30 transition-all cursor-pointer group">
@@ -73,6 +79,11 @@ function ParentCard({ c }: { c: ParentContract }) {
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-bold text-primary group-hover:underline">
                 {c.ctrNumber || `ID ${c.id}`}
+              </span>
+              <span
+                className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full border ${CONTRACT_STATUS_COLORS[lifecycle]}`}
+              >
+                {lifecycle}
               </span>
               {c.srfReference && (
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold">
@@ -152,6 +163,7 @@ function ParentCard({ c }: { c: ParentContract }) {
 function ParentListRow({ c }: { c: ParentContract }) {
   const profitColor =
     c.profit != null && c.profit >= 0 ? "text-emerald-600" : "text-red-500";
+  const lifecycle = contractLifecycleStatus(c, c.allSrfsClosed ?? null);
   return (
     <Link href={`/contracts/${c.id}`}>
       <div className="flex items-center gap-4 px-4 py-3 border-b border-border last:border-0 hover:bg-muted/30 transition-colors cursor-pointer group">
@@ -165,6 +177,11 @@ function ParentListRow({ c }: { c: ParentContract }) {
             </p>
           )}
         </div>
+        <span
+          className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full border shrink-0 ${CONTRACT_STATUS_COLORS[lifecycle]}`}
+        >
+          {lifecycle}
+        </span>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium truncate">
             {c.description || "No description"}

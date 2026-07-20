@@ -21,45 +21,93 @@ import {
 import { createManpower } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
 
+function parseDateCell(v: unknown): string {
+  if (v == null || v === "") return "";
+  if (v instanceof Date && !isNaN(v.getTime()))
+    return v.toISOString().split("T")[0];
+  if (typeof v === "number") {
+    // Excel serial date, in case cellDates parsing didn't catch it
+    const epoch = new Date(Date.UTC(1899, 11, 30));
+    const d = new Date(epoch.getTime() + v * 86400000);
+    if (!isNaN(d.getTime())) return d.toISOString().split("T")[0];
+  }
+  const s = String(v).trim();
+  const d = new Date(s);
+  if (!isNaN(d.getTime()) && /\d{4}/.test(s))
+    return d.toISOString().split("T")[0];
+  return s;
+}
+
 const TEMPLATE_COLUMNS = [
-  { key: "name", label: "Name", example: "Ahmad Zaki" },
-  { key: "position", label: "Position*", example: "Electrical Technician" },
-  { key: "attachedTo", label: "Attached To", example: "Plant 1" },
+  { key: "name", label: "Name", example: "Ahmad Zaki", isDate: false },
+  {
+    key: "position",
+    label: "Position*",
+    example: "Electrical Technician",
+    isDate: false,
+  },
+  {
+    key: "attachedTo",
+    label: "Attached To",
+    example: "Plant 1",
+    isDate: false,
+  },
   {
     key: "reportingSection",
     label: "Reporting Section",
     example: "Mechanical",
+    isDate: false,
   },
   {
     key: "reportingDepartment",
     label: "Reporting Department",
     example: "Operation",
+    isDate: false,
   },
-  { key: "contractOwner", label: "Contract Owner", example: "" },
+  { key: "contractOwner", label: "Contract Owner", example: "", isDate: false },
   {
     key: "contractStartDate",
     label: "Contract Start Date (YYYY-MM-DD)",
     example: "2026-01-01",
+    isDate: true,
   },
   {
     key: "contractEndDate",
     label: "Contract End Date (YYYY-MM-DD)",
     example: "2026-12-31",
+    isDate: true,
   },
   {
     key: "contractItem",
     label: "Contract Position (SoR)",
     example: "Technician - Monthly",
+    isDate: false,
   },
-  { key: "contractItemRate", label: "Contract Item Rate", example: "4500.00" },
-  { key: "claimMarkup", label: "Claim Markup (RM)", example: "200.00" },
-  { key: "salary", label: "Basic Salary", example: "2800.00" },
+  {
+    key: "contractItemRate",
+    label: "Contract Item Rate",
+    example: "4500.00",
+    isDate: false,
+  },
+  {
+    key: "claimMarkup",
+    label: "Claim Markup (RM)",
+    example: "200.00",
+    isDate: false,
+  },
+  { key: "salary", label: "Basic Salary", example: "2800.00", isDate: false },
   {
     key: "basicCosting",
     label: "Cost Mark Up (e.g. 0.10 = 10%)",
     example: "0.15",
+    isDate: false,
   },
-  { key: "status", label: "Status (Active/Inactive)", example: "Active" },
+  {
+    key: "status",
+    label: "Status (Active/Inactive)",
+    example: "Active",
+    isDate: false,
+  },
 ] as const;
 
 type ParsedRow = { _row: number; _error?: string } & Record<string, string>;
@@ -107,7 +155,7 @@ export function ManpowerImportDialog({
     reader.onload = (ev) => {
       try {
         const data = ev.target?.result;
-        const wb = XLSX.read(data, { type: "array" });
+        const wb = XLSX.read(data, { type: "array", cellDates: true });
         const sheet = wb.Sheets[wb.SheetNames[0]];
         const raw: Record<string, unknown>[] = XLSX.utils.sheet_to_json(sheet, {
           defval: "",
@@ -118,7 +166,9 @@ export function ManpowerImportDialog({
             const row = { _row: i + 2 } as ParsedRow;
             for (const col of TEMPLATE_COLUMNS) {
               const cell = r[col.label] ?? r[col.label.replace("*", "")] ?? "";
-              row[col.key] = String(cell ?? "").trim();
+              row[col.key] = col.isDate
+                ? parseDateCell(cell)
+                : String(cell ?? "").trim();
             }
             if (!row.position) row._error = "Position is required";
             return row;

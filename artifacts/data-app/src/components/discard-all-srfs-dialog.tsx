@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,7 +37,9 @@ export function DiscardAllSrfsDialog({
   async function handleDiscard() {
     setDeleting(true);
     try {
-      const res = await fetch(`/api/contracts/${contractId}/children`, { method: "DELETE" });
+      const res = await fetch(`/api/contracts/${contractId}/children`, {
+        method: "DELETE",
+      });
       if (!res.ok) {
         let message = `Request failed (${res.status})`;
         try {
@@ -47,28 +56,43 @@ export function DiscardAllSrfsDialog({
       setConfirmText("");
       onDiscarded();
     } catch (err) {
-      toast({ title: "Failed to discard SRFs", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+      toast({
+        title: "Failed to discard SRFs",
+        description: err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      });
     } finally {
       setDeleting(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) setConfirmText(""); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        onOpenChange(v);
+        if (!v) setConfirmText("");
+      }}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
             <AlertTriangle className="w-5 h-5" /> Discard All SRF Records
           </DialogTitle>
           <DialogDescription>
-            This permanently deletes <span className="font-semibold text-foreground">all {srfCount} SRF record{srfCount === 1 ? "" : "s"}</span> under
-            this contract, along with their attachments. This cannot be undone. The contract itself is not deleted.
+            This permanently deletes{" "}
+            <span className="font-semibold text-foreground">
+              all {srfCount} SRF record{srfCount === 1 ? "" : "s"}
+            </span>{" "}
+            under this contract, along with their attachments. This cannot be
+            undone. The contract itself is not deleted.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-2">
           <Label htmlFor="confirm-discard">
-            Type <span className="font-mono font-semibold">{expected}</span> to confirm
+            Type <span className="font-mono font-semibold">{expected}</span> to
+            confirm
           </Label>
           <Input
             id="confirm-discard"
@@ -80,10 +104,27 @@ export function DiscardAllSrfsDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={deleting}>Cancel</Button>
-          <Button variant="destructive" onClick={handleDiscard} disabled={!canConfirm} className="gap-2">
-            {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-            {deleting ? "Discarding…" : `Discard ${srfCount} SRF${srfCount === 1 ? "" : "s"}`}
+          <Button
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            disabled={deleting}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={handleDiscard}
+            disabled={!canConfirm}
+            className="gap-2"
+          >
+            {deleting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Trash2 className="w-4 h-4" />
+            )}
+            {deleting
+              ? "Discarding…"
+              : `Discard ${srfCount} SRF${srfCount === 1 ? "" : "s"}`}
           </Button>
         </DialogFooter>
       </DialogContent>

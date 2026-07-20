@@ -170,7 +170,13 @@ router.get("/contracts", async (req, res): Promise<void> => {
     : [];
   const childTotals = new Map<
     number,
-    { poValue: number; invoiceAmount: number; profit: number }
+    {
+      poValue: number;
+      invoiceAmount: number;
+      profit: number;
+      received: number;
+      closed: number;
+    }
   >();
   if (parentIds.length > 0) {
     const children = await db
@@ -184,10 +190,15 @@ router.get("/contracts", async (req, res): Promise<void> => {
         poValue: 0,
         invoiceAmount: 0,
         profit: 0,
+        received: 0,
+        closed: 0,
       };
       entry.poValue += computed.poValue ?? 0;
       entry.invoiceAmount += computed.invoiceAmount ?? 0;
       entry.profit += computed.profit ?? 0;
+      entry.received += 1;
+      // Same rule used everywhere else for "is this SRF actually done" — see srf-stages.ts's isFullyComplete.
+      if (child.srfSubmission === "Complete") entry.closed += 1;
       childTotals.set(child.parentContractId, entry);
     }
   }
@@ -195,15 +206,18 @@ router.get("/contracts", async (req, res): Promise<void> => {
     const computed = computeFields(row);
     if (row.parentContractId) return computed; // only parents get aggregated totals
     const totals = childTotals.get(row.id);
-    if (!totals) return computed;
+    if (!totals) return { ...computed, allSrfsClosed: false };
     const margin =
       totals.invoiceAmount > 0 ? totals.profit / totals.invoiceAmount : null;
+    const allSrfsClosed =
+      totals.received > 0 && totals.closed === totals.received;
     return {
       ...computed,
       poValue: totals.poValue,
       invoiceAmount: totals.invoiceAmount,
       profit: totals.profit,
       margin,
+      allSrfsClosed,
     };
   }
 

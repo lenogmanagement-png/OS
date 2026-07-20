@@ -71,6 +71,12 @@ import { SrfImportDialog } from "@/components/srf-import-dialog";
 import { ManpowerImportDialog } from "@/components/manpower-import-dialog";
 import { SorImportDialog } from "@/components/sor-import-dialog";
 import { DiscardAllSrfsDialog } from "@/components/discard-all-srfs-dialog";
+import { DiscardAllDialog } from "@/components/discard-all-dialog";
+import {
+  contractLifecycleStatus,
+  CONTRACT_STATUS_COLORS,
+} from "@/lib/contract-status";
+import { ContractReportDialog } from "@/components/contract-report-dialog";
 import { SrfTransmittalDialog } from "@/components/srf-transmittal-dialog";
 import { useAuth } from "@/components/auth-provider";
 
@@ -137,6 +143,7 @@ export default function ContractWorkspace() {
   const [importOpen, setImportOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [hasUnsavedSrfEdits, setHasUnsavedSrfEdits] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [transmittalOpen, setTransmittalOpen] = useState(false);
   const { user } = useAuth();
   const qc = useQueryClient();
@@ -299,6 +306,16 @@ export default function ContractWorkspace() {
           </div>
           <h1 className="text-xl font-bold">{c.description || "—"}</h1>
           <div className="flex flex-wrap items-center gap-2 mt-1.5">
+            <span
+              className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full border ${CONTRACT_STATUS_COLORS[contractLifecycleStatus(c, rollup.received > 0 && rollup.ongoing === 0 && rollup.closed > 0)]}`}
+            >
+              {contractLifecycleStatus(
+                c,
+                rollup.received > 0 &&
+                  rollup.ongoing === 0 &&
+                  rollup.closed > 0,
+              )}
+            </span>
             <Badge variant="outline" className="text-[10px]">
               {c.type || "—"}
             </Badge>
@@ -324,6 +341,15 @@ export default function ContractWorkspace() {
           </div>
         </div>
         <div className="flex gap-2 shrink-0">
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5"
+            onClick={() => setReportOpen(true)}
+          >
+            <FileOutput className="w-3.5 h-3.5" />
+            Generate Report
+          </Button>
           <Link href={`/contracts/${c.id}/edit`}>
             <Button size="sm" variant="outline" className="gap-1.5">
               <FileText className="w-3.5 h-3.5" />
@@ -332,6 +358,13 @@ export default function ContractWorkspace() {
           </Link>
         </div>
       </div>
+      <ContractReportDialog
+        contract={c}
+        srfs={(children.data ?? []) as any[]}
+        rollup={rollup}
+        open={reportOpen}
+        onOpenChange={setReportOpen}
+      />
 
       {/* Tabs */}
       <Tabs
@@ -776,6 +809,7 @@ function ManpowerTable({
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [showClaimMarkup, setShowClaimMarkup] = useState(false);
 
   const createM = useCreateManpower();
@@ -1039,6 +1073,16 @@ function ManpowerTable({
           >
             <Upload className="w-3.5 h-3.5" /> Import
           </Button>
+          {data.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5 h-7 text-xs text-destructive border-destructive/40 hover:bg-destructive/10"
+              onClick={() => setDiscardOpen(true)}
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Discard All
+            </Button>
+          )}
           {!adding && (
             <Button
               size="sm"
@@ -1055,6 +1099,17 @@ function ManpowerTable({
         open={importOpen}
         onOpenChange={setImportOpen}
         onImported={() =>
+          qc.invalidateQueries({ queryKey: ["manpower", contractId] })
+        }
+      />
+      <DiscardAllDialog
+        endpoint={`/api/contracts/${contractId}/manpower`}
+        itemLabel="manpower record"
+        count={data.length}
+        confirmWord="DELETE"
+        open={discardOpen}
+        onOpenChange={setDiscardOpen}
+        onDiscarded={() =>
           qc.invalidateQueries({ queryKey: ["manpower", contractId] })
         }
       />
@@ -1235,7 +1290,7 @@ function ManpowerTable({
               </tr>
             </thead>
             <tbody>
-              {data.map((row: any) => {
+              {data.map((row: any, idx: number) => {
                 const isEditing = editingId === row.id;
                 const f = isEditing ? editForm : null;
                 const totalCost = isEditing
@@ -1257,7 +1312,7 @@ function ManpowerTable({
                 return (
                   <tr
                     key={row.id}
-                    className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors"
+                    className={`border-b border-border last:border-0 hover:bg-muted/30 transition-colors ${idx % 2 === 1 ? "bg-muted/25" : ""}`}
                   >
                     {isEditing ? (
                       <>
@@ -1497,6 +1552,7 @@ function SorTable({
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
 
   const createS = useCreateSor();
   const updateS = useUpdateSor();
@@ -1624,6 +1680,16 @@ function SorTable({
           >
             <Upload className="w-3.5 h-3.5" /> Import
           </Button>
+          {data.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5 h-7 text-xs text-destructive border-destructive/40 hover:bg-destructive/10"
+              onClick={() => setDiscardOpen(true)}
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Discard All
+            </Button>
+          )}
           {!adding && (
             <Button
               size="sm"
@@ -1640,6 +1706,17 @@ function SorTable({
         open={importOpen}
         onOpenChange={setImportOpen}
         onImported={() =>
+          qc.invalidateQueries({ queryKey: ["sor", contractId] })
+        }
+      />
+      <DiscardAllDialog
+        endpoint={`/api/contracts/${contractId}/sor`}
+        itemLabel="Schedule of Rate entry"
+        count={data.length}
+        confirmWord="DELETE"
+        open={discardOpen}
+        onOpenChange={setDiscardOpen}
+        onDiscarded={() =>
           qc.invalidateQueries({ queryKey: ["sor", contractId] })
         }
       />
@@ -1773,10 +1850,10 @@ function SorTable({
               </tr>
             </thead>
             <tbody>
-              {data.map((row: any) => (
+              {data.map((row: any, idx: number) => (
                 <tr
                   key={row.id}
-                  className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors"
+                  className={`border-b border-border last:border-0 hover:bg-muted/30 transition-colors ${idx % 2 === 1 ? "bg-muted/25" : ""}`}
                 >
                   {editingId === row.id ? (
                     <>

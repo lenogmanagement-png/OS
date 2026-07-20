@@ -206,6 +206,23 @@ export default function ManpowerPlanner({
     return map;
   }, [assignments]);
 
+  // Total headcount active on each day — sums, across every visible SRF
+  // whose date range covers that day, how many workers are assigned to it.
+  const dailyHeadcount = useMemo(() => {
+    return days.map((d) => {
+      let count = 0;
+      for (const srf of visibleSrfs) {
+        const start = parseDate(srf.dateStart);
+        const end = parseDate(srf.dateEnd);
+        if (start && end && d >= start && d <= end) {
+          count += (assignmentsBySrf.get(srf.id) ?? []).length;
+        }
+      }
+      return count;
+    });
+  }, [days, visibleSrfs, assignmentsBySrf]);
+  const peakHeadcount = dailyHeadcount.length > 0 ? Math.max(...dailyHeadcount) : 0;
+
   const handleSave = useCallback((id: number) => {
     const patch = editing[id];
     if (!patch) return;
@@ -389,9 +406,16 @@ export default function ManpowerPlanner({
                           )}
                         </button>
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-semibold text-primary truncate">
-                            {srf.srfReference || srf.quotationNo || `#${srf.id}`}
-                          </p>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="text-xs font-semibold text-primary truncate">
+                              {srf.srfReference || srf.quotationNo || `#${srf.id}`}
+                            </p>
+                            {srfWorkers.length > 0 && (
+                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">
+                                {srfWorkers.length} pax
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[10px] text-muted-foreground truncate">
                             {srf.description || "No description"}
                           </p>
@@ -507,6 +531,38 @@ export default function ManpowerPlanner({
                   </div>
                 );
               })}
+
+              {/* Total row — headcount active per day, across every visible SRF */}
+              <div className="flex border-t-2 border-border bg-muted/30 sticky bottom-0">
+                <div className="w-64 shrink-0 border-r p-2 sticky left-0 bg-muted/30 z-10 flex items-center justify-between gap-1.5">
+                  <span className="text-xs font-semibold text-foreground">Total Active</span>
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-primary text-primary-foreground shrink-0">
+                    Peak {peakHeadcount}
+                  </span>
+                </div>
+                <div className="flex">
+                  {days.map((d, i) => {
+                    const count = dailyHeadcount[i] ?? 0;
+                    const isWeekend = d.getDay() === 0 || d.getDay() === 6;
+                    const intensity = peakHeadcount > 0 ? count / peakHeadcount : 0;
+                    return (
+                      <div
+                        key={d.toISOString()}
+                        className={`shrink-0 border-r flex items-center justify-center text-[10px] font-semibold tabular-nums ${isWeekend ? "bg-muted/40" : ""}`}
+                        style={{
+                          width: DAY_W,
+                          height: 28,
+                          backgroundColor: count > 0 ? `hsl(210 80% 50% / ${0.1 + intensity * 0.35})` : undefined,
+                          color: count > 0 ? "hsl(210 80% 30%)" : "hsl(var(--muted-foreground))",
+                        }}
+                        title={`${format(d, "dd MMM yyyy")} — ${count} active`}
+                      >
+                        {count > 0 ? count : ""}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
         </div>

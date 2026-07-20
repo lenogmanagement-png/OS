@@ -399,9 +399,11 @@ const SrfRow = memo(function SrfRow({
 }) {
   return (
     <tr
-      className={`border-b border-border/60 hover:bg-muted/20 ${row.cancelled ? "bg-red-50/80" : ""}`}
+      className={`border-b border-border/60 hover:bg-muted/20 ${row.cancelled ? "bg-red-50/80" : idx % 2 === 1 ? "bg-muted/25" : ""}`}
     >
-      <td className="p-0 sticky left-0 bg-card z-10">
+      <td
+        className={`p-0 sticky left-0 z-10 ${row.cancelled ? "bg-red-50/80" : idx % 2 === 1 ? "bg-muted/25" : "bg-card"}`}
+      >
         <input
           type="text"
           defaultValue={row.runningNumber ?? ""}
