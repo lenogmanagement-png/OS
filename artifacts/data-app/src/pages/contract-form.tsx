@@ -148,7 +148,10 @@ const schema = z.object({
     )
     .optional()
     .nullable(),
-  sections: z.array(z.string()).optional().nullable(),
+  sections: z
+    .array(z.object({ name: z.string(), ctrCode: z.string() }))
+    .optional()
+    .nullable(),
   jobCompleted: z.string().optional().nullable(),
   tsFromWorker: z.string().optional().nullable(),
   mcsDocStatus: z.string().optional().nullable(),
@@ -715,71 +718,100 @@ function SectionsField({
   control: Control;
   setValue: (name: keyof FormValues, value: any, options?: any) => void;
 }) {
-  const sections: string[] =
+  const sections: { name: string; ctrCode: string }[] =
     useWatch({ control, name: "sections" as any }) ?? [];
-  const [draft, setDraft] = useState("");
+  const [draftName, setDraftName] = useState("");
+  const [draftCode, setDraftCode] = useState("");
 
   function addSection() {
-    const v = draft.trim();
-    if (!v || sections.includes(v)) {
-      setDraft("");
+    const name = draftName.trim();
+    const ctrCode = draftCode.trim();
+    if (!name || !ctrCode || sections.some((s) => s.name === name)) {
       return;
     }
-    setValue("sections" as any, [...sections, v], { shouldDirty: true });
-    setDraft("");
+    setValue("sections" as any, [...sections, { name, ctrCode }], {
+      shouldDirty: true,
+    });
+    setDraftName("");
+    setDraftCode("");
   }
   function removeSection(name: string) {
     setValue(
       "sections" as any,
-      sections.filter((s) => s !== name),
+      sections.filter((s) => s.name !== name),
       { shouldDirty: true },
     );
   }
 
   return (
-    <F label="Client Sections" col2={true}>
+    <F label="Client Sections & CTR Codes" col2={true}>
       <p className="text-[11px] text-muted-foreground mb-1.5">
+        Each section/department has its own CTR Code, assigned by the client.
         Sections registered here appear in the "Section" dropdown for every SRF
-        under this contract.
+        under this contract — picking one automatically sets that SRF's CTR Code
+        to match.
       </p>
       <div className="flex gap-2 mb-2">
         <Input
-          className="h-9 text-sm"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          className="h-9 text-sm flex-1"
+          value={draftName}
+          onChange={(e) => setDraftName(e.target.value)}
+          placeholder="Section name — e.g. Mechanical"
+        />
+        <Input
+          className="h-9 text-sm w-40"
+          value={draftCode}
+          onChange={(e) => setDraftCode(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
               addSection();
             }
           }}
-          placeholder="e.g. Mechanical"
+          placeholder="CTR Code"
         />
         <Button type="button" variant="outline" size="sm" onClick={addSection}>
           Add
         </Button>
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        {sections.length === 0 && (
-          <p className="text-xs text-muted-foreground italic">
+      <div className="border border-border rounded-lg overflow-hidden">
+        {sections.length === 0 ? (
+          <p className="text-xs text-muted-foreground italic px-3 py-3">
             No sections registered yet.
           </p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50">
+              <tr>
+                <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground">
+                  Section
+                </th>
+                <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground">
+                  CTR Code
+                </th>
+                <th className="px-2 py-1.5 w-8"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {sections.map((s) => (
+                <tr key={s.name} className="border-t border-border">
+                  <td className="px-3 py-2">{s.name}</td>
+                  <td className="px-3 py-2 font-mono text-xs">{s.ctrCode}</td>
+                  <td className="px-2 py-2">
+                    <button
+                      type="button"
+                      onClick={() => removeSection(s.name)}
+                      className="text-muted-foreground hover:text-destructive transition-colors"
+                      title="Remove section"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
-        {sections.map((s) => (
-          <span
-            key={s}
-            className="inline-flex items-center gap-1 bg-muted rounded-full px-2.5 py-1 text-xs"
-          >
-            {s}
-            <button
-              type="button"
-              onClick={() => removeSection(s)}
-              className="text-muted-foreground hover:text-destructive"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </span>
-        ))}
       </div>
     </F>
   );
@@ -1079,17 +1111,19 @@ function Stage1({
   contractId,
   parentContractId,
   setLocation,
+  setValue,
 }: {
   register: Register;
   control: Control;
   errors: Errors;
   isParent: boolean;
-  parentSections: string[];
+  parentSections: { name: string; ctrCode: string }[];
   id?: number | null;
   runningNumber?: string | null;
   contractId?: number;
   parentContractId?: number | null;
   setLocation?: (path: string) => void;
+  setValue?: (name: keyof FormValues, value: any, options?: any) => void;
 }) {
   const { toast } = useToast();
   const [openingPartial, setOpeningPartial] = useState(false);
@@ -1194,20 +1228,41 @@ function Stage1({
           </p>
         </F>
       )}
-      <div>
-        <Inp
-          label="CTR Number"
-          name="ctrNumber"
-          register={register}
-          placeholder="e.g. CTR-00017475"
-          required
-        />
-        {errors.ctrNumber && (
-          <p className="text-red-500 text-[11px] mt-1">
-            {errors.ctrNumber.message}
+      {isParent ? (
+        <div>
+          <Inp
+            label="CTR Number"
+            name="ctrNumber"
+            register={register}
+            placeholder="e.g. CTR-00017475"
+            required
+          />
+          {errors.ctrNumber && (
+            <p className="text-red-500 text-[11px] mt-1">
+              {errors.ctrNumber.message}
+            </p>
+          )}
+        </div>
+      ) : (
+        <F label="CTR Code" required>
+          <Input
+            className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+            {...register("ctrNumber")}
+            readOnly
+            disabled
+          />
+          <p className="text-[11px] text-muted-foreground mt-1">
+            {parentSections.length > 0
+              ? "Locked — follows the CTR Code of the Section selected below."
+              : "Register sections with their CTR Codes on the parent contract first."}
           </p>
-        )}
-      </div>
+          {errors.ctrNumber && (
+            <p className="text-red-500 text-[11px] mt-1">
+              {errors.ctrNumber.message}
+            </p>
+          )}
+        </F>
+      )}
       <div>
         <Sel
           label="Type"
@@ -1294,12 +1349,42 @@ function Stage1({
           control={control}
         />
       ) : parentSections.length > 0 ? (
-        <Sel
-          label="Section"
-          name="section"
-          options={parentSections}
-          control={control}
-        />
+        <F label="Section">
+          <Controller
+            name="section"
+            control={control}
+            render={({ field }) => (
+              <Select
+                value={field.value?.toString() ?? ""}
+                onValueChange={(v) => {
+                  if (v === "__none__") {
+                    field.onChange(null);
+                    return;
+                  }
+                  field.onChange(v);
+                  const matched = parentSections.find((s) => s.name === v);
+                  if (matched) {
+                    setValue?.("ctrNumber", matched.ctrCode, {
+                      shouldDirty: true,
+                    });
+                  }
+                }}
+              >
+                <SelectTrigger className="h-9 text-sm">
+                  <SelectValue placeholder="Select Section" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">— None —</SelectItem>
+                  {parentSections.map((s) => (
+                    <SelectItem key={s.name} value={s.name}>
+                      {s.name} ({s.ctrCode})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          />
+        </F>
       ) : (
         <F label="Section">
           <Input
@@ -2715,7 +2800,6 @@ export default function ContractForm() {
       queryKey: getGetContractQueryKey(effectiveParentId as number),
     },
   });
-  const ctrInherited = useRef(false);
 
   const createMutation = useCreateContract();
   const updateMutation = useUpdateContract();
@@ -2861,14 +2945,10 @@ export default function ContractForm() {
     if (!isNew) setValue("mcsClaimValue", recordMcsClaim);
   }, [recordMcsClaim, isNew, setValue]);
 
-  // New child SRF inherits the parent contract's CTR number (still editable).
-  useEffect(() => {
-    if (isNew && parentContract && !ctrInherited.current) {
-      ctrInherited.current = true;
-      if (!getValues("ctrNumber"))
-        setValue("ctrNumber", parentContract.ctrNumber ?? "");
-    }
-  }, [isNew, parentContract, getValues, setValue]);
+  // Note: child SRFs no longer blindly inherit the parent's own CTR Number.
+  // Each section/department registered on the parent carries its own CTR
+  // Code, and picking a Section in Stage 1 sets the SRF's CTR Code to match
+  // — see the Section Select's onValueChange handler in Stage1 above.
 
   // Plant and Client are locked to the parent contract's values for every
   // child SRF (not user-editable — see the disabled inputs in Stage1), and
@@ -3387,6 +3467,7 @@ export default function ContractForm() {
                       contractId={contractId}
                       parentContractId={vals.parentContractId}
                       setLocation={setLocation}
+                      setValue={setValue}
                     />
                     <SrfUploadZone
                       category="stage1"

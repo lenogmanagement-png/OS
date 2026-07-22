@@ -29,8 +29,13 @@ export const contractsTable = pgTable("contracts", {
     { name: string; contact: string; email: string }[] | null
   >(),
   // Client sections registered on the parent contract — SRFs pick their
-  // Section from this list instead of a fixed global list.
-  sections: text("sections").array(),
+  // Section from this list instead of a fixed global list. Each section
+  // carries its own CTR Code (the client assigns a separate contract code
+  // per section/department) — an SRF's own CTR Code follows whichever
+  // section it's tagged with.
+  sections: jsonb("sections").$type<
+    { name: string; ctrCode: string }[] | null
+  >(),
   // Contract dates (parent contracts) — LOA Date, Contract Start/End Date
   loaDate: text("loa_date"),
   contractStartDate: text("contract_start_date"),
