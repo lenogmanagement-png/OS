@@ -148,7 +148,7 @@ const schema = z.object({
     )
     .optional()
     .nullable(),
-  sections: z
+  sectionsV2: z
     .array(z.object({ name: z.string(), ctrCode: z.string() }))
     .optional()
     .nullable(),
@@ -239,7 +239,7 @@ const EMPTY: FormValues = {
   dateStart: "",
   dateEnd: "",
   contractOwners: [],
-  sections: [],
+  sectionsV2: [],
   jobCompleted: "",
   tsFromWorker: "",
   mcsDocStatus: "",
@@ -719,7 +719,7 @@ function SectionsField({
   setValue: (name: keyof FormValues, value: any, options?: any) => void;
 }) {
   const sections: { name: string; ctrCode: string }[] =
-    useWatch({ control, name: "sections" as any }) ?? [];
+    useWatch({ control, name: "sectionsV2" as any }) ?? [];
   const [draftName, setDraftName] = useState("");
   const [draftCode, setDraftCode] = useState("");
 
@@ -729,7 +729,7 @@ function SectionsField({
     if (!name || !ctrCode || sections.some((s) => s.name === name)) {
       return;
     }
-    setValue("sections" as any, [...sections, { name, ctrCode }], {
+    setValue("sectionsV2" as any, [...sections, { name, ctrCode }], {
       shouldDirty: true,
     });
     setDraftName("");
@@ -737,7 +737,7 @@ function SectionsField({
   }
   function removeSection(name: string) {
     setValue(
-      "sections" as any,
+      "sectionsV2" as any,
       sections.filter((s) => s.name !== name),
       { shouldDirty: true },
     );
@@ -2880,7 +2880,7 @@ export default function ContractForm() {
         dateStart: record.dateStart ?? "",
         dateEnd: record.dateEnd ?? "",
         contractOwners: record.contractOwners ?? [],
-        sections: record.sections ?? [],
+        sectionsV2: record.sectionsV2 ?? [],
         tsFromWorker: record.tsFromWorker ?? "",
         invoiceDate: record.invoiceDate ?? "",
         scSubmissionDate: record.scSubmissionDate ?? "",
@@ -3461,7 +3461,7 @@ export default function ContractForm() {
                       control={control}
                       errors={errors}
                       isParent={isParentRecord}
-                      parentSections={parentContract?.sections ?? []}
+                      parentSections={parentContract?.sectionsV2 ?? []}
                       id={id}
                       runningNumber={vals.runningNumber}
                       contractId={contractId}

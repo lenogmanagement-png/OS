@@ -103,7 +103,7 @@ export interface Contract {
   dateEnd?: string | null;
   /** @nullable */
   contractOwners?: ContractContractOwnersItem[] | null;
-  sections?: string[] | null;
+  sectionsV2?: { name: string; ctrCode: string }[] | null;
   /** @nullable */
   jobCompleted?: string | null;
   /** @nullable */
@@ -255,7 +255,7 @@ export interface ContractBody {
   dateEnd?: string | null;
   /** @nullable */
   contractOwners?: ContractBodyContractOwnersItem[] | null;
-  sections?: string[] | null;
+  sectionsV2?: { name: string; ctrCode: string }[] | null;
   /** @nullable */
   jobCompleted?: string | null;
   /** @nullable */

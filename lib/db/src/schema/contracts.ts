@@ -33,7 +33,14 @@ export const contractsTable = pgTable("contracts", {
   // carries its own CTR Code (the client assigns a separate contract code
   // per section/department) — an SRF's own CTR Code follows whichever
   // section it's tagged with.
-  sections: jsonb("sections").$type<
+  //
+  // This lives in a NEW column (not a renamed/retyped "sections") on
+  // purpose — converting the old text[] column in place to jsonb requires
+  // an explicit, risky type-cast migration, and production databases on
+  // Replit can't be altered that way from here regardless. Adding a new
+  // column is always a safe, simple operation; the old "sections" column
+  // (if it still exists in a given database) is just left alone, unused.
+  sectionsV2: jsonb("sections_v2").$type<
     { name: string; ctrCode: string }[] | null
   >(),
   // Contract dates (parent contracts) — LOA Date, Contract Start/End Date

@@ -102,7 +102,9 @@ export const ListContractsResponseItem = zod.object({
       }),
     )
     .nullish(),
-  sections: zod.array(zod.string()).nullish(),
+  sectionsV2: zod
+    .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
+    .nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -225,7 +227,9 @@ export const CreateContractBody = zod.object({
       }),
     )
     .nullish(),
-  sections: zod.array(zod.string()).nullish(),
+  sectionsV2: zod
+    .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
+    .nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -346,7 +350,9 @@ export const GetContractResponse = zod.object({
       }),
     )
     .nullish(),
-  sections: zod.array(zod.string()).nullish(),
+  sectionsV2: zod
+    .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
+    .nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -471,7 +477,9 @@ export const UpdateContractBody = zod.object({
       }),
     )
     .nullish(),
-  sections: zod.array(zod.string()).nullish(),
+  sectionsV2: zod
+    .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
+    .nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -585,7 +593,9 @@ export const UpdateContractResponse = zod.object({
       }),
     )
     .nullish(),
-  sections: zod.array(zod.string()).nullish(),
+  sectionsV2: zod
+    .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
+    .nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -719,7 +729,9 @@ export const GetContractChildrenResponseItem = zod.object({
       }),
     )
     .nullish(),
-  sections: zod.array(zod.string()).nullish(),
+  sectionsV2: zod
+    .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
+    .nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
