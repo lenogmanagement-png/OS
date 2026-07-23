@@ -165,6 +165,7 @@ export interface Contract {
   scStatus?: string | null;
   /** @nullable */
   remarkPriority?: string | null;
+  invoiceRemark?: string | null;
   cancelled?: boolean;
 }
 
@@ -308,6 +309,7 @@ export interface ContractBody {
   scStatus?: string | null;
   /** @nullable */
   remarkPriority?: string | null;
+  invoiceRemark?: string | null;
   cancelled?: boolean;
 }
 

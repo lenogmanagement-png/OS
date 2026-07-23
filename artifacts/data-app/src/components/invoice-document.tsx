@@ -28,7 +28,12 @@ type ProposalRow = {
 const ITEMS_PER_PAGE = 6;
 
 const money = (n: number | null | undefined) =>
-  n == null ? "-" : n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  n == null
+    ? "-"
+    : n.toLocaleString("en-MY", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
 
 function formatInvoiceDate(value: string | null | undefined): string {
   if (!value) return "";
@@ -83,7 +88,9 @@ export function InvoiceDocument({
     {
       query: {
         enabled: !!contractId,
-        queryKey: getGetProposalsByContractQueryKey(contractId as number, { category: "invoice" }),
+        queryKey: getGetProposalsByContractQueryKey(contractId as number, {
+          category: "invoice",
+        }),
       },
     },
   );
@@ -97,7 +104,8 @@ export function InvoiceDocument({
   const groups = (() => {
     const map = new Map<string, ProposalRow[]>();
     for (const row of rows) {
-      const key = row.workerName || row.parentPosition || row.position || "(item)";
+      const key =
+        row.workerName || row.parentPosition || row.position || "(item)";
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(row);
     }
@@ -105,7 +113,10 @@ export function InvoiceDocument({
   })();
 
   const pages = chunk(groups, ITEMS_PER_PAGE);
-  const grandTotal = rows.reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
+  const grandTotal = rows.reduce(
+    (sum, r) => sum + (Number(r.totalAmount) || 0),
+    0,
+  );
   const contractNo = parentContract?.ctrNumber || "";
   const paymentTermDays = parentContract?.paymentTermDays ?? null;
   const dateStr = formatInvoiceDate(invoiceDate);
@@ -130,7 +141,8 @@ export function InvoiceDocument({
         />
       ) : (
         pages.map((pageGroups, pageIndex) => {
-          const startingItemNumber = pages.slice(0, pageIndex).reduce((sum, p) => sum + p.length, 0) + 1;
+          const startingItemNumber =
+            pages.slice(0, pageIndex).reduce((sum, p) => sum + p.length, 0) + 1;
           return (
             <InvoicePage
               key={pageIndex}
@@ -159,7 +171,12 @@ export function InvoiceDocument({
       <div className="bg-card border rounded-lg overflow-hidden">
         <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center justify-between">
           <h3 className="text-sm font-semibold">Invoice</h3>
-          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => printArea("invoice")}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs gap-1"
+            onClick={() => printArea("invoice")}
+          >
             <Printer className="w-3.5 h-3.5" /> Print / Save PDF
           </Button>
         </div>
@@ -257,11 +274,15 @@ function InvoicePage({
           </p>
           <div className="flex justify-between items-start mt-2">
             <p>We are please to submit our invoice as follows:</p>
-            <p className="font-bold whitespace-nowrap ml-4">Contract No: {contractNo}</p>
+            <p className="font-bold whitespace-nowrap ml-4">
+              Contract No: {contractNo}
+            </p>
           </div>
         </>
       ) : (
-        <p className="mt-2 italic text-[11px]">…continued from page {pageIndex}</p>
+        <p className="mt-2 italic text-[11px]">
+          …continued from page {pageIndex}
+        </p>
       )}
 
       {/* Item table */}
@@ -293,23 +314,37 @@ function InvoicePage({
         <tbody>
           {groups.length === 0 ? (
             <tr>
-              <td colSpan={8} className="border border-black px-2 py-4 text-center text-muted-foreground">
-                No invoice line items yet — these sync automatically when the MCS Final Claim is accepted in Stage 5.
+              <td
+                colSpan={8}
+                className="border border-black px-2 py-4 text-center text-muted-foreground"
+              >
+                No invoice line items yet — these sync automatically when the
+                MCS Final Claim is accepted in Stage 5.
               </td>
             </tr>
           ) : (
             groups.map(([worker, groupRows], gi) => (
-              <InvoiceItemGroup key={worker} itemNumber={startingItemNumber + gi} worker={worker} rows={groupRows} />
+              <InvoiceItemGroup
+                key={worker}
+                itemNumber={startingItemNumber + gi}
+                worker={worker}
+                rows={groupRows}
+              />
             ))
           )}
         </tbody>
         {isLastPage && groups.length > 0 && (
           <tfoot>
             <tr>
-              <td colSpan={7} className="border border-black px-2 py-1 text-right font-bold">
+              <td
+                colSpan={7}
+                className="border border-black px-2 py-1 text-right font-bold"
+              >
                 TOTAL (RM)
               </td>
-              <td className="border border-black px-2 py-1 text-right font-bold">{money(grandTotal)}</td>
+              <td className="border border-black px-2 py-1 text-right font-bold">
+                {money(grandTotal)}
+              </td>
             </tr>
           </tfoot>
         )}
@@ -318,10 +353,13 @@ function InvoicePage({
       {isLastPage && (
         <div className="mt-4 text-[11px] space-y-1">
           <p>
-            <span className="font-semibold">Payment Term:</span> {paymentTermDays ? `${paymentTermDays} Days` : "30 Days"} upon issuance of invoice
+            <span className="font-semibold">Payment Term:</span>{" "}
+            {paymentTermDays ? `${paymentTermDays} Days` : "30 Days"} upon
+            issuance of invoice
           </p>
           <p>
-            <span className="font-semibold">Validity Term:</span> 30 days valid from date of issuance
+            <span className="font-semibold">Validity Term:</span> 30 days valid
+            from date of issuance
           </p>
           <p className="font-semibold">Notes: -</p>
           <ol className="list-decimal pl-5 space-y-0.5">
@@ -332,21 +370,31 @@ function InvoicePage({
               <br />
               <span className="font-semibold">Account: 8605434807</span>
             </li>
-            <li>Goods or services completed are neither returnable nor refundable. Otherwised a cancellation fee of 20% on purchase price will be imposed.</li>
+            <li>
+              Goods or services completed are neither returnable nor refundable.
+            </li>
           </ol>
 
           <div className="grid grid-cols-2 gap-8 mt-4">
-            <div>
-              <p>Yours Faithfully,</p>
+            <div className="text-center">
+              <p className="text-left">Yours Faithfully,</p>
               <div className="relative h-16">
-                <img src={contractorSignature} alt="Signature" className="absolute bottom-0 left-0 h-14 object-contain" />
+                <img
+                  src={contractorSignature}
+                  alt="Signature"
+                  className="absolute bottom-0 left-1/2 -translate-x-1/2 h-14 object-contain"
+                />
               </div>
-              <p className="border-t border-black pt-1 inline-block min-w-[180px]">Jason Ng</p>
+              <p className="border-t border-black pt-1 inline-block min-w-[180px]">
+                Jason Ng
+              </p>
             </div>
-            <div>
+            <div className="text-right">
               <p>Received by,</p>
               <div className="h-16" />
-              <p className="border-t border-black pt-1 inline-block min-w-[180px]">&nbsp;</p>
+              <p className="border-t border-black pt-1 inline-block min-w-[180px]">
+                &nbsp;
+              </p>
             </div>
           </div>
         </div>
@@ -355,17 +403,32 @@ function InvoicePage({
   );
 }
 
-function InvoiceItemGroup({ itemNumber, worker, rows }: { itemNumber: number; worker: string; rows: ProposalRow[] }) {
+function InvoiceItemGroup({
+  itemNumber,
+  worker,
+  rows,
+}: {
+  itemNumber: number;
+  worker: string;
+  rows: ProposalRow[];
+}) {
   const position = rows[0]?.parentPosition || rows[0]?.position || "";
   const hasWorkerName = !!rows[0]?.workerName;
   return (
     <>
       <tr>
-        <td className="border border-black px-1 py-1 text-center align-top" rowSpan={rows.length + 1}>
+        <td
+          className="border border-black px-1 py-1 text-center align-top"
+          rowSpan={rows.length + 1}
+        >
           {itemNumber}
         </td>
         <td className="border border-black px-1 py-1" colSpan={7}>
-          {hasWorkerName && <span className="font-bold block">(NAME: {worker.toUpperCase()})</span>}
+          {hasWorkerName && (
+            <span className="font-bold block">
+              (NAME: {worker.toUpperCase()})
+            </span>
+          )}
           <span className="font-bold">{position}</span>
         </td>
       </tr>
@@ -374,15 +437,27 @@ function InvoiceItemGroup({ itemNumber, worker, rows }: { itemNumber: number; wo
         const total = Number(row.totalAmount) || 0;
         return (
           <tr key={row.id}>
-            <td className="border border-black px-1 py-1">{row.itemCode || ""}</td>
+            <td className="border border-black px-1 py-1">
+              {row.itemCode || ""}
+            </td>
             <td className="border border-black px-1 py-1">
               {position} ({row.rateType || ""})
             </td>
-            <td className="border border-black px-1 py-1 text-center">{row.qty ?? ""}</td>
-            <td className="border border-black px-1 py-1 text-center">{row.uom || ""}</td>
-            <td className="border border-black px-1 py-1 text-center">{dur > 0 ? `${dur} ${row.durationUnit || ""}` : ""}</td>
-            <td className="border border-black px-1 py-1 text-right">{money(row.unitPrice)}</td>
-            <td className="border border-black px-1 py-1 text-right">{total > 0 ? money(total) : "-"}</td>
+            <td className="border border-black px-1 py-1 text-center">
+              {row.qty ?? ""}
+            </td>
+            <td className="border border-black px-1 py-1 text-center">
+              {row.uom || ""}
+            </td>
+            <td className="border border-black px-1 py-1 text-center">
+              {dur > 0 ? `${dur} ${row.durationUnit || ""}` : ""}
+            </td>
+            <td className="border border-black px-1 py-1 text-right">
+              {money(row.unitPrice)}
+            </td>
+            <td className="border border-black px-1 py-1 text-right">
+              {total > 0 ? money(total) : "-"}
+            </td>
           </tr>
         );
       })}

@@ -267,3 +267,14 @@
   .print\:hidden { display: none !important; }
   .print-only { display: block !important; }
 }
+/* Removes the up/down spinner arrows specifically on the SRF list's
+   currency inputs (Quotation/PO/Invoice/Cost Value columns) — scoped to
+   .no-spinner only, doesn't affect any other number input in the app. */
+.no-spinner::-webkit-inner-spin-button,
+.no-spinner::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.no-spinner {
+  -moz-appearance: textfield;
+}

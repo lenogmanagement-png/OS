@@ -86,7 +86,7 @@ const TYPES = [
 ];
 const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
 const SRF_STATUSES = ["Pending Invoice", "Invoiced", "Signed", "Complete"];
-const PAYMENT_STATUSES = ["Paid", "Processing", "Payment", "Pending"];
+const PAYMENT_STATUSES = ["Sent for Payment", "Received Payment"];
 const PRIORITIES = ["None", "Low", "High", "Critical"];
 const YES_NO = ["Yes", "No"];
 
@@ -147,10 +147,8 @@ const SRF_SUBMISSION_COLORS: Record<string, string> = {
   Complete: GREEN,
 };
 const PAYMENT_STATUS_COLORS: Record<string, string> = {
-  Paid: GREEN,
-  Payment: YELLOW,
-  Processing: ORANGE,
-  Pending: RED,
+  "Received Payment": GREEN,
+  "Sent for Payment": YELLOW,
 };
 const PRIORITY_COLORS: Record<string, string> = {
   None: GRAY,
@@ -341,7 +339,7 @@ const EditableCell = memo(function EditableCell({
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
             }}
             disabled={saving}
-            className={`w-full py-2 bg-transparent outline-none text-xs ${alignClass}`}
+            className={`no-spinner w-full py-2 bg-transparent outline-none text-xs ${alignClass}`}
           />
         </div>
       </td>

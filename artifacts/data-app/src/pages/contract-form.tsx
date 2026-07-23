@@ -149,7 +149,13 @@ const schema = z.object({
     .optional()
     .nullable(),
   sectionsV2: z
-    .array(z.object({ name: z.string(), ctrCode: z.string() }))
+    .array(
+      z.object({
+        name: z.string(),
+        ctrCode: z.string(),
+        attentionTo: z.string().optional().nullable(),
+      }),
+    )
     .optional()
     .nullable(),
   jobCompleted: z.string().optional().nullable(),
@@ -191,6 +197,7 @@ const schema = z.object({
   scStatus: z.string().optional().nullable(),
   // Stage 10 (optional)
   remark: z.string().optional().nullable(),
+  invoiceRemark: z.string().optional().nullable(),
   remarkPriority: z.string().optional().nullable(),
   // Lifecycle
   cancelled: z.boolean().optional(),
@@ -271,6 +278,7 @@ const EMPTY: FormValues = {
   subTransmittal: false,
   scStatus: "",
   remark: "",
+  invoiceRemark: "",
   remarkPriority: "",
   cancelled: false,
 };
@@ -316,7 +324,7 @@ const SECTIONS = [
 ];
 const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
 const SRF_STATUSES = ["Pending Invoice", "Invoiced", "Signed", "Complete"];
-const PAYMENT_STATUSES = ["Paid", "Processing", "Payment", "Pending"];
+const PAYMENT_STATUSES = ["Sent for Payment", "Received Payment"];
 const PRIORITIES = ["None", "Low", "High", "Critical"];
 const PAYMENT_TERMS = ["1", "5", "30", "45", "60", "90"];
 const YES_NO = ["Yes", "No"];
@@ -718,22 +726,30 @@ function SectionsField({
   control: Control;
   setValue: (name: keyof FormValues, value: any, options?: any) => void;
 }) {
-  const sections: { name: string; ctrCode: string }[] =
-    useWatch({ control, name: "sectionsV2" as any }) ?? [];
+  const sections: {
+    name: string;
+    ctrCode: string;
+    attentionTo?: string | null;
+  }[] = useWatch({ control, name: "sectionsV2" as any }) ?? [];
   const [draftName, setDraftName] = useState("");
   const [draftCode, setDraftCode] = useState("");
+  const [draftAttention, setDraftAttention] = useState("");
 
   function addSection() {
     const name = draftName.trim();
     const ctrCode = draftCode.trim();
+    const attentionTo = draftAttention.trim();
     if (!name || !ctrCode || sections.some((s) => s.name === name)) {
       return;
     }
-    setValue("sectionsV2" as any, [...sections, { name, ctrCode }], {
-      shouldDirty: true,
-    });
+    setValue(
+      "sectionsV2" as any,
+      [...sections, { name, ctrCode, attentionTo: attentionTo || null }],
+      { shouldDirty: true },
+    );
     setDraftName("");
     setDraftCode("");
+    setDraftAttention("");
   }
   function removeSection(name: string) {
     setValue(
@@ -746,10 +762,11 @@ function SectionsField({
   return (
     <F label="Client Sections & CTR Codes" col2={true}>
       <p className="text-[11px] text-muted-foreground mb-1.5">
-        Each section/department has its own CTR Code, assigned by the client.
-        Sections registered here appear in the "Section" dropdown for every SRF
-        under this contract — picking one automatically sets that SRF's CTR Code
-        to match.
+        Each section/department has its own CTR Code and Attention To contact,
+        assigned by the client. Sections registered here appear in the "Section"
+        dropdown for every SRF under this contract — picking one automatically
+        sets that SRF's CTR Code and Attention To (shown later on the Quotation
+        and Invoice) to match.
       </p>
       <div className="flex gap-2 mb-2">
         <Input
@@ -759,16 +776,22 @@ function SectionsField({
           placeholder="Section name — e.g. Mechanical"
         />
         <Input
-          className="h-9 text-sm w-40"
+          className="h-9 text-sm w-36"
           value={draftCode}
           onChange={(e) => setDraftCode(e.target.value)}
+          placeholder="CTR Code"
+        />
+        <Input
+          className="h-9 text-sm w-44"
+          value={draftAttention}
+          onChange={(e) => setDraftAttention(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
               addSection();
             }
           }}
-          placeholder="CTR Code"
+          placeholder="Attention To (optional)"
         />
         <Button type="button" variant="outline" size="sm" onClick={addSection}>
           Add
@@ -789,6 +812,9 @@ function SectionsField({
                 <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground">
                   CTR Code
                 </th>
+                <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground">
+                  Attention To
+                </th>
                 <th className="px-2 py-1.5 w-8"></th>
               </tr>
             </thead>
@@ -797,6 +823,9 @@ function SectionsField({
                 <tr key={s.name} className="border-t border-border">
                   <td className="px-3 py-2">{s.name}</td>
                   <td className="px-3 py-2 font-mono text-xs">{s.ctrCode}</td>
+                  <td className="px-3 py-2 text-muted-foreground">
+                    {s.attentionTo || "—"}
+                  </td>
                   <td className="px-2 py-2">
                     <button
                       type="button"
@@ -1117,7 +1146,11 @@ function Stage1({
   control: Control;
   errors: Errors;
   isParent: boolean;
-  parentSections: { name: string; ctrCode: string }[];
+  parentSections: {
+    name: string;
+    ctrCode: string;
+    attentionTo?: string | null;
+  }[];
   id?: number | null;
   runningNumber?: string | null;
   contractId?: number;
@@ -1367,6 +1400,11 @@ function Stage1({
                     setValue?.("ctrNumber", matched.ctrCode, {
                       shouldDirty: true,
                     });
+                    if (matched.attentionTo) {
+                      setValue?.("quotationAttention", matched.attentionTo, {
+                        shouldDirty: true,
+                      });
+                    }
                   }
                 }}
               >
@@ -1582,31 +1620,46 @@ function Stage2({
   const { user } = useAuth();
   const { toast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const [generatingNo, setGeneratingNo] = useState(false);
   const isSuperAdmin = user?.role === "super_admin";
-  const autoGenerateAttempted = useRef(false);
 
-  // Auto-assign the next quotation number from the running number registry
-  // the moment this stage is opened with none set yet — never overwrites an
-  // existing number, and only ever tries once per mount so a failed attempt
-  // (e.g. network hiccup) doesn't retry forever in a loop.
-  useEffect(() => {
-    if (autoGenerateAttempted.current) return;
-    if (quotationNo || !srfReference || !setValue) return;
-    autoGenerateAttempted.current = true;
-    fetch("/api/quotation-running-numbers/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ srfReference }),
-    })
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then((row) => {
-        setValue("quotationNo", row.quotationNo, { shouldDirty: true });
-      })
-      .catch(() => {
-        // Silent — this is a convenience auto-fill, not a required step; the
-        // person can still type a quotation number in manually if it fails.
+  // Only fires when the button is clicked — no longer automatic. Registers
+  // the next running number against this SRF and fills the field in.
+  async function handleGenerateQuotationNo() {
+    if (!srfReference || !setValue) return;
+    setGeneratingNo(true);
+    try {
+      const res = await fetch("/api/quotation-running-numbers/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ srfReference }),
       });
-  }, [quotationNo, srfReference, setValue]);
+      if (!res.ok) throw new Error("Failed to generate");
+      const row = await res.json();
+      setValue("quotationNo", row.quotationNo, { shouldDirty: true });
+      toast({ title: `Generated ${row.quotationNo}` });
+    } catch {
+      toast({
+        title: "Failed to generate quotation number",
+        variant: "destructive",
+      });
+    } finally {
+      setGeneratingNo(false);
+    }
+  }
+
+  // The Draft stage is "complete" once Quotation No and Value are both
+  // filled in — the moment that happens (whether the number arrived via
+  // auto-generation above or was typed in by hand), stamp today's date if
+  // one isn't already set. Never overwrites an existing date.
+  useEffect(() => {
+    if (!setValue) return;
+    if (quotationDate) return;
+    if (!quotationNo || !quotationValue) return;
+    setValue("quotationDate", new Date().toISOString().split("T")[0], {
+      shouldDirty: true,
+    });
+  }, [quotationNo, quotationValue, quotationDate, setValue]);
 
   const draftStatus: "Pending" | "Complete" =
     quotationNo && quotationValue ? "Complete" : "Pending";
@@ -1805,12 +1858,34 @@ function Stage2({
             </p>
           </F>
         ) : (
-          <Inp
-            label="Quotation No (QT)"
-            name="quotationNo"
-            register={register}
-            placeholder="e.g. QT-2404_0173"
-          />
+          <F label="Quotation No (QT)">
+            <div className="flex gap-2">
+              <Input
+                className="h-9 text-sm flex-1"
+                placeholder="e.g. QT-2404_0173"
+                {...register("quotationNo")}
+              />
+              {srfReference && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={generatingNo}
+                  onClick={handleGenerateQuotationNo}
+                  className="shrink-0"
+                >
+                  {generatingNo ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                  ) : null}
+                  Generate
+                </Button>
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Generate assigns the next running number automatically, or type
+              one in directly.
+            </p>
+          </F>
         )}
         <F label="Quotation Date">
           <Input
@@ -2182,8 +2257,28 @@ function Stage6({
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
           });
-  const hasClaim = typeof quotationValue === "number" && quotationValue > 0;
-  const hasMcsClaim = typeof mcsClaimValue === "number" && mcsClaimValue > 0;
+
+  // Invoice Amount is no longer independently editable — it always follows
+  // whatever the Manpower Control Sheet's Final Claim Amount currently is.
+  // Kept in sync here rather than left as a one-time "copy over" button, so
+  // it can never drift out of sync with the MCS if that value changes later.
+  useEffect(() => {
+    if (!setValue) return;
+    if (mcsClaimValue == null) return;
+    setValue("invoiceAmount", mcsClaimValue, { shouldDirty: true });
+  }, [mcsClaimValue, setValue]);
+
+  // The invoice is effectively "drafted" the moment there's an actual
+  // amount to invoice — stamp today's date at that point, same as the
+  // Quotation Date auto-fill in Stage 2. Never overwrites an existing date.
+  useEffect(() => {
+    if (!setValue) return;
+    if (invoiceDate) return;
+    if (mcsClaimValue == null) return;
+    setValue("invoiceDate", new Date().toISOString().split("T")[0], {
+      shouldDirty: true,
+    });
+  }, [mcsClaimValue, invoiceDate, setValue]);
 
   async function runAction(
     action: "invoice-finalise" | "invoice-approve" | "invoice-revision",
@@ -2399,51 +2494,37 @@ function Stage6({
             {...register("invoiceDate")}
           />
         </F>
-        <div className="sm:col-span-2 flex items-end gap-3">
-          <div className="flex-1">
-            <Inp
-              label="Invoice Amount (MYR)"
-              name="invoiceAmount"
-              register={register}
-              type="number"
+        <div className="sm:col-span-2">
+          <F label="Invoice Amount (MYR)">
+            <Input
+              className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+              value={
+                mcsClaimValue != null
+                  ? mcsClaimValue.toLocaleString("en-MY", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })
+                  : ""
+              }
               placeholder="0.00"
-              disabled={locked}
+              readOnly
+              disabled
             />
-          </div>
-          {hasMcsClaim && setValue && !locked && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                setValue("invoiceAmount", mcsClaimValue, { shouldDirty: true })
-              }
-              className="mb-0.5 text-primary border-primary/40 hover:bg-primary/10"
-            >
-              Use Manpower Control Sheet Claim (MYR{" "}
-              {mcsClaimValue.toLocaleString("en-MY", {
-                minimumFractionDigits: 2,
-              })}
-              )
-            </Button>
-          )}
-          {hasClaim && setValue && !locked && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                setValue("invoiceAmount", quotationValue, { shouldDirty: true })
-              }
-              className="mb-0.5 text-primary border-primary/40 hover:bg-primary/10"
-            >
-              Use Claim Amount (MYR{" "}
-              {quotationValue.toLocaleString("en-MY", {
-                minimumFractionDigits: 2,
-              })}
-              ) — SoR
-            </Button>
-          )}
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Locked — always follows the Manpower Control Sheet's Final Claim
+              Amount.
+            </p>
+          </F>
+        </div>
+        <div className="sm:col-span-2">
+          <F label="Remark">
+            <Textarea
+              className="text-sm resize-none"
+              rows={2}
+              {...register("invoiceRemark")}
+              placeholder="Any notes about this invoice…"
+            />
+          </F>
         </div>
       </div>
       {invoiceRevisionHistory && invoiceRevisionHistory.length > 0 && (
@@ -2561,7 +2642,7 @@ function Stage9({
 }) {
   const scDone = !!scSubmissionDate;
   const erpDone = !!erpDate;
-  const paidDone = paymentStatus === "Paid";
+  const paidDone = paymentStatus === "Received Payment";
 
   const cardClass = (done: boolean) =>
     `rounded-xl border p-4 flex-1 transition-colors ${
@@ -2577,7 +2658,7 @@ function Stage9({
           <div className="flex items-center gap-1.5 mb-2">
             {scDone && <Check className="w-4 h-4 text-emerald-600" />}
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Service Confirmation
+              SC Submission Date
             </p>
           </div>
           <F label="SC Date">
@@ -2600,10 +2681,10 @@ function Stage9({
           <div className="flex items-center gap-1.5 mb-2">
             {erpDone && <Check className="w-4 h-4 text-emerald-600" />}
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              ERP Date
+              Sent for Payment Date
             </p>
           </div>
-          <F label="ERP Date">
+          <F label="Sent for Payment Date">
             <Input
               className="h-9 text-sm"
               type="date"
@@ -2612,8 +2693,8 @@ function Stage9({
           </F>
           <p className="text-[11px] text-muted-foreground mt-1.5">
             {erpDone
-              ? `Status: ${paymentStatus || "Processing"}`
-              : "Payment status becomes Processing once entered."}
+              ? `Status: ${paymentStatus || "Sent for Payment"}`
+              : "Expected Payment Date fills in and status becomes Sent for Payment once entered."}
           </p>
         </div>
 
@@ -2625,7 +2706,7 @@ function Stage9({
           <div className="flex items-center gap-1.5 mb-2">
             {paidDone && <Check className="w-4 h-4 text-emerald-600" />}
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Receiving Payment
+              Receive Payment Date
             </p>
           </div>
           <F label="Expected Payment Date">
@@ -2646,7 +2727,7 @@ function Stage9({
           <p className="text-[11px] text-muted-foreground mt-1.5">
             {paidDone
               ? "Complete"
-              : "Automatically marked Paid once the expected payment date is reached — adjust manually if needed."}
+              : "Set manually once payment is actually received — this never changes on its own, even after the expected date passes."}
           </p>
         </div>
       </div>
@@ -2919,6 +3000,7 @@ export default function ContractForm() {
             : Number(record.paymentTermDays),
         scStatus: record.scStatus ?? "",
         remark: record.remark ?? "",
+        invoiceRemark: record.invoiceRemark ?? "",
         remarkPriority: record.remarkPriority ?? "",
         // Approval / checklist gates (booleans default false server-side)
         mcsApproved: record.mcsApproved ?? false,
@@ -2991,11 +3073,14 @@ export default function ContractForm() {
     }
   }, [isNew, parentId, record?.parentContractId, parentContract, setValue]);
 
-  // Stage 9 redesign — Service Confirmation, ERP, and Receiving Payment auto-tick
-  // as their dates are filled in, instead of requiring separate manual dropdowns.
+  // Stage 9 — SC Submission Date auto-ticks as its date fills in, and the
+  // Sent for Payment Date auto-sets both Expected Payment Date (server-
+  // derived elsewhere from paymentTermDays) and the status once entered.
+  // Received Payment is deliberately NOT automatic — it never flips on its
+  // own just because the expected date has passed; someone has to
+  // confirm it manually.
   const scSubmissionDateVal = watch("scSubmissionDate");
   const erpDateVal = watch("erpDate");
-  const expectedPaymentVal = watch("expectedPayment");
   const paymentStatusVal = watch("paymentStatus");
 
   useEffect(() => {
@@ -3005,20 +3090,10 @@ export default function ContractForm() {
   }, [scSubmissionDateVal, setValue]);
 
   useEffect(() => {
-    if (erpDateVal && (!paymentStatusVal || paymentStatusVal === "Pending")) {
-      setValue("paymentStatus", "Processing", { shouldDirty: true });
+    if (erpDateVal && !paymentStatusVal) {
+      setValue("paymentStatus", "Sent for Payment", { shouldDirty: true });
     }
   }, [erpDateVal, paymentStatusVal, setValue]);
-
-  useEffect(() => {
-    if (!expectedPaymentVal || paymentStatusVal === "Paid") return;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const exp = new Date(expectedPaymentVal);
-    if (!isNaN(exp.getTime()) && exp <= today) {
-      setValue("paymentStatus", "Paid", { shouldDirty: true });
-    }
-  }, [expectedPaymentVal, paymentStatusVal, setValue]);
 
   const costVal = watch("cost");
   const miscVal = watch("miscCost");

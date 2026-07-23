@@ -190,16 +190,11 @@ router.post("/auth/login", async (req, res): Promise<void> => {
 
   const { token } = await createSession(user.id);
   setSessionCookie(res, token);
-  // Log this successful login — the raw record everything in the Login
-  // Monitoring page (last-login flags, daily check-in times) is derived
-  // from. Fire-and-forget-ish but awaited so a failure here would surface
-  // in logs rather than silently vanish; it deliberately never blocks or
-  // fails the login itself.
-  try {
-    await db.insert(loginLogsTable).values({ userId: user.id });
-  } catch {
-    // Never let logging failure block an otherwise-successful login.
-  }
+  // Check-in logging moved to attachUser (the auth middleware) — it now
+  // records the first activity of the day for anyone with a valid session,
+  // not just a fresh login. This matters because sessions last 7 days, so
+  // most days someone is "logged in" without ever hitting this endpoint at
+  // all; recording only here would miss almost everyone's daily activity.
   res.status(200).json({ status: "approved", user: toPublicUser(user) });
 });
 
