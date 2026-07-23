@@ -4,9 +4,7 @@ import { printArea } from "@/lib/print-utils";
 import lenogHeader from "@/assets/lenog-header.jpg";
 import contractorSignature from "@/assets/contractor-signature.png";
 import {
-  useGetContract,
   useGetProposalsByContract,
-  getGetContractQueryKey,
   getGetProposalsByContractQueryKey,
 } from "@workspace/api-client-react";
 
@@ -53,6 +51,7 @@ function chunk<T>(arr: T[], size: number): T[][] {
 export type QuotationDocumentProps = {
   contractId?: number;
   parentContractId?: number | null;
+  ctrNumber?: string | null;
   quotationNo?: string | null;
   quotationDate?: string | null;
   srfReference?: string | null;
@@ -63,19 +62,13 @@ export type QuotationDocumentProps = {
 export function QuotationDocument({
   contractId,
   parentContractId,
+  ctrNumber,
   quotationNo,
   quotationDate,
   srfReference,
   description,
   quotationAttention,
 }: QuotationDocumentProps) {
-  const { data: parentContract } = useGetContract(parentContractId as number, {
-    query: {
-      enabled: !!parentContractId,
-      queryKey: getGetContractQueryKey(parentContractId as number),
-    },
-  });
-
   const { data: proposals } = useGetProposalsByContract(
     contractId as number,
     { category: "quotation" },
@@ -109,7 +102,10 @@ export function QuotationDocument({
     (sum, r) => sum + (Number(r.totalAmount) || 0),
     0,
   );
-  const contractNo = parentContract?.ctrNumber || "";
+  // Contract No now follows the SRF's OWN ctrNumber — which itself follows
+  // whichever Section was picked in Stage 1 — not the parent contract's own
+  // (unrelated) ctrNumber. See Stage 1's Section select for where this gets set.
+  const contractNo = ctrNumber || "";
   const dateStr = formatQuotationDate(quotationDate);
 
   const docContent = (

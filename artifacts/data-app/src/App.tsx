@@ -9,6 +9,7 @@ import Login from "@/pages/login";
 import Register from "@/pages/register";
 import AccountStatus from "@/pages/account-status";
 import AdminUsers from "@/pages/admin-users";
+import LoginMonitoring from "@/pages/login-monitoring";
 import Dashboard from "@/pages/dashboard";
 import PersonalWorkspace from "@/pages/personal-workspace";
 import ContractsList from "@/pages/contracts-list";
@@ -27,6 +28,7 @@ import HseWeeklyActivityPage from "@/pages/hse-weekly-activity";
 import InspectionSchedulePage from "@/pages/inspection-schedule";
 import BocPage from "@/pages/boc";
 import OpenActionItemsPage from "@/pages/open-action-items";
+import QuotationRunningNumbers from "@/pages/quotation-running-numbers";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -91,8 +93,15 @@ function AuthenticatedRouter() {
         <Route path="/timesheet-mcs" component={TimesheetMCS} />
         <Route path="/performance" component={Performance} />
         <Route path="/contact-depository" component={ContactDepository} />
+        <Route
+          path="/quotation-running-numbers"
+          component={QuotationRunningNumbers}
+        />
         <Route path="/admin/users">
           <SuperAdminRoute component={AdminUsers} />
+        </Route>
+        <Route path="/admin/login-monitoring">
+          <SuperAdminRoute component={LoginMonitoring} />
         </Route>
         <Route path="/hse/manpower">
           <OperationRoute component={HseManpowerPage} />

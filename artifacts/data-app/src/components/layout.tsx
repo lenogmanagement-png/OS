@@ -13,12 +13,14 @@ import {
   Sun,
   ChevronDown,
   ShieldCheck,
+  Clock,
   LogOut,
   ShieldAlert,
   Briefcase,
   Settings,
   Contact,
   RefreshCw,
+  Hash,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
@@ -57,6 +59,11 @@ const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
   { href: "/board", label: "Workflow Board", icon: LayoutGrid },
   { href: "/performance", label: "Performance", icon: Gauge },
   { href: "/contact-depository", label: "Contact Depository", icon: Contact },
+  {
+    href: "/quotation-running-numbers",
+    label: "Quotation Running Number",
+    icon: Hash,
+  },
 ];
 
 const HSE_ITEMS: NavItem[] = [
@@ -88,6 +95,7 @@ const SYSTEM_ITEMS: NavItem[] = [
 
 const ADMIN_ITEMS: NavItem[] = [
   { href: "/admin/users", label: "Users", icon: ShieldCheck },
+  { href: "/admin/login-monitoring", label: "Login Monitoring", icon: Clock },
 ];
 
 /* ─── Collapsible nav group (dropdown) ─────────────────────────────────────── */

@@ -1547,6 +1547,7 @@ function Stage2({
   quotationRevision,
   quotationRevisionHistory,
   srfReference,
+  ctrNumber,
   description,
   setValue,
 }: {
@@ -1573,6 +1574,7 @@ function Stage2({
       }[]
     | null;
   srfReference?: string | null;
+  ctrNumber?: string | null;
   description?: string | null;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
 }) {
@@ -1581,6 +1583,30 @@ function Stage2({
   const { toast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const isSuperAdmin = user?.role === "super_admin";
+  const autoGenerateAttempted = useRef(false);
+
+  // Auto-assign the next quotation number from the running number registry
+  // the moment this stage is opened with none set yet — never overwrites an
+  // existing number, and only ever tries once per mount so a failed attempt
+  // (e.g. network hiccup) doesn't retry forever in a loop.
+  useEffect(() => {
+    if (autoGenerateAttempted.current) return;
+    if (quotationNo || !srfReference || !setValue) return;
+    autoGenerateAttempted.current = true;
+    fetch("/api/quotation-running-numbers/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ srfReference }),
+    })
+      .then((res) => (res.ok ? res.json() : Promise.reject()))
+      .then((row) => {
+        setValue("quotationNo", row.quotationNo, { shouldDirty: true });
+      })
+      .catch(() => {
+        // Silent — this is a convenience auto-fill, not a required step; the
+        // person can still type a quotation number in manually if it fails.
+      });
+  }, [quotationNo, srfReference, setValue]);
 
   const draftStatus: "Pending" | "Complete" =
     quotationNo && quotationValue ? "Complete" : "Pending";
@@ -1835,6 +1861,7 @@ function Stage2({
           quotationDate={quotationDate}
           quotationAttention={quotationAttention}
           srfReference={srfReference}
+          ctrNumber={ctrNumber}
           description={description}
         />
       )}
@@ -3495,6 +3522,7 @@ export default function ContractForm() {
                     quotationRevision={vals.quotationRevision}
                     quotationRevisionHistory={vals.quotationRevisionHistory}
                     srfReference={vals.srfReference}
+                    ctrNumber={vals.ctrNumber}
                     description={vals.description}
                     setValue={setValue}
                   />

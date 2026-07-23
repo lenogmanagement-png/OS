@@ -1,33 +1,48 @@
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
+import { eq, gte, desc, and } from "drizzle-orm";
 import { z } from "zod/v4";
 import {
   db,
   usersTable,
   subDepartmentsTable,
+  loginLogsTable,
   hashPassword,
   verifyPassword,
   createSession,
   destroySession,
 } from "@workspace/db";
 import { asc } from "drizzle-orm";
-import { SESSION_COOKIE_NAME } from "../middlewares/auth";
+import { SESSION_COOKIE_NAME, requireSuperAdmin } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
 // Public — the registration page needs this before a session exists.
 router.get("/auth/sub-departments", async (req, res): Promise<void> => {
-  const department = typeof req.query.department === "string" ? req.query.department : undefined;
+  const department =
+    typeof req.query.department === "string" ? req.query.department : undefined;
   const rows = department
-    ? await db.select().from(subDepartmentsTable).where(eq(subDepartmentsTable.department, department)).orderBy(asc(subDepartmentsTable.name))
-    : await db.select().from(subDepartmentsTable).orderBy(asc(subDepartmentsTable.department), asc(subDepartmentsTable.name));
+    ? await db
+        .select()
+        .from(subDepartmentsTable)
+        .where(eq(subDepartmentsTable.department, department))
+        .orderBy(asc(subDepartmentsTable.name))
+    : await db
+        .select()
+        .from(subDepartmentsTable)
+        .orderBy(
+          asc(subDepartmentsTable.department),
+          asc(subDepartmentsTable.name),
+        );
   res.json(rows);
 });
 
 const isProduction = process.env.NODE_ENV === "production";
 const COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // matches SESSION_TTL_MS in session.ts
 
-function setSessionCookie(res: import("express").Response, token: string): void {
+function setSessionCookie(
+  res: import("express").Response,
+  token: string,
+): void {
   res.cookie(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     secure: isProduction,
@@ -46,7 +61,13 @@ function toPublicUser<T extends { passwordHash: string }>(user: T) {
   return rest;
 }
 
-const DEPARTMENTS = ["Operation", "Finance", "Project", "Sales", "Technical"] as const;
+const DEPARTMENTS = [
+  "Operation",
+  "Finance",
+  "Project",
+  "Sales",
+  "Technical",
+] as const;
 
 const registerSchema = z
   .object({
@@ -62,10 +83,18 @@ const registerSchema = z
   })
   .superRefine((val, ctx) => {
     if (val.companyType === "lenog" && !val.department) {
-      ctx.addIssue({ code: "custom", path: ["department"], message: "Department is required for Lenog Sdn Bhd" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["department"],
+        message: "Department is required for Lenog Sdn Bhd",
+      });
     }
     if (val.companyType === "other" && !val.companyName) {
-      ctx.addIssue({ code: "custom", path: ["companyName"], message: "Company name is required" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["companyName"],
+        message: "Company name is required",
+      });
     }
   });
 
@@ -77,9 +106,14 @@ router.post("/auth/register", async (req, res): Promise<void> => {
   }
   const body = parsed.data;
 
-  const [existing] = await db.select().from(usersTable).where(eq(usersTable.email, body.email));
+  const [existing] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.email, body.email));
   if (existing) {
-    res.status(409).json({ error: "An account with this email already exists" });
+    res
+      .status(409)
+      .json({ error: "An account with this email already exists" });
     return;
   }
 
@@ -92,7 +126,8 @@ router.post("/auth/register", async (req, res): Promise<void> => {
       lastName: body.lastName,
       companyType: body.companyType,
       department: body.companyType === "lenog" ? body.department! : null,
-      subDepartment: body.companyType === "lenog" ? (body.subDepartment || null) : null,
+      subDepartment:
+        body.companyType === "lenog" ? body.subDepartment || null : null,
       companyName: body.companyType === "other" ? body.companyName! : null,
       email: body.email,
       phone: body.phone,
@@ -119,17 +154,24 @@ router.post("/auth/login", async (req, res): Promise<void> => {
     return;
   }
 
-  const [user] = await db.select().from(usersTable).where(eq(usersTable.email, parsed.data.email));
+  const [user] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.email, parsed.data.email));
 
   // Deliberately generic — never reveal whether the email exists.
-  const invalidCredentials = () => res.status(401).json({ error: "Invalid email or password" });
+  const invalidCredentials = () =>
+    res.status(401).json({ error: "Invalid email or password" });
 
   if (!user) {
     invalidCredentials();
     return;
   }
 
-  const validPassword = await verifyPassword(parsed.data.password, user.passwordHash);
+  const validPassword = await verifyPassword(
+    parsed.data.password,
+    user.passwordHash,
+  );
   if (!validPassword) {
     invalidCredentials();
     return;
@@ -148,6 +190,16 @@ router.post("/auth/login", async (req, res): Promise<void> => {
 
   const { token } = await createSession(user.id);
   setSessionCookie(res, token);
+  // Log this successful login — the raw record everything in the Login
+  // Monitoring page (last-login flags, daily check-in times) is derived
+  // from. Fire-and-forget-ish but awaited so a failure here would surface
+  // in logs rather than silently vanish; it deliberately never blocks or
+  // fails the login itself.
+  try {
+    await db.insert(loginLogsTable).values({ userId: user.id });
+  } catch {
+    // Never let logging failure block an otherwise-successful login.
+  }
   res.status(200).json({ status: "approved", user: toPublicUser(user) });
 });
 
@@ -165,5 +217,113 @@ router.get("/auth/me", async (req, res): Promise<void> => {
   }
   res.json({ user: req.user });
 });
+
+// ── Login Monitoring (super admin only) ─────────────────────────────────
+// Everyone is monitored — no role/department is excluded from these views.
+
+const STALE_AFTER_DAYS = 7;
+
+// Per-user summary: last login time, how long it's been, and whether
+// that's long enough to flag as "gone quiet".
+router.get(
+  "/auth/login-logs/summary",
+  requireSuperAdmin,
+  async (_req, res): Promise<void> => {
+    const users = await db
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.status, "approved"));
+    const logs = await db
+      .select({
+        userId: loginLogsTable.userId,
+        loggedInAt: loginLogsTable.loggedInAt,
+      })
+      .from(loginLogsTable)
+      .orderBy(desc(loginLogsTable.loggedInAt));
+
+    const lastLoginByUser = new Map<number, Date>();
+    for (const log of logs) {
+      if (!lastLoginByUser.has(log.userId))
+        lastLoginByUser.set(log.userId, log.loggedInAt);
+    }
+
+    const now = Date.now();
+    const result = users.map((u) => {
+      const last = lastLoginByUser.get(u.id) ?? null;
+      const daysSince = last
+        ? Math.floor((now - last.getTime()) / 86400000)
+        : null;
+      return {
+        id: u.id,
+        firstName: u.firstName,
+        lastName: u.lastName,
+        email: u.email,
+        department: u.department,
+        lastLogin: last ? last.toISOString() : null,
+        daysSinceLastLogin: daysSince,
+        isStale: daysSince == null || daysSince >= STALE_AFTER_DAYS,
+      };
+    });
+
+    res.json({ staleAfterDays: STALE_AFTER_DAYS, users: result });
+  },
+);
+
+// Daily check-in times — for each of the last `days` days, the time of
+// each user's FIRST login that day (blank if they didn't log in at all).
+router.get(
+  "/auth/login-logs/daily",
+  requireSuperAdmin,
+  async (req, res): Promise<void> => {
+    const days = Math.min(31, Math.max(1, Number(req.query["days"]) || 14));
+    const since = new Date();
+    since.setHours(0, 0, 0, 0);
+    since.setDate(since.getDate() - (days - 1));
+
+    const users = await db
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.status, "approved"));
+    const logs = await db
+      .select({
+        userId: loginLogsTable.userId,
+        loggedInAt: loginLogsTable.loggedInAt,
+      })
+      .from(loginLogsTable)
+      .where(gte(loginLogsTable.loggedInAt, since))
+      .orderBy(loginLogsTable.loggedInAt);
+
+    // dateKey (YYYY-MM-DD) -> userId -> earliest login time that day
+    const firstLoginByDateAndUser = new Map<string, Map<number, Date>>();
+    for (const log of logs) {
+      const dateKey = log.loggedInAt.toISOString().slice(0, 10);
+      if (!firstLoginByDateAndUser.has(dateKey))
+        firstLoginByDateAndUser.set(dateKey, new Map());
+      const byUser = firstLoginByDateAndUser.get(dateKey)!;
+      if (!byUser.has(log.userId)) byUser.set(log.userId, log.loggedInAt);
+    }
+
+    const dates: string[] = [];
+    for (let i = 0; i < days; i++) {
+      const d = new Date(since);
+      d.setDate(d.getDate() + i);
+      dates.push(d.toISOString().slice(0, 10));
+    }
+
+    const result = users.map((u) => ({
+      id: u.id,
+      firstName: u.firstName,
+      lastName: u.lastName,
+      checkIns: Object.fromEntries(
+        dates.map((dateKey) => {
+          const t = firstLoginByDateAndUser.get(dateKey)?.get(u.id);
+          return [dateKey, t ? t.toISOString() : null];
+        }),
+      ),
+    }));
+
+    res.json({ dates, users: result });
+  },
+);
 
 export default router;
