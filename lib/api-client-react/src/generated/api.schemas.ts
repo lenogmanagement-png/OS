@@ -91,6 +91,7 @@ export interface Contract {
   acvTopups?: { amount: number; date: string; note: string | null }[] | null;
   /** @nullable */
   type?: string | null;
+  monthlyManpowerIds?: number[] | null;
   /** @nullable */
   jobType?: string | null;
   /** @nullable */
@@ -244,6 +245,7 @@ export interface ContractBody {
   acvTopups?: { amount: number; date: string; note: string | null }[] | null;
   /** @nullable */
   type?: string | null;
+  monthlyManpowerIds?: number[] | null;
   /** @nullable */
   jobType?: string | null;
   /** @nullable */

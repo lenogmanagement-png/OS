@@ -40,6 +40,7 @@ import {
   getGetDashboardSummaryQueryKey,
   useGetProposalsByContract,
   getGetProposalsByContractQueryKey,
+  useGetManpowerByContract,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -130,6 +131,7 @@ const schema = z.object({
     .optional()
     .nullable(),
   type: z.string().optional().nullable(),
+  monthlyManpowerIds: z.array(z.number()).optional().nullable(),
   jobType: z.string().optional().nullable(),
   section: z.string().optional().nullable(),
   manpowerDetails: z.string().optional().nullable(),
@@ -240,6 +242,7 @@ const EMPTY: FormValues = {
   invoiceRevision: 0,
   invoiceRevisionHistory: [],
   type: "",
+  monthlyManpowerIds: [],
   jobType: "",
   section: "",
   description: "",
@@ -1129,6 +1132,93 @@ ${items}
 }
 
 // ─── Stage content panels ──────────────────────────────────────────────────────
+function MonthlyManpowerField({
+  control,
+  setValue,
+  parentManpower,
+}: {
+  control: Control;
+  setValue?: (name: keyof FormValues, value: any, options?: any) => void;
+  parentManpower: { id: number; name: string | null; position: string }[];
+}) {
+  const type = useWatch({ control, name: "type" as any });
+  const selectedIds: number[] =
+    useWatch({ control, name: "monthlyManpowerIds" as any }) ?? [];
+  const [draft, setDraft] = useState("");
+
+  if (type !== "Monthly Manpower") return null;
+
+  const selected = parentManpower.filter((m) => selectedIds.includes(m.id));
+  const available = parentManpower.filter((m) => !selectedIds.includes(m.id));
+
+  function addPerson() {
+    const mid = Number(draft);
+    if (!mid || selectedIds.includes(mid)) {
+      setDraft("");
+      return;
+    }
+    setValue?.("monthlyManpowerIds" as any, [...selectedIds, mid], {
+      shouldDirty: true,
+    });
+    setDraft("");
+  }
+  function removePerson(mid: number) {
+    setValue?.(
+      "monthlyManpowerIds" as any,
+      selectedIds.filter((x) => x !== mid),
+      { shouldDirty: true },
+    );
+  }
+
+  return (
+    <F label="Assigned Manpower (Monthly)" col2={true}>
+      <p className="text-[11px] text-muted-foreground mb-1.5">
+        Who this SRF covers for its month — feeds the PO/SRF-per-month tracking
+        grid in Active Manpower. Add as many people as this SRF actually covers.
+      </p>
+      <div className="flex gap-2 mb-2">
+        <select
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          className="h-9 text-sm flex-1 rounded-md border border-input bg-background px-3"
+        >
+          <option value="">Select a manpower entry…</option>
+          {available.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name || "(unnamed)"} — {m.position}
+            </option>
+          ))}
+        </select>
+        <Button type="button" variant="outline" size="sm" onClick={addPerson}>
+          + Add Person
+        </Button>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {selected.length === 0 && (
+          <p className="text-xs text-muted-foreground italic">
+            No manpower assigned yet.
+          </p>
+        )}
+        {selected.map((m) => (
+          <span
+            key={m.id}
+            className="inline-flex items-center gap-1 bg-muted rounded-full px-2.5 py-1 text-xs"
+          >
+            {m.name || "(unnamed)"} — {m.position}
+            <button
+              type="button"
+              onClick={() => removePerson(m.id)}
+              className="text-muted-foreground hover:text-destructive"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
+      </div>
+    </F>
+  );
+}
+
 function Stage1({
   register,
   control,
@@ -1141,6 +1231,7 @@ function Stage1({
   parentContractId,
   setLocation,
   setValue,
+  parentManpower,
 }: {
   register: Register;
   control: Control;
@@ -1157,6 +1248,7 @@ function Stage1({
   parentContractId?: number | null;
   setLocation?: (path: string) => void;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
+  parentManpower?: { id: number; name: string | null; position: string }[];
 }) {
   const { toast } = useToast();
   const [openingPartial, setOpeningPartial] = useState(false);
@@ -1308,6 +1400,11 @@ function Stage1({
           <p className="text-red-500 text-[11px] mt-1">{errors.type.message}</p>
         )}
       </div>
+      <MonthlyManpowerField
+        control={control}
+        setValue={setValue}
+        parentManpower={parentManpower ?? []}
+      />
       <div>
         <Inp
           label="SRF Reference"
@@ -2850,9 +2947,49 @@ export default function ContractForm() {
   const parentId = isNew ? searchParams.get("parentId") : null;
 
   // Live-edit awareness — this form holds react-hook-form state that the
-  // person may be mid-edit on, so a change from another user is never
-  // silently merged in here (that could clobber an in-progress keystroke).
-  // Instead this surfaces a persistent notice with a manual reload option.
+  // person may be mid-edit on. The whole-record lock below guarantees
+  // nobody else can be actively editing this SRF at the same time, so an
+  // incoming update can only be this same person's own other tab, or a
+  // super admin override — both are genuinely newer, valid data. Rather
+  // than resetting the entire form (which would disrupt whatever field is
+  // currently focused), only the specific plain fields the SRF list table
+  // can itself edit are merged in live; workflow fields driven by wizard
+  // action buttons (quotation/invoice review-submit-approve state,
+  // revision history) and server-computed fields are left alone here —
+  // those already refresh correctly through their own dedicated paths.
+  const LIST_SYNCED_FIELDS: (keyof FormValues)[] = [
+    "runningNumber",
+    "quotationNo",
+    "quotationValue",
+    "quotationDate",
+    "poNo",
+    "poValue",
+    "poDate",
+    "initialPoValue",
+    "srfDate",
+    "type",
+    "jobType",
+    "section",
+    "description",
+    "requester",
+    "dateStart",
+    "dateEnd",
+    "jobCompleted",
+    "tsFromWorker",
+    "mcsDocStatus",
+    "cwcApproval",
+    "srfSubmission",
+    "invoiceNo",
+    "invoiceDate",
+    "invoiceAmount",
+    "scSubmissionDate",
+    "cost",
+    "miscCost",
+    "erpDate",
+    "paymentStatus",
+    "remark",
+    "remarkPriority",
+  ];
   const [liveUpdateNotice, setLiveUpdateNotice] = useState<string | null>(null);
   // Whole-record hard lock — whoever opens this record first holds it
   // until they leave. Everyone else's form goes read-only, with a clear
@@ -2861,10 +2998,15 @@ export default function ContractForm() {
   // flashing a false "locked" state for a moment on every page load).
   const [lockedBy, setLockedBy] = useState<RealtimeUser | null>(null);
   useContractRealtime(id, {
-    onUpdate: (_row, updatedBy) => {
+    onUpdate: (row, updatedBy) => {
+      for (const field of LIST_SYNCED_FIELDS) {
+        if (field in row) {
+          setValue(field, (row as any)[field], { shouldDirty: false });
+        }
+      }
       if (updatedBy && updatedBy.id !== currentUser?.id) {
         setLiveUpdateNotice(
-          `${updatedBy.firstName} ${updatedBy.lastName} just saved a change to this record.`,
+          `${updatedBy.firstName} ${updatedBy.lastName} just updated this record — the fields above have refreshed live.`,
         );
       }
     },
@@ -2908,6 +3050,17 @@ export default function ContractForm() {
       queryKey: getGetContractQueryKey(effectiveParentId as number),
     },
   });
+  // Active manpower roster under the parent contract — used by Stage 1's
+  // "Assigned Manpower" picker when this SRF's Type is "Monthly Manpower".
+  const { data: parentManpower } = useGetManpowerByContract(
+    effectiveParentId as number,
+    {
+      query: {
+        enabled: !!effectiveParentId,
+        queryKey: ["manpower", effectiveParentId],
+      },
+    },
+  );
 
   const createMutation = useCreateContract();
   const updateMutation = useUpdateContract();
@@ -2962,6 +3115,7 @@ export default function ContractForm() {
         srfReference: record.srfReference ?? "",
         runningNumber: record.runningNumber ?? "",
         type: record.type ?? "",
+        monthlyManpowerIds: record.monthlyManpowerIds ?? [],
         quotationNo: record.quotationNo ?? "",
         quotationDate: record.quotationDate ?? "",
         quotationAttention: record.quotationAttention ?? "",
@@ -3570,6 +3724,7 @@ export default function ContractForm() {
                       parentContractId={vals.parentContractId}
                       setLocation={setLocation}
                       setValue={setValue}
+                      parentManpower={parentManpower ?? []}
                     />
                     <SrfUploadZone
                       category="stage1"

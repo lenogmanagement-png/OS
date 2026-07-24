@@ -212,6 +212,7 @@ const EditableCell = memo(function EditableCell({
   col,
   saving,
   onSave,
+  locked,
 }: {
   id: number;
   field: keyof ChildRecord;
@@ -223,6 +224,7 @@ const EditableCell = memo(function EditableCell({
     field: keyof ChildRecord,
     value: string | number | null,
   ) => void;
+  locked?: boolean;
 }) {
   const isAutoPlaceholder =
     col.key === "quotationNo" &&
@@ -246,7 +248,10 @@ const EditableCell = memo(function EditableCell({
       : col.align === "center"
         ? "text-center"
         : "text-left";
-  const baseTdClass = `p-0 ${saving ? "opacity-60" : ""}`;
+  const baseTdClass = `p-0 ${saving ? "opacity-60" : ""} ${locked ? "bg-amber-50/40" : ""}`;
+  const lockedTitle = locked
+    ? "Locked — someone else has this SRF open"
+    : undefined;
 
   if (col.type === "readonly") {
     if (col.key === "margin") {
@@ -291,11 +296,11 @@ const EditableCell = memo(function EditableCell({
   if (col.type === "select") {
     const colorClass = col.colorMap?.[(value as string) ?? ""] ?? "";
     return (
-      <td className={baseTdClass}>
+      <td className={baseTdClass} title={lockedTitle}>
         <select
           value={(value as string) ?? ""}
           onChange={(e) => onSave(id, field, e.target.value || null)}
-          disabled={saving}
+          disabled={saving || locked}
           className={`w-full h-full px-2 py-2 outline-none text-xs cursor-pointer border font-medium ${colorClass || "bg-transparent border-transparent hover:bg-muted/40"} ${alignClass}`}
         >
           <option value=""></option>
@@ -311,12 +316,12 @@ const EditableCell = memo(function EditableCell({
 
   if (col.type === "textarea") {
     return (
-      <td className={baseTdClass}>
+      <td className={baseTdClass} title={lockedTitle}>
         <textarea
           value={local}
           onChange={(e) => setLocal(e.target.value)}
           onBlur={commitText}
-          disabled={saving}
+          disabled={saving || locked}
           rows={1}
           className="w-full min-w-[180px] px-2 py-2 bg-transparent outline-none text-xs resize-y hover:bg-muted/40 focus:bg-yellow-50"
         />
@@ -326,7 +331,7 @@ const EditableCell = memo(function EditableCell({
 
   if (col.isCurrency) {
     return (
-      <td className={baseTdClass}>
+      <td className={baseTdClass} title={lockedTitle}>
         <div className="flex items-center gap-1 px-2 hover:bg-muted/40 focus-within:bg-yellow-50">
           <span className="text-muted-foreground shrink-0">RM</span>
           <input
@@ -338,7 +343,7 @@ const EditableCell = memo(function EditableCell({
             onKeyDown={(e) => {
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
             }}
-            disabled={saving}
+            disabled={saving || locked}
             className={`no-spinner w-full py-2 bg-transparent outline-none text-xs ${alignClass}`}
           />
         </div>
@@ -348,7 +353,7 @@ const EditableCell = memo(function EditableCell({
 
   const greenTint = col.greenIfFilled && !!local ? "bg-emerald-50" : "";
   return (
-    <td className={baseTdClass}>
+    <td className={baseTdClass} title={lockedTitle}>
       <input
         type={
           col.type === "number"
@@ -363,7 +368,7 @@ const EditableCell = memo(function EditableCell({
         onKeyDown={(e) => {
           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
         }}
-        disabled={saving}
+        disabled={saving || locked}
         className={`w-full px-2 py-2 bg-transparent outline-none text-xs hover:bg-muted/40 focus:bg-yellow-50 ${greenTint} ${alignClass}`}
       />
     </td>
@@ -413,7 +418,10 @@ const SrfRow = memo(function SrfRow({
           onKeyDown={(e) => {
             if (e.key === "Enter") (e.target as HTMLInputElement).blur();
           }}
-          disabled={savingField === "runningNumber"}
+          disabled={savingField === "runningNumber" || !!lockedBy}
+          title={
+            lockedBy ? "Locked — someone else has this SRF open" : undefined
+          }
           placeholder={String(idx + 1)}
           className="w-14 px-2 py-2 bg-transparent outline-none text-xs text-center hover:bg-muted/40 focus:bg-yellow-50 text-muted-foreground"
         />
@@ -427,6 +435,7 @@ const SrfRow = memo(function SrfRow({
           col={col}
           saving={savingField === String(col.key)}
           onSave={onSave}
+          locked={!!lockedBy}
         />
       ))}
       <td
@@ -461,6 +470,7 @@ const SrfRow = memo(function SrfRow({
           col={col}
           saving={savingField === String(col.key)}
           onSave={onSave}
+          locked={!!lockedBy}
         />
       ))}
     </tr>

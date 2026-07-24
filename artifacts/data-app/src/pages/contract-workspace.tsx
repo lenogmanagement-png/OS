@@ -44,6 +44,11 @@ import {
   FileOutput,
   Eye,
   EyeOff,
+  Search,
+  Columns3,
+  UserCheck,
+  UserX,
+  TrendingUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -51,6 +56,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -63,6 +69,7 @@ import { useContractRealtime } from "@/lib/realtime";
 import { srfStatus } from "@/lib/srf-stages";
 import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
 import ManpowerPlanner from "@/components/manpower-planner";
+import ManpowerPoSrfTracking from "@/components/manpower-po-srf-tracking";
 import ContractAnalysis from "@/components/contract-analysis";
 import SrfList, {
   type ChildRecord as SrfChildRecord,
@@ -78,6 +85,7 @@ import {
 } from "@/lib/contract-status";
 import { ContractReportDialog } from "@/components/contract-report-dialog";
 import { SrfTransmittalDialog } from "@/components/srf-transmittal-dialog";
+import { ManpowerPersonalDetailsDialog } from "@/components/manpower-personal-details-dialog";
 import { useAuth } from "@/components/auth-provider";
 
 const PARENT_TABS = [
@@ -159,18 +167,11 @@ export default function ContractWorkspace() {
     },
   });
 
-  // Live updates — when another user saves a change to this exact record
-  // (or an SRF under it) while this page is open, merge it straight into
-  // the query cache instead of waiting for a manual refresh. This page is
-  // mostly a read/overview surface rather than an active edit form, so a
-  // silent merge here is safe — nothing in progress can get clobbered.
   useContractRealtime(id, {
     onUpdate: (row, updatedBy) => {
       if (row["id"] === id) {
         qc.setQueryData(getGetContractQueryKey(id as number), row);
       } else {
-        // An SRF child was updated — refetch the list rather than trying
-        // to splice a single row into the cached array by hand.
         children.refetch();
       }
       if (updatedBy && updatedBy.id !== user?.id) {
@@ -210,11 +211,8 @@ export default function ContractWorkspace() {
     },
   );
 
-  // Aggregate rollups across all SRF children for the Overview metric cards.
   const rollup = useMemo(() => {
     const rows = (children.data ?? []) as any[];
-    // Money rollups exclude cancelled SRFs (their revenue/cost never realizes);
-    // the count cards below still tally every SRF including cancelled ones.
     const active = rows.filter((r) => srfStatus(r) !== "Cancelled");
     const sum = (fn: (r: any) => number | null | undefined) =>
       active.reduce((s, r) => s + (fn(r) ?? 0), 0);
@@ -252,7 +250,6 @@ export default function ContractWorkspace() {
     };
   }, [children.data]);
 
-  // Redirect SRF records to the stage-based detail page (must be after all hooks)
   useEffect(() => {
     if (!isLoading && contract && contract.parentContractId) {
       setLocation(`/contracts/${id}/edit`);
@@ -288,7 +285,6 @@ export default function ContractWorkspace() {
 
   return (
     <div className="p-6 space-y-5 max-w-[1900px] mx-auto">
-      {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
@@ -366,7 +362,6 @@ export default function ContractWorkspace() {
         onOpenChange={setReportOpen}
       />
 
-      {/* Tabs */}
       <Tabs
         value={tab}
         onValueChange={(v) => {
@@ -397,9 +392,7 @@ export default function ContractWorkspace() {
           })}
         </TabsList>
 
-        {/* Overview */}
         <TabsContent value="overview" className="mt-4 space-y-4">
-          {/* Contract Details */}
           <div className="bg-card border rounded-lg overflow-hidden">
             <div className="bg-muted/30 px-4 py-2.5 border-b">
               <h3 className="text-sm font-semibold">Contract Details</h3>
@@ -422,7 +415,6 @@ export default function ContractWorkspace() {
             </div>
           </div>
 
-          {/* Financial rollups */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <MetricCard
               label="Total PO Value Received"
@@ -462,7 +454,6 @@ export default function ContractWorkspace() {
             />
           </div>
 
-          {/* SRF count rollups */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <MetricCard
               label="Total SRF Received"
@@ -491,7 +482,6 @@ export default function ContractWorkspace() {
           </div>
         </TabsContent>
 
-        {/* Analysis */}
         <TabsContent value="analysis" className="mt-4">
           {children.isLoading ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -513,7 +503,6 @@ export default function ContractWorkspace() {
           )}
         </TabsContent>
 
-        {/* Contract Records */}
         <TabsContent value="contract-records" className="mt-4">
           <div className="bg-card border rounded-lg overflow-hidden">
             <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
@@ -626,7 +615,6 @@ export default function ContractWorkspace() {
           />
         </TabsContent>
 
-        {/* SRF Kanban Tab */}
         <TabsContent value="srf-board" className="mt-4">
           <div className="bg-card border rounded-lg overflow-hidden">
             <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
@@ -673,7 +661,6 @@ export default function ContractWorkspace() {
           </div>
         </TabsContent>
 
-        {/* Manpower Planner Tab */}
         <TabsContent value="manpower-planner" className="mt-4">
           <div className="bg-card border rounded-lg overflow-hidden">
             <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
@@ -710,20 +697,36 @@ export default function ContractWorkspace() {
           </div>
         </TabsContent>
 
-        {/* Active Manpower Tab */}
         <TabsContent value="manpower" className="mt-4">
-          <ManpowerTable
-            contractId={id as number}
-            data={manpower ?? []}
-            isLoading={mpLoading}
-            sorData={sor ?? []}
-            contractOwners={(c.contractOwners ?? [])
-              .map((o: any) => o.name)
-              .filter(Boolean)}
-          />
+          <Tabs defaultValue="list">
+            <TabsList className="h-8 mb-3">
+              <TabsTrigger value="list" className="text-xs px-3">
+                Manpower List
+              </TabsTrigger>
+              <TabsTrigger value="tracking" className="text-xs px-3">
+                PO / SRF Tracking
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="list" className="mt-0">
+              <ManpowerTable
+                contractId={id as number}
+                data={manpower ?? []}
+                isLoading={mpLoading}
+                sorData={sor ?? []}
+                contractOwners={(c.contractOwners ?? [])
+                  .map((o: any) => o.name)
+                  .filter(Boolean)}
+              />
+            </TabsContent>
+            <TabsContent value="tracking" className="mt-0">
+              <ManpowerPoSrfTracking
+                manpower={manpower ?? []}
+                srfs={(children.data ?? []) as any[]}
+              />
+            </TabsContent>
+          </Tabs>
         </TabsContent>
 
-        {/* Schedule of Rate Tab */}
         <TabsContent value="sor" className="mt-4">
           <SorTable
             contractId={id as number}
@@ -812,6 +815,18 @@ function ManpowerTable({
   const [discardOpen, setDiscardOpen] = useState(false);
   const [showClaimMarkup, setShowClaimMarkup] = useState(false);
 
+  const [search, setSearch] = useState("");
+  const [filterAttachedTo, setFilterAttachedTo] = useState("__all__");
+  const [filterReportingSection, setFilterReportingSection] =
+    useState("__all__");
+  const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set());
+  const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
+
+  const [personalDetailsFor, setPersonalDetailsFor] = useState<{
+    id: number;
+    name: string;
+  } | null>(null);
+
   const createM = useCreateManpower();
   const updateM = useUpdateManpower();
   const deleteM = useDeleteManpower();
@@ -840,10 +855,6 @@ function ManpowerTable({
     rate: s.monthlyRate ?? s.dailyNormal ?? s.hourlyNormal ?? null,
   }));
 
-  // "3 months 12 days" style duration between two dates — used for display
-  // only, not stored (the legacy free-text contractDuration column stays
-  // in the schema for backward compatibility but the table now always
-  // computes this from the two actual dates instead).
   function formatDuration(start: string, end: string): string {
     if (!start || !end) return "—";
     const s = new Date(start);
@@ -868,7 +879,6 @@ function ManpowerTable({
     return parts.join(" ");
   }
 
-  // Claim Rate = the SoR-matched contract position rate + claim markup.
   function claimRateOf(
     itemRate: number | null,
     markup: number | null,
@@ -1049,490 +1059,875 @@ function ManpowerTable({
     );
   }
 
-  return (
-    <div className="bg-card border rounded-lg overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
-        <h3 className="text-sm font-semibold">Active Manpower List</h3>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowClaimMarkup((v) => !v)}
-            className="flex items-center gap-1.5 text-[11px] border border-border rounded-md px-2 py-1.5 text-muted-foreground hover:bg-muted transition-colors"
-          >
-            {showClaimMarkup ? (
-              <Eye className="w-3.5 h-3.5" />
-            ) : (
-              <EyeOff className="w-3.5 h-3.5" />
-            )}{" "}
-            Claim Markup
-          </button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="gap-1.5 h-7 text-xs"
-            onClick={() => setImportOpen(true)}
-          >
-            <Upload className="w-3.5 h-3.5" /> Import
-          </Button>
-          {data.length > 0 && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1.5 h-7 text-xs text-destructive border-destructive/40 hover:bg-destructive/10"
-              onClick={() => setDiscardOpen(true)}
-            >
-              <Trash2 className="w-3.5 h-3.5" /> Discard All
-            </Button>
-          )}
-          {!adding && (
-            <Button
-              size="sm"
-              className="gap-1.5 h-7 text-xs"
-              onClick={() => setAdding(true)}
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Manpower
-            </Button>
-          )}
-        </div>
-      </div>
-      <ManpowerImportDialog
-        contractId={contractId}
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        onImported={() =>
-          qc.invalidateQueries({ queryKey: ["manpower", contractId] })
-        }
-      />
-      <DiscardAllDialog
-        endpoint={`/api/contracts/${contractId}/manpower`}
-        itemLabel="manpower record"
-        count={data.length}
-        confirmWord="DELETE"
-        open={discardOpen}
-        onOpenChange={setDiscardOpen}
-        onDiscarded={() =>
-          qc.invalidateQueries({ queryKey: ["manpower", contractId] })
-        }
-      />
+  const computedRows = useMemo(() => {
+    return data.map((row: any) => {
+      const claimRate = claimRateOf(row.contractItemRate, row.claimMarkup);
+      const totalCost = totalCostOf(row.salary, row.basicCosting);
+      const totalProfit =
+        claimRate != null && totalCost != null ? claimRate - totalCost : null;
+      return {
+        ...row,
+        _claimRate: claimRate,
+        _totalCost: totalCost,
+        _totalProfit: totalProfit,
+      };
+    });
+  }, [data]);
 
-      {adding && (
-        <div className="p-3 border-b bg-amber-50/50">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-            <div className="space-y-0.5">
-              <Label className="text-[10px]">Name</Label>
-              {formInput("name", "Worker's name", form, setForm)}
-            </div>
-            <div className="space-y-0.5">
-              <Label className="text-[10px]">Position *</Label>
-              {formInput(
-                "position",
-                "e.g. Electrical Technician",
-                form,
-                setForm,
-              )}
-            </div>
-            <div className="space-y-0.5">
-              <Label className="text-[10px]">Attached To</Label>
-              {formInput("attachedTo", "Project / site", form, setForm)}
-            </div>
-            <div className="space-y-0.5">
-              <Label className="text-[10px]">Reporting Section</Label>
-              {formInput("reportingSection", "Section", form, setForm)}
-            </div>
-            <div className="space-y-0.5">
-              <Label className="text-[10px]">Contract Owner</Label>
-              <ContractOwnerSelect
-                value={form.contractOwner}
-                onChange={(v) => setForm((p) => ({ ...p, contractOwner: v }))}
-              />
-            </div>
-            <div className="space-y-0.5">
-              <Label className="text-[10px]">Contract Start Date</Label>
-              {formInput("contractStartDate", "", form, setForm, "date")}
-            </div>
-            <div className="space-y-0.5">
-              <Label className="text-[10px]">Contract End Date</Label>
-              {formInput("contractEndDate", "", form, setForm, "date")}
-            </div>
-            <div className="space-y-0.5">
-              <Label className="text-[10px]">Contract Position (SoR)</Label>
-              <ContractItemSelect
-                value={form.contractItem}
-                onChange={(v, rate) =>
-                  setForm((p) => ({
-                    ...p,
-                    contractItem: v,
-                    contractItemRate:
-                      rate != null ? String(rate) : p.contractItemRate,
-                  }))
-                }
-              />
-            </div>
-            {showClaimMarkup && (
-              <div className="space-y-0.5">
-                <Label className="text-[10px]">Claim Markup (RM)</Label>
-                {formInput("claimMarkup", "0.00", form, setForm, "number")}
+  const totalActive = computedRows.filter(
+    (r) => (r.status || "Active") === "Active",
+  ).length;
+  const totalInactive = computedRows.filter(
+    (r) => r.status === "Inactive",
+  ).length;
+  const profitSum = computedRows.reduce((s, r) => s + (r._totalProfit ?? 0), 0);
+  const claimRateSum = computedRows.reduce(
+    (s, r) => s + (r._claimRate ?? 0),
+    0,
+  );
+  const profitMarginPct = claimRateSum > 0 ? profitSum / claimRateSum : null;
+
+  const sectionCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of computedRows) {
+      const key = r.reportingSection || "Unassigned";
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [computedRows]);
+  const maxSectionCount = Math.max(1, ...sectionCounts.map(([, n]) => n));
+
+  const attachedToOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(data.map((r) => r.attachedTo).filter(Boolean)),
+      ) as string[],
+    [data],
+  );
+  const reportingSectionOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(data.map((r) => r.reportingSection).filter(Boolean)),
+      ) as string[],
+    [data],
+  );
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return computedRows.filter((r) => {
+      if (filterAttachedTo !== "__all__" && r.attachedTo !== filterAttachedTo)
+        return false;
+      if (
+        filterReportingSection !== "__all__" &&
+        r.reportingSection !== filterReportingSection
+      )
+        return false;
+      if (q) {
+        const hay = [
+          r.name,
+          r.position,
+          r.attachedTo,
+          r.reportingSection,
+          r.contractOwner,
+          r.contractItem,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [computedRows, search, filterAttachedTo, filterReportingSection]);
+
+  const ALL_COLUMNS: { key: string; label: string }[] = [
+    { key: "name", label: "Name" },
+    { key: "position", label: "Position" },
+    { key: "attachedTo", label: "Attached To" },
+    { key: "reportingSection", label: "Reporting Section" },
+    { key: "contractOwner", label: "Contract Owner" },
+    { key: "contractStartDate", label: "Contract Start" },
+    { key: "contractEndDate", label: "Contract End" },
+    { key: "duration", label: "Duration" },
+    { key: "contractItem", label: "Contract Position" },
+    { key: "claimMarkup", label: "Claim Markup" },
+    { key: "claimRate", label: "Claim Rate" },
+    { key: "salary", label: "Basic Salary" },
+    { key: "basicCosting", label: "Cost Mark Up" },
+    { key: "totalCost", label: "Total Cost" },
+    { key: "totalProfit", label: "Total Profit" },
+    { key: "status", label: "Status" },
+  ];
+  const isColVisible = (key: string) =>
+    !hiddenColumns.has(key) && (key !== "claimMarkup" || showClaimMarkup);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <MetricCard
+          label="Total Active Manpower"
+          value={totalActive}
+          icon={UserCheck}
+          tone="emerald"
+        />
+        <MetricCard
+          label="Total Inactive Manpower"
+          value={totalInactive}
+          icon={UserX}
+          tone="rose"
+        />
+        <MetricCard
+          label="Total Expected Profit"
+          value={MYR(profitSum)}
+          icon={TrendingUp}
+          tone="primary"
+        />
+        <MetricCard
+          label="Total Expected Profit Margin"
+          value={PCT(profitMarginPct)}
+          icon={Percent}
+          tone={(profitMarginPct ?? 0) >= 0 ? "emerald" : "rose"}
+        />
+      </div>
+
+      {sectionCounts.length > 0 && (
+        <div className="bg-card border rounded-lg p-4">
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+            Manpower by Section
+          </p>
+          <div className="space-y-2">
+            {sectionCounts.map(([section, count]) => (
+              <div key={section} className="flex items-center gap-3">
+                <span
+                  className="text-xs w-32 shrink-0 truncate"
+                  title={section}
+                >
+                  {section}
+                </span>
+                <div className="flex-1 h-5 bg-muted/40 rounded-sm overflow-hidden">
+                  <div
+                    className="h-full bg-primary/70 flex items-center justify-end px-1.5"
+                    style={{ width: `${(count / maxSectionCount) * 100}%` }}
+                  >
+                    <span className="text-[10px] font-semibold text-primary-foreground tabular-nums">
+                      {count}
+                    </span>
+                  </div>
+                </div>
               </div>
-            )}
-            <div className="space-y-0.5">
-              <Label className="text-[10px]">Basic Salary (RM)</Label>
-              {formInput("salary", "0.00", form, setForm, "number")}
-            </div>
-            <div className="space-y-0.5">
-              <Label className="text-[10px]">
-                Cost Mark Up (e.g. 0.10 = 10%)
-              </Label>
-              {formInput("basicCosting", "0.10", form, setForm, "number")}
-            </div>
-            <div className="space-y-0.5">
-              <Label className="text-[10px]">Status</Label>
-              <StatusSelect
-                value={form.status}
-                onChange={(v) => setForm((p) => ({ ...p, status: v }))}
-              />
-            </div>
-            <div className="flex items-end gap-1">
-              <Button size="sm" className="h-7 text-xs" onClick={handleAdd}>
-                <Check className="w-3.5 h-3.5" /> Save
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs"
-                onClick={() => {
-                  setAdding(false);
-                  setForm(emptyRow);
-                }}
-              >
-                <X className="w-3.5 h-3.5" />
-              </Button>
-            </div>
+            ))}
           </div>
         </div>
       )}
 
-      {isLoading ? (
-        <div className="p-6 space-y-3">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-12 w-full" />
-          ))}
-        </div>
-      ) : data.length === 0 ? (
-        <div className="p-8 text-center text-muted-foreground text-sm">
-          <Users className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-          <p>No active manpower assigned to this contract yet.</p>
-          {!adding && (
+      <div className="bg-card border rounded-lg overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30 flex-wrap gap-2">
+          <h3 className="text-sm font-semibold">Active Manpower List</h3>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative">
+              <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search manpower…"
+                className="pl-7 h-7 text-xs w-44"
+              />
+            </div>
+            <Select
+              value={filterAttachedTo}
+              onValueChange={setFilterAttachedTo}
+            >
+              <SelectTrigger className="h-7 text-xs w-36">
+                <SelectValue placeholder="Attached To" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All Attached To</SelectItem>
+                {attachedToOptions.map((o) => (
+                  <SelectItem key={o} value={o}>
+                    {o}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={filterReportingSection}
+              onValueChange={setFilterReportingSection}
+            >
+              <SelectTrigger className="h-7 text-xs w-40">
+                <SelectValue placeholder="Reporting Section" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All Sections</SelectItem>
+                {reportingSectionOptions.map((o) => (
+                  <SelectItem key={o} value={o}>
+                    {o}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div className="relative">
+              <button
+                onClick={() => setColumnsMenuOpen((v) => !v)}
+                className="flex items-center gap-1.5 text-[11px] border border-border rounded-md px-2 py-1.5 text-muted-foreground hover:bg-muted transition-colors"
+              >
+                <Columns3 className="w-3.5 h-3.5" /> Columns
+                {hiddenColumns.size > 0
+                  ? ` (${hiddenColumns.size} hidden)`
+                  : ""}
+              </button>
+              {columnsMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setColumnsMenuOpen(false)}
+                  />
+                  <div className="absolute right-0 top-full mt-1 z-40 bg-card border border-border rounded-lg shadow-lg p-2 w-52 max-h-80 overflow-y-auto">
+                    <div className="flex items-center justify-between px-1 pb-1.5 mb-1 border-b border-border">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        Show/Hide Columns
+                      </span>
+                      {hiddenColumns.size > 0 && (
+                        <button
+                          onClick={() => setHiddenColumns(new Set())}
+                          className="text-[10px] text-primary hover:underline"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    {ALL_COLUMNS.map((c) => (
+                      <label
+                        key={c.key}
+                        className="flex items-center gap-2 px-1 py-1 text-xs rounded hover:bg-muted/50 cursor-pointer"
+                      >
+                        <Checkbox
+                          checked={!hiddenColumns.has(c.key)}
+                          onCheckedChange={(checked) => {
+                            setHiddenColumns((prev) => {
+                              const next = new Set(prev);
+                              if (checked) next.delete(c.key);
+                              else next.add(c.key);
+                              return next;
+                            });
+                          }}
+                        />
+                        {c.label}
+                      </label>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+            <button
+              onClick={() => setShowClaimMarkup((v) => !v)}
+              className="flex items-center gap-1.5 text-[11px] border border-border rounded-md px-2 py-1.5 text-muted-foreground hover:bg-muted transition-colors"
+            >
+              {showClaimMarkup ? (
+                <Eye className="w-3.5 h-3.5" />
+              ) : (
+                <EyeOff className="w-3.5 h-3.5" />
+              )}{" "}
+              Claim Markup
+            </button>
             <Button
               size="sm"
-              variant="ghost"
-              className="text-primary underline text-xs mt-2"
-              onClick={() => setAdding(true)}
+              variant="outline"
+              className="gap-1.5 h-7 text-xs"
+              onClick={() => setImportOpen(true)}
             >
-              Add a manpower record
+              <Upload className="w-3.5 h-3.5" /> Import
             </Button>
-          )}
+            {data.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5 h-7 text-xs text-destructive border-destructive/40 hover:bg-destructive/10"
+                onClick={() => setDiscardOpen(true)}
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Discard All
+              </Button>
+            )}
+            {!adding && (
+              <Button
+                size="sm"
+                className="gap-1.5 h-7 text-xs"
+                onClick={() => setAdding(true)}
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Manpower
+              </Button>
+            )}
+          </div>
         </div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs whitespace-nowrap">
-            <thead>
-              <tr className="border-b border-border bg-muted/40">
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Name
-                </th>
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Position
-                </th>
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Attached To
-                </th>
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Reporting Section
-                </th>
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Contract Owner
-                </th>
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Contract Start
-                </th>
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Contract End
-                </th>
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Duration
-                </th>
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Contract Position
-                </th>
-                {showClaimMarkup && (
-                  <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                    Claim Markup
-                  </th>
+        <ManpowerImportDialog
+          contractId={contractId}
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onImported={() =>
+            qc.invalidateQueries({ queryKey: ["manpower", contractId] })
+          }
+        />
+        <DiscardAllDialog
+          endpoint={`/api/contracts/${contractId}/manpower`}
+          itemLabel="manpower record"
+          count={data.length}
+          confirmWord="DELETE"
+          open={discardOpen}
+          onOpenChange={setDiscardOpen}
+          onDiscarded={() =>
+            qc.invalidateQueries({ queryKey: ["manpower", contractId] })
+          }
+        />
+        {personalDetailsFor && (
+          <ManpowerPersonalDetailsDialog
+            manpowerId={personalDetailsFor.id}
+            manpowerName={personalDetailsFor.name}
+            open={!!personalDetailsFor}
+            onOpenChange={(v) => {
+              if (!v) setPersonalDetailsFor(null);
+            }}
+          />
+        )}
+
+        {adding && (
+          <div className="p-3 border-b bg-amber-50/50">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+              <div className="space-y-0.5">
+                <Label className="text-[10px]">Name</Label>
+                {formInput("name", "Worker's name", form, setForm)}
+              </div>
+              <div className="space-y-0.5">
+                <Label className="text-[10px]">Position *</Label>
+                {formInput(
+                  "position",
+                  "e.g. Electrical Technician",
+                  form,
+                  setForm,
                 )}
-                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                  Claim Rate
-                </th>
-                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                  Basic Salary
-                </th>
-                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                  Cost Mark Up
-                </th>
-                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                  Total Cost
-                </th>
-                <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                  Total Profit
-                </th>
-                <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                  Status
-                </th>
-                <th className="px-3 py-2.5 w-16"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((row: any, idx: number) => {
-                const isEditing = editingId === row.id;
-                const f = isEditing ? editForm : null;
-                const totalCost = isEditing
-                  ? totalCostOf(
-                      f!.salary ? Number(f!.salary) : null,
-                      f!.basicCosting ? Number(f!.basicCosting) : null,
-                    )
-                  : totalCostOf(row.salary, row.basicCosting);
-                const claimRate = isEditing
-                  ? claimRateOf(
-                      f!.contractItemRate ? Number(f!.contractItemRate) : null,
-                      f!.claimMarkup ? Number(f!.claimMarkup) : null,
-                    )
-                  : claimRateOf(row.contractItemRate, row.claimMarkup);
-                const totalProfit =
-                  claimRate != null && totalCost != null
-                    ? claimRate - totalCost
-                    : null;
-                return (
-                  <tr
-                    key={row.id}
-                    className={`border-b border-border last:border-0 hover:bg-muted/30 transition-colors ${idx % 2 === 1 ? "bg-muted/25" : ""}`}
-                  >
-                    {isEditing ? (
-                      <>
-                        <td className="px-3 py-2">
-                          {formInput("name", "", editForm, setEditForm)}
-                        </td>
-                        <td className="px-3 py-2">
-                          {formInput("position", "", editForm, setEditForm)}
-                        </td>
-                        <td className="px-3 py-2">
-                          {formInput("attachedTo", "", editForm, setEditForm)}
-                        </td>
-                        <td className="px-3 py-2">
-                          {formInput(
-                            "reportingSection",
-                            "",
-                            editForm,
-                            setEditForm,
+              </div>
+              <div className="space-y-0.5">
+                <Label className="text-[10px]">Attached To</Label>
+                {formInput("attachedTo", "Project / site", form, setForm)}
+              </div>
+              <div className="space-y-0.5">
+                <Label className="text-[10px]">Reporting Section</Label>
+                {formInput("reportingSection", "Section", form, setForm)}
+              </div>
+              <div className="space-y-0.5">
+                <Label className="text-[10px]">Contract Owner</Label>
+                <ContractOwnerSelect
+                  value={form.contractOwner}
+                  onChange={(v) => setForm((p) => ({ ...p, contractOwner: v }))}
+                />
+              </div>
+              <div className="space-y-0.5">
+                <Label className="text-[10px]">Contract Start Date</Label>
+                {formInput("contractStartDate", "", form, setForm, "date")}
+              </div>
+              <div className="space-y-0.5">
+                <Label className="text-[10px]">Contract End Date</Label>
+                {formInput("contractEndDate", "", form, setForm, "date")}
+              </div>
+              <div className="space-y-0.5">
+                <Label className="text-[10px]">Contract Position (SoR)</Label>
+                <ContractItemSelect
+                  value={form.contractItem}
+                  onChange={(v, rate) =>
+                    setForm((p) => ({
+                      ...p,
+                      contractItem: v,
+                      contractItemRate:
+                        rate != null ? String(rate) : p.contractItemRate,
+                    }))
+                  }
+                />
+              </div>
+              {showClaimMarkup && (
+                <div className="space-y-0.5">
+                  <Label className="text-[10px]">Claim Markup (RM)</Label>
+                  {formInput("claimMarkup", "0.00", form, setForm, "number")}
+                </div>
+              )}
+              <div className="space-y-0.5">
+                <Label className="text-[10px]">Basic Salary (RM)</Label>
+                {formInput("salary", "0.00", form, setForm, "number")}
+              </div>
+              <div className="space-y-0.5">
+                <Label className="text-[10px]">
+                  Cost Mark Up (e.g. 0.10 = 10%)
+                </Label>
+                {formInput("basicCosting", "0.10", form, setForm, "number")}
+              </div>
+              <div className="space-y-0.5">
+                <Label className="text-[10px]">Status</Label>
+                <StatusSelect
+                  value={form.status}
+                  onChange={(v) => setForm((p) => ({ ...p, status: v }))}
+                />
+              </div>
+              <div className="flex items-end gap-1">
+                <Button size="sm" className="h-7 text-xs" onClick={handleAdd}>
+                  <Check className="w-3.5 h-3.5" /> Save
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-xs"
+                  onClick={() => {
+                    setAdding(false);
+                    setForm(emptyRow);
+                  }}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isLoading ? (
+          <div className="p-6 space-y-3">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
+          </div>
+        ) : data.length === 0 ? (
+          <div className="p-8 text-center text-muted-foreground text-sm">
+            <Users className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
+            <p>No active manpower assigned to this contract yet.</p>
+            {!adding && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-primary underline text-xs mt-2"
+                onClick={() => setAdding(true)}
+              >
+                Add a manpower record
+              </Button>
+            )}
+          </div>
+        ) : filteredRows.length === 0 ? (
+          <div className="p-8 text-center text-muted-foreground text-sm">
+            No manpower matches your search/filters.
+          </div>
+        ) : (
+          <div className="overflow-auto" style={{ maxHeight: "420px" }}>
+            <table className="w-full text-xs whitespace-nowrap">
+              <thead className="sticky top-0 z-10 bg-muted">
+                <tr className="border-b border-border bg-muted/90">
+                  {isColVisible("name") && (
+                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
+                      Name
+                    </th>
+                  )}
+                  {isColVisible("position") && (
+                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
+                      Position
+                    </th>
+                  )}
+                  {isColVisible("attachedTo") && (
+                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
+                      Attached To
+                    </th>
+                  )}
+                  {isColVisible("reportingSection") && (
+                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
+                      Reporting Section
+                    </th>
+                  )}
+                  {isColVisible("contractOwner") && (
+                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
+                      Contract Owner
+                    </th>
+                  )}
+                  {isColVisible("contractStartDate") && (
+                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
+                      Contract Start
+                    </th>
+                  )}
+                  {isColVisible("contractEndDate") && (
+                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
+                      Contract End
+                    </th>
+                  )}
+                  {isColVisible("duration") && (
+                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
+                      Duration
+                    </th>
+                  )}
+                  {isColVisible("contractItem") && (
+                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
+                      Contract Position
+                    </th>
+                  )}
+                  {isColVisible("claimMarkup") && (
+                    <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
+                      Claim Markup
+                    </th>
+                  )}
+                  {isColVisible("claimRate") && (
+                    <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
+                      Claim Rate
+                    </th>
+                  )}
+                  {isColVisible("salary") && (
+                    <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
+                      Basic Salary
+                    </th>
+                  )}
+                  {isColVisible("basicCosting") && (
+                    <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
+                      Cost Mark Up
+                    </th>
+                  )}
+                  {isColVisible("totalCost") && (
+                    <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
+                      Total Cost
+                    </th>
+                  )}
+                  {isColVisible("totalProfit") && (
+                    <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
+                      Total Profit
+                    </th>
+                  )}
+                  {isColVisible("status") && (
+                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
+                      Status
+                    </th>
+                  )}
+                  <th className="px-3 py-2.5 w-16"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredRows.map((row: any, idx: number) => {
+                  const isEditing = editingId === row.id;
+                  const f = isEditing ? editForm : null;
+                  const totalCost = isEditing
+                    ? totalCostOf(
+                        f!.salary ? Number(f!.salary) : null,
+                        f!.basicCosting ? Number(f!.basicCosting) : null,
+                      )
+                    : row._totalCost;
+                  const claimRate = isEditing
+                    ? claimRateOf(
+                        f!.contractItemRate
+                          ? Number(f!.contractItemRate)
+                          : null,
+                        f!.claimMarkup ? Number(f!.claimMarkup) : null,
+                      )
+                    : row._claimRate;
+                  const totalProfit =
+                    claimRate != null && totalCost != null
+                      ? claimRate - totalCost
+                      : null;
+                  return (
+                    <tr
+                      key={row.id}
+                      className={`border-b border-border last:border-0 hover:bg-muted/30 transition-colors ${idx % 2 === 1 ? "bg-muted/25" : ""}`}
+                    >
+                      {isEditing ? (
+                        <>
+                          {isColVisible("name") && (
+                            <td className="px-3 py-2">
+                              {formInput("name", "", editForm, setEditForm)}
+                            </td>
                           )}
-                        </td>
-                        <td className="px-3 py-2">
-                          <ContractOwnerSelect
-                            value={editForm.contractOwner}
-                            onChange={(v) =>
-                              setEditForm((p) => ({ ...p, contractOwner: v }))
-                            }
-                          />
-                        </td>
-                        <td className="px-3 py-2">
-                          {formInput(
-                            "contractStartDate",
-                            "",
-                            editForm,
-                            setEditForm,
-                            "date",
+                          {isColVisible("position") && (
+                            <td className="px-3 py-2">
+                              {formInput("position", "", editForm, setEditForm)}
+                            </td>
                           )}
-                        </td>
-                        <td className="px-3 py-2">
-                          {formInput(
-                            "contractEndDate",
-                            "",
-                            editForm,
-                            setEditForm,
-                            "date",
+                          {isColVisible("attachedTo") && (
+                            <td className="px-3 py-2">
+                              {formInput(
+                                "attachedTo",
+                                "",
+                                editForm,
+                                setEditForm,
+                              )}
+                            </td>
                           )}
-                        </td>
-                        <td className="px-3 py-2 text-muted-foreground">
-                          {formatDuration(
-                            editForm.contractStartDate,
-                            editForm.contractEndDate,
+                          {isColVisible("reportingSection") && (
+                            <td className="px-3 py-2">
+                              {formInput(
+                                "reportingSection",
+                                "",
+                                editForm,
+                                setEditForm,
+                              )}
+                            </td>
                           )}
-                        </td>
-                        <td className="px-3 py-2">
-                          <ContractItemSelect
-                            value={editForm.contractItem}
-                            onChange={(v, rate) =>
-                              setEditForm((p) => ({
-                                ...p,
-                                contractItem: v,
-                                contractItemRate:
-                                  rate != null
-                                    ? String(rate)
-                                    : p.contractItemRate,
-                              }))
-                            }
-                          />
-                        </td>
-                        {showClaimMarkup && (
+                          {isColVisible("contractOwner") && (
+                            <td className="px-3 py-2">
+                              <ContractOwnerSelect
+                                value={editForm.contractOwner}
+                                onChange={(v) =>
+                                  setEditForm((p) => ({
+                                    ...p,
+                                    contractOwner: v,
+                                  }))
+                                }
+                              />
+                            </td>
+                          )}
+                          {isColVisible("contractStartDate") && (
+                            <td className="px-3 py-2">
+                              {formInput(
+                                "contractStartDate",
+                                "",
+                                editForm,
+                                setEditForm,
+                                "date",
+                              )}
+                            </td>
+                          )}
+                          {isColVisible("contractEndDate") && (
+                            <td className="px-3 py-2">
+                              {formInput(
+                                "contractEndDate",
+                                "",
+                                editForm,
+                                setEditForm,
+                                "date",
+                              )}
+                            </td>
+                          )}
+                          {isColVisible("duration") && (
+                            <td className="px-3 py-2 text-muted-foreground">
+                              {formatDuration(
+                                editForm.contractStartDate,
+                                editForm.contractEndDate,
+                              )}
+                            </td>
+                          )}
+                          {isColVisible("contractItem") && (
+                            <td className="px-3 py-2">
+                              <ContractItemSelect
+                                value={editForm.contractItem}
+                                onChange={(v, rate) =>
+                                  setEditForm((p) => ({
+                                    ...p,
+                                    contractItem: v,
+                                    contractItemRate:
+                                      rate != null
+                                        ? String(rate)
+                                        : p.contractItemRate,
+                                  }))
+                                }
+                              />
+                            </td>
+                          )}
+                          {isColVisible("claimMarkup") && (
+                            <td className="px-3 py-2">
+                              {formInput(
+                                "claimMarkup",
+                                "",
+                                editForm,
+                                setEditForm,
+                                "number",
+                              )}
+                            </td>
+                          )}
+                          {isColVisible("claimRate") && (
+                            <td className="px-3 py-2 text-right text-muted-foreground tabular-nums">
+                              {MYR(claimRate)}
+                            </td>
+                          )}
+                          {isColVisible("salary") && (
+                            <td className="px-3 py-2">
+                              {formInput(
+                                "salary",
+                                "",
+                                editForm,
+                                setEditForm,
+                                "number",
+                              )}
+                            </td>
+                          )}
+                          {isColVisible("basicCosting") && (
+                            <td className="px-3 py-2">
+                              {formInput(
+                                "basicCosting",
+                                "",
+                                editForm,
+                                setEditForm,
+                                "number",
+                              )}
+                            </td>
+                          )}
+                          {isColVisible("totalCost") && (
+                            <td className="px-3 py-2 text-right text-muted-foreground tabular-nums">
+                              {MYR(totalCost)}
+                            </td>
+                          )}
+                          {isColVisible("totalProfit") && (
+                            <td
+                              className={`px-3 py-2 text-right tabular-nums ${totalProfit != null ? (totalProfit >= 0 ? "text-emerald-600" : "text-red-500") : "text-muted-foreground"}`}
+                            >
+                              {MYR(totalProfit)}
+                            </td>
+                          )}
+                          {isColVisible("status") && (
+                            <td className="px-3 py-2">
+                              <StatusSelect
+                                value={editForm.status}
+                                onChange={(v) =>
+                                  setEditForm((p) => ({ ...p, status: v }))
+                                }
+                              />
+                            </td>
+                          )}
+                          <td className="px-3 py-2 flex gap-1">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 w-6 p-0"
+                              onClick={() => handleUpdate(row.id)}
+                            >
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 w-6 p-0"
+                              onClick={() => setEditingId(null)}
+                            >
+                              <X className="w-3.5 h-3.5 text-red-500" />
+                            </Button>
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          {isColVisible("name") && (
+                            <td className="px-3 py-2 font-medium">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPersonalDetailsFor({
+                                    id: row.id,
+                                    name: row.name || row.position,
+                                  })
+                                }
+                                className="text-primary hover:underline text-left"
+                                title="View / edit personal details"
+                              >
+                                {row.name || "—"}
+                              </button>
+                            </td>
+                          )}
+                          {isColVisible("position") && (
+                            <td className="px-3 py-2">{row.position}</td>
+                          )}
+                          {isColVisible("attachedTo") && (
+                            <td className="px-3 py-2">
+                              {row.attachedTo || "—"}
+                            </td>
+                          )}
+                          {isColVisible("reportingSection") && (
+                            <td className="px-3 py-2">
+                              {row.reportingSection || "—"}
+                            </td>
+                          )}
+                          {isColVisible("contractOwner") && (
+                            <td className="px-3 py-2">
+                              {row.contractOwner || "—"}
+                            </td>
+                          )}
+                          {isColVisible("contractStartDate") && (
+                            <td className="px-3 py-2">
+                              {row.contractStartDate || "—"}
+                            </td>
+                          )}
+                          {isColVisible("contractEndDate") && (
+                            <td className="px-3 py-2">
+                              {row.contractEndDate || "—"}
+                            </td>
+                          )}
+                          {isColVisible("duration") && (
+                            <td className="px-3 py-2 text-muted-foreground">
+                              {formatDuration(
+                                row.contractStartDate,
+                                row.contractEndDate,
+                              )}
+                            </td>
+                          )}
+                          {isColVisible("contractItem") && (
+                            <td className="px-3 py-2">
+                              {row.contractItem || "—"}
+                            </td>
+                          )}
+                          {isColVisible("claimMarkup") && (
+                            <td className="px-3 py-2 text-right tabular-nums">
+                              {MYR(row.claimMarkup)}
+                            </td>
+                          )}
+                          {isColVisible("claimRate") && (
+                            <td className="px-3 py-2 text-right tabular-nums">
+                              {MYR(claimRate)}
+                            </td>
+                          )}
+                          {isColVisible("salary") && (
+                            <td className="px-3 py-2 text-right tabular-nums">
+                              {MYR(row.salary)}
+                            </td>
+                          )}
+                          {isColVisible("basicCosting") && (
+                            <td className="px-3 py-2 text-right tabular-nums">
+                              {row.basicCosting != null
+                                ? PCT(row.basicCosting)
+                                : "—"}
+                            </td>
+                          )}
+                          {isColVisible("totalCost") && (
+                            <td className="px-3 py-2 text-right tabular-nums">
+                              {MYR(totalCost)}
+                            </td>
+                          )}
+                          {isColVisible("totalProfit") && (
+                            <td
+                              className={`px-3 py-2 text-right tabular-nums ${totalProfit != null ? (totalProfit >= 0 ? "text-emerald-600" : "text-red-500") : "text-muted-foreground"}`}
+                            >
+                              {MYR(totalProfit)}
+                            </td>
+                          )}
+                          {isColVisible("status") && (
+                            <td className="px-3 py-2">
+                              <span
+                                className={`text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full ${row.status === "Inactive" ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}`}
+                              >
+                                {row.status || "Active"}
+                              </span>
+                            </td>
+                          )}
                           <td className="px-3 py-2">
-                            {formInput(
-                              "claimMarkup",
-                              "",
-                              editForm,
-                              setEditForm,
-                              "number",
-                            )}
+                            <div className="flex gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 w-6 p-0"
+                                onClick={() => startEdit(row)}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 w-6 p-0"
+                                onClick={() => handleDelete(row.id)}
+                              >
+                                <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                              </Button>
+                            </div>
                           </td>
-                        )}
-                        <td className="px-3 py-2 text-right text-muted-foreground tabular-nums">
-                          {MYR(claimRate)}
-                        </td>
-                        <td className="px-3 py-2">
-                          {formInput(
-                            "salary",
-                            "",
-                            editForm,
-                            setEditForm,
-                            "number",
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          {formInput(
-                            "basicCosting",
-                            "",
-                            editForm,
-                            setEditForm,
-                            "number",
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right text-muted-foreground tabular-nums">
-                          {MYR(totalCost)}
-                        </td>
-                        <td
-                          className={`px-3 py-2 text-right tabular-nums ${totalProfit != null ? (totalProfit >= 0 ? "text-emerald-600" : "text-red-500") : "text-muted-foreground"}`}
-                        >
-                          {MYR(totalProfit)}
-                        </td>
-                        <td className="px-3 py-2">
-                          <StatusSelect
-                            value={editForm.status}
-                            onChange={(v) =>
-                              setEditForm((p) => ({ ...p, status: v }))
-                            }
-                          />
-                        </td>
-                        <td className="px-3 py-2 flex gap-1">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 w-6 p-0"
-                            onClick={() => handleUpdate(row.id)}
-                          >
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 w-6 p-0"
-                            onClick={() => setEditingId(null)}
-                          >
-                            <X className="w-3.5 h-3.5 text-red-500" />
-                          </Button>
-                        </td>
-                      </>
-                    ) : (
-                      <>
-                        <td className="px-3 py-2 font-medium">
-                          {row.name || "—"}
-                        </td>
-                        <td className="px-3 py-2">{row.position}</td>
-                        <td className="px-3 py-2">{row.attachedTo || "—"}</td>
-                        <td className="px-3 py-2">
-                          {row.reportingSection || "—"}
-                        </td>
-                        <td className="px-3 py-2">
-                          {row.contractOwner || "—"}
-                        </td>
-                        <td className="px-3 py-2">
-                          {row.contractStartDate || "—"}
-                        </td>
-                        <td className="px-3 py-2">
-                          {row.contractEndDate || "—"}
-                        </td>
-                        <td className="px-3 py-2 text-muted-foreground">
-                          {formatDuration(
-                            row.contractStartDate,
-                            row.contractEndDate,
-                          )}
-                        </td>
-                        <td className="px-3 py-2">{row.contractItem || "—"}</td>
-                        {showClaimMarkup && (
-                          <td className="px-3 py-2 text-right tabular-nums">
-                            {MYR(row.claimMarkup)}
-                          </td>
-                        )}
-                        <td className="px-3 py-2 text-right tabular-nums">
-                          {MYR(claimRate)}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">
-                          {MYR(row.salary)}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">
-                          {row.basicCosting != null
-                            ? PCT(row.basicCosting)
-                            : "—"}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">
-                          {MYR(totalCost)}
-                        </td>
-                        <td
-                          className={`px-3 py-2 text-right tabular-nums ${totalProfit != null ? (totalProfit >= 0 ? "text-emerald-600" : "text-red-500") : "text-muted-foreground"}`}
-                        >
-                          {MYR(totalProfit)}
-                        </td>
-                        <td className="px-3 py-2">
-                          <span
-                            className={`text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full ${row.status === "Inactive" ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}`}
-                          >
-                            {row.status || "Active"}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2">
-                          <div className="flex gap-1">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-6 w-6 p-0"
-                              onClick={() => startEdit(row)}
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-6 w-6 p-0"
-                              onClick={() => handleDelete(row.id)}
-                            >
-                              <Trash2 className="w-3.5 h-3.5 text-red-500" />
-                            </Button>
-                          </div>
-                        </td>
-                      </>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+                        </>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

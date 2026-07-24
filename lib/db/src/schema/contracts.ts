@@ -125,6 +125,10 @@ export const contractsTable = pgTable("contracts", {
 
   // Job Classification
   type: text("type"), // Manpower Supply | Service | Monthly Manpower | Material
+  // Manpower entries this SRF covers, for Monthly Manpower type SRFs only —
+  // one SRF represents one month and can cover multiple people at once.
+  // Drives the PO/SRF-per-month tracking grid in Active Manpower.
+  monthlyManpowerIds: jsonb("monthly_manpower_ids").$type<number[] | null>(),
   jobType: text("job_type"), // E-Work | Unplanned | LAP | Turnaround | Shutdown | Pitstop
   section: text("section"), // Mechanical | Electrical | Rotating | Instrument | Workshop | Others
   description: text("description"),

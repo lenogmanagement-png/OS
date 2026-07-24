@@ -61,6 +61,7 @@ export default function ProposalTable({
   const [qtyValue, setQtyValue] = useState("");
   const [durEditId, setDurEditId] = useState<number | null>(null);
   const [durValue, setDurValue] = useState("");
+  const [deletingPosition, setDeletingPosition] = useState<string | null>(null);
 
   const createP = useCreateProposal();
   const updateP = useUpdateProposal();
@@ -128,12 +129,24 @@ export default function ProposalTable({
   const onTotalChangeRef = useRef(onTotalChange);
   onTotalChangeRef.current = onTotalChange;
   const lastSent = useRef<number | null>(null);
+  const hasSetBaseline = useRef(false);
   useEffect(() => {
+    if (proposalsLoading) return; // wait for the real line items, not the empty pre-load state
+    if (!hasSetBaseline.current) {
+      // First time the actual data has loaded — record this as the
+      // baseline without pushing it up. A manual override made from the
+      // SRF list table should stick until someone actually edits a line
+      // item here, not get silently overwritten just by opening this
+      // stage and letting the existing line items load in.
+      hasSetBaseline.current = true;
+      lastSent.current = total;
+      return;
+    }
     if (lastSent.current !== total) {
       lastSent.current = total;
       onTotalChangeRef.current?.(total);
     }
-  }, [total]);
+  }, [total, proposalsLoading]);
 
   const rateTypeOptions = [
     { label: "Daily Normal", key: "daily", unit: "Day", defaultDuration: "0" },
@@ -307,6 +320,34 @@ export default function ProposalTable({
     }
   };
 
+  // Deletes every line item under one position group at once — the whole
+  // "Operation Engineer" block (all 5 rate variants), not just one row
+  // within it. Runs the deletes in parallel and refetches once at the end.
+  const handleDeletePosition = async (parent: string, rows: any[]) => {
+    if (
+      !confirm(
+        `Remove "${parent}" entirely? This deletes all ${rows.length} line item(s) under it — this can't be undone.`,
+      )
+    )
+      return;
+    setDeletingPosition(parent);
+    try {
+      await Promise.all(rows.map((row) => deleteP.mutateAsync({ id: row.id })));
+      qc.invalidateQueries({
+        queryKey: getGetProposalsByContractQueryKey(contractId, { category }),
+      });
+      toast({ title: `${parent} removed` });
+    } catch {
+      toast({
+        title: "Failed to remove position",
+        description: "Some line items may still remain — try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setDeletingPosition(null);
+    }
+  };
+
   // Inline QTY edit
   const startQtyEdit = (row: any) => {
     setQtyEditId(row.id);
@@ -468,9 +509,22 @@ export default function ProposalTable({
                   <tr className="border-b border-border/60 bg-sky-50/30">
                     <td
                       className="px-3 py-1.5 font-bold text-primary text-[11px]"
-                      colSpan={9}
+                      colSpan={8}
                     >
                       {parent}
+                    </td>
+                    <td className="px-3 py-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 w-6 p-0"
+                        disabled={deletingPosition === parent}
+                        onClick={() => handleDeletePosition(parent, rows)}
+                        title={`Remove ${parent} entirely — all line items under it`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                      </Button>
                     </td>
                   </tr>
                   {rows.map((row: any, idx: number) => (
