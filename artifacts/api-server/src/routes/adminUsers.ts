@@ -222,4 +222,33 @@ router.patch("/admin/users/:id/role", async (req, res): Promise<void> => {
   res.json(toPublicUser(updated));
 });
 
+// Set a user's Position/Title — free text, shown on the grouped directory card.
+router.patch("/admin/users/:id/position", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid user id" });
+    return;
+  }
+
+  const position =
+    typeof req.body?.position === "string" ? req.body.position.trim() : "";
+
+  const [existing] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+
+  const [updated] = await db
+    .update(usersTable)
+    .set({ position: position || null })
+    .where(eq(usersTable.id, id))
+    .returning();
+
+  res.json(toPublicUser(updated));
+});
+
 export default router;

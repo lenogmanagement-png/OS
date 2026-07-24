@@ -13,6 +13,8 @@ import {
   ShieldAlert,
   Plus,
   Trash2,
+  Users2,
+  Briefcase,
 } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -45,6 +47,7 @@ import {
   adminResetPassword,
   adminSetModuleAccess,
   adminSetRole,
+  adminSetPosition,
   adminListSubDepartments,
   adminAddSubDepartment,
   adminDeleteSubDepartment,
@@ -76,11 +79,19 @@ function statusBadgeVariant(
   return "secondary";
 }
 
-function UserCard({ user }: { user: PublicUser }) {
-  const [expanded, setExpanded] = useState(false);
+function initialsOf(user: PublicUser): string {
+  return `${user.firstName?.[0] ?? ""}${user.lastName?.[0] ?? ""}`.toUpperCase();
+}
+
+// ─── Shared management panel content — role, module access, position,
+// reset password. Used both inside UserCard's inline expand (Pending/
+// Rejected/All tabs) and inside the directory Dialog (Approved tab), so
+// the same actions and logic exist in exactly one place.
+function ManagementPanel({ user }: { user: PublicUser }) {
   const [showResetDialog, setShowResetDialog] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [positionDraft, setPositionDraft] = useState(user.position ?? "");
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
@@ -106,36 +117,6 @@ function UserCard({ user }: { user: PublicUser }) {
     },
   });
 
-  const approve = useMutation({
-    mutationFn: () => adminApproveUser(user.id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-      toast({ title: `${user.firstName} ${user.lastName} approved` });
-    },
-    onError: (err: unknown) => {
-      toast({
-        title: "Failed to approve",
-        description: String(err),
-        variant: "destructive",
-      });
-    },
-  });
-
-  const reject = useMutation({
-    mutationFn: () => adminRejectUser(user.id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-      toast({ title: `${user.firstName} ${user.lastName} rejected` });
-    },
-    onError: (err: unknown) => {
-      toast({
-        title: "Failed to reject",
-        description: String(err),
-        variant: "destructive",
-      });
-    },
-  });
-
   const resetPassword = useMutation({
     mutationFn: () => adminResetPassword(user.id, newPassword),
     onSuccess: () => {
@@ -150,6 +131,21 @@ function UserCard({ user }: { user: PublicUser }) {
     onError: (err: unknown) => {
       toast({
         title: "Failed to reset password",
+        description: String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  const savePosition = useMutation({
+    mutationFn: (position: string) => adminSetPosition(user.id, position),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      toast({ title: "Position updated" });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Failed to update position",
         description: String(err),
         variant: "destructive",
       });
@@ -185,167 +181,106 @@ function UserCard({ user }: { user: PublicUser }) {
     saveModuleAccess.mutate(next);
   }
 
-  const affiliation =
-    user.companyType === "lenog"
-      ? `Lenog Sdn Bhd — ${user.department}`
-      : user.companyName;
-
   const canReset = newPassword.length >= 8 && newPassword === confirmPassword;
 
   return (
-    <>
-      <Card>
-        <CardHeader
-          className="cursor-pointer flex-row items-center justify-between gap-4 py-4"
-          onClick={() => setExpanded((v) => !v)}
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="min-w-0">
-              <p className="font-medium truncate">
-                {user.firstName} {user.lastName}
-              </p>
-              <p className="text-sm text-muted-foreground truncate">
-                {affiliation}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Badge
-              variant={statusBadgeVariant(user.status)}
-              className="capitalize"
-            >
-              {user.status}
-            </Badge>
-            {user.role === "super_admin" && (
-              <Badge variant="outline">Super Admin</Badge>
-            )}
-            {expanded ? (
-              <ChevronUp className="h-4 w-4" />
-            ) : (
-              <ChevronDown className="h-4 w-4" />
-            )}
-          </div>
-        </CardHeader>
+    <div className="space-y-3">
+      <div className="space-y-2">
+        <p className="text-sm font-medium flex items-center gap-1.5">
+          <Briefcase className="h-3.5 w-3.5" /> Position / Title
+        </p>
+        <div className="flex items-center gap-2">
+          <Input
+            value={positionDraft}
+            onChange={(e) => setPositionDraft(e.target.value)}
+            placeholder="e.g. Project Engineer"
+            className="h-8 text-sm"
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={
+              savePosition.isPending || positionDraft === (user.position ?? "")
+            }
+            onClick={() => savePosition.mutate(positionDraft)}
+          >
+            Save
+          </Button>
+        </div>
+      </div>
 
-        {expanded && (
-          <CardContent className="pt-0 space-y-3 border-t">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm pt-4">
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <Mail className="h-4 w-4" /> {user.email}
-              </div>
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <Phone className="h-4 w-4" /> {user.phone}
-              </div>
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <Building2 className="h-4 w-4" /> {affiliation}
-              </div>
-              <div className="text-muted-foreground">
-                Requested {new Date(user.createdAt).toLocaleDateString()}
-              </div>
-              {user.approvedAt && (
-                <div className="text-muted-foreground sm:col-span-2">
-                  {user.status === "approved" ? "Approved" : "Rejected"} on{" "}
-                  {new Date(user.approvedAt).toLocaleDateString()}
-                </div>
-              )}
-            </div>
-
-            <div className="pt-3 border-t space-y-2">
-              <p className="text-sm font-medium flex items-center gap-1.5">
-                <ShieldAlert className="h-3.5 w-3.5" /> Role
-              </p>
-              <div className="flex items-center gap-2">
-                <Badge
-                  variant={user.role === "super_admin" ? "default" : "outline"}
-                >
-                  {user.role === "super_admin" ? "Super Admin" : "User"}
-                </Badge>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={
-                    setRole.isPending || (user.role === "super_admin" && isSelf)
-                  }
-                  onClick={() => {
-                    const nextRole =
-                      user.role === "super_admin" ? "user" : "super_admin";
-                    const message =
-                      nextRole === "super_admin"
-                        ? `Make ${user.firstName} ${user.lastName} a super admin? They'll get full access to every module, including this Users page.`
-                        : `Remove super admin access from ${user.firstName} ${user.lastName}?`;
-                    if (confirm(message)) setRole.mutate(nextRole);
-                  }}
-                >
-                  {user.role === "super_admin"
-                    ? "Remove Super Admin"
-                    : "Make Super Admin"}
-                </Button>
-              </div>
-              {user.role === "super_admin" && isSelf && (
-                <p className="text-xs text-muted-foreground">
-                  You can't remove your own super admin access.
-                </p>
-              )}
-            </div>
-
-            {user.role !== "super_admin" && (
-              <div className="pt-3 border-t space-y-2">
-                <p className="text-sm font-medium flex items-center gap-1.5">
-                  <Shield className="h-3.5 w-3.5" /> Module Access
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {user.moduleAccess == null
-                    ? "Not yet managed — this user currently has full access to every module."
-                    : "Only the checked modules below are accessible to this user."}
-                </p>
-                <div className="flex flex-wrap gap-4 pt-1">
-                  {MODULES.map((m) => (
-                    <label
-                      key={m.key}
-                      className="flex items-center gap-2 text-sm cursor-pointer"
-                    >
-                      <Checkbox
-                        checked={moduleAccess.includes(m.key)}
-                        onCheckedChange={(c) => toggleModule(m.key, c === true)}
-                      />
-                      {m.label}
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="flex gap-2 pt-2 flex-wrap">
-              {user.status === "pending" && (
-                <>
-                  <Button
-                    size="sm"
-                    onClick={() => approve.mutate()}
-                    disabled={approve.isPending}
-                  >
-                    <Check className="h-4 w-4 mr-1" /> Approve
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    onClick={() => reject.mutate()}
-                    disabled={reject.isPending}
-                  >
-                    <X className="h-4 w-4 mr-1" /> Reject
-                  </Button>
-                </>
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowResetDialog(true)}
-              >
-                <KeyRound className="h-4 w-4 mr-1" /> Reset Password
-              </Button>
-            </div>
-          </CardContent>
+      <div className="pt-3 border-t space-y-2">
+        <p className="text-sm font-medium flex items-center gap-1.5">
+          <ShieldAlert className="h-3.5 w-3.5" /> Role
+        </p>
+        <div className="flex items-center gap-2">
+          <Badge variant={user.role === "super_admin" ? "default" : "outline"}>
+            {user.role === "super_admin" ? "Super Admin" : "User"}
+          </Badge>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={
+              setRole.isPending || (user.role === "super_admin" && isSelf)
+            }
+            onClick={() => {
+              const nextRole =
+                user.role === "super_admin" ? "user" : "super_admin";
+              const message =
+                nextRole === "super_admin"
+                  ? `Make ${user.firstName} ${user.lastName} a super admin? They'll get full access to every module, including this Users page.`
+                  : `Remove super admin access from ${user.firstName} ${user.lastName}?`;
+              if (confirm(message)) setRole.mutate(nextRole);
+            }}
+          >
+            {user.role === "super_admin"
+              ? "Remove Super Admin"
+              : "Make Super Admin"}
+          </Button>
+        </div>
+        {user.role === "super_admin" && isSelf && (
+          <p className="text-xs text-muted-foreground">
+            You can't remove your own super admin access.
+          </p>
         )}
-      </Card>
+      </div>
+
+      {user.role !== "super_admin" && (
+        <div className="pt-3 border-t space-y-2">
+          <p className="text-sm font-medium flex items-center gap-1.5">
+            <Shield className="h-3.5 w-3.5" /> Module Access
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {user.moduleAccess == null
+              ? "Not yet managed — this user currently has full access to every module."
+              : "Only the checked modules below are accessible to this user."}
+          </p>
+          <div className="flex flex-wrap gap-4 pt-1">
+            {MODULES.map((m) => (
+              <label
+                key={m.key}
+                className="flex items-center gap-2 text-sm cursor-pointer"
+              >
+                <Checkbox
+                  checked={moduleAccess.includes(m.key)}
+                  onCheckedChange={(c) => toggleModule(m.key, c === true)}
+                />
+                {m.label}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="flex gap-2 pt-2 flex-wrap">
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setShowResetDialog(true)}
+        >
+          <KeyRound className="h-4 w-4 mr-1" /> Reset Password
+        </Button>
+      </div>
 
       <Dialog open={showResetDialog} onOpenChange={setShowResetDialog}>
         <DialogContent>
@@ -397,7 +332,286 @@ function UserCard({ user }: { user: PublicUser }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
+    </div>
+  );
+}
+
+function UserCard({ user }: { user: PublicUser }) {
+  const [expanded, setExpanded] = useState(false);
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  const approve = useMutation({
+    mutationFn: () => adminApproveUser(user.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      toast({ title: `${user.firstName} ${user.lastName} approved` });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Failed to approve",
+        description: String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  const reject = useMutation({
+    mutationFn: () => adminRejectUser(user.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      toast({ title: `${user.firstName} ${user.lastName} rejected` });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Failed to reject",
+        description: String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  const affiliation =
+    user.companyType === "lenog"
+      ? `Lenog Sdn Bhd — ${user.department}`
+      : user.companyName;
+
+  return (
+    <Card>
+      <CardHeader
+        className="cursor-pointer flex-row items-center justify-between gap-4 py-4"
+        onClick={() => setExpanded((v) => !v)}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="min-w-0">
+            <p className="font-medium truncate">
+              {user.firstName} {user.lastName}
+              {user.position && (
+                <span className="text-muted-foreground font-normal">
+                  {" "}
+                  — {user.position}
+                </span>
+              )}
+            </p>
+            <p className="text-sm text-muted-foreground truncate">
+              {affiliation}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Badge
+            variant={statusBadgeVariant(user.status)}
+            className="capitalize"
+          >
+            {user.status}
+          </Badge>
+          {user.role === "super_admin" && (
+            <Badge variant="outline">Super Admin</Badge>
+          )}
+          {expanded ? (
+            <ChevronUp className="h-4 w-4" />
+          ) : (
+            <ChevronDown className="h-4 w-4" />
+          )}
+        </div>
+      </CardHeader>
+
+      {expanded && (
+        <CardContent className="pt-0 space-y-3 border-t">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm pt-4">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Mail className="h-4 w-4" /> {user.email}
+            </div>
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Phone className="h-4 w-4" /> {user.phone}
+            </div>
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Building2 className="h-4 w-4" /> {affiliation}
+            </div>
+            <div className="text-muted-foreground">
+              Requested {new Date(user.createdAt).toLocaleDateString()}
+            </div>
+            {user.approvedAt && (
+              <div className="text-muted-foreground sm:col-span-2">
+                {user.status === "approved" ? "Approved" : "Rejected"} on{" "}
+                {new Date(user.approvedAt).toLocaleDateString()}
+              </div>
+            )}
+          </div>
+
+          <div className="pt-3 border-t">
+            <ManagementPanel user={user} />
+          </div>
+
+          {user.status === "pending" && (
+            <div className="flex gap-2 pt-2 flex-wrap">
+              <Button
+                size="sm"
+                onClick={() => approve.mutate()}
+                disabled={approve.isPending}
+              >
+                <Check className="h-4 w-4 mr-1" /> Approve
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => reject.mutate()}
+                disabled={reject.isPending}
+              >
+                <X className="h-4 w-4 mr-1" /> Reject
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
+// ─── Directory card — matches the reference screenshot's visual style.
+// Clicking it opens a dialog with the full management panel.
+function DirectoryCard({
+  user,
+  external,
+  onClick,
+}: {
+  user: PublicUser;
+  external?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className="text-left bg-card border border-border rounded-lg p-4 hover:border-primary/50 transition-colors"
+    >
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-full bg-emerald-500/15 text-emerald-600 flex items-center justify-center font-semibold text-sm shrink-0">
+          {initialsOf(user)}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="font-semibold text-sm truncate">
+              {user.firstName} {user.lastName}
+            </p>
+            {external && (
+              <Badge variant="outline" className="text-[10px]">
+                External
+              </Badge>
+            )}
+            {user.role === "super_admin" && (
+              <Badge className="text-[10px]">Super Admin</Badge>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
+            <Briefcase className="w-3 h-3 shrink-0" />
+            {user.position || "—"}
+          </p>
+          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1 truncate">
+            <Mail className="w-3 h-3 shrink-0" />
+            {user.email}
+          </p>
+          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
+            <Building2 className="w-3 h-3 shrink-0" />
+            {external ? "External" : `Project — ${user.department}`}
+          </p>
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function DirectoryGroup({
+  icon: Icon,
+  label,
+  users,
+  external,
+  onSelectUser,
+}: {
+  icon: typeof Users2;
+  label: string;
+  users: PublicUser[];
+  external?: boolean;
+  onSelectUser: (u: PublicUser) => void;
+}) {
+  if (users.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
+        <Icon className="w-3.5 h-3.5" />
+        {label} ({users.length})
+      </p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {users.map((u) => (
+          <DirectoryCard
+            key={u.id}
+            user={u}
+            external={external}
+            onClick={() => onSelectUser(u)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── Grouped directory view — replaces the flat list specifically on the
+// Approved tab. Lenog users are grouped by Department; anyone registered
+// with a company other than Lenog is grouped separately as External Contacts.
+function ApprovedUsersDirectory({ users }: { users: PublicUser[] }) {
+  const [selected, setSelected] = useState<PublicUser | null>(null);
+
+  const lenogUsers = users.filter((u) => u.companyType === "lenog");
+  const externalUsers = users.filter((u) => u.companyType !== "lenog");
+
+  const byDepartment = DEPARTMENTS.map((d) => ({
+    department: d,
+    users: lenogUsers.filter((u) => u.department === d),
+  })).filter((g) => g.users.length > 0);
+
+  return (
+    <div className="space-y-6">
+      {byDepartment.map((g) => (
+        <DirectoryGroup
+          key={g.department}
+          icon={Users2}
+          label={`${g.department} Users`}
+          users={g.users}
+          onSelectUser={setSelected}
+        />
+      ))}
+      <DirectoryGroup
+        icon={Building2}
+        label="External Contacts"
+        users={externalUsers}
+        external
+        onSelectUser={setSelected}
+      />
+      {users.length === 0 && (
+        <p className="text-muted-foreground">No approved users.</p>
+      )}
+
+      <Dialog open={!!selected} onOpenChange={(v) => !v && setSelected(null)}>
+        <DialogContent className="max-w-lg">
+          {selected && (
+            <>
+              <DialogHeader>
+                <DialogTitle>
+                  {selected.firstName} {selected.lastName}
+                </DialogTitle>
+                <DialogDescription>
+                  {selected.companyType === "lenog"
+                    ? `Lenog Sdn Bhd — ${selected.department}`
+                    : selected.companyName}
+                  {" · "}
+                  {selected.email}
+                </DialogDescription>
+              </DialogHeader>
+              <ManagementPanel user={selected} />
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
 
@@ -571,9 +785,13 @@ export default function AdminUsers() {
             No {tab === "all" ? "" : tab} users.
           </p>
         )}
-        {users?.map((u) => (
-          <UserCard key={u.id} user={u} />
-        ))}
+        {!isLoading && users && users.length > 0 && tab === "approved" && (
+          <ApprovedUsersDirectory users={users} />
+        )}
+        {!isLoading &&
+          users &&
+          tab !== "approved" &&
+          users.map((u) => <UserCard key={u.id} user={u} />)}
       </div>
     </div>
   );

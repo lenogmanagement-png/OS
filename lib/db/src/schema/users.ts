@@ -1,41 +1,35 @@
 import { pgTable, text, serial, integer, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
-
 // companyType: "lenog" | "other"
 // department (lenog only): "Operation" | "Finance" | "Project" | "Sales" | "Technical"
 // role: "super_admin" | "user"
 // status: "pending" | "approved" | "rejected"
-
 export const usersTable = pgTable("users", {
   id: serial("id").primaryKey(),
-
   firstName: text("first_name").notNull(),
   lastName: text("last_name").notNull(),
-
   companyType: text("company_type").notNull(), // "lenog" | "other"
   department: text("department"), // set when companyType = "lenog"
   subDepartment: text("sub_department"), // set when the department has sub-departments defined (see sub_departments table)
   companyName: text("company_name"), // set when companyType = "other"
-
+  // Job title / position — e.g. "Project Engineer", "COO" — shown on the
+  // grouped user directory card. Free text, admin-editable, separate from
+  // department/sub-department which drive access control and grouping.
+  position: text("position"),
   email: text("email").notNull().unique(),
   phone: text("phone").notNull(),
-
   passwordHash: text("password_hash").notNull(), // "scrypt:<saltHex>:<hashHex>"
-
   role: text("role").notNull().default("user"), // "super_admin" | "user"
   status: text("status").notNull().default("pending"), // "pending" | "approved" | "rejected"
-
   // Which sidebar modules this user can access — "contract_management" | "hse" | "system".
   // NULL means "not yet managed by a super admin", which is treated as full access so
   // existing users are never locked out the moment this feature ships. Once a super
   // admin explicitly sets this (even to an empty array), only the listed modules apply.
   // Super admins always have full access regardless of this field.
   moduleAccess: text("module_access").array(),
-
   approvedBy: integer("approved_by"), // users.id of the super admin who actioned this
   approvedAt: timestamp("approved_at", { withTimezone: true }),
-
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -44,7 +38,6 @@ export const usersTable = pgTable("users", {
     .defaultNow()
     .$onUpdate(() => new Date()),
 });
-
 export const insertUserSchema = createInsertSchema(usersTable)
   .omit({
     id: true,
@@ -60,9 +53,7 @@ export const insertUserSchema = createInsertSchema(usersTable)
   .extend({
     password: z.string().min(8),
   });
-
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof usersTable.$inferSelect;
-
 // Safe shape for API responses — never send passwordHash to the client.
 export type PublicUser = Omit<User, "passwordHash">;

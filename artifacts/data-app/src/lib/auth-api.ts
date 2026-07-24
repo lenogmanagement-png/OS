@@ -24,6 +24,7 @@ export interface PublicUser {
   department: Department | null;
   subDepartment: string | null;
   companyName: string | null;
+  position: string | null;
   email: string;
   phone: string;
   role: UserRole;
@@ -140,6 +141,13 @@ export function adminSetRole(id: number, role: UserRole) {
   return request<PublicUser>(`/api/admin/users/${id}/role`, {
     method: "PATCH",
     body: JSON.stringify({ role }),
+  });
+}
+
+export function adminSetPosition(id: number, position: string) {
+  return request<PublicUser>(`/api/admin/users/${id}/position`, {
+    method: "PATCH",
+    body: JSON.stringify({ position }),
   });
 }
 

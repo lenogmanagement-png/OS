@@ -122,6 +122,53 @@ function EmptyChart({ height = 260 }: { height?: number }) {
   );
 }
 
+// ── KPI Overview — small dashboard-style cards + summary charts, matching
+// the reference layout. Only built from fields this system actually
+// tracks; anything from the sample with no real backing data (manhours,
+// LTI/LTIFR, NCR, UA/UC) is deliberately left out rather than faked.
+function KpiCard({
+  label,
+  value,
+  sub,
+  tone,
+}: {
+  label: string;
+  value: string | number;
+  sub?: string;
+  tone?: "default" | "emerald" | "blue" | "amber";
+}) {
+  const toneClass =
+    tone === "emerald"
+      ? "text-emerald-600"
+      : tone === "blue"
+        ? "text-blue-600"
+        : tone === "amber"
+          ? "text-amber-600"
+          : "text-foreground";
+  return (
+    <div className="bg-card border border-border rounded-lg p-3.5">
+      <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+        {label}
+      </p>
+      <p className={`text-xl font-bold mt-1 tabular-nums ${toneClass}`}>
+        {value}
+      </p>
+      {sub && <p className="text-[10px] text-muted-foreground mt-0.5">{sub}</p>}
+    </div>
+  );
+}
+
+function MiniCounter({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="bg-card border border-border rounded-lg p-3">
+      <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+        {label}
+      </p>
+      <p className="text-lg font-bold mt-1 tabular-nums">{value}</p>
+    </div>
+  );
+}
+
 export default function ContractAnalysis({
   records,
   acv,
@@ -195,6 +242,106 @@ export default function ContractAnalysis({
       ),
     [records, location, jobType, status],
   );
+
+  // ── KPI Overview computations ────────────────────────────────────────
+  const kpi = useMemo(() => {
+    const inScope = base.filter((r) => inPeriod(refDate(r)));
+
+    const totalPoValue = inScope.reduce(
+      (s, r) => s + Number(r.poValue || 0),
+      0,
+    );
+    const totalInvoiced = inScope.reduce(
+      (s, r) => s + Number(r.invoiceAmount || 0),
+      0,
+    );
+    const totalCost = inScope.reduce((s, r) => s + Number(r.cost || 0), 0);
+
+    const poReceived = inScope.filter(
+      (r) => r.poValue != null && Number(r.poValue) > 0,
+    ).length;
+    const pendingPo = inScope.filter(
+      (r) => r.srfReference && !(r.poValue != null && Number(r.poValue) > 0),
+    ).length;
+    const completedJob = inScope.filter((r) => r.jobCompleted === "Yes").length;
+    const ongoingJob = inScope.filter((r) => r.jobCompleted !== "Yes").length;
+    const pendingToSc = inScope.filter(
+      (r) => r.invoiceAmount && !r.scSubmissionDate,
+    ).length;
+    const processingPayment = inScope.filter(
+      (r) => r.paymentStatus === "Sent for Payment",
+    ).length;
+    const paid = inScope.filter(
+      (r) => r.paymentStatus === "Received Payment",
+    ).length;
+    const pendingInvoiceCount = inScope.filter(
+      (r) => r.invoiceAmount && r.paymentStatus !== "Received Payment",
+    ).length;
+
+    // PO Value by year — mini comparison cards
+    const poByYearMap = new Map<number, number>();
+    for (const r of inScope) {
+      const dt = parseDate(r.poDate);
+      if (dt && r.poValue) {
+        const y = dt.getFullYear();
+        poByYearMap.set(y, (poByYearMap.get(y) ?? 0) + Number(r.poValue));
+      }
+    }
+    const poByYear = Array.from(poByYearMap.entries()).sort(
+      (a, b) => a[0] - b[0],
+    );
+    const maxPoByYear = Math.max(1, ...poByYear.map(([, v]) => v));
+
+    // Job Completion Status donut
+    const jobCompletionData = [
+      { name: "Completed", value: completedJob },
+      { name: "Pending SC", value: pendingToSc },
+    ].filter((d) => d.value > 0);
+
+    // Invoice & Payment Status donut
+    const invoicePaymentData = [
+      { name: "Paid", value: paid },
+      { name: "Pending Invoice", value: pendingInvoiceCount },
+    ].filter((d) => d.value > 0);
+
+    // JCT/CWC & SC Compliance — submitted vs not, using CWC Approval and
+    // SC Submission Date as the two closest tracked equivalents.
+    const cwcSubmitted = inScope.filter((r) => r.cwcApproval === "Yes").length;
+    const cwcNotSubmitted = inScope.length - cwcSubmitted;
+    const scSubmitted = inScope.filter((r) => !!r.scSubmissionDate).length;
+    const scNotSubmitted = inScope.length - scSubmitted;
+
+    return {
+      totalPoValue,
+      totalInvoiced,
+      totalCost,
+      poReceived,
+      pendingPo,
+      completedJob,
+      ongoingJob,
+      pendingToSc,
+      processingPayment,
+      paid,
+      poByYear,
+      maxPoByYear,
+      jobCompletionData,
+      invoicePaymentData,
+      cwcSubmitted,
+      cwcNotSubmitted,
+      scSubmitted,
+      scNotSubmitted,
+      count: inScope.length,
+    };
+  }, [base, year, month, fromDate, toDate]);
+
+  const JOB_DONUT_COLORS: Record<string, string> = {
+    Completed: "#22c55e",
+    "Pending SC": "#f59e0b",
+  };
+  const PAYMENT_DONUT_COLORS: Record<string, string> = {
+    Paid: "#22c55e",
+    "Pending Invoice": "#f59e0b",
+  };
 
   // ── Chart 1: SRF Closure ─────────────────────────────────────────────
   const closure = useMemo(() => {
@@ -284,7 +431,7 @@ export default function ContractAnalysis({
   const netTransaction = useMemo(() => {
     const map = new Map<string, { po: number; invoice: number }>();
     for (const r of base) {
-      if (r.paymentStatus !== "Paid") continue;
+      if (r.paymentStatus !== "Received Payment") continue;
       const payDate = r.expectedPayment ?? r.erpDate ?? r.invoiceDate;
       if (!inPeriod(payDate)) continue;
       const k = monthKey(payDate);
@@ -328,7 +475,7 @@ export default function ContractAnalysis({
         }
       }
       // Forecast = expected (not-yet-paid) revenue bucketed by expected payment month.
-      if (r.paymentStatus !== "Paid") {
+      if (r.paymentStatus !== "Received Payment") {
         const amt = r.invoiceAmount ?? r.poValue ?? 0;
         if (amt && inPeriod(r.expectedPayment)) {
           const k = monthKey(r.expectedPayment);
@@ -640,6 +787,225 @@ export default function ContractAnalysis({
         )}
       </div>
 
+      {/* ── KPI Overview ─────────────────────────────────────────────── */}
+      <div className="space-y-3">
+        {/* Row 1: headline totals + PO Value by Year */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <KpiCard
+            label="Total Current Value (PO)"
+            value={MYR(kpi.totalPoValue)}
+            sub="Sum of PO value"
+            tone="emerald"
+          />
+          <KpiCard
+            label="Total Claim (Invoiced)"
+            value={MYR(kpi.totalInvoiced)}
+            sub="Sum of all invoice amounts"
+            tone="blue"
+          />
+          <KpiCard
+            label="Total Cost"
+            value={MYR(kpi.totalCost)}
+            sub="Sum of SRF cost entries"
+            tone="amber"
+          />
+          <div className="bg-card border border-border rounded-lg p-3.5">
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold mb-2">
+              PO Value by Year
+            </p>
+            {kpi.poByYear.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No PO dates yet.</p>
+            ) : (
+              <div className="flex items-end gap-2 h-12">
+                {kpi.poByYear.map(([y, v]) => (
+                  <div
+                    key={y}
+                    className="flex flex-col items-center flex-1 h-full justify-end"
+                  >
+                    <div
+                      className="w-full bg-emerald-500/70 rounded-sm"
+                      style={{
+                        height: `${Math.max(8, (v / kpi.maxPoByYear) * 100)}%`,
+                      }}
+                      title={`${y}: ${MYR(v)}`}
+                    />
+                    <span className="text-[9px] text-muted-foreground mt-1">
+                      {y}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Row 2: status counters */}
+        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+          <MiniCounter label="PO Received" value={kpi.poReceived} />
+          <MiniCounter label="On-going Job" value={kpi.ongoingJob} />
+          <MiniCounter label="Completed Job" value={kpi.completedJob} />
+          <MiniCounter label="Pending to SC" value={kpi.pendingToSc} />
+          <MiniCounter label="Sent for Payment" value={kpi.processingPayment} />
+          <MiniCounter label="Pending PO" value={kpi.pendingPo} />
+          <MiniCounter label="Paid" value={kpi.paid} />
+        </div>
+
+        {/* Row 3: donuts + compliance bar */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <ChartCard title="Job Completion Status">
+            {kpi.jobCompletionData.length === 0 ? (
+              <EmptyChart height={200} />
+            ) : (
+              <ResponsiveContainer width="100%" height={200}>
+                <PieChart>
+                  <Pie
+                    data={kpi.jobCompletionData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={55}
+                    outerRadius={82}
+                    paddingAngle={2}
+                    isAnimationActive={false}
+                  >
+                    {kpi.jobCompletionData.map((d) => (
+                      <Cell key={d.name} fill={JOB_DONUT_COLORS[d.name]} />
+                    ))}
+                  </Pie>
+                  <Tooltip {...tooltipStyle} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+          </ChartCard>
+          <ChartCard title="Invoice & Payment Status">
+            {kpi.invoicePaymentData.length === 0 ? (
+              <EmptyChart height={200} />
+            ) : (
+              <ResponsiveContainer width="100%" height={200}>
+                <PieChart>
+                  <Pie
+                    data={kpi.invoicePaymentData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={55}
+                    outerRadius={82}
+                    paddingAngle={2}
+                    isAnimationActive={false}
+                  >
+                    {kpi.invoicePaymentData.map((d) => (
+                      <Cell key={d.name} fill={PAYMENT_DONUT_COLORS[d.name]} />
+                    ))}
+                  </Pie>
+                  <Tooltip {...tooltipStyle} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+          </ChartCard>
+          <ChartCard
+            title="CWC & SC Compliance"
+            subtitle="Submitted vs Not Submitted"
+          >
+            {kpi.count === 0 ? (
+              <EmptyChart height={200} />
+            ) : (
+              <ResponsiveContainer width="100%" height={200}>
+                <BarChart
+                  data={[
+                    {
+                      name: "CWC",
+                      Submitted: kpi.cwcSubmitted,
+                      "Not Submitted": kpi.cwcNotSubmitted,
+                    },
+                    {
+                      name: "SC Submission",
+                      Submitted: kpi.scSubmitted,
+                      "Not Submitted": kpi.scNotSubmitted,
+                    },
+                  ]}
+                  layout="vertical"
+                  margin={{ left: 4, right: 8 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="hsl(var(--border))"
+                    horizontal={false}
+                  />
+                  <XAxis type="number" allowDecimals={false} {...axisProps} />
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    width={80}
+                    {...axisProps}
+                  />
+                  <Tooltip {...tooltipStyle} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Bar
+                    dataKey="Submitted"
+                    stackId="a"
+                    fill="#22c55e"
+                    radius={[0, 3, 3, 0]}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    dataKey="Not Submitted"
+                    stackId="a"
+                    fill="#ef4444"
+                    radius={[0, 3, 3, 0]}
+                    isAnimationActive={false}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </ChartCard>
+        </div>
+
+        {/* Row 4: wide PO vs Claim submission chart, prominent like the reference */}
+        <ChartCard
+          title="PO Received vs Claim Submission"
+          subtitle="Monthly totals across the contract"
+        >
+          {poVsInvoice.length === 0 ? (
+            <EmptyChart height={300} />
+          ) : (
+            <ResponsiveContainer width="100%" height={300}>
+              <BarChart data={poVsInvoice} margin={{ left: 8, right: 8 }}>
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke="hsl(var(--border))"
+                  vertical={false}
+                />
+                <XAxis dataKey="month" {...axisProps} />
+                <YAxis
+                  tickFormatter={(v) => `${Math.round(v / 1000)}k`}
+                  {...axisProps}
+                />
+                <Tooltip formatter={(v: number) => MYR(v)} {...tooltipStyle} />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Bar
+                  dataKey="po"
+                  name="PO Received (RM)"
+                  fill="#22c55e"
+                  radius={[3, 3, 0, 0]}
+                  isAnimationActive={false}
+                />
+                <Bar
+                  dataKey="invoice"
+                  name="Invoice Amount (RM)"
+                  fill="#f59e0b"
+                  radius={[3, 3, 0, 0]}
+                  isAnimationActive={false}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </ChartCard>
+      </div>
+
       {/* Charts */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {/* 1. SRF Closure */}
@@ -727,47 +1093,6 @@ export default function ContractAnalysis({
                     isAnimationActive={false}
                   />
                 ))}
-              </BarChart>
-            </ResponsiveContainer>
-          )}
-        </ChartCard>
-
-        {/* 3. PO Received vs Invoiced per month */}
-        <ChartCard
-          title="PO Received vs Invoiced"
-          subtitle="Monthly totals across the contract"
-        >
-          {poVsInvoice.length === 0 ? (
-            <EmptyChart />
-          ) : (
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={poVsInvoice} margin={{ left: 8, right: 8 }}>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  stroke="hsl(var(--border))"
-                  vertical={false}
-                />
-                <XAxis dataKey="month" {...axisProps} />
-                <YAxis
-                  tickFormatter={(v) => `${Math.round(v / 1000)}k`}
-                  {...axisProps}
-                />
-                <Tooltip formatter={(v: number) => MYR(v)} {...tooltipStyle} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Bar
-                  dataKey="po"
-                  name="PO Received"
-                  fill="hsl(var(--chart-1))"
-                  radius={[3, 3, 0, 0]}
-                  isAnimationActive={false}
-                />
-                <Bar
-                  dataKey="invoice"
-                  name="Invoiced"
-                  fill="hsl(var(--chart-2))"
-                  radius={[3, 3, 0, 0]}
-                  isAnimationActive={false}
-                />
               </BarChart>
             </ResponsiveContainer>
           )}
