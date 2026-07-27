@@ -92,6 +92,14 @@ export interface Contract {
   /** @nullable */
   type?: string | null;
   monthlyManpowerIds?: number[] | null;
+  manpowerRows?:
+    | {
+        position: string;
+        name?: string | null;
+        pax?: number | null;
+        otEstimation: boolean;
+      }[]
+    | null;
   sorType?: string | null;
   /** @nullable */
   jobType?: string | null;
@@ -105,7 +113,9 @@ export interface Contract {
   dateEnd?: string | null;
   /** @nullable */
   contractOwners?: ContractContractOwnersItem[] | null;
-  sectionsV2?: { name: string; ctrCode: string }[] | null;
+  sectionsV2?:
+    | { name: string; ctrCode: string; attentionTo?: string | null }[]
+    | null;
   /** @nullable */
   jobCompleted?: string | null;
   /** @nullable */
@@ -247,6 +257,14 @@ export interface ContractBody {
   /** @nullable */
   type?: string | null;
   monthlyManpowerIds?: number[] | null;
+  manpowerRows?:
+    | {
+        position: string;
+        name?: string | null;
+        pax?: number | null;
+        otEstimation: boolean;
+      }[]
+    | null;
   sorType?: string | null;
   /** @nullable */
   jobType?: string | null;
@@ -260,7 +278,9 @@ export interface ContractBody {
   dateEnd?: string | null;
   /** @nullable */
   contractOwners?: ContractBodyContractOwnersItem[] | null;
-  sectionsV2?: { name: string; ctrCode: string }[] | null;
+  sectionsV2?:
+    | { name: string; ctrCode: string; attentionTo?: string | null }[]
+    | null;
   /** @nullable */
   jobCompleted?: string | null;
   /** @nullable */

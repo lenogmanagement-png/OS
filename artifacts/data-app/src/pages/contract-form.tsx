@@ -2903,7 +2903,7 @@ function Stage9({
   const cardClass = (done: boolean) =>
     `rounded-xl border p-4 flex-1 transition-colors ${
       done
-        ? "border-emerald-400 bg-emerald-50 shadow-[0_0_0_3px_rgba(16,185,129,0.15)]"
+        ? "border-emerald-400 bg-card shadow-[0_0_0_3px_rgba(16,185,129,0.25)]"
         : "border-border bg-card"
     }`;
 
@@ -3515,8 +3515,11 @@ export default function ContractForm() {
       toast({ title: isNew ? "Record created" : "Record saved" });
       invalidate(qc);
       if (isNew) {
-        if (parentId) setLocation(`/contracts/${parentId}`);
-        else setLocation("/contracts");
+        // Stay on this record instead of bouncing to the contract overview.
+        // The form now points at the newly created id, so the rest of the
+        // stages can be filled in without losing place — same behaviour an
+        // existing-record save already has, just extended to the first save.
+        setLocation(`/contracts/${savedId}/edit`);
         return;
       }
       // Existing record: stay on the edit page after saving, don't navigate away.
@@ -3838,7 +3841,7 @@ export default function ContractForm() {
           /* ── SRF edit / new mode (10-stage wizard) ── */
           <div className="flex gap-5 items-start">
             {/* Stage navigator */}
-            <div className="w-56 shrink-0 sticky top-4 self-start max-h-[calc(100vh-2rem)] overflow-y-auto">
+            <div className="w-56 shrink-0 sticky top-4 self-start">
               <div className="bg-card border border-border rounded-xl p-3">
                 <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest px-3 pb-2">
                   Stages

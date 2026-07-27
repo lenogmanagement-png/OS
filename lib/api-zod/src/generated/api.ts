@@ -103,9 +103,25 @@ export const ListContractsResponseItem = zod.object({
     )
     .nullish(),
   sectionsV2: zod
-    .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
+    .array(
+      zod.object({
+        name: zod.string(),
+        ctrCode: zod.string(),
+        attentionTo: zod.string().nullish(),
+      }),
+    )
     .nullish(),
   monthlyManpowerIds: zod.array(zod.number()).nullish(),
+  manpowerRows: zod
+    .array(
+      zod.object({
+        position: zod.string(),
+        name: zod.string().nullish(),
+        pax: zod.number().nullish(),
+        otEstimation: zod.boolean(),
+      }),
+    )
+    .nullish(),
   sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
@@ -231,9 +247,25 @@ export const CreateContractBody = zod.object({
     )
     .nullish(),
   sectionsV2: zod
-    .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
+    .array(
+      zod.object({
+        name: zod.string(),
+        ctrCode: zod.string(),
+        attentionTo: zod.string().nullish(),
+      }),
+    )
     .nullish(),
   monthlyManpowerIds: zod.array(zod.number()).nullish(),
+  manpowerRows: zod
+    .array(
+      zod.object({
+        position: zod.string(),
+        name: zod.string().nullish(),
+        pax: zod.number().nullish(),
+        otEstimation: zod.boolean(),
+      }),
+    )
+    .nullish(),
   sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
@@ -357,9 +389,25 @@ export const GetContractResponse = zod.object({
     )
     .nullish(),
   sectionsV2: zod
-    .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
+    .array(
+      zod.object({
+        name: zod.string(),
+        ctrCode: zod.string(),
+        attentionTo: zod.string().nullish(),
+      }),
+    )
     .nullish(),
   monthlyManpowerIds: zod.array(zod.number()).nullish(),
+  manpowerRows: zod
+    .array(
+      zod.object({
+        position: zod.string(),
+        name: zod.string().nullish(),
+        pax: zod.number().nullish(),
+        otEstimation: zod.boolean(),
+      }),
+    )
+    .nullish(),
   sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
@@ -487,9 +535,25 @@ export const UpdateContractBody = zod.object({
     )
     .nullish(),
   sectionsV2: zod
-    .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
+    .array(
+      zod.object({
+        name: zod.string(),
+        ctrCode: zod.string(),
+        attentionTo: zod.string().nullish(),
+      }),
+    )
     .nullish(),
   monthlyManpowerIds: zod.array(zod.number()).nullish(),
+  manpowerRows: zod
+    .array(
+      zod.object({
+        position: zod.string(),
+        name: zod.string().nullish(),
+        pax: zod.number().nullish(),
+        otEstimation: zod.boolean(),
+      }),
+    )
+    .nullish(),
   sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
@@ -606,9 +670,25 @@ export const UpdateContractResponse = zod.object({
     )
     .nullish(),
   sectionsV2: zod
-    .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
+    .array(
+      zod.object({
+        name: zod.string(),
+        ctrCode: zod.string(),
+        attentionTo: zod.string().nullish(),
+      }),
+    )
     .nullish(),
   monthlyManpowerIds: zod.array(zod.number()).nullish(),
+  manpowerRows: zod
+    .array(
+      zod.object({
+        position: zod.string(),
+        name: zod.string().nullish(),
+        pax: zod.number().nullish(),
+        otEstimation: zod.boolean(),
+      }),
+    )
+    .nullish(),
   sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
@@ -745,9 +825,25 @@ export const GetContractChildrenResponseItem = zod.object({
     )
     .nullish(),
   sectionsV2: zod
-    .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
+    .array(
+      zod.object({
+        name: zod.string(),
+        ctrCode: zod.string(),
+        attentionTo: zod.string().nullish(),
+      }),
+    )
     .nullish(),
   monthlyManpowerIds: zod.array(zod.number()).nullish(),
+  manpowerRows: zod
+    .array(
+      zod.object({
+        position: zod.string(),
+        name: zod.string().nullish(),
+        pax: zod.number().nullish(),
+        otEstimation: zod.boolean(),
+      }),
+    )
+    .nullish(),
   sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),

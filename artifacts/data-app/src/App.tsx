@@ -30,6 +30,7 @@ import BocPage from "@/pages/boc";
 import OpenActionItemsPage from "@/pages/open-action-items";
 import QuotationRunningNumbers from "@/pages/quotation-running-numbers";
 import SignatureDepository from "@/pages/signature-depository";
+import AiAssistant from "@/pages/ai-assistant";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -100,6 +101,9 @@ function AuthenticatedRouter() {
         />
         <Route path="/admin/users">
           <SuperAdminRoute component={AdminUsers} />
+        </Route>
+        <Route path="/admin/ai-assistant">
+          <SuperAdminRoute component={AiAssistant} />
         </Route>
         <Route path="/admin/login-monitoring">
           <SuperAdminRoute component={LoginMonitoring} />

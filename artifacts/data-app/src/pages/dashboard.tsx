@@ -17,7 +17,21 @@ import {
 } from "recharts";
 import { useState, useMemo } from "react";
 import { useLocation } from "wouter";
-import { RefreshCw, X, Calendar } from "lucide-react";
+import {
+  RefreshCw,
+  X,
+  Calendar,
+  FileText,
+  Briefcase,
+  CheckCircle2,
+  Hourglass,
+  CreditCard,
+  Send,
+  Wallet,
+  Receipt,
+  DollarSign,
+  type LucideIcon,
+} from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -43,7 +57,36 @@ const ORANGE = "#f5934a";
 const BLUE = "#4f9be0";
 const RED = "#e85c5c";
 const YELLOW = "#e0c34f";
-const DONUT_COLORS = [TEAL, "#2d3b47", ORANGE, BLUE, RED];
+const PURPLE = "#7c6fe0";
+const GOLD = "#c9973d";
+const BLUE_DIM = "#123f63";
+const ORANGE_DIM = "#6b3d14";
+const DONUT_FALLBACK = [TEAL, BLUE, ORANGE, PURPLE, RED, YELLOW];
+
+// ─── Status names are matched case-insensitively so a segment's color is
+// tied to what it means, not to where it lands in the array. This is
+// deliberate: an earlier version colored donut segments by index, and the
+// second-position color (a near-black navy) became invisible the moment
+// "Pending Submission" — usually small — became the dominant category in
+// real data. Naming the color instead of positioning it prevents that
+// failure mode from recurring if category order or count ever changes. ──
+const STATUS_COLORS: Record<string, string> = {
+  submitted: TEAL,
+  completed: TEAL,
+  yes: TEAL,
+  "pending submission": BLUE,
+  pending: BLUE,
+  no: BLUE,
+  "ongoing job": ORANGE,
+  ongoing: ORANGE,
+};
+function statusColor(name: string, fallbackIndex: number) {
+  return (
+    STATUS_COLORS[name.trim().toLowerCase()] ??
+    DONUT_FALLBACK[fallbackIndex % DONUT_FALLBACK.length]
+  );
+}
+
 const JOB_TYPE_COLORS: Record<string, string> = {
   "E-Work": TEAL,
   LAP: BLUE,
@@ -149,53 +192,90 @@ function Panel({
 function KpiTile({
   label,
   value,
-  accent,
+  icon: Icon,
+  color,
+  accentValue = false,
 }: {
   label: string;
   value: string;
-  accent?: string;
+  icon: LucideIcon;
+  color: string;
+  // Only a couple of cards (Pending to SC in the reference design) get a
+  // colored number — the rest stay neutral so the icon carries the color
+  // signal and the row doesn't turn into a wall of mixed hues.
+  accentValue?: boolean;
 }) {
   return (
     <div
-      className="rounded-xl border px-3 py-3 flex flex-col gap-1 min-w-0"
+      className="rounded-xl border px-3 py-3 flex items-center gap-2.5 min-w-0"
       style={{ backgroundColor: PANEL, borderColor: BORDER }}
     >
-      <span
-        className="text-[9px] font-semibold uppercase tracking-wider truncate"
-        style={{ color: MUTED }}
+      <div
+        className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+        style={{ backgroundColor: color + "26" }}
       >
-        {label}
-      </span>
-      <span
-        className="text-xl font-bold tabular-nums truncate"
-        style={{ color: accent || TEXT }}
-      >
-        {value}
-      </span>
+        <Icon className="w-4 h-4" style={{ color }} />
+      </div>
+      <div className="flex flex-col gap-0.5 min-w-0">
+        <span
+          className="text-[9px] font-semibold uppercase tracking-wider truncate"
+          style={{ color: MUTED }}
+        >
+          {label}
+        </span>
+        <span
+          className="text-xl font-bold tabular-nums truncate"
+          style={{ color: accentValue ? color : TEXT }}
+        >
+          {value}
+        </span>
+      </div>
     </div>
   );
 }
 
-function AmountCard({ label, value }: { label: string; value: string }) {
+function AmountCard({
+  label,
+  value,
+  icon: Icon,
+  variant,
+}: {
+  label: string;
+  value: string;
+  icon: LucideIcon;
+  variant: "teal" | "blue" | "orange";
+}) {
+  const bg = { teal: TEAL_DIM, blue: BLUE_DIM, orange: ORANGE_DIM }[variant];
+  const labelColor = {
+    teal: "#a8e6da",
+    blue: "#a9cdec",
+    orange: "#f3caa0",
+  }[variant];
   return (
     <div
-      className="rounded-xl px-4 py-3 flex flex-col gap-1"
-      style={{ backgroundColor: TEAL_DIM }}
+      className="rounded-xl px-4 py-3 flex items-center justify-between gap-3"
+      style={{ backgroundColor: bg }}
     >
-      <span
-        className="text-[9px] font-semibold uppercase tracking-wider"
-        style={{ color: "#a8e6da" }}
-      >
-        {label}
-      </span>
-      <span className="text-lg font-bold text-white">{value}</span>
+      <div className="flex flex-col gap-1 min-w-0">
+        <span
+          className="text-[9px] font-semibold uppercase tracking-wider truncate"
+          style={{ color: labelColor }}
+        >
+          {label}
+        </span>
+        <span className="text-lg font-bold text-white truncate">{value}</span>
+      </div>
+      <Icon
+        className="w-5 h-5 shrink-0 opacity-70"
+        style={{ color: labelColor }}
+      />
     </div>
   );
 }
 
 function StatusDonut({
   data,
-  size = 150,
+  size = 160,
 }: {
   data: { name: string; value: number }[];
   size?: number;
@@ -217,13 +297,13 @@ function StatusDonut({
             nameKey="name"
             cx="50%"
             cy="50%"
-            innerRadius={size * 0.32}
-            outerRadius={size * 0.46}
+            innerRadius={size * 0.28}
+            outerRadius={size * 0.5}
             paddingAngle={2}
             stroke="none"
           >
-            {data.map((_, i) => (
-              <Cell key={i} fill={DONUT_COLORS[i % DONUT_COLORS.length]} />
+            {data.map((dd, i) => (
+              <Cell key={i} fill={statusColor(dd.name, i)} />
             ))}
           </Pie>
           <Tooltip
@@ -242,7 +322,7 @@ function StatusDonut({
           <div key={dd.name} className="flex items-center gap-1.5">
             <span
               className="w-2 h-2 rounded-full shrink-0"
-              style={{ backgroundColor: DONUT_COLORS[i % DONUT_COLORS.length] }}
+              style={{ backgroundColor: statusColor(dd.name, i) }}
             />
             <span className="truncate flex-1" style={{ color: MUTED }}>
               {dd.name}
@@ -616,39 +696,52 @@ export default function Dashboard() {
               <KpiTile
                 label="SRF Received"
                 value={String(d.kpis.srfReceived)}
-                accent={TEAL}
+                icon={FileText}
+                color={TEAL}
               />
               <KpiTile
                 label="PO Received"
                 value={String(d.kpis.poReceived)}
-                accent={TEAL}
+                icon={Briefcase}
+                color={BLUE}
               />
               <KpiTile
                 label="On-Going Job"
                 value={String(d.kpis.onGoingJob)}
-                accent={BLUE}
+                icon={Briefcase}
+                color={PURPLE}
               />
               <KpiTile
                 label="Completed Job"
                 value={String(d.kpis.completedJob)}
-                accent={TEAL}
+                icon={CheckCircle2}
+                color={TEAL}
               />
               <KpiTile
                 label="Pending to SC"
                 value={String(d.kpis.pendingToSc)}
-                accent={ORANGE}
+                icon={Hourglass}
+                color={ORANGE}
+                accentValue
               />
               <KpiTile
                 label="Processing Payment"
                 value={String(d.kpis.processingPayment)}
-                accent={YELLOW}
+                icon={CreditCard}
+                color={GOLD}
               />
               <KpiTile
                 label="Sent for Payment"
                 value={String(d.kpis.sentForPayment)}
-                accent={BLUE}
+                icon={Send}
+                color={BLUE}
               />
-              <KpiTile label="Paid" value={String(d.kpis.paid)} accent={TEAL} />
+              <KpiTile
+                label="Paid"
+                value={String(d.kpis.paid)}
+                icon={Wallet}
+                color={TEAL}
+              />
             </div>
 
             {/* Amount cards */}
@@ -656,14 +749,20 @@ export default function Dashboard() {
               <AmountCard
                 label="Total PO Amount (RM)"
                 value={MYR(d.kpis.totalPoAmount, false)}
+                icon={DollarSign}
+                variant="teal"
               />
               <AmountCard
                 label="Total Invoice Amount (RM)"
                 value={MYR(d.kpis.totalInvoiceAmount, false)}
+                icon={Receipt}
+                variant="blue"
               />
               <AmountCard
                 label="Pending to SC (RM)"
                 value={MYR(d.kpis.pendingToScAmount, false)}
+                icon={Hourglass}
+                variant="orange"
               />
             </div>
 
@@ -909,7 +1008,7 @@ export default function Dashboard() {
                                 key={i}
                                 fill={
                                   JOB_TYPE_COLORS[row.jobType] ||
-                                  DONUT_COLORS[i % DONUT_COLORS.length]
+                                  DONUT_FALLBACK[i % DONUT_FALLBACK.length]
                                 }
                               />
                             ))}

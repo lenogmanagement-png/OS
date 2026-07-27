@@ -122,6 +122,19 @@ const MYR = (n: number | null | undefined) =>
         maximumFractionDigits: 2,
       });
 
+// Comma-format a raw numeric string for display when a currency cell isn't
+// focused — e.g. "9500" -> "9,500.00". Left as-is if it isn't a clean
+// number (shouldn't normally happen, but avoids showing "NaN").
+const formatCurrencyDisplay = (raw: string): string => {
+  if (raw === "") return "";
+  const num = Number(raw);
+  if (isNaN(num)) return raw;
+  return num.toLocaleString("en-MY", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+};
+
 const PCT = (n: number | null | undefined) =>
   n == null ? "—" : (n * 100).toFixed(1) + "%";
 
@@ -238,6 +251,7 @@ const EditableCell = memo(function EditableCell({
   const [local, setLocal] = useState<string>(
     displayValue == null ? "" : String(displayValue),
   );
+  const [focused, setFocused] = useState(false);
   useEffect(() => {
     setLocal(displayValue == null ? "" : String(displayValue));
   }, [displayValue]);
@@ -335,11 +349,21 @@ const EditableCell = memo(function EditableCell({
         <div className="flex items-center gap-1 px-2 hover:bg-muted/40 focus-within:bg-yellow-50">
           <span className="text-muted-foreground shrink-0">RM</span>
           <input
-            type="number"
-            step="0.01"
-            value={local}
-            onChange={(e) => setLocal(e.target.value)}
-            onBlur={commitText}
+            type="text"
+            inputMode="decimal"
+            value={focused ? local : formatCurrencyDisplay(local)}
+            onFocus={() => setFocused(true)}
+            onChange={(e) => {
+              // Strip anything but digits, a single decimal point, and a
+              // leading minus — covers typing normally and pasting an
+              // already-formatted number like "9,500.00".
+              const cleaned = e.target.value.replace(/[^0-9.-]/g, "");
+              setLocal(cleaned);
+            }}
+            onBlur={() => {
+              setFocused(false);
+              commitText();
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
             }}

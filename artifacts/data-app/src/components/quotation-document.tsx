@@ -484,7 +484,7 @@ function QuotationItemGroup({
             {isSupportServices ? (
               <>
                 <td className="border border-black px-1 py-1 text-center">
-                  {dur > 0 ? dur : ""}
+                  {dur}
                 </td>
                 <td className="border border-black px-1 py-1 text-center">
                   {unitLabel || ""}
@@ -492,7 +492,7 @@ function QuotationItemGroup({
               </>
             ) : (
               <td className="border border-black px-1 py-1 text-center">
-                {dur > 0 ? `${dur} ${row.durationUnit || ""}` : ""}
+                {`${dur} ${row.durationUnit || ""}`.trim()}
               </td>
             )}
             <td className="border border-black px-1 py-1 text-right">

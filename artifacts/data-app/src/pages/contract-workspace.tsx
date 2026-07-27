@@ -1196,7 +1196,7 @@ function ManpowerTable({
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
             Manpower by Section
           </p>
-          <div className="space-y-2">
+          <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
             {sectionCounts.map(([section, count]) => (
               <div key={section} className="flex items-center gap-3">
                 <span

@@ -25,6 +25,7 @@ import openActionItemsRouter from "./openActionItems";
 import contactsRouter from "./contacts";
 import subDepartmentsRouter from "./subDepartments";
 import workspaceRouter from "./workspace";
+import aiAssistantRouter from "./aiAssistant";
 import { requireAuth } from "../middlewares/auth";
 const router: IRouter = Router();
 // Public — no session required.
@@ -57,4 +58,5 @@ router.use(openActionItemsRouter);
 router.use(contactsRouter);
 router.use(subDepartmentsRouter);
 router.use(workspaceRouter);
+router.use(aiAssistantRouter);
 export default router;

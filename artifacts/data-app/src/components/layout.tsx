@@ -22,6 +22,7 @@ import {
   Contact,
   RefreshCw,
   Hash,
+  Sparkles,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
@@ -95,6 +96,7 @@ const SYSTEM_ITEMS: NavItem[] = [
 ];
 
 const ADMIN_ITEMS: NavItem[] = [
+  { href: "/admin/ai-assistant", label: "AI Assistant", icon: Sparkles },
   { href: "/admin/users", label: "Users", icon: ShieldCheck },
   { href: "/admin/login-monitoring", label: "Login Monitoring", icon: Clock },
   { href: "/admin/signatures", label: "Signature Depository", icon: PenTool },
@@ -266,7 +268,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <SidebarProvider>
-      <div className="flex min-h-screen w-full bg-background">
+      <div className="flex h-screen w-full bg-background overflow-hidden">
         {/* Slim Sidebar */}
         <Sidebar className="border-r border-sidebar-border w-[220px] shrink-0">
           <div className="px-3 py-3 border-b border-sidebar-border">
@@ -278,10 +280,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
               />
               <div>
                 <div className="font-bold text-[13px] text-sidebar-foreground leading-tight">
-                  LENOG Group
+                  Lenog
                 </div>
                 <div className="text-[10px] text-sidebar-foreground/60 leading-tight">
-                  Contract Management System
+                  Operation Department Operating System
                 </div>
               </div>
             </div>
@@ -344,7 +346,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </div>
         </Sidebar>
 
-        <div className="flex-1 flex flex-col min-h-screen overflow-hidden">
+        <div className="flex-1 flex flex-col overflow-hidden">
           {/* Top header bar */}
           <header className="h-12 border-b border-border bg-card flex items-center px-4 gap-3 shrink-0">
             <div className="lg:hidden">
@@ -357,7 +359,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             />
             <div className="h-4 w-px bg-border hidden lg:block" />
             <span className="text-xs font-semibold text-muted-foreground hidden lg:block">
-              LENOG Group
+              Lenog
             </span>
             <div className="flex-1" />
             <div className="w-48">
