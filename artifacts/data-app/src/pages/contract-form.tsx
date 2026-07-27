@@ -2187,6 +2187,7 @@ function Stage2({
           srfReference={srfReference}
           ctrNumber={ctrNumber}
           description={description}
+          sorType={sorType}
         />
       )}
     </div>

@@ -14,6 +14,7 @@ type ProposalRow = {
   position: string;
   itemCode?: string | null;
   rateType?: string | null;
+  workerName?: string | null;
   qty?: number | null;
   uom?: string | null;
   duration?: number | null;
@@ -57,6 +58,7 @@ export type QuotationDocumentProps = {
   srfReference?: string | null;
   description?: string | null;
   quotationAttention?: string | null;
+  sorType?: string | null;
 };
 
 export function QuotationDocument({
@@ -68,6 +70,7 @@ export function QuotationDocument({
   srfReference,
   description,
   quotationAttention,
+  sorType,
 }: QuotationDocumentProps) {
   const { data: proposals } = useGetProposalsByContract(
     contractId as number,
@@ -83,18 +86,26 @@ export function QuotationDocument({
   );
 
   const rows: ProposalRow[] = proposals ?? [];
+  const isSupportServices = sorType === "Support Services SoR";
 
-  // One numbered "ITEM" row per Schedule-of-Rates position, with its rate
-  // variants (Daily Normal, Month, Hourly Normal, OT Normal, OT Sun/PH)
-  // listed underneath it — matches the template's structure exactly.
+  // One numbered "ITEM" row per position — but grouped by position AND
+  // worker name together, so two different people sharing the same
+  // position (common for Support Services SoR) each get their own separate
+  // numbered group instead of being merged into one.
   const groups = (() => {
-    const map = new Map<string, ProposalRow[]>();
+    const map = new Map<
+      string,
+      { basePosition: string; label: string; rows: ProposalRow[] }
+    >();
     for (const row of rows) {
-      const key = row.parentPosition || row.position || "(item)";
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(row);
+      const basePosition = row.parentPosition || row.position || "(item)";
+      const label = row.workerName
+        ? `${basePosition} - ${row.workerName}`
+        : basePosition;
+      if (!map.has(label)) map.set(label, { basePosition, label, rows: [] });
+      map.get(label)!.rows.push(row);
     }
-    return Array.from(map.entries());
+    return Array.from(map.values());
   })();
 
   const pages = chunk(groups, ITEMS_PER_PAGE);
@@ -123,6 +134,7 @@ export function QuotationDocument({
           description={description}
           contractNo={contractNo}
           grandTotal={grandTotal}
+          isSupportServices={isSupportServices}
         />
       ) : (
         pages.map((pageGroups, pageIndex) => {
@@ -142,6 +154,7 @@ export function QuotationDocument({
               description={description}
               contractNo={contractNo}
               grandTotal={grandTotal}
+              isSupportServices={isSupportServices}
             />
           );
         })
@@ -183,10 +196,11 @@ function QuotationPage({
   description,
   contractNo,
   grandTotal,
+  isSupportServices,
 }: {
   pageIndex: number;
   isLastPage: boolean;
-  groups: [string, ProposalRow[]][];
+  groups: { basePosition: string; label: string; rows: ProposalRow[] }[];
   startingItemNumber: number;
   quotationNo?: string | null;
   dateStr: string;
@@ -195,6 +209,7 @@ function QuotationPage({
   description?: string | null;
   contractNo: string;
   grandTotal: number;
+  isSupportServices: boolean;
 }) {
   return (
     <div className="bg-white text-black mx-auto max-w-[820px] p-6 print:p-0 print:max-w-none print:w-full [font-family:Arial,Helvetica,sans-serif] text-[12px] leading-tight print:break-after-page last:print:break-after-auto">
@@ -273,11 +288,18 @@ function QuotationPage({
             <th className="border border-black px-1 py-1">DESCRIPTION</th>
             <th className="border border-black px-1 py-1 w-12">QTY</th>
             <th className="border border-black px-1 py-1 w-14">UOM</th>
-            <th className="border border-black px-1 py-1 w-20">
-              DURATION
-              <br />
-              (DAYS/HOURS)
-            </th>
+            {isSupportServices ? (
+              <>
+                <th className="border border-black px-1 py-1 w-16">UNIT QTY</th>
+                <th className="border border-black px-1 py-1 w-20">UNIT</th>
+              </>
+            ) : (
+              <th className="border border-black px-1 py-1 w-20">
+                DURATION
+                <br />
+                (DAYS/HOURS)
+              </th>
+            )}
             <th className="border border-black px-1 py-1 w-20">
               UNIT PRICE
               <br />
@@ -294,19 +316,19 @@ function QuotationPage({
           {groups.length === 0 ? (
             <tr>
               <td
-                colSpan={8}
+                colSpan={isSupportServices ? 9 : 8}
                 className="border border-black px-2 py-4 text-center text-muted-foreground"
               >
                 No quotation line items added in Stage 2 yet.
               </td>
             </tr>
           ) : (
-            groups.map(([parent, groupRows], gi) => (
+            groups.map((group, gi) => (
               <QuotationItemGroup
-                key={parent}
+                key={group.label}
                 itemNumber={startingItemNumber + gi}
-                parent={parent}
-                rows={groupRows}
+                group={group}
+                isSupportServices={isSupportServices}
               />
             ))
           )}
@@ -315,7 +337,7 @@ function QuotationPage({
           <tfoot>
             <tr>
               <td
-                colSpan={7}
+                colSpan={isSupportServices ? 8 : 7}
                 className="border border-black px-2 py-1 text-right font-bold"
               >
                 TOTAL (RM)
@@ -403,15 +425,29 @@ function QuotationPage({
   );
 }
 
+// Fixed per-rate-type display units for Support Services SoR lines — matches
+// the reference layout: money-based rates show "RM/Month", count-based
+// rates show "Unit/Month".
+const SUPPORT_SERVICES_UNIT_LABELS: Record<string, string> = {
+  "Basic Salary": "RM/Month",
+  "Monthly Management Fee": "Unit/Month",
+  "Statutory Contribution": "RM/Month",
+  "Normal OT Hours": "Unit/Month",
+  "Sun/PH OT Hours": "Unit/Month",
+  "Monthly Training Allocation": "Unit/Month",
+};
+
 function QuotationItemGroup({
   itemNumber,
-  parent,
-  rows,
+  group,
+  isSupportServices,
 }: {
   itemNumber: number;
-  parent: string;
-  rows: ProposalRow[];
+  group: { basePosition: string; label: string; rows: ProposalRow[] };
+  isSupportServices: boolean;
 }) {
+  const { basePosition, label, rows } = group;
+  const colSpan = isSupportServices ? 8 : 7;
   return (
     <>
       <tr>
@@ -421,20 +457,23 @@ function QuotationItemGroup({
         >
           {itemNumber}
         </td>
-        <td className="border border-black px-1 py-1" colSpan={7}>
-          <span className="font-bold">{parent}</span>
+        <td className="border border-black px-1 py-1" colSpan={colSpan}>
+          <span className="font-bold">{label}</span>
         </td>
       </tr>
       {rows.map((row) => {
         const dur = Number(row.duration) || 0;
         const total = Number(row.totalAmount) || 0;
+        const unitLabel = row.rateType
+          ? SUPPORT_SERVICES_UNIT_LABELS[row.rateType]
+          : undefined;
         return (
           <tr key={row.id}>
             <td className="border border-black px-1 py-1">
               {row.itemCode || ""}
             </td>
             <td className="border border-black px-1 py-1">
-              {parent} ({row.rateType || ""})
+              {basePosition} ({row.rateType || ""})
             </td>
             <td className="border border-black px-1 py-1 text-center">
               {row.qty ?? ""}
@@ -442,9 +481,20 @@ function QuotationItemGroup({
             <td className="border border-black px-1 py-1 text-center">
               {row.uom || ""}
             </td>
-            <td className="border border-black px-1 py-1 text-center">
-              {dur > 0 ? `${dur} ${row.durationUnit || ""}` : ""}
-            </td>
+            {isSupportServices ? (
+              <>
+                <td className="border border-black px-1 py-1 text-center">
+                  {dur > 0 ? dur : ""}
+                </td>
+                <td className="border border-black px-1 py-1 text-center">
+                  {unitLabel || ""}
+                </td>
+              </>
+            ) : (
+              <td className="border border-black px-1 py-1 text-center">
+                {dur > 0 ? `${dur} ${row.durationUnit || ""}` : ""}
+              </td>
+            )}
             <td className="border border-black px-1 py-1 text-right">
               {money(row.unitPrice)}
             </td>
