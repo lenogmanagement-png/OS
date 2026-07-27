@@ -1962,118 +1962,140 @@ export default function MCSEditor({
                           className="h-16 print:h-10 w-auto mx-auto block ml-[0px] mr-[0px]"
                         />
 
-                        {/* Metadata grid */}
-                        <div className="text-[10px] mt-2 mb-3 print:mt-1 print:mb-1 space-y-1 print:space-y-0.5">
-                          <p className="font-bold text-[12px]">
+                        {/* Metadata grid — boxed, matching the timesheet table's own bordered style */}
+                        <div className="text-[10px] mt-2 mb-3 print:mt-1 print:mb-1">
+                          <p className="font-bold text-[12px] mb-1">
                             DAILY MANPOWER TIMESHEET
                           </p>
-                          <div className="flex gap-6 items-baseline">
-                            <div className="flex-1">
-                              <MetaField
-                                label="PROJECT"
-                                value={meta.project}
-                                onChange={(v) => setMetaField("project", v)}
-                              />
-                            </div>
-                            <div className="flex-1 flex items-center gap-1">
-                              <span className="font-bold whitespace-nowrap">
-                                LOCATION :
-                              </span>
-                              <span>/</span>
-                              <label className="inline-flex items-center gap-1">
-                                Onshore
-                                <input
-                                  type="checkbox"
-                                  checked={meta.location === "onshore"}
-                                  onChange={() =>
-                                    setMetaField(
-                                      "location",
-                                      meta.location === "onshore"
-                                        ? ""
-                                        : "onshore",
-                                    )
-                                  }
-                                  className="w-3 h-3 accent-black"
-                                />
-                              </label>
-                              <label className="inline-flex items-center gap-1 ml-2">
-                                Offshore
-                                <input
-                                  type="checkbox"
-                                  checked={meta.location === "offshore"}
-                                  onChange={() =>
-                                    setMetaField(
-                                      "location",
-                                      meta.location === "offshore"
-                                        ? ""
-                                        : "offshore",
-                                    )
-                                  }
-                                  className="w-3 h-3 accent-black"
-                                />
-                              </label>
-                            </div>
-                          </div>
-                          <div className="flex gap-6 items-baseline">
-                            <div className="flex-1 flex items-baseline gap-1">
-                              <span className="font-bold whitespace-nowrap">
-                                DATE :
-                              </span>
-                              <span>From</span>
-                              <span className="border-b border-black px-2">
-                                {periodDays[0]?.label || ""}
-                              </span>
-                              <span>To</span>
-                              <span className="border-b border-black px-2">
-                                {periodDays[periodDays.length - 1]?.label || ""}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="flex gap-6 items-baseline">
-                            <div className="flex-1 flex items-baseline gap-1">
-                              <span className="font-bold whitespace-nowrap">
-                                MONTH :
-                              </span>
-                              <span className="border-b border-black px-2 flex-1">
-                                {monthLabel}
-                              </span>
-                              <span className="font-bold whitespace-nowrap">
-                                Year :
-                              </span>
-                              <span className="border-b border-black px-2">
-                                {yearLabel}
-                              </span>
-                            </div>
-                            <div className="flex-1">
-                              <MetaField
-                                label="CLIENT"
-                                value={meta.client}
-                                onChange={(v) => setMetaField("client", v)}
-                              />
-                            </div>
-                            <div className="flex-1 flex items-baseline gap-1">
-                              <span className="font-bold whitespace-nowrap">
-                                SRF / P.O No. :
-                              </span>
-                              <input
-                                value={meta.srfNo}
-                                onChange={(e) =>
-                                  setMetaField("srfNo", e.target.value)
-                                }
-                                placeholder="SRF"
-                                className="w-16 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
-                              />
-                              <span>/</span>
-                              <input
-                                value={meta.poNo}
-                                onChange={(e) =>
-                                  setMetaField("poNo", e.target.value)
-                                }
-                                placeholder="P.O"
-                                className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
-                              />
-                            </div>
-                          </div>
+                          <table className="w-full border-collapse text-[10px]">
+                            <tbody>
+                              <tr>
+                                <td className="border border-black px-2 py-1 font-bold whitespace-nowrap w-[80px]">
+                                  PROJECT
+                                </td>
+                                <td
+                                  className="border border-black px-2 py-1"
+                                  colSpan={5}
+                                >
+                                  <input
+                                    value={meta.project}
+                                    onChange={(e) =>
+                                      setMetaField("project", e.target.value)
+                                    }
+                                    className="w-full bg-transparent outline-none focus:bg-yellow-50"
+                                  />
+                                </td>
+                                <td className="border border-black px-2 py-1 font-bold whitespace-nowrap w-[70px]">
+                                  LOCATION
+                                </td>
+                                <td className="border border-black px-2 py-1 whitespace-nowrap">
+                                  <label className="inline-flex items-center gap-1">
+                                    Onshore
+                                    <input
+                                      type="checkbox"
+                                      checked={meta.location === "onshore"}
+                                      onChange={() =>
+                                        setMetaField(
+                                          "location",
+                                          meta.location === "onshore"
+                                            ? ""
+                                            : "onshore",
+                                        )
+                                      }
+                                      className="w-3 h-3 accent-black"
+                                    />
+                                  </label>
+                                  <label className="inline-flex items-center gap-1 ml-2">
+                                    Offshore
+                                    <input
+                                      type="checkbox"
+                                      checked={meta.location === "offshore"}
+                                      onChange={() =>
+                                        setMetaField(
+                                          "location",
+                                          meta.location === "offshore"
+                                            ? ""
+                                            : "offshore",
+                                        )
+                                      }
+                                      className="w-3 h-3 accent-black"
+                                    />
+                                  </label>
+                                </td>
+                              </tr>
+                              <tr>
+                                <td className="border border-black px-2 py-1 font-bold whitespace-nowrap">
+                                  DATE
+                                </td>
+                                <td className="border border-black px-2 py-1 font-bold whitespace-nowrap w-[40px]">
+                                  From
+                                </td>
+                                <td className="border border-black px-2 py-1">
+                                  {periodDays[0]?.label || ""}
+                                </td>
+                                <td className="border border-black px-2 py-1 font-bold whitespace-nowrap w-[30px]">
+                                  To
+                                </td>
+                                <td className="border border-black px-2 py-1">
+                                  {periodDays[periodDays.length - 1]?.label ||
+                                    ""}
+                                </td>
+                                <td className="border border-black px-2 py-1"></td>
+                                <td className="border border-black px-2 py-1 font-bold whitespace-nowrap w-[70px]">
+                                  P.O No.
+                                </td>
+                                <td className="border border-black px-2 py-1">
+                                  <input
+                                    value={meta.poNo}
+                                    onChange={(e) =>
+                                      setMetaField("poNo", e.target.value)
+                                    }
+                                    placeholder="P.O"
+                                    className="w-full bg-transparent outline-none focus:bg-yellow-50"
+                                  />
+                                </td>
+                              </tr>
+                              <tr>
+                                <td className="border border-black px-2 py-1 font-bold whitespace-nowrap">
+                                  MONTH
+                                </td>
+                                <td className="border border-black px-2 py-1">
+                                  {monthLabel}
+                                </td>
+                                <td className="border border-black px-2 py-1 font-bold whitespace-nowrap w-[50px]">
+                                  Year
+                                </td>
+                                <td className="border border-black px-2 py-1">
+                                  {yearLabel}
+                                </td>
+                                <td className="border border-black px-2 py-1 font-bold whitespace-nowrap">
+                                  CLIENT
+                                </td>
+                                <td className="border border-black px-2 py-1">
+                                  <input
+                                    value={meta.client}
+                                    onChange={(e) =>
+                                      setMetaField("client", e.target.value)
+                                    }
+                                    className="w-full bg-transparent outline-none focus:bg-yellow-50"
+                                  />
+                                </td>
+                                <td className="border border-black px-2 py-1 font-bold whitespace-nowrap">
+                                  SRF No.
+                                </td>
+                                <td className="border border-black px-2 py-1">
+                                  <input
+                                    value={meta.srfNo}
+                                    onChange={(e) =>
+                                      setMetaField("srfNo", e.target.value)
+                                    }
+                                    placeholder="SRF"
+                                    className="w-full bg-transparent outline-none focus:bg-yellow-50"
+                                  />
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
                         </div>
 
                         {/* Timesheet table */}
@@ -2205,7 +2227,7 @@ export default function MCSEditor({
                                                   e.target.value,
                                                 )
                                               }
-                                              className="w-full px-1 py-0.5 bg-transparent outline-none text-[9px] focus:bg-yellow-50"
+                                              className="w-full px-1 py-0.5 bg-transparent outline-none text-[9px] focus:bg-yellow-50 appearance-none print:appearance-none"
                                             >
                                               <option value="">
                                                 Position…

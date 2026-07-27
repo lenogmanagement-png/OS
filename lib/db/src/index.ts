@@ -5,3 +5,5 @@ export * from "./auth/session";
 export * from "./schema/quotationRunningNumbers";
 export * from "./schema/loginLogs";
 export * from "./schema/manpowerPersonalDetails";
+export * from "./schema/signatures";
+export * from "./schema/supportServicesSor";

@@ -29,6 +29,7 @@ import InspectionSchedulePage from "@/pages/inspection-schedule";
 import BocPage from "@/pages/boc";
 import OpenActionItemsPage from "@/pages/open-action-items";
 import QuotationRunningNumbers from "@/pages/quotation-running-numbers";
+import SignatureDepository from "@/pages/signature-depository";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -102,6 +103,9 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/admin/login-monitoring">
           <SuperAdminRoute component={LoginMonitoring} />
+        </Route>
+        <Route path="/admin/signatures">
+          <SuperAdminRoute component={SignatureDepository} />
         </Route>
         <Route path="/hse/manpower">
           <OperationRoute component={HseManpowerPage} />

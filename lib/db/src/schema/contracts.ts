@@ -52,6 +52,12 @@ export const contractsTable = pgTable("contracts", {
   acvTopups: jsonb("acv_topups").$type<
     { amount: number; date: string; note: string | null }[] | null
   >(),
+  // Which Schedule of Rate structure this contract uses — picked once at
+  // contract creation and applies to every SRF under it. "fixed" is the
+  // original hourly/daily/monthly rate structure; "support_services" uses
+  // the Basic Salary / Management Fee / Statutory Contribution structure
+  // instead. Only meaningful on the parent contract record.
+  sorType: text("sor_type").notNull().default("Fixed SoR"), // "Fixed SoR" | "Support Services SoR"
 
   // Quotation
   quotationNo: text("quotation_no").notNull(),

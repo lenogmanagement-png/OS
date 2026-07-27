@@ -1,0 +1,47 @@
+import {
+  pgTable,
+  serial,
+  integer,
+  text,
+  numeric,
+  timestamp,
+} from "drizzle-orm/pg-core";
+
+// Support Services Schedule of Rate — an alternative rate structure to the
+// existing (fixed) Schedule of Rate. Rather than hourly/daily/monthly
+// rates, each position carries a small set of unit rates that get
+// multiplied by a person-specific quantity when a quotation line item is
+// generated (see proposal-table.tsx) — most notably Basic Salary and
+// Statutory Contribution, which are normally set to RM1 here so the
+// quantity itself becomes the real dollar amount for that specific person.
+export const supportServicesSorTable = pgTable("support_services_sor", {
+  id: serial("id").primaryKey(),
+  contractId: integer("contract_id").notNull(),
+  itemDescription: text("item_description").notNull(), // Position
+
+  basicSalaryRate: numeric("basic_salary_rate", { precision: 18, scale: 2 }),
+  managementFeeRate: numeric("management_fee_rate", {
+    precision: 18,
+    scale: 2,
+  }),
+  statutoryContributionRate: numeric("statutory_contribution_rate", {
+    precision: 18,
+    scale: 2,
+  }),
+  normalOtRate: numeric("normal_ot_rate", { precision: 18, scale: 2 }),
+  sunPhOtRate: numeric("sun_ph_ot_rate", { precision: 18, scale: 2 }),
+  trainingAllocationRate: numeric("training_allocation_rate", {
+    precision: 18,
+    scale: 2,
+  }),
+
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export type SupportServicesSor = typeof supportServicesSorTable.$inferSelect;

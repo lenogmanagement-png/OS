@@ -14,6 +14,7 @@ import {
   ChevronDown,
   ShieldCheck,
   Clock,
+  PenTool,
   LogOut,
   ShieldAlert,
   Briefcase,
@@ -96,6 +97,7 @@ const SYSTEM_ITEMS: NavItem[] = [
 const ADMIN_ITEMS: NavItem[] = [
   { href: "/admin/users", label: "Users", icon: ShieldCheck },
   { href: "/admin/login-monitoring", label: "Login Monitoring", icon: Clock },
+  { href: "/admin/signatures", label: "Signature Depository", icon: PenTool },
 ];
 
 /* ─── Collapsible nav group (dropdown) ─────────────────────────────────────── */

@@ -15,7 +15,7 @@ import {
   useDeleteSor,
 } from "@workspace/api-client-react";
 import type { Contract } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   FileText,
@@ -69,7 +69,6 @@ import { useContractRealtime } from "@/lib/realtime";
 import { srfStatus } from "@/lib/srf-stages";
 import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
 import ManpowerPlanner from "@/components/manpower-planner";
-import ManpowerPoSrfTracking from "@/components/manpower-po-srf-tracking";
 import ContractAnalysis from "@/components/contract-analysis";
 import SrfList, {
   type ChildRecord as SrfChildRecord,
@@ -210,6 +209,17 @@ export default function ContractWorkspace() {
       },
     },
   );
+  const isSupportServices = contract?.sorType === "Support Services SoR";
+  const { data: supportServicesSor, isLoading: supportServicesSorLoading } =
+    useQuery({
+      queryKey: ["support-services-sor", id],
+      queryFn: async () => {
+        const res = await fetch(`/api/contracts/${id}/support-services-sor`);
+        if (!res.ok) throw new Error("Failed to load Support Services SoR");
+        return res.json();
+      },
+      enabled: !!id && !contract?.parentContractId && isSupportServices,
+    });
 
   const rollup = useMemo(() => {
     const rows = (children.data ?? []) as any[];
@@ -698,41 +708,31 @@ export default function ContractWorkspace() {
         </TabsContent>
 
         <TabsContent value="manpower" className="mt-4">
-          <Tabs defaultValue="list">
-            <TabsList className="h-8 mb-3">
-              <TabsTrigger value="list" className="text-xs px-3">
-                Manpower List
-              </TabsTrigger>
-              <TabsTrigger value="tracking" className="text-xs px-3">
-                PO / SRF Tracking
-              </TabsTrigger>
-            </TabsList>
-            <TabsContent value="list" className="mt-0">
-              <ManpowerTable
-                contractId={id as number}
-                data={manpower ?? []}
-                isLoading={mpLoading}
-                sorData={sor ?? []}
-                contractOwners={(c.contractOwners ?? [])
-                  .map((o: any) => o.name)
-                  .filter(Boolean)}
-              />
-            </TabsContent>
-            <TabsContent value="tracking" className="mt-0">
-              <ManpowerPoSrfTracking
-                manpower={manpower ?? []}
-                srfs={(children.data ?? []) as any[]}
-              />
-            </TabsContent>
-          </Tabs>
+          <ManpowerTable
+            contractId={id as number}
+            data={manpower ?? []}
+            isLoading={mpLoading}
+            sorData={sor ?? []}
+            contractOwners={(c.contractOwners ?? [])
+              .map((o: any) => o.name)
+              .filter(Boolean)}
+          />
         </TabsContent>
 
         <TabsContent value="sor" className="mt-4">
-          <SorTable
-            contractId={id as number}
-            data={sor ?? []}
-            isLoading={sorLoading}
-          />
+          {isSupportServices ? (
+            <SupportServicesSorTable
+              contractId={id as number}
+              data={supportServicesSor ?? []}
+              isLoading={supportServicesSorLoading}
+            />
+          ) : (
+            <SorTable
+              contractId={id as number}
+              data={sor ?? []}
+              isLoading={sorLoading}
+            />
+          )}
         </TabsContent>
       </Tabs>
     </div>
@@ -2444,6 +2444,333 @@ function SorTable({
                           </div>
                         )}
                       </td>
+                      <td className="px-3 py-2">
+                        <div className="flex gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 w-6 p-0"
+                            onClick={() => startEdit(row)}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 w-6 p-0"
+                            onClick={() => handleDelete(row.id)}
+                          >
+                            <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                          </Button>
+                        </div>
+                      </td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ───────── Support Services Schedule of Rate Table ───────── */
+function SupportServicesSorTable({
+  contractId,
+  data,
+  isLoading,
+}: {
+  contractId: number;
+  data: any[];
+  isLoading: boolean;
+}) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [adding, setAdding] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+
+  const emptyRow = {
+    itemDescription: "",
+    basicSalaryRate: "",
+    managementFeeRate: "",
+    statutoryContributionRate: "",
+    normalOtRate: "",
+    sunPhOtRate: "",
+    trainingAllocationRate: "",
+  };
+  const [form, setForm] = useState<Record<string, string>>(emptyRow);
+  const [editForm, setEditForm] = useState<Record<string, string>>(emptyRow);
+
+  function buildBody(f: Record<string, string>) {
+    return {
+      itemDescription: f.itemDescription,
+      basicSalaryRate: f.basicSalaryRate ? Number(f.basicSalaryRate) : null,
+      managementFeeRate: f.managementFeeRate
+        ? Number(f.managementFeeRate)
+        : null,
+      statutoryContributionRate: f.statutoryContributionRate
+        ? Number(f.statutoryContributionRate)
+        : null,
+      normalOtRate: f.normalOtRate ? Number(f.normalOtRate) : null,
+      sunPhOtRate: f.sunPhOtRate ? Number(f.sunPhOtRate) : null,
+      trainingAllocationRate: f.trainingAllocationRate
+        ? Number(f.trainingAllocationRate)
+        : null,
+    };
+  }
+
+  const invalidate = () =>
+    qc.invalidateQueries({ queryKey: ["support-services-sor", contractId] });
+
+  const handleAdd = async () => {
+    if (!form.itemDescription.trim()) {
+      toast({ title: "Position is required", variant: "destructive" });
+      return;
+    }
+    try {
+      const res = await fetch(
+        `/api/contracts/${contractId}/support-services-sor`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(buildBody(form)),
+        },
+      );
+      if (!res.ok) throw new Error("Failed to add");
+      invalidate();
+      setForm(emptyRow);
+      setAdding(false);
+      toast({ title: "Rate added" });
+    } catch {
+      toast({ title: "Failed to add rate", variant: "destructive" });
+    }
+  };
+
+  const startEdit = (row: any) => {
+    setEditingId(row.id);
+    setEditForm({
+      itemDescription: row.itemDescription || "",
+      basicSalaryRate:
+        row.basicSalaryRate != null ? String(row.basicSalaryRate) : "",
+      managementFeeRate:
+        row.managementFeeRate != null ? String(row.managementFeeRate) : "",
+      statutoryContributionRate:
+        row.statutoryContributionRate != null
+          ? String(row.statutoryContributionRate)
+          : "",
+      normalOtRate: row.normalOtRate != null ? String(row.normalOtRate) : "",
+      sunPhOtRate: row.sunPhOtRate != null ? String(row.sunPhOtRate) : "",
+      trainingAllocationRate:
+        row.trainingAllocationRate != null
+          ? String(row.trainingAllocationRate)
+          : "",
+    });
+  };
+
+  const handleUpdate = async (id: number) => {
+    try {
+      const res = await fetch(`/api/support-services-sor/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildBody(editForm)),
+      });
+      if (!res.ok) throw new Error("Failed to update");
+      invalidate();
+      setEditingId(null);
+      toast({ title: "Rate updated" });
+    } catch {
+      toast({ title: "Update failed", variant: "destructive" });
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    if (!confirm("Delete this rate entry?")) return;
+    try {
+      await fetch(`/api/support-services-sor/${id}`, { method: "DELETE" });
+      invalidate();
+      toast({ title: "Rate deleted" });
+    } catch {
+      toast({ title: "Delete failed", variant: "destructive" });
+    }
+  };
+
+  const RATE_COLUMNS: { key: string; label: string }[] = [
+    { key: "basicSalaryRate", label: "Position (Basic Salary)" },
+    { key: "managementFeeRate", label: "Position (Monthly Management Fee)" },
+    {
+      key: "statutoryContributionRate",
+      label: "Position (Statutory Contribution)",
+    },
+    { key: "normalOtRate", label: "Position (Normal OT Hours)" },
+    { key: "sunPhOtRate", label: "Position (Sun/PH OT Hours)" },
+    { key: "trainingAllocationRate", label: "Monthly Training Allocation" },
+  ];
+
+  return (
+    <div className="bg-card border rounded-lg overflow-hidden">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
+        <div>
+          <h3 className="text-sm font-semibold">
+            Support Services Schedule of Rate
+          </h3>
+          <p className="text-[11px] text-muted-foreground mt-0.5">
+            Basic Salary and Statutory Contribution rates are typically set to
+            RM1 — the quotation multiplies these by the specific person's actual
+            salary/contribution when generating line items.
+          </p>
+        </div>
+        {!adding && (
+          <Button
+            size="sm"
+            className="gap-1.5 h-7 text-xs shrink-0"
+            onClick={() => setAdding(true)}
+          >
+            <Plus className="w-3.5 h-3.5" /> Add Position
+          </Button>
+        )}
+      </div>
+
+      {adding && (
+        <div className="p-3 border-b bg-amber-50/50">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="space-y-0.5 col-span-2 sm:col-span-4">
+              <Label className="text-[10px]">Position *</Label>
+              {formInput(
+                "itemDescription",
+                "e.g. Site Supervisor",
+                form,
+                setForm,
+              )}
+            </div>
+            {RATE_COLUMNS.map((c) => (
+              <div className="space-y-0.5" key={c.key}>
+                <Label className="text-[10px]">{c.label}</Label>
+                {formInput(c.key, "0.00", form, setForm, "number")}
+              </div>
+            ))}
+            <div className="flex items-end gap-1 col-span-full">
+              <Button size="sm" className="h-7 text-xs" onClick={handleAdd}>
+                <Check className="w-3.5 h-3.5" /> Save
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 text-xs"
+                onClick={() => {
+                  setAdding(false);
+                  setForm(emptyRow);
+                }}
+              >
+                <X className="w-3.5 h-3.5" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isLoading ? (
+        <div className="p-6 space-y-3">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-12 w-full" />
+          ))}
+        </div>
+      ) : data.length === 0 ? (
+        <div className="p-8 text-center text-muted-foreground text-sm">
+          <ListChecks className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
+          <p>No Support Services rate entries for this contract yet.</p>
+          {!adding && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-primary underline text-xs mt-2"
+              onClick={() => setAdding(true)}
+            >
+              Add a rate entry
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b border-border bg-primary">
+                <th className="text-left px-3 py-2.5 font-semibold text-primary-foreground">
+                  Position
+                </th>
+                {RATE_COLUMNS.map((c) => (
+                  <th
+                    key={c.key}
+                    className="text-right px-3 py-2.5 font-semibold text-primary-foreground"
+                  >
+                    {c.label}
+                  </th>
+                ))}
+                <th className="px-3 py-2.5 w-16 bg-muted/40"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((row: any, idx: number) => (
+                <tr
+                  key={row.id}
+                  className={`border-b border-border last:border-0 hover:bg-muted/30 transition-colors ${idx % 2 === 1 ? "bg-muted/25" : ""}`}
+                >
+                  {editingId === row.id ? (
+                    <>
+                      <td className="px-2 py-2">
+                        {formInput(
+                          "itemDescription",
+                          "",
+                          editForm,
+                          setEditForm,
+                        )}
+                      </td>
+                      {RATE_COLUMNS.map((c) => (
+                        <td className="px-2 py-2" key={c.key}>
+                          {formInput(
+                            c.key,
+                            "",
+                            editForm,
+                            setEditForm,
+                            "number",
+                          )}
+                        </td>
+                      ))}
+                      <td className="px-2 py-2 flex gap-1">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 w-6 p-0"
+                          onClick={() => handleUpdate(row.id)}
+                        >
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 w-6 p-0"
+                          onClick={() => setEditingId(null)}
+                        >
+                          <X className="w-3.5 h-3.5 text-red-500" />
+                        </Button>
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="px-3 py-2 font-medium bg-sky-50/40">
+                        {row.itemDescription}
+                      </td>
+                      {RATE_COLUMNS.map((c) => (
+                        <td
+                          key={c.key}
+                          className="px-3 py-2 text-right tabular-nums"
+                        >
+                          {row[c.key] != null
+                            ? `RM ${Number(row[c.key]).toFixed(2)}`
+                            : "—"}
+                        </td>
+                      ))}
                       <td className="px-3 py-2">
                         <div className="flex gap-1">
                           <Button

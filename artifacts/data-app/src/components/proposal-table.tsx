@@ -1,5 +1,5 @@
 import { useState, useMemo, Fragment, useEffect, useRef } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import {
   useGetProposalsByContract,
@@ -27,6 +27,13 @@ interface ProposalTableProps {
   sorContractId: number;
   onTotalChange?: (total: number) => void;
   variant?: "quotation" | "invoice";
+  sorType?: string | null;
+  parentManpower?: {
+    id: number;
+    name: string | null;
+    position: string;
+    salary?: number | null;
+  }[];
 }
 
 export default function ProposalTable({
@@ -34,10 +41,13 @@ export default function ProposalTable({
   sorContractId,
   onTotalChange,
   variant = "quotation",
+  sorType,
+  parentManpower,
 }: ProposalTableProps) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const category = variant;
+  const isSupportServices = sorType === "Support Services SoR";
 
   const { data: proposals, isLoading: proposalsLoading } =
     useGetProposalsByContract(
@@ -50,7 +60,21 @@ export default function ProposalTable({
       },
     );
   const { data: sorData } = useGetSorByContract(sorContractId, {
-    query: { queryKey: getGetSorByContractQueryKey(sorContractId) },
+    query: {
+      queryKey: getGetSorByContractQueryKey(sorContractId),
+      enabled: !isSupportServices,
+    },
+  });
+  const { data: supportServicesSorData } = useQuery({
+    queryKey: ["support-services-sor", sorContractId],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/contracts/${sorContractId}/support-services-sor`,
+      );
+      if (!res.ok) throw new Error("Failed to load Support Services SoR");
+      return res.json();
+    },
+    enabled: isSupportServices,
   });
 
   const data = proposals ?? [];
@@ -253,6 +277,104 @@ export default function ProposalTable({
     }
   };
 
+  // Support Services SoR flow — picking a Position + a specific Name
+  // generates up to 6 line items in one go. Basic Salary and Statutory
+  // Contribution use the person's own real numbers as the "quantity" (the
+  // SoR rate for these is normally RM1, so quantity × rate = the actual
+  // dollar amount for that person). Management Fee is always qty 1. Normal
+  // OT, Sun/PH OT, and Training Allocation start at qty 0 for the user to
+  // fill in by hand afterward — matching the existing inline qty-edit
+  // already in this table.
+  const [ssPosition, setSsPosition] = useState("");
+  const [ssPersonId, setSsPersonId] = useState("");
+
+  const handleAddSupportServicesLine = async () => {
+    const rateRow = (supportServicesSorData ?? []).find(
+      (r: any) => r.itemDescription === ssPosition,
+    );
+    const person = (parentManpower ?? []).find(
+      (m) => String(m.id) === ssPersonId,
+    );
+    if (!rateRow) {
+      toast({
+        title: "Position not found in Support Services SoR",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!person) {
+      toast({ title: "Select a name", variant: "destructive" });
+      return;
+    }
+
+    const personSalary = Number(person.salary) || 0;
+    const statutoryQty = Math.round(personSalary * 0.13 * 100) / 100; // 13% of basic salary
+
+    const lines: { rateType: string; qty: number; unitPrice: number | null }[] =
+      [
+        {
+          rateType: "Basic Salary",
+          qty: personSalary,
+          unitPrice: rateRow.basicSalaryRate,
+        },
+        {
+          rateType: "Monthly Management Fee",
+          qty: 1,
+          unitPrice: rateRow.managementFeeRate,
+        },
+        {
+          rateType: "Statutory Contribution",
+          qty: statutoryQty,
+          unitPrice: rateRow.statutoryContributionRate,
+        },
+        {
+          rateType: "Normal OT Hours",
+          qty: 0,
+          unitPrice: rateRow.normalOtRate,
+        },
+        { rateType: "Sun/PH OT Hours", qty: 0, unitPrice: rateRow.sunPhOtRate },
+        {
+          rateType: "Monthly Training Allocation",
+          qty: 0,
+          unitPrice: rateRow.trainingAllocationRate,
+        },
+      ];
+
+    try {
+      for (const line of lines) {
+        await createP.mutateAsync({
+          id: contractId,
+          data: {
+            category,
+            parentPosition: ssPosition,
+            position: ssPosition,
+            contractItem: ssPosition,
+            contractItemRate: line.unitPrice ?? 0,
+            itemCode: "",
+            rateType: line.rateType,
+            workerName: person.name || "",
+            qty: String(line.qty),
+            uom: line.rateType.includes("OT") ? "Hours" : "Pax",
+            duration: "0",
+            durationUnit: "",
+            unitPrice: line.unitPrice != null ? String(line.unitPrice) : "0",
+            proposedSalary: null,
+          },
+        });
+      }
+      qc.invalidateQueries({
+        queryKey: getGetProposalsByContractQueryKey(contractId, { category }),
+      });
+      toast({
+        title: `${lines.length} line items added for ${person.name || "this person"}`,
+      });
+      setSsPosition("");
+      setSsPersonId("");
+    } catch {
+      toast({ title: "Failed to add lines", variant: "destructive" });
+    }
+  };
+
   const emptyLine = {
     parentPosition: "",
     itemCode: "",
@@ -421,35 +543,72 @@ export default function ProposalTable({
             : "Quotation Line Items"}
         </h3>
         <div className="flex items-center gap-2">
-          <Select
-            onValueChange={(v) => {
-              if (v) handleAddFromSoR(v);
-            }}
-          >
-            <SelectTrigger className="h-7 text-xs w-[220px] gap-1 bg-primary text-primary-foreground hover:bg-primary/90 border-0">
-              <Plus className="w-3.5 h-3.5" />
-              <SelectValue placeholder="Add from Schedule of Rates" />
-            </SelectTrigger>
-            <SelectContent className="max-h-72 overflow-y-auto">
-              {(() => {
-                const existing = new Set(grouped.map(([p]) => p));
-                const available = sorItems.filter(
-                  (s: string) => !existing.has(s),
-                );
-                return available.length === 0 ? (
-                  <div className="px-3 py-2 text-xs text-muted-foreground">
-                    All SoR items added
-                  </div>
-                ) : (
-                  available.map((s: string) => (
-                    <SelectItem key={s} value={s}>
-                      {s}
-                    </SelectItem>
-                  ))
-                );
-              })()}
-            </SelectContent>
-          </Select>
+          {isSupportServices ? (
+            <>
+              <select
+                value={ssPosition}
+                onChange={(e) => setSsPosition(e.target.value)}
+                className="h-7 text-xs rounded-md border border-input bg-background px-2"
+              >
+                <option value="">Select Position…</option>
+                {(supportServicesSorData ?? []).map((r: any) => (
+                  <option key={r.id} value={r.itemDescription}>
+                    {r.itemDescription}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={ssPersonId}
+                onChange={(e) => setSsPersonId(e.target.value)}
+                className="h-7 text-xs rounded-md border border-input bg-background px-2"
+              >
+                <option value="">Select Name…</option>
+                {(parentManpower ?? []).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name || "(unnamed)"} — {m.position}
+                  </option>
+                ))}
+              </select>
+              <Button
+                size="sm"
+                className="h-7 text-xs gap-1"
+                disabled={!ssPosition || !ssPersonId}
+                onClick={handleAddSupportServicesLine}
+              >
+                <Plus className="w-3.5 h-3.5" /> Add
+              </Button>
+            </>
+          ) : (
+            <Select
+              onValueChange={(v) => {
+                if (v) handleAddFromSoR(v);
+              }}
+            >
+              <SelectTrigger className="h-7 text-xs w-[220px] gap-1 bg-primary text-primary-foreground hover:bg-primary/90 border-0">
+                <Plus className="w-3.5 h-3.5" />
+                <SelectValue placeholder="Add from Schedule of Rates" />
+              </SelectTrigger>
+              <SelectContent className="max-h-72 overflow-y-auto">
+                {(() => {
+                  const existing = new Set(grouped.map(([p]) => p));
+                  const available = sorItems.filter(
+                    (s: string) => !existing.has(s),
+                  );
+                  return available.length === 0 ? (
+                    <div className="px-3 py-2 text-xs text-muted-foreground">
+                      All SoR items added
+                    </div>
+                  ) : (
+                    available.map((s: string) => (
+                      <SelectItem key={s} value={s}>
+                        {s}
+                      </SelectItem>
+                    ))
+                  );
+                })()}
+              </SelectContent>
+            </Select>
+          )}
         </div>
       </div>
 

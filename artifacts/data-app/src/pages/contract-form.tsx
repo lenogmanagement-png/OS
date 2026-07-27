@@ -131,8 +131,8 @@ const schema = z.object({
     )
     .optional()
     .nullable(),
+  sorType: z.string().optional().nullable(),
   type: z.string().optional().nullable(),
-  monthlyManpowerIds: z.array(z.number()).optional().nullable(),
   jobType: z.string().optional().nullable(),
   section: z.string().optional().nullable(),
   manpowerDetails: z.string().optional().nullable(),
@@ -243,6 +243,7 @@ const EMPTY: FormValues = {
   contractEndDate: "",
   acv: null,
   acvTopups: [],
+  sorType: "Fixed SoR",
   manpowerDetails: "",
   otEstimation: false,
   manpowerRows: [],
@@ -255,7 +256,6 @@ const EMPTY: FormValues = {
   invoiceRevision: 0,
   invoiceRevisionHistory: [],
   type: "",
-  monthlyManpowerIds: [],
   jobType: "",
   section: "",
   description: "",
@@ -314,6 +314,7 @@ const TYPES = [
   "Material Supply",
   "Project/Other Services",
 ];
+const SOR_TYPES = ["Fixed SoR", "Support Services SoR"];
 const SECTIONS = [
   "Admin",
   "CCA",
@@ -1145,93 +1146,6 @@ ${items}
 }
 
 // ─── Stage content panels ──────────────────────────────────────────────────────
-function MonthlyManpowerField({
-  control,
-  setValue,
-  parentManpower,
-}: {
-  control: Control;
-  setValue?: (name: keyof FormValues, value: any, options?: any) => void;
-  parentManpower: { id: number; name: string | null; position: string }[];
-}) {
-  const type = useWatch({ control, name: "type" as any });
-  const selectedIds: number[] =
-    useWatch({ control, name: "monthlyManpowerIds" as any }) ?? [];
-  const [draft, setDraft] = useState("");
-
-  if (type !== "Monthly Manpower") return null;
-
-  const selected = parentManpower.filter((m) => selectedIds.includes(m.id));
-  const available = parentManpower.filter((m) => !selectedIds.includes(m.id));
-
-  function addPerson() {
-    const mid = Number(draft);
-    if (!mid || selectedIds.includes(mid)) {
-      setDraft("");
-      return;
-    }
-    setValue?.("monthlyManpowerIds" as any, [...selectedIds, mid], {
-      shouldDirty: true,
-    });
-    setDraft("");
-  }
-  function removePerson(mid: number) {
-    setValue?.(
-      "monthlyManpowerIds" as any,
-      selectedIds.filter((x) => x !== mid),
-      { shouldDirty: true },
-    );
-  }
-
-  return (
-    <F label="Assigned Manpower (Monthly)" col2={true}>
-      <p className="text-[11px] text-muted-foreground mb-1.5">
-        Who this SRF covers for its month — feeds the PO/SRF-per-month tracking
-        grid in Active Manpower. Add as many people as this SRF actually covers.
-      </p>
-      <div className="flex gap-2 mb-2">
-        <select
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          className="h-9 text-sm flex-1 rounded-md border border-input bg-background px-3"
-        >
-          <option value="">Select a manpower entry…</option>
-          {available.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name || "(unnamed)"} — {m.position}
-            </option>
-          ))}
-        </select>
-        <Button type="button" variant="outline" size="sm" onClick={addPerson}>
-          + Add Person
-        </Button>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {selected.length === 0 && (
-          <p className="text-xs text-muted-foreground italic">
-            No manpower assigned yet.
-          </p>
-        )}
-        {selected.map((m) => (
-          <span
-            key={m.id}
-            className="inline-flex items-center gap-1 bg-muted rounded-full px-2.5 py-1 text-xs"
-          >
-            {m.name || "(unnamed)"} — {m.position}
-            <button
-              type="button"
-              onClick={() => removePerson(m.id)}
-              className="text-muted-foreground hover:text-destructive"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </span>
-        ))}
-      </div>
-    </F>
-  );
-}
-
 function Stage1({
   register,
   control,
@@ -1415,11 +1329,6 @@ function Stage1({
           <p className="text-red-500 text-[11px] mt-1">{errors.type.message}</p>
         )}
       </div>
-      <MonthlyManpowerField
-        control={control}
-        setValue={setValue}
-        parentManpower={parentManpower ?? []}
-      />
       <div>
         <Inp
           label="SRF Reference"
@@ -1631,12 +1540,16 @@ function ManpowerRowsField({
         <table className="w-full text-sm">
           <thead className="bg-muted/50">
             <tr>
-              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[30%]">
+              <th
+                className={`px-3 py-1.5 text-left text-xs font-medium text-muted-foreground ${isMonthly ? "w-[30%]" : "w-[45%]"}`}
+              >
                 Manpower Position
               </th>
-              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[30%]">
-                Manpower Name
-              </th>
+              {isMonthly && (
+                <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[30%]">
+                  Manpower Name
+                </th>
+              )}
               <th className="px-3 py-1.5 text-center text-xs font-medium text-muted-foreground w-[15%]">
                 No. of Pax
               </th>
@@ -1650,7 +1563,7 @@ function ManpowerRowsField({
             {rows.length === 0 && (
               <tr>
                 <td
-                  colSpan={5}
+                  colSpan={isMonthly ? 5 : 4}
                   className="px-3 py-3 text-center text-xs text-muted-foreground italic"
                 >
                   No manpower added yet. Click "+ Add Manpower" below.
@@ -1675,8 +1588,8 @@ function ManpowerRowsField({
                     ))}
                   </select>
                 </td>
-                <td className="px-2 py-1.5">
-                  {isMonthly ? (
+                {isMonthly && (
+                  <td className="px-2 py-1.5">
                     <select
                       value={row.name ?? ""}
                       onChange={(e) => updateRow(idx, { name: e.target.value })}
@@ -1689,15 +1602,8 @@ function ManpowerRowsField({
                         </option>
                       ))}
                     </select>
-                  ) : (
-                    <Input
-                      className="h-8 text-sm"
-                      value={row.name ?? ""}
-                      onChange={(e) => updateRow(idx, { name: e.target.value })}
-                      placeholder="Optional"
-                    />
-                  )}
-                </td>
+                  </td>
+                )}
                 <td className="px-2 py-1.5">
                   <Input
                     className="h-8 text-sm text-center"
@@ -1915,6 +1821,7 @@ function Stage2({
   setValue,
   sorPositions,
   parentManpower,
+  sorType,
 }: {
   register: Register;
   control: Control;
@@ -1944,6 +1851,7 @@ function Stage2({
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
   sorPositions?: string[];
   parentManpower?: { id: number; name: string | null; position: string }[];
+  sorType?: string | null;
 }) {
   const sorContractId = parentContractId || contractId;
   const { user } = useAuth();
@@ -2260,6 +2168,8 @@ function Stage2({
           contractId={contractId}
           sorContractId={sorContractId}
           onTotalChange={onTotalChange}
+          sorType={sorType}
+          parentManpower={parentManpower}
         />
       ) : (
         <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
@@ -2545,6 +2455,8 @@ function Stage6({
   invoiceStatus,
   invoiceRevision,
   invoiceRevisionHistory,
+  sorType,
+  parentManpower,
 }: {
   register: Register;
   control: Control;
@@ -2576,6 +2488,8 @@ function Stage6({
         archivedAt: string;
       }[]
     | null;
+  sorType?: string | null;
+  parentManpower?: { id: number; name: string | null; position: string }[];
 }) {
   const sorContractId = parentContractId || contractId;
   const { user } = useAuth();
@@ -2874,6 +2788,8 @@ function Stage6({
           contractId={contractId}
           sorContractId={sorContractId}
           variant="invoice"
+          sorType={sorType}
+          parentManpower={parentManpower}
         />
       ) : (
         <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
@@ -3374,7 +3290,6 @@ export default function ContractForm() {
         srfReference: record.srfReference ?? "",
         runningNumber: record.runningNumber ?? "",
         type: record.type ?? "",
-        monthlyManpowerIds: record.monthlyManpowerIds ?? [],
         quotationNo: record.quotationNo ?? "",
         quotationDate: record.quotationDate ?? "",
         quotationAttention: record.quotationAttention ?? "",
@@ -3386,6 +3301,7 @@ export default function ContractForm() {
         contractStartDate: record.contractStartDate ?? "",
         contractEndDate: record.contractEndDate ?? "",
         acv: record.acv ?? null,
+        sorType: record.sorType ?? "Fixed SoR",
         acvTopups: record.acvTopups ?? [],
         manpowerDetails: record.manpowerDetails ?? "",
         otEstimation: record.otEstimation ?? false,
@@ -3880,6 +3796,12 @@ export default function ContractForm() {
               />
               <AcvTopupsField control={control} setValue={setValue} />
               <Sel
+                label="Schedule of Rate Type"
+                name="sorType"
+                options={SOR_TYPES}
+                control={control}
+              />
+              <Sel
                 label="Payment Term (days)"
                 name="paymentTermDays"
                 options={PAYMENT_TERMS}
@@ -4018,6 +3940,7 @@ export default function ContractForm() {
                     setValue={setValue}
                     sorPositions={sorPositions}
                     parentManpower={parentManpower ?? []}
+                    sorType={parentContract?.sorType}
                   />
                 )}
                 {activeStage === 3 && <Stage3 register={register} />}
@@ -4060,6 +3983,8 @@ export default function ContractForm() {
                     invoiceStatus={vals.invoiceStatus}
                     invoiceRevision={vals.invoiceRevision}
                     invoiceRevisionHistory={vals.invoiceRevisionHistory}
+                    sorType={parentContract?.sorType}
+                    parentManpower={parentManpower ?? []}
                   />
                 )}
                 {activeStage === 6 && (
