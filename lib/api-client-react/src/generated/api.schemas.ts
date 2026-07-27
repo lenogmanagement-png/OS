@@ -92,6 +92,7 @@ export interface Contract {
   /** @nullable */
   type?: string | null;
   monthlyManpowerIds?: number[] | null;
+  sorType?: string | null;
   /** @nullable */
   jobType?: string | null;
   /** @nullable */
@@ -246,6 +247,7 @@ export interface ContractBody {
   /** @nullable */
   type?: string | null;
   monthlyManpowerIds?: number[] | null;
+  sorType?: string | null;
   /** @nullable */
   jobType?: string | null;
   /** @nullable */

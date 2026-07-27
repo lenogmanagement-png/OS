@@ -106,6 +106,7 @@ export const ListContractsResponseItem = zod.object({
     .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
     .nullish(),
   monthlyManpowerIds: zod.array(zod.number()).nullish(),
+  sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -233,6 +234,7 @@ export const CreateContractBody = zod.object({
     .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
     .nullish(),
   monthlyManpowerIds: zod.array(zod.number()).nullish(),
+  sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -358,6 +360,7 @@ export const GetContractResponse = zod.object({
     .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
     .nullish(),
   monthlyManpowerIds: zod.array(zod.number()).nullish(),
+  sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -487,6 +490,7 @@ export const UpdateContractBody = zod.object({
     .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
     .nullish(),
   monthlyManpowerIds: zod.array(zod.number()).nullish(),
+  sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -605,6 +609,7 @@ export const UpdateContractResponse = zod.object({
     .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
     .nullish(),
   monthlyManpowerIds: zod.array(zod.number()).nullish(),
+  sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
@@ -743,6 +748,7 @@ export const GetContractChildrenResponseItem = zod.object({
     .array(zod.object({ name: zod.string(), ctrCode: zod.string() }))
     .nullish(),
   monthlyManpowerIds: zod.array(zod.number()).nullish(),
+  sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
   mcsDocStatus: zod.string().nullish(),
