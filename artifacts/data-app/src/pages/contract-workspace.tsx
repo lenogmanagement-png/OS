@@ -76,6 +76,7 @@ import SrfList, {
 import { SrfImportDialog } from "@/components/srf-import-dialog";
 import { ManpowerImportDialog } from "@/components/manpower-import-dialog";
 import { SorImportDialog } from "@/components/sor-import-dialog";
+import { SupportServicesSorImportDialog } from "@/components/support-services-sor-import-dialog";
 import { DiscardAllSrfsDialog } from "@/components/discard-all-srfs-dialog";
 import { DiscardAllDialog } from "@/components/discard-all-dialog";
 import {
@@ -2490,6 +2491,7 @@ function SupportServicesSorTable({
   const { toast } = useToast();
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const emptyRow = {
     itemDescription: "",
@@ -2621,16 +2623,36 @@ function SupportServicesSorTable({
             salary/contribution when generating line items.
           </p>
         </div>
-        {!adding && (
+        <div className="flex items-center gap-2 shrink-0">
           <Button
             size="sm"
-            className="gap-1.5 h-7 text-xs shrink-0"
-            onClick={() => setAdding(true)}
+            variant="outline"
+            className="gap-1.5 h-7 text-xs"
+            onClick={() => setImportOpen(true)}
           >
-            <Plus className="w-3.5 h-3.5" /> Add Position
+            <Upload className="w-3.5 h-3.5" /> Import
           </Button>
-        )}
+          {!adding && (
+            <Button
+              size="sm"
+              className="gap-1.5 h-7 text-xs"
+              onClick={() => setAdding(true)}
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Position
+            </Button>
+          )}
+        </div>
       </div>
+      <SupportServicesSorImportDialog
+        contractId={contractId}
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={() =>
+          qc.invalidateQueries({
+            queryKey: ["support-services-sor", contractId],
+          })
+        }
+      />
 
       {adding && (
         <div className="p-3 border-b bg-amber-50/50">
