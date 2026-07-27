@@ -312,45 +312,52 @@ export default function ProposalTable({
 
     const lines: {
       rateType: string;
-      qty: number;
+      unitQty: number;
       unitPrice: number | null;
       itemCode: string;
+      durationUnit: string;
     }[] = [
       {
         rateType: "Basic Salary",
-        qty: personSalary,
+        unitQty: personSalary,
         unitPrice: rateRow.basicSalaryRate,
         itemCode: rateRow.basicSalaryCode || "",
+        durationUnit: "",
       },
       {
         rateType: "Monthly Management Fee",
-        qty: 1,
+        unitQty: 1,
         unitPrice: rateRow.managementFeeRate,
         itemCode: rateRow.managementFeeCode || "",
+        durationUnit: "",
       },
       {
         rateType: "Statutory Contribution",
-        qty: statutoryQty,
+        unitQty: statutoryQty,
         unitPrice: rateRow.statutoryContributionRate,
         itemCode: rateRow.statutoryContributionCode || "",
+        durationUnit: "",
       },
       {
         rateType: "Normal OT Hours",
-        qty: 0,
+        unitQty: 0,
         unitPrice: rateRow.normalOtRate,
         itemCode: rateRow.normalOtCode || "",
+        durationUnit: "Hours",
       },
       {
         rateType: "Sun/PH OT Hours",
-        qty: 0,
+        unitQty: 0,
         unitPrice: rateRow.sunPhOtRate,
         itemCode: rateRow.sunPhOtCode || "",
+        durationUnit: "Hours",
       },
       {
         rateType: "Monthly Training Allocation",
-        qty: 0,
+        unitQty: 0,
         unitPrice: rateRow.trainingAllocationRate,
         itemCode: rateRow.trainingAllocationCode || "",
+        durationUnit: "",
       },
     ];
 
@@ -367,10 +374,10 @@ export default function ProposalTable({
             itemCode: line.itemCode,
             rateType: line.rateType,
             workerName: person.name || "",
-            qty: String(line.qty),
-            uom: line.rateType.includes("OT") ? "Hours" : "Pax",
-            duration: "0",
-            durationUnit: "",
+            qty: "1",
+            uom: "Pax",
+            duration: String(line.unitQty),
+            durationUnit: line.durationUnit,
             unitPrice: line.unitPrice != null ? String(line.unitPrice) : "0",
             proposedSalary: null,
           },
