@@ -2496,11 +2496,17 @@ function SupportServicesSorTable({
   const emptyRow = {
     itemDescription: "",
     basicSalaryRate: "",
+    basicSalaryCode: "",
     managementFeeRate: "",
+    managementFeeCode: "",
     statutoryContributionRate: "",
+    statutoryContributionCode: "",
     normalOtRate: "",
+    normalOtCode: "",
     sunPhOtRate: "",
+    sunPhOtCode: "",
     trainingAllocationRate: "",
+    trainingAllocationCode: "",
   };
   const [form, setForm] = useState<Record<string, string>>(emptyRow);
   const [editForm, setEditForm] = useState<Record<string, string>>(emptyRow);
@@ -2509,17 +2515,23 @@ function SupportServicesSorTable({
     return {
       itemDescription: f.itemDescription,
       basicSalaryRate: f.basicSalaryRate ? Number(f.basicSalaryRate) : null,
+      basicSalaryCode: f.basicSalaryCode || null,
       managementFeeRate: f.managementFeeRate
         ? Number(f.managementFeeRate)
         : null,
+      managementFeeCode: f.managementFeeCode || null,
       statutoryContributionRate: f.statutoryContributionRate
         ? Number(f.statutoryContributionRate)
         : null,
+      statutoryContributionCode: f.statutoryContributionCode || null,
       normalOtRate: f.normalOtRate ? Number(f.normalOtRate) : null,
+      normalOtCode: f.normalOtCode || null,
       sunPhOtRate: f.sunPhOtRate ? Number(f.sunPhOtRate) : null,
+      sunPhOtCode: f.sunPhOtCode || null,
       trainingAllocationRate: f.trainingAllocationRate
         ? Number(f.trainingAllocationRate)
         : null,
+      trainingAllocationCode: f.trainingAllocationCode || null,
     };
   }
 
@@ -2556,18 +2568,24 @@ function SupportServicesSorTable({
       itemDescription: row.itemDescription || "",
       basicSalaryRate:
         row.basicSalaryRate != null ? String(row.basicSalaryRate) : "",
+      basicSalaryCode: row.basicSalaryCode || "",
       managementFeeRate:
         row.managementFeeRate != null ? String(row.managementFeeRate) : "",
+      managementFeeCode: row.managementFeeCode || "",
       statutoryContributionRate:
         row.statutoryContributionRate != null
           ? String(row.statutoryContributionRate)
           : "",
+      statutoryContributionCode: row.statutoryContributionCode || "",
       normalOtRate: row.normalOtRate != null ? String(row.normalOtRate) : "",
+      normalOtCode: row.normalOtCode || "",
       sunPhOtRate: row.sunPhOtRate != null ? String(row.sunPhOtRate) : "",
+      sunPhOtCode: row.sunPhOtCode || "",
       trainingAllocationRate:
         row.trainingAllocationRate != null
           ? String(row.trainingAllocationRate)
           : "",
+      trainingAllocationCode: row.trainingAllocationCode || "",
     });
   };
 
@@ -2598,16 +2616,37 @@ function SupportServicesSorTable({
     }
   };
 
-  const RATE_COLUMNS: { key: string; label: string }[] = [
-    { key: "basicSalaryRate", label: "Position (Basic Salary)" },
-    { key: "managementFeeRate", label: "Position (Monthly Management Fee)" },
+  const RATE_COLUMNS: { key: string; codeKey: string; label: string }[] = [
+    {
+      key: "basicSalaryRate",
+      codeKey: "basicSalaryCode",
+      label: "Position (Basic Salary)",
+    },
+    {
+      key: "managementFeeRate",
+      codeKey: "managementFeeCode",
+      label: "Position (Monthly Management Fee)",
+    },
     {
       key: "statutoryContributionRate",
+      codeKey: "statutoryContributionCode",
       label: "Position (Statutory Contribution)",
     },
-    { key: "normalOtRate", label: "Position (Normal OT Hours)" },
-    { key: "sunPhOtRate", label: "Position (Sun/PH OT Hours)" },
-    { key: "trainingAllocationRate", label: "Monthly Training Allocation" },
+    {
+      key: "normalOtRate",
+      codeKey: "normalOtCode",
+      label: "Position (Normal OT Hours)",
+    },
+    {
+      key: "sunPhOtRate",
+      codeKey: "sunPhOtCode",
+      label: "Position (Sun/PH OT Hours)",
+    },
+    {
+      key: "trainingAllocationRate",
+      codeKey: "trainingAllocationCode",
+      label: "Monthly Training Allocation",
+    },
   ];
 
   return (
@@ -2670,6 +2709,7 @@ function SupportServicesSorTable({
               <div className="space-y-0.5" key={c.key}>
                 <Label className="text-[10px]">{c.label}</Label>
                 {formInput(c.key, "0.00", form, setForm, "number")}
+                {formInput(c.codeKey, "Item code", form, setForm)}
               </div>
             ))}
             <div className="flex items-end gap-1 col-span-full">
@@ -2757,6 +2797,12 @@ function SupportServicesSorTable({
                             setEditForm,
                             "number",
                           )}
+                          {formInput(
+                            c.codeKey,
+                            "Item code",
+                            editForm,
+                            setEditForm,
+                          )}
                         </td>
                       ))}
                       <td className="px-2 py-2 flex gap-1">
@@ -2791,6 +2837,11 @@ function SupportServicesSorTable({
                           {row[c.key] != null
                             ? `RM ${Number(row[c.key]).toFixed(2)}`
                             : "—"}
+                          {row[c.codeKey] && (
+                            <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
+                              {row[c.codeKey]}
+                            </div>
+                          )}
                         </td>
                       ))}
                       <td className="px-3 py-2">

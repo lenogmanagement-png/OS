@@ -310,35 +310,49 @@ export default function ProposalTable({
     const personSalary = Number(person.salary) || 0;
     const statutoryQty = Math.round(personSalary * 0.13 * 100) / 100; // 13% of basic salary
 
-    const lines: { rateType: string; qty: number; unitPrice: number | null }[] =
-      [
-        {
-          rateType: "Basic Salary",
-          qty: personSalary,
-          unitPrice: rateRow.basicSalaryRate,
-        },
-        {
-          rateType: "Monthly Management Fee",
-          qty: 1,
-          unitPrice: rateRow.managementFeeRate,
-        },
-        {
-          rateType: "Statutory Contribution",
-          qty: statutoryQty,
-          unitPrice: rateRow.statutoryContributionRate,
-        },
-        {
-          rateType: "Normal OT Hours",
-          qty: 0,
-          unitPrice: rateRow.normalOtRate,
-        },
-        { rateType: "Sun/PH OT Hours", qty: 0, unitPrice: rateRow.sunPhOtRate },
-        {
-          rateType: "Monthly Training Allocation",
-          qty: 0,
-          unitPrice: rateRow.trainingAllocationRate,
-        },
-      ];
+    const lines: {
+      rateType: string;
+      qty: number;
+      unitPrice: number | null;
+      itemCode: string;
+    }[] = [
+      {
+        rateType: "Basic Salary",
+        qty: personSalary,
+        unitPrice: rateRow.basicSalaryRate,
+        itemCode: rateRow.basicSalaryCode || "",
+      },
+      {
+        rateType: "Monthly Management Fee",
+        qty: 1,
+        unitPrice: rateRow.managementFeeRate,
+        itemCode: rateRow.managementFeeCode || "",
+      },
+      {
+        rateType: "Statutory Contribution",
+        qty: statutoryQty,
+        unitPrice: rateRow.statutoryContributionRate,
+        itemCode: rateRow.statutoryContributionCode || "",
+      },
+      {
+        rateType: "Normal OT Hours",
+        qty: 0,
+        unitPrice: rateRow.normalOtRate,
+        itemCode: rateRow.normalOtCode || "",
+      },
+      {
+        rateType: "Sun/PH OT Hours",
+        qty: 0,
+        unitPrice: rateRow.sunPhOtRate,
+        itemCode: rateRow.sunPhOtCode || "",
+      },
+      {
+        rateType: "Monthly Training Allocation",
+        qty: 0,
+        unitPrice: rateRow.trainingAllocationRate,
+        itemCode: rateRow.trainingAllocationCode || "",
+      },
+    ];
 
     try {
       for (const line of lines) {
@@ -350,7 +364,7 @@ export default function ProposalTable({
             position: ssPosition,
             contractItem: ssPosition,
             contractItemRate: line.unitPrice ?? 0,
-            itemCode: "",
+            itemCode: line.itemCode,
             rateType: line.rateType,
             workerName: person.name || "",
             qty: String(line.qty),

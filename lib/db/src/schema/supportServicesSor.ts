@@ -20,20 +20,26 @@ export const supportServicesSorTable = pgTable("support_services_sor", {
   itemDescription: text("item_description").notNull(), // Position
 
   basicSalaryRate: numeric("basic_salary_rate", { precision: 18, scale: 2 }),
+  basicSalaryCode: text("basic_salary_code"),
   managementFeeRate: numeric("management_fee_rate", {
     precision: 18,
     scale: 2,
   }),
+  managementFeeCode: text("management_fee_code"),
   statutoryContributionRate: numeric("statutory_contribution_rate", {
     precision: 18,
     scale: 2,
   }),
+  statutoryContributionCode: text("statutory_contribution_code"),
   normalOtRate: numeric("normal_ot_rate", { precision: 18, scale: 2 }),
+  normalOtCode: text("normal_ot_code"),
   sunPhOtRate: numeric("sun_ph_ot_rate", { precision: 18, scale: 2 }),
+  sunPhOtCode: text("sun_ph_ot_code"),
   trainingAllocationRate: numeric("training_allocation_rate", {
     precision: 18,
     scale: 2,
   }),
+  trainingAllocationCode: text("training_allocation_code"),
 
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()

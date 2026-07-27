@@ -270,6 +270,28 @@ export default function ContractsList() {
     );
   }, [data, search]);
 
+  // Group by the year of Contract Start Date — most recent year first, with
+  // anything missing a start date collected into its own "No Year" section
+  // at the very end, kept separate rather than sorted in numerically.
+  const yearGroups = useMemo(() => {
+    const groups = new Map<string, ParentContract[]>();
+    for (const c of rows) {
+      const year = c.contractStartDate
+        ? String(new Date(c.contractStartDate).getFullYear())
+        : null;
+      const key = year && !isNaN(Number(year)) ? year : "No Year";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(c);
+    }
+    const withYear = Array.from(groups.entries())
+      .filter(([k]) => k !== "No Year")
+      .sort(([a], [b]) => Number(b) - Number(a));
+    const noYear = groups.get("No Year");
+    return noYear
+      ? [...withYear, ["No Year", noYear] as [string, ParentContract[]]]
+      : withYear;
+  }, [rows]);
+
   return (
     <div className="p-6 space-y-5 max-w-[1800px] mx-auto">
       {/* Header */}
@@ -352,15 +374,41 @@ export default function ContractsList() {
           </Link>
         </div>
       ) : view === "card" ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {rows.map((c) => (
-            <ParentCard key={c.id} c={c} />
+        <div className="space-y-8">
+          {yearGroups.map(([year, group]) => (
+            <div key={year}>
+              <div className="flex items-center gap-2 mb-3">
+                <h2 className="text-sm font-bold text-foreground">{year}</h2>
+                <span className="text-xs text-muted-foreground">
+                  {group.length} contract{group.length !== 1 ? "s" : ""}
+                </span>
+                <div className="flex-1 h-px bg-border" />
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                {group.map((c) => (
+                  <ParentCard key={c.id} c={c} />
+                ))}
+              </div>
+            </div>
           ))}
         </div>
       ) : (
-        <div className="bg-card border border-border rounded-xl overflow-hidden">
-          {rows.map((c) => (
-            <ParentListRow key={c.id} c={c} />
+        <div className="space-y-6">
+          {yearGroups.map(([year, group]) => (
+            <div key={year}>
+              <div className="flex items-center gap-2 mb-2">
+                <h2 className="text-sm font-bold text-foreground">{year}</h2>
+                <span className="text-xs text-muted-foreground">
+                  {group.length} contract{group.length !== 1 ? "s" : ""}
+                </span>
+                <div className="flex-1 h-px bg-border" />
+              </div>
+              <div className="bg-card border border-border rounded-xl overflow-hidden">
+                {group.map((c) => (
+                  <ParentListRow key={c.id} c={c} />
+                ))}
+              </div>
+            </div>
           ))}
         </div>
       )}

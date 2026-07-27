@@ -4,19 +4,30 @@ import { db, supportServicesSorTable } from "@workspace/db";
 
 const router: IRouter = Router();
 
+const RATE_FIELDS = [
+  "basicSalaryRate",
+  "managementFeeRate",
+  "statutoryContributionRate",
+  "normalOtRate",
+  "sunPhOtRate",
+  "trainingAllocationRate",
+] as const;
+const CODE_FIELDS = [
+  "basicSalaryCode",
+  "managementFeeCode",
+  "statutoryContributionCode",
+  "normalOtCode",
+  "sunPhOtCode",
+  "trainingAllocationCode",
+] as const;
+
 function toNum(v: unknown): number | null {
   return v == null || v === "" ? null : Number(v);
 }
 function computeRow(row: typeof supportServicesSorTable.$inferSelect) {
-  return {
-    ...row,
-    basicSalaryRate: toNum(row.basicSalaryRate),
-    managementFeeRate: toNum(row.managementFeeRate),
-    statutoryContributionRate: toNum(row.statutoryContributionRate),
-    normalOtRate: toNum(row.normalOtRate),
-    sunPhOtRate: toNum(row.sunPhOtRate),
-    trainingAllocationRate: toNum(row.trainingAllocationRate),
-  };
+  const out: Record<string, unknown> = { ...row };
+  for (const f of RATE_FIELDS) out[f] = toNum((row as any)[f]);
+  return out;
 }
 
 router.get(
@@ -48,18 +59,16 @@ router.post(
       res.status(400).json({ error: "itemDescription is required" });
       return;
     }
+    const values: Record<string, unknown> = {
+      contractId,
+      itemDescription: body.itemDescription,
+    };
+    for (const f of RATE_FIELDS) values[f] = body[f] ?? null;
+    for (const f of CODE_FIELDS) values[f] = body[f] || null;
+
     const [row] = await db
       .insert(supportServicesSorTable)
-      .values({
-        contractId,
-        itemDescription: body.itemDescription,
-        basicSalaryRate: body.basicSalaryRate ?? null,
-        managementFeeRate: body.managementFeeRate ?? null,
-        statutoryContributionRate: body.statutoryContributionRate ?? null,
-        normalOtRate: body.normalOtRate ?? null,
-        sunPhOtRate: body.sunPhOtRate ?? null,
-        trainingAllocationRate: body.trainingAllocationRate ?? null,
-      })
+      .values(values as any)
       .returning();
     res.status(201).json(computeRow(row));
   },
@@ -73,15 +82,7 @@ router.patch("/support-services-sor/:id", async (req, res): Promise<void> => {
   }
   const body = req.body ?? {};
   const patch: Record<string, unknown> = {};
-  for (const key of [
-    "itemDescription",
-    "basicSalaryRate",
-    "managementFeeRate",
-    "statutoryContributionRate",
-    "normalOtRate",
-    "sunPhOtRate",
-    "trainingAllocationRate",
-  ]) {
+  for (const key of ["itemDescription", ...RATE_FIELDS, ...CODE_FIELDS]) {
     if (key in body) patch[key] = body[key];
   }
   const [row] = await db

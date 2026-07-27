@@ -27,22 +27,40 @@ const TEMPLATE_COLUMNS = [
     example: "Site Supervisor",
   },
   { key: "basicSalaryRate", label: "Basic Salary Rate", example: "1.00" },
+  { key: "basicSalaryCode", label: "Basic Salary Code", example: "4503201" },
   {
     key: "managementFeeRate",
     label: "Monthly Management Fee Rate",
     example: "500.00",
   },
   {
+    key: "managementFeeCode",
+    label: "Monthly Management Fee Code",
+    example: "4503202",
+  },
+  {
     key: "statutoryContributionRate",
     label: "Statutory Contribution Rate",
     example: "1.00",
   },
+  {
+    key: "statutoryContributionCode",
+    label: "Statutory Contribution Code",
+    example: "4503203",
+  },
   { key: "normalOtRate", label: "Normal OT Hours Rate", example: "15.00" },
+  { key: "normalOtCode", label: "Normal OT Hours Code", example: "4503204" },
   { key: "sunPhOtRate", label: "Sun/PH OT Hours Rate", example: "22.50" },
+  { key: "sunPhOtCode", label: "Sun/PH OT Hours Code", example: "4503205" },
   {
     key: "trainingAllocationRate",
     label: "Monthly Training Allocation Rate",
     example: "100.00",
+  },
+  {
+    key: "trainingAllocationCode",
+    label: "Monthly Training Allocation Code",
+    example: "4503206",
   },
 ] as const;
 
@@ -171,17 +189,23 @@ export function SupportServicesSorImportDialog({
               basicSalaryRate: row.basicSalaryRate
                 ? Number(row.basicSalaryRate)
                 : null,
+              basicSalaryCode: row.basicSalaryCode || null,
               managementFeeRate: row.managementFeeRate
                 ? Number(row.managementFeeRate)
                 : null,
+              managementFeeCode: row.managementFeeCode || null,
               statutoryContributionRate: row.statutoryContributionRate
                 ? Number(row.statutoryContributionRate)
                 : null,
+              statutoryContributionCode: row.statutoryContributionCode || null,
               normalOtRate: row.normalOtRate ? Number(row.normalOtRate) : null,
+              normalOtCode: row.normalOtCode || null,
               sunPhOtRate: row.sunPhOtRate ? Number(row.sunPhOtRate) : null,
+              sunPhOtCode: row.sunPhOtCode || null,
               trainingAllocationRate: row.trainingAllocationRate
                 ? Number(row.trainingAllocationRate)
                 : null,
+              trainingAllocationCode: row.trainingAllocationCode || null,
             }),
           },
         );
