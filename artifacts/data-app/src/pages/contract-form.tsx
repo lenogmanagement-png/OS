@@ -142,6 +142,7 @@ const schema = z.object({
       z.object({
         position: z.string(),
         name: z.string().optional().nullable(),
+        pax: z.coerce.number().optional().nullable(),
         otEstimation: z.boolean(),
       }),
     )
@@ -1591,6 +1592,7 @@ function ManpowerRowsField({
   const rows: {
     position: string;
     name: string | null;
+    pax: number | null;
     otEstimation: boolean;
   }[] = useWatch({ control, name: "manpowerRows" as any }) ?? [];
   const type = useWatch({ control, name: "type" as any });
@@ -1599,7 +1601,7 @@ function ManpowerRowsField({
   function addRow() {
     setValue?.(
       "manpowerRows" as any,
-      [...rows, { position: "", name: "", otEstimation: false }],
+      [...rows, { position: "", name: "", pax: 1, otEstimation: false }],
       { shouldDirty: true },
     );
   }
@@ -1608,6 +1610,7 @@ function ManpowerRowsField({
     patch: Partial<{
       position: string;
       name: string | null;
+      pax: number | null;
       otEstimation: boolean;
     }>,
   ) {
@@ -1628,13 +1631,16 @@ function ManpowerRowsField({
         <table className="w-full text-sm">
           <thead className="bg-muted/50">
             <tr>
-              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[35%]">
+              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[30%]">
                 Manpower Position
               </th>
-              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[35%]">
+              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[30%]">
                 Manpower Name
               </th>
-              <th className="px-3 py-1.5 text-center text-xs font-medium text-muted-foreground w-[20%]">
+              <th className="px-3 py-1.5 text-center text-xs font-medium text-muted-foreground w-[15%]">
+                No. of Pax
+              </th>
+              <th className="px-3 py-1.5 text-center text-xs font-medium text-muted-foreground w-[17%]">
                 OT Estimation
               </th>
               <th className="px-2 py-1.5 w-8"></th>
@@ -1644,7 +1650,7 @@ function ManpowerRowsField({
             {rows.length === 0 && (
               <tr>
                 <td
-                  colSpan={4}
+                  colSpan={5}
                   className="px-3 py-3 text-center text-xs text-muted-foreground italic"
                 >
                   No manpower added yet. Click "+ Add Manpower" below.
@@ -1691,6 +1697,20 @@ function ManpowerRowsField({
                       placeholder="Optional"
                     />
                   )}
+                </td>
+                <td className="px-2 py-1.5">
+                  <Input
+                    className="h-8 text-sm text-center"
+                    type="number"
+                    min={1}
+                    value={row.pax ?? ""}
+                    onChange={(e) =>
+                      updateRow(idx, {
+                        pax: e.target.value ? Number(e.target.value) : null,
+                      })
+                    }
+                    placeholder="1"
+                  />
                 </td>
                 <td className="px-2 py-1.5 text-center">
                   <Checkbox
@@ -2229,26 +2249,24 @@ function Stage2({
         />
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-4 items-start">
-        <ManpowerRowsField
-          control={control}
-          setValue={setValue}
-          sorPositions={sorPositions ?? []}
-          parentManpower={parentManpower ?? []}
+      <ManpowerRowsField
+        control={control}
+        setValue={setValue}
+        sorPositions={sorPositions ?? []}
+        parentManpower={parentManpower ?? []}
+      />
+      {contractId && sorContractId ? (
+        <ProposalTable
+          contractId={contractId}
+          sorContractId={sorContractId}
+          onTotalChange={onTotalChange}
         />
-        {contractId && sorContractId ? (
-          <ProposalTable
-            contractId={contractId}
-            sorContractId={sorContractId}
-            onTotalChange={onTotalChange}
-          />
-        ) : (
-          <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
-            Save this SRF first, then add quotation line items from the parent
-            contract's Schedule of Rates.
-          </div>
-        )}
-      </div>
+      ) : (
+        <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
+          Save this SRF first, then add quotation line items from the parent
+          contract's Schedule of Rates.
+        </div>
+      )}
       {contractId && (
         <QuotationDocument
           contractId={contractId}

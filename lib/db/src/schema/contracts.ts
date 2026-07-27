@@ -63,9 +63,15 @@ export const contractsTable = pgTable("contracts", {
   // Structured manpower breakdown for the quotation — Position (from the
   // parent contract's Schedule of Rates), Name (free text for Daily
   // Manpower, or a specific person from the active roster for Monthly
-  // Manpower), and a per-row OT Estimation flag.
+  // Manpower), Number of Pax, and a per-row OT Estimation flag.
   manpowerRows: jsonb("manpower_rows").$type<
-    { position: string; name: string | null; otEstimation: boolean }[] | null
+    | {
+        position: string;
+        name: string | null;
+        pax: number | null;
+        otEstimation: boolean;
+      }[]
+    | null
   >(),
   // Quotation revision/approval workflow — quotationNo is the base name and
   // never changes on its own; the displayed number appends "R{revision}"
