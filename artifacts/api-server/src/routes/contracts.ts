@@ -475,11 +475,9 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
   if (!isSuperAdmin && req.user) {
     const lockedBy = isLockedByOther(existing.id, req.user.id);
     if (lockedBy) {
-      res
-        .status(423)
-        .json({
-          error: `${lockedBy.firstName} ${lockedBy.lastName} currently has this record open. Wait for them to finish, or ask a super admin to override.`,
-        });
+      res.status(423).json({
+        error: `${lockedBy.firstName} ${lockedBy.lastName} currently has this record open. Wait for them to finish, or ask a super admin to override.`,
+      });
       return;
     }
   }
@@ -498,12 +496,10 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
       existing.quotationNo &&
       patch["quotationNo"] !== existing.quotationNo
     ) {
-      res
-        .status(403)
-        .json({
-          error:
-            "The quotation number is locked once set. Only a super admin can change it.",
-        });
+      res.status(403).json({
+        error:
+          "The quotation number is locked once set. Only a super admin can change it.",
+      });
       return;
     }
     if (
@@ -511,36 +507,30 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
       existing.invoiceNo &&
       patch["invoiceNo"] !== existing.invoiceNo
     ) {
-      res
-        .status(403)
-        .json({
-          error:
-            "The invoice number is locked once set. Only a super admin can change it.",
-        });
+      res.status(403).json({
+        error:
+          "The invoice number is locked once set. Only a super admin can change it.",
+      });
       return;
     }
     if (
       existing.quotationSubmissionStatus === "Complete" &&
       QUOTATION_LOCKED_FIELDS.some((f) => f in patch)
     ) {
-      res
-        .status(403)
-        .json({
-          error:
-            "This quotation has been submitted and is locked. Request a revision to change its value, or ask a super admin to override.",
-        });
+      res.status(403).json({
+        error:
+          "This quotation has been submitted and is locked. Request a revision to change its value, or ask a super admin to override.",
+      });
       return;
     }
     if (
       existing.invoiceStatus === "Approved" &&
       INVOICE_LOCKED_FIELDS.some((f) => f in patch)
     ) {
-      res
-        .status(403)
-        .json({
-          error:
-            "This invoice is approved and locked. Start a new revision to change its value, or ask a super admin to override.",
-        });
+      res.status(403).json({
+        error:
+          "This invoice is approved and locked. Start a new revision to change its value, or ask a super admin to override.",
+      });
       return;
     }
   }
@@ -654,12 +644,10 @@ router.delete("/contracts/:id", async (req, res): Promise<void> => {
     .where(eq(contractsTable.parentContractId, id))
     .limit(1);
   if (children.length > 0) {
-    res
-      .status(409)
-      .json({
-        error:
-          "Cannot delete a contract that has child records. Please reassign or delete the children first.",
-      });
+    res.status(409).json({
+      error:
+        "Cannot delete a contract that has child records. Please reassign or delete the children first.",
+    });
     return;
   }
   const [row] = await db
@@ -763,11 +751,9 @@ router.post(
       return;
     }
     if (existing.mcsDocStatus !== "Pending Approval") {
-      res
-        .status(400)
-        .json({
-          error: "This SRF's Manpower Control Sheet isn't pending approval",
-        });
+      res.status(400).json({
+        error: "This SRF's Manpower Control Sheet isn't pending approval",
+      });
       return;
     }
 
@@ -816,12 +802,9 @@ router.post(
       return;
     }
     if (!existing.quotationNo || !existing.quotationValue) {
-      res
-        .status(400)
-        .json({
-          error:
-            "Quotation No and Value are required before it can be reviewed",
-        });
+      res.status(400).json({
+        error: "Quotation No and Value are required before it can be reviewed",
+      });
       return;
     }
     const [row] = await db
@@ -889,11 +872,9 @@ router.post(
       return;
     }
     if (existing.quotationReviewStatus !== "Complete") {
-      res
-        .status(400)
-        .json({
-          error: "The quotation must pass review before it can be submitted",
-        });
+      res.status(400).json({
+        error: "The quotation must pass review before it can be submitted",
+      });
       return;
     }
     const [row] = await db
@@ -933,12 +914,10 @@ router.post(
       return;
     }
     if (existing.quotationSubmissionStatus !== "Complete") {
-      res
-        .status(400)
-        .json({
-          error:
-            "Only a submitted quotation can have a client-requested revision",
-        });
+      res.status(400).json({
+        error:
+          "Only a submitted quotation can have a client-requested revision",
+      });
       return;
     }
 
@@ -982,6 +961,45 @@ router.post(
   },
 );
 
+// Remove a specific past revision from the quotation history — super admin
+// only, since this permanently discards that archived record.
+router.delete(
+  "/contracts/:id/quotation-revision-history/:revision",
+  requireSuperAdmin,
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params["id"] as string, 10);
+    const revision = parseInt(req.params["revision"] as string, 10);
+    if (isNaN(id) || isNaN(revision)) {
+      res.status(400).json({ error: "Invalid id or revision number" });
+      return;
+    }
+
+    const [contract] = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.id, id));
+    if (!contract) {
+      res.status(404).json({ error: "Contract not found" });
+      return;
+    }
+
+    const history = contract.quotationRevisionHistory ?? [];
+    const filtered = history.filter((h) => h.revision !== revision);
+    if (filtered.length === history.length) {
+      res.status(404).json({ error: "Revision not found in history" });
+      return;
+    }
+
+    const [updated] = await db
+      .update(contractsTable)
+      .set({ quotationRevisionHistory: filtered })
+      .where(eq(contractsTable.id, id))
+      .returning();
+
+    res.json({ quotationRevisionHistory: updated.quotationRevisionHistory });
+  },
+);
+
 // ── Invoice workflow — mirrors the quotation workflow above ──
 
 router.post(
@@ -1001,11 +1019,9 @@ router.post(
       return;
     }
     if (!existing.invoiceNo || !existing.invoiceAmount) {
-      res
-        .status(400)
-        .json({
-          error: "Invoice No and Amount are required before finalising",
-        });
+      res.status(400).json({
+        error: "Invoice No and Amount are required before finalising",
+      });
       return;
     }
     const [row] = await db
@@ -1131,21 +1147,17 @@ router.post("/contracts/:id/partial-claim", async (req, res): Promise<void> => {
     return;
   }
   if (!existing.parentContractId) {
-    res
-      .status(400)
-      .json({
-        error:
-          "Partial claims can only be opened on an SRF, not a parent contract",
-      });
+    res.status(400).json({
+      error:
+        "Partial claims can only be opened on an SRF, not a parent contract",
+    });
     return;
   }
   if (!existing.runningNumber) {
-    res
-      .status(400)
-      .json({
-        error:
-          "This SRF has no running number set — assign one before opening a partial claim",
-      });
+    res.status(400).json({
+      error:
+        "This SRF has no running number set — assign one before opening a partial claim",
+    });
     return;
   }
 

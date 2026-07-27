@@ -58,8 +58,15 @@ export const contractsTable = pgTable("contracts", {
   quotationValue: numeric("quotation_value", { precision: 18, scale: 2 }),
   quotationDate: text("quotation_date"),
   // Manpower details free text + OT estimation flag — captured on Stage 1.
-  manpowerDetails: text("manpower_details"),
-  otEstimation: boolean("ot_estimation"),
+  manpowerDetails: text("manpower_details"), // legacy free-text — superseded by manpowerRows below, kept for backward compatibility
+  otEstimation: boolean("ot_estimation"), // legacy — superseded by the per-row otEstimation in manpowerRows
+  // Structured manpower breakdown for the quotation — Position (from the
+  // parent contract's Schedule of Rates), Name (free text for Daily
+  // Manpower, or a specific person from the active roster for Monthly
+  // Manpower), and a per-row OT Estimation flag.
+  manpowerRows: jsonb("manpower_rows").$type<
+    { position: string; name: string | null; otEstimation: boolean }[] | null
+  >(),
   // Quotation revision/approval workflow — quotationNo is the base name and
   // never changes on its own; the displayed number appends "R{revision}"
   // once revision > 0.

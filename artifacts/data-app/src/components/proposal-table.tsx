@@ -430,7 +430,7 @@ export default function ProposalTable({
               <Plus className="w-3.5 h-3.5" />
               <SelectValue placeholder="Add from Schedule of Rates" />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="max-h-72 overflow-y-auto">
               {(() => {
                 const existing = new Set(grouped.map(([p]) => p));
                 const available = sorItems.filter(

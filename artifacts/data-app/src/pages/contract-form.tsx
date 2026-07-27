@@ -41,6 +41,7 @@ import {
   useGetProposalsByContract,
   getGetProposalsByContractQueryKey,
   useGetManpowerByContract,
+  useGetSorByContract,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -136,6 +137,16 @@ const schema = z.object({
   section: z.string().optional().nullable(),
   manpowerDetails: z.string().optional().nullable(),
   otEstimation: z.boolean().optional().nullable(),
+  manpowerRows: z
+    .array(
+      z.object({
+        position: z.string(),
+        name: z.string().optional().nullable(),
+        otEstimation: z.boolean(),
+      }),
+    )
+    .optional()
+    .nullable(),
   description: z.string().optional().nullable(),
   dateStart: z.string().optional().nullable(),
   dateEnd: z.string().optional().nullable(),
@@ -233,6 +244,7 @@ const EMPTY: FormValues = {
   acvTopups: [],
   manpowerDetails: "",
   otEstimation: false,
+  manpowerRows: [],
   quotationStatus: "Draft",
   quotationReviewStatus: "Pending",
   quotationSubmissionStatus: "Pending",
@@ -1232,6 +1244,7 @@ function Stage1({
   setLocation,
   setValue,
   parentManpower,
+  sorPositions,
 }: {
   register: Register;
   control: Control;
@@ -1249,6 +1262,7 @@ function Stage1({
   setLocation?: (path: string) => void;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
   parentManpower?: { id: number; name: string | null; position: string }[];
+  sorPositions?: string[];
 }) {
   const { toast } = useToast();
   const [openingPartial, setOpeningPartial] = useState(false);
@@ -1553,28 +1567,172 @@ function Stage1({
       <F label="Date End">
         <Input className="h-9 text-sm" type="date" {...register("dateEnd")} />
       </F>
-      <F label="Manpower Details" col2={true}>
-        <Textarea
-          className="text-sm resize-none"
-          rows={3}
-          {...register("manpowerDetails")}
-          placeholder="e.g. 2x Scaffolder, 1x Safety Officer, 12-hour shifts…"
-        />
-      </F>
-      <div className="sm:col-span-2">
-        <Chk
-          label="Include OT Estimation"
-          name="otEstimation"
-          control={control}
-          hint="Check if overtime should be estimated for this job"
-        />
-      </div>
+      <ManpowerRowsField
+        control={control}
+        setValue={setValue}
+        sorPositions={sorPositions ?? []}
+        parentManpower={parentManpower ?? []}
+      />
     </div>
+  );
+}
+
+function ManpowerRowsField({
+  control,
+  setValue,
+  sorPositions,
+  parentManpower,
+}: {
+  control: Control;
+  setValue?: (name: keyof FormValues, value: any, options?: any) => void;
+  sorPositions: string[];
+  parentManpower: { id: number; name: string | null; position: string }[];
+}) {
+  const rows: {
+    position: string;
+    name: string | null;
+    otEstimation: boolean;
+  }[] = useWatch({ control, name: "manpowerRows" as any }) ?? [];
+  const type = useWatch({ control, name: "type" as any });
+  const isMonthly = type === "Monthly Manpower";
+
+  function addRow() {
+    setValue?.(
+      "manpowerRows" as any,
+      [...rows, { position: "", name: "", otEstimation: false }],
+      { shouldDirty: true },
+    );
+  }
+  function updateRow(
+    idx: number,
+    patch: Partial<{
+      position: string;
+      name: string | null;
+      otEstimation: boolean;
+    }>,
+  ) {
+    const next = rows.map((r, i) => (i === idx ? { ...r, ...patch } : r));
+    setValue?.("manpowerRows" as any, next, { shouldDirty: true });
+  }
+  function removeRow(idx: number) {
+    setValue?.(
+      "manpowerRows" as any,
+      rows.filter((_, i) => i !== idx),
+      { shouldDirty: true },
+    );
+  }
+
+  return (
+    <F label="Manpower Details" col2={true}>
+      <div className="border border-border rounded-lg overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/50">
+            <tr>
+              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[35%]">
+                Manpower Position
+              </th>
+              <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[35%]">
+                Manpower Name
+              </th>
+              <th className="px-3 py-1.5 text-center text-xs font-medium text-muted-foreground w-[20%]">
+                OT Estimation
+              </th>
+              <th className="px-2 py-1.5 w-8"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 && (
+              <tr>
+                <td
+                  colSpan={4}
+                  className="px-3 py-3 text-center text-xs text-muted-foreground italic"
+                >
+                  No manpower added yet. Click "+ Add Manpower" below.
+                </td>
+              </tr>
+            )}
+            {rows.map((row, idx) => (
+              <tr key={idx} className="border-t border-border">
+                <td className="px-2 py-1.5">
+                  <select
+                    value={row.position}
+                    onChange={(e) =>
+                      updateRow(idx, { position: e.target.value })
+                    }
+                    className="h-8 w-full text-sm rounded-md border border-input bg-background px-2"
+                  >
+                    <option value="">Select position…</option>
+                    {sorPositions.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td className="px-2 py-1.5">
+                  {isMonthly ? (
+                    <select
+                      value={row.name ?? ""}
+                      onChange={(e) => updateRow(idx, { name: e.target.value })}
+                      className="h-8 w-full text-sm rounded-md border border-input bg-background px-2"
+                    >
+                      <option value="">Select manpower (optional)…</option>
+                      {parentManpower.map((m) => (
+                        <option key={m.id} value={m.name ?? ""}>
+                          {m.name || "(unnamed)"} — {m.position}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input
+                      className="h-8 text-sm"
+                      value={row.name ?? ""}
+                      onChange={(e) => updateRow(idx, { name: e.target.value })}
+                      placeholder="Optional"
+                    />
+                  )}
+                </td>
+                <td className="px-2 py-1.5 text-center">
+                  <Checkbox
+                    checked={row.otEstimation}
+                    onCheckedChange={(c) =>
+                      updateRow(idx, { otEstimation: c === true })
+                    }
+                  />
+                </td>
+                <td className="px-2 py-1.5">
+                  <button
+                    type="button"
+                    onClick={() => removeRow(idx)}
+                    className="text-muted-foreground hover:text-destructive transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="px-3 py-2 border-t border-border bg-muted/20">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={addRow}
+            className="h-7 text-xs"
+          >
+            + Add Manpower
+          </Button>
+        </div>
+      </div>
+    </F>
   );
 }
 
 function QuotationRevisionHistory({
   history,
+  id,
+  setValue,
 }: {
   history: {
     revision: number;
@@ -1583,9 +1741,48 @@ function QuotationRevisionHistory({
     quotationDate: string | null;
     archivedAt: string;
   }[];
+  id?: number;
+  setValue?: (name: keyof FormValues, value: any, options?: any) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [deleting, setDeleting] = useState<number | null>(null);
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const isSuperAdmin = user?.role === "super_admin";
+
   if (history.length === 0) return null;
+
+  async function handleDelete(revision: number) {
+    if (!id || !setValue) return;
+    if (
+      !confirm(
+        `Permanently remove revision R${revision} from the history? This can't be undone.`,
+      )
+    )
+      return;
+    setDeleting(revision);
+    try {
+      const res = await fetch(
+        `/api/contracts/${id}/quotation-revision-history/${revision}`,
+        { method: "DELETE" },
+      );
+      if (!res.ok) throw new Error("Failed to delete revision");
+      const body = await res.json();
+      setValue(
+        "quotationRevisionHistory",
+        body.quotationRevisionHistory ?? [],
+        {
+          shouldDirty: false,
+        },
+      );
+      toast({ title: `Revision R${revision} removed` });
+    } catch {
+      toast({ title: "Failed to remove revision", variant: "destructive" });
+    } finally {
+      setDeleting(null);
+    }
+  }
+
   return (
     <div className="border border-border rounded-lg overflow-hidden">
       <button
@@ -1623,6 +1820,17 @@ function QuotationRevisionHistory({
                 <span className="text-muted-foreground">
                   Archived {new Date(h.archivedAt).toLocaleDateString()}
                 </span>
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    disabled={deleting === h.revision}
+                    onClick={() => handleDelete(h.revision)}
+                    className="text-muted-foreground hover:text-destructive transition-colors shrink-0"
+                    title="Remove this revision (super admin only)"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             ))}
         </div>
@@ -1685,6 +1893,8 @@ function Stage2({
   ctrNumber,
   description,
   setValue,
+  sorPositions,
+  parentManpower,
 }: {
   register: Register;
   control: Control;
@@ -1712,6 +1922,8 @@ function Stage2({
   ctrNumber?: string | null;
   description?: string | null;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
+  sorPositions?: string[];
+  parentManpower?: { id: number; name: string | null; position: string }[];
 }) {
   const sorContractId = parentContractId || contractId;
   const { user } = useAuth();
@@ -2010,21 +2222,33 @@ function Stage2({
       </div>
 
       {quotationRevisionHistory && quotationRevisionHistory.length > 0 && (
-        <QuotationRevisionHistory history={quotationRevisionHistory} />
+        <QuotationRevisionHistory
+          history={quotationRevisionHistory}
+          id={id}
+          setValue={setValue}
+        />
       )}
 
-      {contractId && sorContractId ? (
-        <ProposalTable
-          contractId={contractId}
-          sorContractId={sorContractId}
-          onTotalChange={onTotalChange}
+      <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-4 items-start">
+        <ManpowerRowsField
+          control={control}
+          setValue={setValue}
+          sorPositions={sorPositions ?? []}
+          parentManpower={parentManpower ?? []}
         />
-      ) : (
-        <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
-          Save this SRF first, then add quotation line items from the parent
-          contract's Schedule of Rates.
-        </div>
-      )}
+        {contractId && sorContractId ? (
+          <ProposalTable
+            contractId={contractId}
+            sorContractId={sorContractId}
+            onTotalChange={onTotalChange}
+          />
+        ) : (
+          <div className="rounded-lg border border-dashed border-border bg-muted/30 p-4 text-sm text-muted-foreground">
+            Save this SRF first, then add quotation line items from the parent
+            contract's Schedule of Rates.
+          </div>
+        )}
+      </div>
       {contractId && (
         <QuotationDocument
           contractId={contractId}
@@ -3061,6 +3285,23 @@ export default function ContractForm() {
       },
     },
   );
+  // Schedule of Rates under the parent contract — Manpower Position options
+  // for the manpower rows table (Stage 1 and Stage 2).
+  const { data: parentSor } = useGetSorByContract(effectiveParentId as number, {
+    query: {
+      enabled: !!effectiveParentId,
+      queryKey: ["sor", effectiveParentId],
+    },
+  });
+  const sorPositions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          (parentSor ?? []).map((s: any) => s.itemDescription).filter(Boolean),
+        ),
+      ) as string[],
+    [parentSor],
+  );
 
   const createMutation = useCreateContract();
   const updateMutation = useUpdateContract();
@@ -3130,6 +3371,7 @@ export default function ContractForm() {
         acvTopups: record.acvTopups ?? [],
         manpowerDetails: record.manpowerDetails ?? "",
         otEstimation: record.otEstimation ?? false,
+        manpowerRows: record.manpowerRows ?? [],
         quotationStatus: record.quotationStatus ?? "Draft",
         quotationReviewStatus: record.quotationReviewStatus ?? "Pending",
         quotationSubmissionStatus:
@@ -3653,10 +3895,10 @@ export default function ContractForm() {
           </div>
         ) : (
           /* ── SRF edit / new mode (10-stage wizard) ── */
-          <div className="flex gap-5">
+          <div className="flex gap-5 items-start">
             {/* Stage navigator */}
-            <div className="w-56 shrink-0">
-              <div className="bg-card border border-border rounded-xl p-3 sticky top-4">
+            <div className="w-56 shrink-0 sticky top-4 self-start max-h-[calc(100vh-2rem)] overflow-y-auto">
+              <div className="bg-card border border-border rounded-xl p-3">
                 <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest px-3 pb-2">
                   Stages
                 </p>
@@ -3725,6 +3967,7 @@ export default function ContractForm() {
                       setLocation={setLocation}
                       setValue={setValue}
                       parentManpower={parentManpower ?? []}
+                      sorPositions={sorPositions}
                     />
                     <SrfUploadZone
                       category="stage1"
@@ -3755,6 +3998,8 @@ export default function ContractForm() {
                     ctrNumber={vals.ctrNumber}
                     description={vals.description}
                     setValue={setValue}
+                    sorPositions={sorPositions}
+                    parentManpower={parentManpower ?? []}
                   />
                 )}
                 {activeStage === 3 && <Stage3 register={register} />}
