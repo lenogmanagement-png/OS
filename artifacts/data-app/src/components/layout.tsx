@@ -402,7 +402,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             )}
           </header>
 
-          <main className="flex-1 overflow-y-auto bg-background">
+          <main className="flex-1 overflow-y-auto bg-background dot-grid-bg">
             {children}
           </main>
         </div>

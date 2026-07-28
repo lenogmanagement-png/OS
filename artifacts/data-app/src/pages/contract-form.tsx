@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth-provider";
 import { useContractRealtime, type RealtimeUser } from "@/lib/realtime";
+import { SearchableSelect } from "@/components/searchable-select";
 import {
   ArrowLeft,
   Save,
@@ -1573,35 +1574,28 @@ function ManpowerRowsField({
             {rows.map((row, idx) => (
               <tr key={idx} className="border-t border-border">
                 <td className="px-2 py-1.5">
-                  <select
+                  <SearchableSelect
                     value={row.position}
-                    onChange={(e) =>
-                      updateRow(idx, { position: e.target.value })
-                    }
-                    className="h-8 w-full text-sm rounded-md border border-input bg-background px-2"
-                  >
-                    <option value="">Select position…</option>
-                    {sorPositions.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => updateRow(idx, { position: v })}
+                    options={sorPositions.map((p) => ({ value: p, label: p }))}
+                    placeholder="Select position…"
+                    searchPlaceholder="Search positions…"
+                    emptyText="No matching position."
+                  />
                 </td>
                 {isMonthly && (
                   <td className="px-2 py-1.5">
-                    <select
+                    <SearchableSelect
                       value={row.name ?? ""}
-                      onChange={(e) => updateRow(idx, { name: e.target.value })}
-                      className="h-8 w-full text-sm rounded-md border border-input bg-background px-2"
-                    >
-                      <option value="">Select manpower (optional)…</option>
-                      {parentManpower.map((m) => (
-                        <option key={m.id} value={m.name ?? ""}>
-                          {m.name || "(unnamed)"} — {m.position}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => updateRow(idx, { name: v })}
+                      options={parentManpower.map((m) => ({
+                        value: m.name ?? "",
+                        label: `${m.name || "(unnamed)"} — ${m.position}`,
+                      }))}
+                      placeholder="Select manpower (optional)…"
+                      searchPlaceholder="Search by name or position…"
+                      emptyText="No matching manpower."
+                    />
                   </td>
                 )}
                 <td className="px-2 py-1.5">

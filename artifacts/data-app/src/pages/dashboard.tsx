@@ -544,7 +544,7 @@ export default function Dashboard() {
   }, [d]);
 
   return (
-    <div className="min-h-full" style={{ backgroundColor: BG }}>
+    <div className="min-h-full dot-grid-bg" style={{ backgroundColor: BG }}>
       <div className="max-w-[1900px] mx-auto p-5 space-y-4">
         {/* Header bar */}
         <div

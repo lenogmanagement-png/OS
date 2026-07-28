@@ -523,6 +523,7 @@ function buildColumns(sectionOptions: string[]): ColumnDef[] {
     },
     { key: "poDate", label: "PO Date", type: "date" },
     // srfReference handled separately as the link column
+    { key: "description", label: "Description", type: "text" },
     { key: "srfDate", label: "SRF Date", type: "date" },
     { key: "type", label: "Type", type: "select", options: TYPES },
     { key: "jobType", label: "Job Type", type: "select", options: JOB_TYPES },
@@ -532,7 +533,6 @@ function buildColumns(sectionOptions: string[]): ColumnDef[] {
       type: "select",
       options: sectionOptions,
     },
-    { key: "description", label: "Description", type: "text" },
     { key: "requester", label: "Requester", type: "text" },
     { key: "dateStart", label: "Date Start", type: "date" },
     { key: "dateEnd", label: "Date End", type: "date" },
@@ -1154,6 +1154,11 @@ export default function SrfList({
                 </th>
 
                 {/* SRF Date through Remark Priority, driven by the config, with dropdown filters spliced in at the right spots */}
+                {!hiddenColumns.has("description") && (
+                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[260px]">
+                    Description
+                  </th>
+                )}
                 {!hiddenColumns.has("srfDate") && (
                   <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
                     SRF Date
@@ -1226,11 +1231,6 @@ export default function SrfList({
                         </SelectContent>
                       </Select>
                     </div>
-                  </th>
-                )}
-                {!hiddenColumns.has("description") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[220px]">
-                    Description
                   </th>
                 )}
                 {!hiddenColumns.has("requester") && (
