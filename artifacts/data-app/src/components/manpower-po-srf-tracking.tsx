@@ -10,7 +10,8 @@ import {
 type SrfLite = {
   id: number;
   type: string | null;
-  monthlyManpowerIds?: number[] | null;
+  // Matched by name below rather than by id — see the note on `lookup`.
+  manpowerRows?: { position: string; name?: string | null }[] | null;
   dateStart?: string | null;
   srfDate?: string | null;
   poNo?: string | null;
@@ -65,6 +66,16 @@ export default function ManpowerPoSrfTracking({
   );
 
   // person id -> month key -> { hasSrf, hasPo }
+  //
+  // Matched by name, not id: Stage 1's Manpower Details table (manpowerRows)
+  // only ever saves the selected person's name as a string — there is no
+  // manpower id stored on the SRF row to join against directly. The field
+  // this used to key off, monthlyManpowerIds, is never written by either
+  // the form or the API, so it was always empty. Name matching is what
+  // Stage 1 actually gives us; it's a real limitation if two different
+  // active people ever share an identical name, in which case both would
+  // be credited for the same SRF/PO. Worth a proper id-based link later if
+  // that turns out to matter in practice.
   const lookup = useMemo(() => {
     const map = new Map<
       number,
@@ -73,19 +84,26 @@ export default function ManpowerPoSrfTracking({
     for (const s of monthlySrfs) {
       const mk = monthKeyOf(s);
       if (!mk) continue;
-      const ids = s.monthlyManpowerIds ?? [];
-      for (const pid of ids) {
-        if (!map.has(pid)) map.set(pid, new Map());
-        const byMonth = map.get(pid)!;
+      const rowNames = new Set(
+        (s.manpowerRows ?? [])
+          .map((r) => (r.name || "").trim().toLowerCase())
+          .filter(Boolean),
+      );
+      if (rowNames.size === 0) continue;
+      for (const person of manpower) {
+        const personName = (person.name || "").trim().toLowerCase();
+        if (!personName || !rowNames.has(personName)) continue;
+        const byMonth = map.get(person.id) ?? new Map();
         const existing = byMonth.get(mk) ?? { hasSrf: false, hasPo: false };
         byMonth.set(mk, {
           hasSrf: existing.hasSrf || !!s.srfReference,
           hasPo: existing.hasPo || !!s.poNo,
         });
+        map.set(person.id, byMonth);
       }
     }
     return map;
-  }, [monthlySrfs]);
+  }, [monthlySrfs, manpower]);
 
   const activeManpower = useMemo(
     () => manpower.filter((m) => (m.status || "Active") === "Active"),
