@@ -11,6 +11,7 @@ import {
   getGetSorByContractQueryKey,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
+import { SearchableSelect } from "@/components/searchable-select";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -566,30 +567,30 @@ export default function ProposalTable({
         <div className="flex items-center gap-2">
           {isSupportServices ? (
             <>
-              <select
+              <SearchableSelect
                 value={ssPosition}
-                onChange={(e) => setSsPosition(e.target.value)}
-                className="h-7 text-xs rounded-md border border-input bg-background px-2"
-              >
-                <option value="">Select Position…</option>
-                {(supportServicesSorData ?? []).map((r: any) => (
-                  <option key={r.id} value={r.itemDescription}>
-                    {r.itemDescription}
-                  </option>
-                ))}
-              </select>
-              <select
+                onChange={setSsPosition}
+                options={(supportServicesSorData ?? []).map((r: any) => ({
+                  value: r.itemDescription,
+                  label: r.itemDescription,
+                }))}
+                placeholder="Select Position…"
+                searchPlaceholder="Search positions…"
+                emptyText="No matching position."
+                className="h-7 text-xs w-44"
+              />
+              <SearchableSelect
                 value={ssPersonId}
-                onChange={(e) => setSsPersonId(e.target.value)}
-                className="h-7 text-xs rounded-md border border-input bg-background px-2"
-              >
-                <option value="">Select Name…</option>
-                {(parentManpower ?? []).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name || "(unnamed)"} — {m.position}
-                  </option>
-                ))}
-              </select>
+                onChange={setSsPersonId}
+                options={(parentManpower ?? []).map((m) => ({
+                  value: String(m.id),
+                  label: `${m.name || "(unnamed)"} — ${m.position}`,
+                }))}
+                placeholder="Select Name…"
+                searchPlaceholder="Search by name or position…"
+                emptyText="No matching manpower."
+                className="h-7 text-xs w-52"
+              />
               <Button
                 size="sm"
                 className="h-7 text-xs gap-1"
