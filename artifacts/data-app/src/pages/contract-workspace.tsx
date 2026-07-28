@@ -69,6 +69,7 @@ import { useContractRealtime } from "@/lib/realtime";
 import { srfStatus } from "@/lib/srf-stages";
 import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
 import ManpowerPlanner from "@/components/manpower-planner";
+import ManpowerPoSrfTracking from "@/components/manpower-po-srf-tracking";
 import ContractAnalysis from "@/components/contract-analysis";
 import SrfList, {
   type ChildRecord as SrfChildRecord,
@@ -709,15 +710,29 @@ export default function ContractWorkspace() {
         </TabsContent>
 
         <TabsContent value="manpower" className="mt-4">
-          <ManpowerTable
-            contractId={id as number}
-            data={manpower ?? []}
-            isLoading={mpLoading}
-            sorData={sor ?? []}
-            contractOwners={(c.contractOwners ?? [])
-              .map((o: any) => o.name)
-              .filter(Boolean)}
-          />
+          <Tabs defaultValue="list" className="w-full">
+            <TabsList>
+              <TabsTrigger value="list">Manpower List</TabsTrigger>
+              <TabsTrigger value="tracker">PO/SRF Tracker</TabsTrigger>
+            </TabsList>
+            <TabsContent value="list" className="mt-3">
+              <ManpowerTable
+                contractId={id as number}
+                data={manpower ?? []}
+                isLoading={mpLoading}
+                sorData={sor ?? []}
+                contractOwners={(c.contractOwners ?? [])
+                  .map((o: any) => o.name)
+                  .filter(Boolean)}
+              />
+            </TabsContent>
+            <TabsContent value="tracker" className="mt-3">
+              <ManpowerPoSrfTracking
+                manpower={manpower ?? []}
+                srfs={(children.data ?? []) as any[]}
+              />
+            </TabsContent>
+          </Tabs>
         </TabsContent>
 
         <TabsContent value="sor" className="mt-4">

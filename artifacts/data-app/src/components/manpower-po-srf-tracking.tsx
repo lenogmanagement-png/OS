@@ -118,7 +118,7 @@ export default function ManpowerPoSrfTracking({
   return (
     <div className="space-y-4">
       {missingCurrentPo.length > 0 && (
-        <div className="flex items-start gap-2 bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-800">
+        <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/30 rounded-lg px-4 py-3 text-sm text-red-500">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <p>
             <span className="font-semibold">{missingCurrentPo.length}</span>{" "}
@@ -131,7 +131,7 @@ export default function ManpowerPoSrfTracking({
         </div>
       )}
       {missingNextPo.length > 0 && (
-        <div className="flex items-start gap-2 bg-orange-50 border border-orange-200 rounded-lg px-4 py-3 text-sm text-orange-800">
+        <div className="flex items-start gap-2 bg-orange-500/10 border border-orange-500/30 rounded-lg px-4 py-3 text-sm text-orange-500">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <p>
             <span className="font-semibold">{missingNextPo.length}</span>{" "}
@@ -199,7 +199,7 @@ export default function ManpowerPoSrfTracking({
                         <td key={mk} className="px-3 py-2 text-center">
                           <div className="flex items-center justify-center gap-2">
                             <span
-                              className={`inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${cell.hasSrf ? "bg-emerald-100 text-emerald-700" : "bg-muted text-muted-foreground"}`}
+                              className={`inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${cell.hasSrf ? "bg-emerald-500/15 text-emerald-500" : "bg-muted text-muted-foreground"}`}
                               title="SRF"
                             >
                               {cell.hasSrf ? (
@@ -210,7 +210,7 @@ export default function ManpowerPoSrfTracking({
                               SRF
                             </span>
                             <span
-                              className={`inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${cell.hasPo ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}`}
+                              className={`inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${cell.hasPo ? "bg-emerald-500/15 text-emerald-500" : "bg-red-500/15 text-red-500"}`}
                               title="PO"
                             >
                               {cell.hasPo ? (
