@@ -881,8 +881,25 @@ export default function SrfList({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const ROW_HEIGHT = DESC_ROW_HEIGHT + DATA_ROW_HEIGHT; // must match the two fixed row heights above
-  const VIEWPORT_HEIGHT = 560; // fixed height of the scrollable body area
+  const [viewportHeight, setViewportHeight] = useState(560); // replaced by the measured value below once mounted
   const OVERSCAN = 10; // extra rows rendered above/below the visible window
+
+  // Fill down to the bottom of the visible window instead of stopping at a
+  // fixed 560px — measured rather than done with CSS flex-1 because the
+  // virtualizer's row-count math (visibleCount below) needs an actual
+  // pixel number, not just a stretchy box. Re-measures on window resize;
+  // 24px is breathing room below the table before the page's own edge.
+  useEffect(() => {
+    function measure() {
+      if (!scrollRef.current) return;
+      const top = scrollRef.current.getBoundingClientRect().top;
+      const available = window.innerHeight - top - 24;
+      setViewportHeight(Math.max(240, Math.floor(available)));
+    }
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
 
   // Local optimistic overlay so edits show instantly without waiting on a
   // full refetch, while still calling the real API in the background.
@@ -1124,7 +1141,7 @@ export default function SrfList({
   // Only render the rows actually within (or near) the visible scroll
   // window — with 35 columns × potentially hundreds of SRFs, rendering
   // every row's inputs at once is what was making this laggy.
-  const visibleCount = Math.ceil(VIEWPORT_HEIGHT / ROW_HEIGHT);
+  const visibleCount = Math.ceil(viewportHeight / ROW_HEIGHT);
   const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
   const endIndex = Math.min(
     filteredRows.length,
@@ -1283,7 +1300,7 @@ export default function SrfList({
         <div
           ref={scrollRef}
           className="overflow-auto"
-          style={{ maxHeight: VIEWPORT_HEIGHT }}
+          style={{ height: viewportHeight }}
           onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         >
           <table className="text-xs whitespace-nowrap border-collapse">
