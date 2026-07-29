@@ -33,9 +33,10 @@ import { useChildLockWatcher, type RealtimeUser } from "@/lib/realtime";
 // stays correct regardless of description length or which columns are
 // toggled visible — see the note on DescriptionCell for why unbounded
 // height isn't compatible with that.
-const DESC_ROW_HEIGHT = 40;
-// Sized for the tallest group (4 stacked fields — Schedule and Payment).
-const DATA_ROW_HEIGHT = 100;
+const DESC_ROW_HEIGHT = 20;
+// Sized for the tallest group (4 stacked fields — Schedule and Payment),
+// each now with a small label line above its value.
+const DATA_ROW_HEIGHT = 150;
 
 /* ── Types ────────────────────────────────────────────────────────── */
 
@@ -470,26 +471,30 @@ function GroupedCell({
         {visibleKeys.map((k) => {
           if (k === "srfReference") {
             return (
-              <div
-                key={k}
-                onClick={() => onRowClick(row.id)}
-                className="px-2 leading-tight cursor-pointer text-primary font-medium text-xs hover:underline"
-                title="Open full record"
-              >
-                {row.srfReference || "—"}
-                {row.cancelled && (
-                  <span className="ml-1.5 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 no-underline">
-                    Cancelled
-                  </span>
-                )}
-                {lockedBy && (
-                  <span
-                    title={`${lockedBy.firstName} ${lockedBy.lastName} currently has this open`}
-                    className="ml-1.5 inline-flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 no-underline"
-                  >
-                    <Lock className="w-2.5 h-2.5" /> {lockedBy.firstName}
-                  </span>
-                )}
+              <div key={k} className="px-2 leading-tight">
+                <div className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+                  SRF Ref
+                </div>
+                <div
+                  onClick={() => onRowClick(row.id)}
+                  className="cursor-pointer text-primary font-medium text-xs hover:underline"
+                  title="Open full record"
+                >
+                  {row.srfReference || "—"}
+                  {row.cancelled && (
+                    <span className="ml-1.5 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 no-underline">
+                      Cancelled
+                    </span>
+                  )}
+                  {lockedBy && (
+                    <span
+                      title={`${lockedBy.firstName} ${lockedBy.lastName} currently has this open`}
+                      className="ml-1.5 inline-flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 no-underline"
+                    >
+                      <Lock className="w-2.5 h-2.5" /> {lockedBy.firstName}
+                    </span>
+                  )}
+                </div>
               </div>
             );
           }
@@ -497,6 +502,9 @@ function GroupedCell({
           if (!col) return null;
           return (
             <div key={k} className="leading-tight">
+              <div className="px-2 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+                {col.label}
+              </div>
               <EditableCellContent
                 id={row.id}
                 field={k as keyof ChildRecord}
@@ -517,7 +525,7 @@ function GroupedCell({
 
 /* ── Description — its own full-width row above the grouped fields, so
    it's the first thing visible per record instead of squeezed into a
-   narrow column. Height is fixed (2 lines, no resize) to keep every
+   narrow column. Height is fixed (1 line, no resize) to keep every
    record a uniform block for the virtualized scroller — a genuinely
    unbounded height isn't compatible with that, see ROW_HEIGHT. ────── */
 function DescriptionCell({
@@ -544,7 +552,7 @@ function DescriptionCell({
   return (
     <td
       colSpan={colSpan}
-      className={`px-0 ${saving ? "opacity-60" : ""} ${locked ? "bg-amber-50/40" : ""}`}
+      className={`px-0 align-top border border-border ${saving ? "opacity-60" : ""} ${locked ? "bg-amber-50/40" : ""}`}
     >
       <textarea
         value={local}
@@ -556,8 +564,8 @@ function DescriptionCell({
           }
         }}
         disabled={saving || locked}
-        rows={2}
-        className="w-full px-2 py-1 bg-transparent outline-none text-xs resize-none hover:bg-muted/40 focus:bg-yellow-50 leading-snug"
+        rows={1}
+        className="w-full h-full px-1 py-0 bg-transparent outline-none text-xs resize-none hover:bg-muted/40 focus:bg-yellow-50 leading-tight block"
         placeholder="No description"
       />
     </td>
