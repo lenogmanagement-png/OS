@@ -1530,44 +1530,23 @@ function ManpowerTable({
             <table className="w-full text-xs whitespace-nowrap">
               <thead className="sticky top-0 z-10 bg-muted">
                 <tr className="border-b border-border bg-muted/90">
-                  {isColVisible("name") && (
+                  {(isColVisible("name") || isColVisible("position")) && (
                     <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                      Name
+                      Name &amp; Position
                     </th>
                   )}
-                  {isColVisible("position") && (
+                  {(isColVisible("attachedTo") ||
+                    isColVisible("reportingSection") ||
+                    isColVisible("contractOwner")) && (
                     <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                      Position
+                      Attached To / Section / Owner
                     </th>
                   )}
-                  {isColVisible("attachedTo") && (
+                  {(isColVisible("contractStartDate") ||
+                    isColVisible("contractEndDate") ||
+                    isColVisible("duration")) && (
                     <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                      Attached To
-                    </th>
-                  )}
-                  {isColVisible("reportingSection") && (
-                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                      Reporting Section
-                    </th>
-                  )}
-                  {isColVisible("contractOwner") && (
-                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                      Contract Owner
-                    </th>
-                  )}
-                  {isColVisible("contractStartDate") && (
-                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                      Contract Start
-                    </th>
-                  )}
-                  {isColVisible("contractEndDate") && (
-                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                      Contract End
-                    </th>
-                  )}
-                  {isColVisible("duration") && (
-                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
-                      Duration
+                      Contract Period
                     </th>
                   )}
                   {isColVisible("contractItem") && (
@@ -1580,14 +1559,9 @@ function ManpowerTable({
                       Claim Markup
                     </th>
                   )}
-                  {isColVisible("claimRate") && (
+                  {(isColVisible("salary") || isColVisible("totalCost")) && (
                     <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                      Claim Rate
-                    </th>
-                  )}
-                  {isColVisible("salary") && (
-                    <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                      Basic Salary
+                      Salary &amp; Total Cost
                     </th>
                   )}
                   {isColVisible("basicCosting") && (
@@ -1595,14 +1569,10 @@ function ManpowerTable({
                       Cost Mark Up
                     </th>
                   )}
-                  {isColVisible("totalCost") && (
+                  {(isColVisible("claimRate") ||
+                    isColVisible("totalProfit")) && (
                     <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                      Total Cost
-                    </th>
-                  )}
-                  {isColVisible("totalProfit") && (
-                    <th className="text-right px-3 py-2.5 font-semibold text-muted-foreground">
-                      Total Profit
+                      Claim Rate &amp; Profit
                     </th>
                   )}
                   {isColVisible("status") && (
@@ -1642,76 +1612,103 @@ function ManpowerTable({
                     >
                       {isEditing ? (
                         <>
-                          {isColVisible("name") && (
-                            <td className="px-3 py-2">
-                              {formInput("name", "", editForm, setEditForm)}
-                            </td>
-                          )}
-                          {isColVisible("position") && (
-                            <td className="px-3 py-2">
-                              {formInput("position", "", editForm, setEditForm)}
-                            </td>
-                          )}
-                          {isColVisible("attachedTo") && (
-                            <td className="px-3 py-2">
-                              {formInput(
-                                "attachedTo",
-                                "",
-                                editForm,
-                                setEditForm,
+                          {(isColVisible("name") ||
+                            isColVisible("position")) && (
+                            <td className="px-3 py-2 space-y-1">
+                              {isColVisible("name") && (
+                                <div>
+                                  {formInput(
+                                    "name",
+                                    "Name",
+                                    editForm,
+                                    setEditForm,
+                                  )}
+                                </div>
+                              )}
+                              {isColVisible("position") && (
+                                <div>
+                                  {formInput(
+                                    "position",
+                                    "Position",
+                                    editForm,
+                                    setEditForm,
+                                  )}
+                                </div>
                               )}
                             </td>
                           )}
-                          {isColVisible("reportingSection") && (
-                            <td className="px-3 py-2">
-                              {formInput(
-                                "reportingSection",
-                                "",
-                                editForm,
-                                setEditForm,
+                          {(isColVisible("attachedTo") ||
+                            isColVisible("reportingSection") ||
+                            isColVisible("contractOwner")) && (
+                            <td className="px-3 py-2 space-y-1">
+                              {isColVisible("attachedTo") && (
+                                <div>
+                                  {formInput(
+                                    "attachedTo",
+                                    "Attached To",
+                                    editForm,
+                                    setEditForm,
+                                  )}
+                                </div>
+                              )}
+                              {isColVisible("reportingSection") && (
+                                <div>
+                                  {formInput(
+                                    "reportingSection",
+                                    "Reporting Section",
+                                    editForm,
+                                    setEditForm,
+                                  )}
+                                </div>
+                              )}
+                              {isColVisible("contractOwner") && (
+                                <div>
+                                  <ContractOwnerSelect
+                                    value={editForm.contractOwner}
+                                    onChange={(v) =>
+                                      setEditForm((p) => ({
+                                        ...p,
+                                        contractOwner: v,
+                                      }))
+                                    }
+                                  />
+                                </div>
                               )}
                             </td>
                           )}
-                          {isColVisible("contractOwner") && (
-                            <td className="px-3 py-2">
-                              <ContractOwnerSelect
-                                value={editForm.contractOwner}
-                                onChange={(v) =>
-                                  setEditForm((p) => ({
-                                    ...p,
-                                    contractOwner: v,
-                                  }))
-                                }
-                              />
-                            </td>
-                          )}
-                          {isColVisible("contractStartDate") && (
-                            <td className="px-3 py-2">
-                              {formInput(
-                                "contractStartDate",
-                                "",
-                                editForm,
-                                setEditForm,
-                                "date",
+                          {(isColVisible("contractStartDate") ||
+                            isColVisible("contractEndDate") ||
+                            isColVisible("duration")) && (
+                            <td className="px-3 py-2 space-y-1">
+                              {isColVisible("contractStartDate") && (
+                                <div>
+                                  {formInput(
+                                    "contractStartDate",
+                                    "Start",
+                                    editForm,
+                                    setEditForm,
+                                    "date",
+                                  )}
+                                </div>
                               )}
-                            </td>
-                          )}
-                          {isColVisible("contractEndDate") && (
-                            <td className="px-3 py-2">
-                              {formInput(
-                                "contractEndDate",
-                                "",
-                                editForm,
-                                setEditForm,
-                                "date",
+                              {isColVisible("contractEndDate") && (
+                                <div>
+                                  {formInput(
+                                    "contractEndDate",
+                                    "End",
+                                    editForm,
+                                    setEditForm,
+                                    "date",
+                                  )}
+                                </div>
                               )}
-                            </td>
-                          )}
-                          {isColVisible("duration") && (
-                            <td className="px-3 py-2 text-muted-foreground">
-                              {formatDuration(
-                                editForm.contractStartDate,
-                                editForm.contractEndDate,
+                              {isColVisible("duration") && (
+                                <div className="text-muted-foreground">
+                                  {formatDuration(
+                                    editForm.contractStartDate,
+                                    editForm.contractEndDate,
+                                  )}
+                                </div>
                               )}
                             </td>
                           )}
@@ -1743,19 +1740,24 @@ function ManpowerTable({
                               )}
                             </td>
                           )}
-                          {isColVisible("claimRate") && (
-                            <td className="px-3 py-2 text-right text-muted-foreground tabular-nums">
-                              {MYR(claimRate)}
-                            </td>
-                          )}
-                          {isColVisible("salary") && (
-                            <td className="px-3 py-2">
-                              {formInput(
-                                "salary",
-                                "",
-                                editForm,
-                                setEditForm,
-                                "number",
+                          {(isColVisible("salary") ||
+                            isColVisible("totalCost")) && (
+                            <td className="px-3 py-2 space-y-1">
+                              {isColVisible("salary") && (
+                                <div>
+                                  {formInput(
+                                    "salary",
+                                    "Basic Salary",
+                                    editForm,
+                                    setEditForm,
+                                    "number",
+                                  )}
+                                </div>
+                              )}
+                              {isColVisible("totalCost") && (
+                                <div className="text-right text-muted-foreground tabular-nums">
+                                  {MYR(totalCost)}
+                                </div>
                               )}
                             </td>
                           )}
@@ -1770,16 +1772,21 @@ function ManpowerTable({
                               )}
                             </td>
                           )}
-                          {isColVisible("totalCost") && (
-                            <td className="px-3 py-2 text-right text-muted-foreground tabular-nums">
-                              {MYR(totalCost)}
-                            </td>
-                          )}
-                          {isColVisible("totalProfit") && (
-                            <td
-                              className={`px-3 py-2 text-right tabular-nums ${totalProfit != null ? (totalProfit >= 0 ? "text-emerald-600" : "text-red-500") : "text-muted-foreground"}`}
-                            >
-                              {MYR(totalProfit)}
+                          {(isColVisible("claimRate") ||
+                            isColVisible("totalProfit")) && (
+                            <td className="px-3 py-2 space-y-1">
+                              {isColVisible("claimRate") && (
+                                <div className="text-right text-muted-foreground tabular-nums">
+                                  {MYR(claimRate)}
+                                </div>
+                              )}
+                              {isColVisible("totalProfit") && (
+                                <div
+                                  className={`text-right tabular-nums ${totalProfit != null ? (totalProfit >= 0 ? "text-emerald-600" : "text-red-500") : "text-muted-foreground"}`}
+                                >
+                                  {MYR(totalProfit)}
+                                </div>
+                              )}
                             </td>
                           )}
                           {isColVisible("status") && (
@@ -1813,56 +1820,69 @@ function ManpowerTable({
                         </>
                       ) : (
                         <>
-                          {isColVisible("name") && (
-                            <td className="px-3 py-2 font-medium">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPersonalDetailsFor({
-                                    id: row.id,
-                                    name: row.name || row.position,
-                                  })
-                                }
-                                className="text-primary hover:underline text-left"
-                                title="View / edit personal details"
-                              >
-                                {row.name || "—"}
-                              </button>
-                            </td>
-                          )}
-                          {isColVisible("position") && (
-                            <td className="px-3 py-2">{row.position}</td>
-                          )}
-                          {isColVisible("attachedTo") && (
+                          {(isColVisible("name") ||
+                            isColVisible("position")) && (
                             <td className="px-3 py-2">
-                              {row.attachedTo || "—"}
+                              {isColVisible("name") && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPersonalDetailsFor({
+                                      id: row.id,
+                                      name: row.name || row.position,
+                                    })
+                                  }
+                                  className="text-primary hover:underline text-left font-medium block"
+                                  title="View / edit personal details"
+                                >
+                                  {row.name || "—"}
+                                </button>
+                              )}
+                              {isColVisible("position") && (
+                                <span className="text-muted-foreground text-[11px]">
+                                  ({row.position})
+                                </span>
+                              )}
                             </td>
                           )}
-                          {isColVisible("reportingSection") && (
-                            <td className="px-3 py-2">
-                              {row.reportingSection || "—"}
+                          {(isColVisible("attachedTo") ||
+                            isColVisible("reportingSection") ||
+                            isColVisible("contractOwner")) && (
+                            <td className="px-3 py-2 space-y-0.5">
+                              {isColVisible("attachedTo") && (
+                                <div>{row.attachedTo || "—"}</div>
+                              )}
+                              {isColVisible("reportingSection") && (
+                                <div className="text-muted-foreground text-[11px]">
+                                  ({row.reportingSection || "—"})
+                                </div>
+                              )}
+                              {isColVisible("contractOwner") && (
+                                <div className="text-muted-foreground text-[11px]">
+                                  ({row.contractOwner || "—"})
+                                </div>
+                              )}
                             </td>
                           )}
-                          {isColVisible("contractOwner") && (
-                            <td className="px-3 py-2">
-                              {row.contractOwner || "—"}
-                            </td>
-                          )}
-                          {isColVisible("contractStartDate") && (
-                            <td className="px-3 py-2">
-                              {row.contractStartDate || "—"}
-                            </td>
-                          )}
-                          {isColVisible("contractEndDate") && (
-                            <td className="px-3 py-2">
-                              {row.contractEndDate || "—"}
-                            </td>
-                          )}
-                          {isColVisible("duration") && (
-                            <td className="px-3 py-2 text-muted-foreground">
-                              {formatDuration(
-                                row.contractStartDate,
-                                row.contractEndDate,
+                          {(isColVisible("contractStartDate") ||
+                            isColVisible("contractEndDate") ||
+                            isColVisible("duration")) && (
+                            <td className="px-3 py-2 space-y-0.5">
+                              {isColVisible("contractStartDate") && (
+                                <div>{row.contractStartDate || "—"}</div>
+                              )}
+                              {isColVisible("contractEndDate") && (
+                                <div className="text-muted-foreground text-[11px]">
+                                  ({row.contractEndDate || "—"})
+                                </div>
+                              )}
+                              {isColVisible("duration") && (
+                                <div className="text-muted-foreground text-[11px]">
+                                  {formatDuration(
+                                    row.contractStartDate,
+                                    row.contractEndDate,
+                                  )}
+                                </div>
                               )}
                             </td>
                           )}
@@ -1876,14 +1896,19 @@ function ManpowerTable({
                               {MYR(row.claimMarkup)}
                             </td>
                           )}
-                          {isColVisible("claimRate") && (
-                            <td className="px-3 py-2 text-right tabular-nums">
-                              {MYR(claimRate)}
-                            </td>
-                          )}
-                          {isColVisible("salary") && (
-                            <td className="px-3 py-2 text-right tabular-nums">
-                              {MYR(row.salary)}
+                          {(isColVisible("salary") ||
+                            isColVisible("totalCost")) && (
+                            <td className="px-3 py-2 text-right space-y-0.5">
+                              {isColVisible("salary") && (
+                                <div className="tabular-nums">
+                                  {MYR(row.salary)}
+                                </div>
+                              )}
+                              {isColVisible("totalCost") && (
+                                <div className="text-muted-foreground text-[11px] tabular-nums">
+                                  ({MYR(totalCost)})
+                                </div>
+                              )}
                             </td>
                           )}
                           {isColVisible("basicCosting") && (
@@ -1893,16 +1918,21 @@ function ManpowerTable({
                                 : "—"}
                             </td>
                           )}
-                          {isColVisible("totalCost") && (
-                            <td className="px-3 py-2 text-right tabular-nums">
-                              {MYR(totalCost)}
-                            </td>
-                          )}
-                          {isColVisible("totalProfit") && (
-                            <td
-                              className={`px-3 py-2 text-right tabular-nums ${totalProfit != null ? (totalProfit >= 0 ? "text-emerald-600" : "text-red-500") : "text-muted-foreground"}`}
-                            >
-                              {MYR(totalProfit)}
+                          {(isColVisible("claimRate") ||
+                            isColVisible("totalProfit")) && (
+                            <td className="px-3 py-2 text-right space-y-0.5">
+                              {isColVisible("claimRate") && (
+                                <div className="tabular-nums">
+                                  {MYR(claimRate)}
+                                </div>
+                              )}
+                              {isColVisible("totalProfit") && (
+                                <div
+                                  className={`text-[11px] tabular-nums ${totalProfit != null ? (totalProfit >= 0 ? "text-emerald-600" : "text-red-500") : "text-muted-foreground"}`}
+                                >
+                                  ({MYR(totalProfit)})
+                                </div>
+                              )}
                             </td>
                           )}
                           {isColVisible("status") && (

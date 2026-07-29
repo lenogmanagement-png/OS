@@ -1,13 +1,33 @@
 import { useState, useMemo, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth,
-  parseISO, isWithinInterval, addMonths, subMonths, isValid,
+  format,
+  startOfMonth,
+  endOfMonth,
+  eachDayOfInterval,
+  isSameMonth,
+  parseISO,
+  isWithinInterval,
+  addMonths,
+  subMonths,
+  isValid,
 } from "date-fns";
 import {
-  ChevronLeft, ChevronRight, Calendar, Plus, Trash2, Save,
-  Clock, Users, GripVertical, Maximize2, Minimize2, Pencil,
-  Filter, ChevronDown, ChevronUp,
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
+  Plus,
+  Trash2,
+  Save,
+  Clock,
+  Users,
+  GripVertical,
+  Maximize2,
+  Minimize2,
+  Pencil,
+  Filter,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,6 +54,11 @@ export type SrfRecord = {
   jobCompleted: string | null;
   type: string | null;
   jobType: string | null;
+  // Support Services stores headcount as pax per position here, not as
+  // individually named rows in srf_manpower — see the note on paxCountBySrf.
+  manpowerRows?:
+    | { position: string; name?: string | null; pax?: number | null }[]
+    | null;
 };
 
 export type SrfManpower = {
@@ -52,7 +77,10 @@ const DAY_W = 28; // pixel width per day cell
 /** Generate a per-SRF color based on its index in the visible list.
  *  Colours sweep from cool blues (start) to warm ambers/roses (end)
  *  via HSL for smooth, distinguishable gradients. */
-function srfColor(i: number, total: number): { bg: string; border: string; text: string } {
+function srfColor(
+  i: number,
+  total: number,
+): { bg: string; border: string; text: string } {
   if (total <= 1) {
     return {
       bg: "linear-gradient(90deg, hsl(210 80% 45%), hsl(210 80% 55%))",
@@ -91,13 +119,21 @@ export default function ManpowerPlanner({
   const [viewAll, setViewAll] = useState(false);
   const [jobTypeFilter, setJobTypeFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [editing, setEditing] = useState<Record<number, Partial<SrfManpower>>>({});
+  const [editing, setEditing] = useState<Record<number, Partial<SrfManpower>>>(
+    {},
+  );
   const [addingFor, setAddingFor] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  const [newWorker, setNewWorker] = useState({ workerName: "", position: "", hourlyRate: "" });
+  const [newWorker, setNewWorker] = useState({
+    workerName: "",
+    position: "",
+    hourlyRate: "",
+  });
 
   // Query existing manpower assignments for this contract
-  const { data: assignments, isLoading: assignmentsLoading } = useQuery<SrfManpower[]>({
+  const { data: assignments, isLoading: assignmentsLoading } = useQuery<
+    SrfManpower[]
+  >({
     queryKey: ["manpower-planner", contractId],
     queryFn: async () => {
       const r = await fetch(`/api/contracts/${contractId}/manpower-planner`);
@@ -108,35 +144,54 @@ export default function ManpowerPlanner({
 
   // Mutations
   const createMut = useMutation({
-    mutationFn: async ({ srfId, data }: { srfId: number; data: Partial<SrfManpower> }) => {
+    mutationFn: async ({
+      srfId,
+      data,
+    }: {
+      srfId: number;
+      data: Partial<SrfManpower>;
+    }) => {
       const r = await fetch(`/api/contracts/srfs/${srfId}/manpower-planner`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...data, contractId, srfId }),
       });
       if (!r.ok) throw new Error("Create failed");
       return r.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["manpower-planner", contractId] }),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["manpower-planner", contractId] }),
   });
 
   const updateMut = useMutation({
-    mutationFn: async ({ id, data }: { id: number; data: Partial<SrfManpower> }) => {
+    mutationFn: async ({
+      id,
+      data,
+    }: {
+      id: number;
+      data: Partial<SrfManpower>;
+    }) => {
       const r = await fetch(`/api/manpower-planner/${id}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
       if (!r.ok) throw new Error("Update failed");
       return r.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["manpower-planner", contractId] }),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["manpower-planner", contractId] }),
   });
 
   const deleteMut = useMutation({
     mutationFn: async (id: number) => {
-      const r = await fetch(`/api/manpower-planner/${id}`, { method: "DELETE" });
+      const r = await fetch(`/api/manpower-planner/${id}`, {
+        method: "DELETE",
+      });
       if (!r.ok) throw new Error("Delete failed");
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["manpower-planner", contractId] }),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["manpower-planner", contractId] }),
   });
 
   // All unique job types from this contract's SRFs
@@ -206,6 +261,36 @@ export default function ManpowerPlanner({
     return map;
   }, [assignments]);
 
+  // Real headcount per SRF.
+  //
+  // Every SRF gets one blank placeholder row auto-inserted into
+  // srf_manpower on creation (workerName: ""), regardless of type — that's
+  // a backend default, not a real worker. Monthly Manpower SRFs add real
+  // named rows on top of it, so filtering the blank one out gives the
+  // correct count there. Support Services SRFs never add named rows at
+  // all — headcount for those lives as `pax` on each manpowerRows entry
+  // instead, a completely different field — so when there are no real
+  // named workers, fall back to summing manpowerRows pax (each row counts
+  // as at least 1 if pax wasn't set).
+  const paxCountBySrf = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const srf of visibleSrfs) {
+      const realWorkers = (assignmentsBySrf.get(srf.id) ?? []).filter(
+        (w) => (w.workerName || "").trim() !== "",
+      );
+      if (realWorkers.length > 0) {
+        map.set(srf.id, realWorkers.length);
+        continue;
+      }
+      const rowsPax = (srf.manpowerRows ?? []).reduce(
+        (sum, r) => sum + (r.pax && r.pax > 0 ? r.pax : 1),
+        0,
+      );
+      map.set(srf.id, rowsPax);
+    }
+    return map;
+  }, [visibleSrfs, assignmentsBySrf]);
+
   // Total headcount active on each day — sums, across every visible SRF
   // whose date range covers that day, how many workers are assigned to it.
   const dailyHeadcount = useMemo(() => {
@@ -215,40 +300,45 @@ export default function ManpowerPlanner({
         const start = parseDate(srf.dateStart);
         const end = parseDate(srf.dateEnd);
         if (start && end && d >= start && d <= end) {
-          count += (assignmentsBySrf.get(srf.id) ?? []).length;
+          count += paxCountBySrf.get(srf.id) ?? 0;
         }
       }
       return count;
     });
-  }, [days, visibleSrfs, assignmentsBySrf]);
-  const peakHeadcount = dailyHeadcount.length > 0 ? Math.max(...dailyHeadcount) : 0;
+  }, [days, visibleSrfs, paxCountBySrf]);
+  const peakHeadcount =
+    dailyHeadcount.length > 0 ? Math.max(...dailyHeadcount) : 0;
 
-  const handleSave = useCallback((id: number) => {
-    const patch = editing[id];
-    if (!patch) return;
-    updateMut.mutate({ id, data: patch });
-    setEditing((prev) => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-    toast({ title: "Worker updated" });
-  }, [editing, updateMut, toast]);
+  const handleSave = useCallback(
+    (id: number) => {
+      const patch = editing[id];
+      if (!patch) return;
+      updateMut.mutate({ id, data: patch });
+      setEditing((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      toast({ title: "Worker updated" });
+    },
+    [editing, updateMut, toast],
+  );
 
-  const handleAdd = useCallback((srfId: number) => {
-    if (!newWorker.workerName.trim()) return;
-    createMut.mutate({
-      srfId,
-      data: { ...newWorker, hourlyRate: newWorker.hourlyRate || "0" },
-    });
-    setNewWorker({ workerName: "", position: "", hourlyRate: "" });
-    setAddingFor(null);
-    toast({ title: "Worker added" });
-  }, [newWorker, createMut, toast]);
+  const handleAdd = useCallback(
+    (srfId: number) => {
+      if (!newWorker.workerName.trim()) return;
+      createMut.mutate({
+        srfId,
+        data: { ...newWorker, hourlyRate: newWorker.hourlyRate || "0" },
+      });
+      setNewWorker({ workerName: "", position: "", hourlyRate: "" });
+      setAddingFor(null);
+      toast({ title: "Worker added" });
+    },
+    [newWorker, createMut, toast],
+  );
 
-  const monthLabel = viewAll
-    ? "All months"
-    : format(viewMonth, "MMMM yyyy");
+  const monthLabel = viewAll ? "All months" : format(viewMonth, "MMMM yyyy");
 
   return (
     <div className="space-y-4">
@@ -286,7 +376,11 @@ export default function ManpowerPlanner({
             onClick={() => setViewAll((v) => !v)}
             className="gap-1.5"
           >
-            {viewAll ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            {viewAll ? (
+              <Minimize2 className="w-3.5 h-3.5" />
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5" />
+            )}
             {viewAll ? "View by month" : "View all"}
           </Button>
           {jobTypes.length > 0 && (
@@ -323,7 +417,9 @@ export default function ManpowerPlanner({
           )}
         </div>
         <Badge variant="secondary" className="text-[11px]">
-          {visibleSrfs.length} SRF{visibleSrfs.length !== 1 ? "s" : ""} · {assignments?.length ?? 0} worker{assignments?.length !== 1 ? "s" : ""}
+          {visibleSrfs.length} SRF{visibleSrfs.length !== 1 ? "s" : ""} ·{" "}
+          {assignments?.length ?? 0} worker
+          {assignments?.length !== 1 ? "s" : ""}
         </Badge>
       </div>
 
@@ -359,7 +455,9 @@ export default function ManpowerPlanner({
                       style={{ width: DAY_W }}
                     >
                       <div className="font-semibold">{format(d, "dd")}</div>
-                      <div className="text-[9px] opacity-70">{format(d, "EEE")}</div>
+                      <div className="text-[9px] opacity-70">
+                        {format(d, "EEE")}
+                      </div>
                     </div>
                   );
                 })}
@@ -369,16 +467,24 @@ export default function ManpowerPlanner({
               {visibleSrfs.map((srf, srfIndex) => {
                 const color = srfColor(srfIndex, visibleSrfs.length);
                 const srfWorkers = assignmentsBySrf.get(srf.id) ?? [];
+                const paxCount = paxCountBySrf.get(srf.id) ?? 0;
                 const start = parseDate(srf.dateStart);
                 const end = parseDate(srf.dateEnd);
-                const barStart = start && days.length > 0
-                  ? Math.max(0, days.findIndex((d) => d >= start))
-                  : -1;
-                const rawEndIdx = end && days.length > 0 ? days.findIndex((d) => d > end) : -1;
-                const barEnd = rawEndIdx === -1 ? days.length - 1 : rawEndIdx - 1;
-                const barW = barStart >= 0 && barEnd >= barStart
-                  ? (barEnd - barStart + 1) * DAY_W
-                  : 0;
+                const barStart =
+                  start && days.length > 0
+                    ? Math.max(
+                        0,
+                        days.findIndex((d) => d >= start),
+                      )
+                    : -1;
+                const rawEndIdx =
+                  end && days.length > 0 ? days.findIndex((d) => d > end) : -1;
+                const barEnd =
+                  rawEndIdx === -1 ? days.length - 1 : rawEndIdx - 1;
+                const barW =
+                  barStart >= 0 && barEnd >= barStart
+                    ? (barEnd - barStart + 1) * DAY_W
+                    : 0;
 
                 const isExpanded = expanded.has(srf.id);
 
@@ -408,11 +514,13 @@ export default function ManpowerPlanner({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <p className="text-xs font-semibold text-primary truncate">
-                              {srf.srfReference || srf.quotationNo || `#${srf.id}`}
+                              {srf.srfReference ||
+                                srf.quotationNo ||
+                                `#${srf.id}`}
                             </p>
-                            {srfWorkers.length > 0 && (
+                            {paxCount > 0 && (
                               <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">
-                                {srfWorkers.length} pax
+                                {paxCount} pax
                               </span>
                             )}
                           </div>
@@ -435,7 +543,12 @@ export default function ManpowerPlanner({
                               key={w.id}
                               worker={w}
                               editing={editing[w.id]}
-                              onEdit={(patch) => setEditing((prev) => ({ ...prev, [w.id]: { ...prev[w.id], ...patch } }))}
+                              onEdit={(patch) =>
+                                setEditing((prev) => ({
+                                  ...prev,
+                                  [w.id]: { ...prev[w.id], ...patch },
+                                }))
+                              }
                               onSave={() => handleSave(w.id)}
                               onDelete={() => {
                                 deleteMut.mutate(w.id);
@@ -450,14 +563,24 @@ export default function ManpowerPlanner({
                                 placeholder="Worker name"
                                 className="h-7 text-xs"
                                 value={newWorker.workerName}
-                                onChange={(e) => setNewWorker((p) => ({ ...p, workerName: e.target.value }))}
+                                onChange={(e) =>
+                                  setNewWorker((p) => ({
+                                    ...p,
+                                    workerName: e.target.value,
+                                  }))
+                                }
                               />
                               <div className="flex gap-1.5">
                                 <Input
                                   placeholder="Position"
                                   className="h-7 text-xs flex-1"
                                   value={newWorker.position}
-                                  onChange={(e) => setNewWorker((p) => ({ ...p, position: e.target.value }))}
+                                  onChange={(e) =>
+                                    setNewWorker((p) => ({
+                                      ...p,
+                                      position: e.target.value,
+                                    }))
+                                  }
                                 />
                                 <Input
                                   placeholder="Rate/hr"
@@ -465,7 +588,12 @@ export default function ManpowerPlanner({
                                   type="number"
                                   step="0.01"
                                   value={newWorker.hourlyRate}
-                                  onChange={(e) => setNewWorker((p) => ({ ...p, hourlyRate: e.target.value }))}
+                                  onChange={(e) =>
+                                    setNewWorker((p) => ({
+                                      ...p,
+                                      hourlyRate: e.target.value,
+                                    }))
+                                  }
                                 />
                               </div>
                               <div className="flex gap-1.5">
@@ -474,7 +602,10 @@ export default function ManpowerPlanner({
                                   size="sm"
                                   className="h-6 text-[10px]"
                                   onClick={() => handleAdd(srf.id)}
-                                  disabled={!newWorker.workerName.trim() || createMut.isPending}
+                                  disabled={
+                                    !newWorker.workerName.trim() ||
+                                    createMut.isPending
+                                  }
                                 >
                                   <Save className="w-3 h-3 mr-1" />
                                   Save
@@ -484,7 +615,14 @@ export default function ManpowerPlanner({
                                   size="sm"
                                   variant="ghost"
                                   className="h-6 text-[10px]"
-                                  onClick={() => { setAddingFor(null); setNewWorker({ workerName: "", position: "", hourlyRate: "" }); }}
+                                  onClick={() => {
+                                    setAddingFor(null);
+                                    setNewWorker({
+                                      workerName: "",
+                                      position: "",
+                                      hourlyRate: "",
+                                    });
+                                  }}
                                 >
                                   Cancel
                                 </Button>
@@ -504,7 +642,14 @@ export default function ManpowerPlanner({
                     </div>
 
                     {/* Right: Gantt bar area */}
-                    <div className="flex relative h-full" style={{ minHeight: isExpanded ? 40 + srfWorkers.length * 36 : 28 }}>
+                    <div
+                      className="flex relative h-full"
+                      style={{
+                        minHeight: isExpanded
+                          ? 40 + srfWorkers.length * 36
+                          : 28,
+                      }}
+                    >
                       {days.map((d) => {
                         const isWeekend = d.getDay() === 0 || d.getDay() === 6;
                         return (
@@ -518,7 +663,12 @@ export default function ManpowerPlanner({
                       {barStart >= 0 && barW > 0 && (
                         <div
                           className="absolute top-1.5 h-5 rounded-full text-[9px] text-white flex items-center px-1.5 overflow-hidden whitespace-nowrap shadow-sm"
-                          style={{ left: barStart * DAY_W + 2, width: barW - 4, background: color.bg, border: `1px solid ${color.border}` }}
+                          style={{
+                            left: barStart * DAY_W + 2,
+                            width: barW - 4,
+                            background: color.bg,
+                            border: `1px solid ${color.border}`,
+                          }}
                           title={`${srf.dateStart} → ${srf.dateEnd}`}
                         >
                           <Clock className="w-2.5 h-2.5 mr-1 shrink-0" />
@@ -535,7 +685,9 @@ export default function ManpowerPlanner({
               {/* Total row — headcount active per day, across every visible SRF */}
               <div className="flex border-t-2 border-border bg-muted/30 sticky bottom-0">
                 <div className="w-64 shrink-0 border-r p-2 sticky left-0 bg-muted/30 z-10 flex items-center justify-between gap-1.5">
-                  <span className="text-xs font-semibold text-foreground">Total Active</span>
+                  <span className="text-xs font-semibold text-foreground">
+                    Total Active
+                  </span>
                   <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-primary text-primary-foreground shrink-0">
                     Peak {peakHeadcount}
                   </span>
@@ -544,7 +696,8 @@ export default function ManpowerPlanner({
                   {days.map((d, i) => {
                     const count = dailyHeadcount[i] ?? 0;
                     const isWeekend = d.getDay() === 0 || d.getDay() === 6;
-                    const intensity = peakHeadcount > 0 ? count / peakHeadcount : 0;
+                    const intensity =
+                      peakHeadcount > 0 ? count / peakHeadcount : 0;
                     return (
                       <div
                         key={d.toISOString()}
@@ -552,8 +705,14 @@ export default function ManpowerPlanner({
                         style={{
                           width: DAY_W,
                           height: 28,
-                          backgroundColor: count > 0 ? `hsl(210 80% 50% / ${0.1 + intensity * 0.35})` : undefined,
-                          color: count > 0 ? "hsl(210 80% 30%)" : "hsl(var(--muted-foreground))",
+                          backgroundColor:
+                            count > 0
+                              ? `hsl(210 80% 50% / ${0.1 + intensity * 0.35})`
+                              : undefined,
+                          color:
+                            count > 0
+                              ? "hsl(210 80% 30%)"
+                              : "hsl(var(--muted-foreground))",
                         }}
                         title={`${format(d, "dd MMM yyyy")} — ${count} active`}
                       >
@@ -629,7 +788,10 @@ function WorkerRow({
         </>
       ) : (
         <>
-          <span className="text-[11px] font-medium truncate flex-1" title={worker.workerName}>
+          <span
+            className="text-[11px] font-medium truncate flex-1"
+            title={worker.workerName}
+          >
             {worker.workerName}
           </span>
           {worker.position && (

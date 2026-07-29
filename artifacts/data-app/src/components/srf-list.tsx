@@ -27,6 +27,16 @@ import { updateContract } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
 import { useChildLockWatcher, type RealtimeUser } from "@/lib/realtime";
 
+// Every record renders as two fixed-height rows: a description row on top,
+// then the grouped-fields row. Both heights are fixed rather than
+// content-driven so the virtualized scroller's math (see ROW_HEIGHT below)
+// stays correct regardless of description length or which columns are
+// toggled visible — see the note on DescriptionCell for why unbounded
+// height isn't compatible with that.
+const DESC_ROW_HEIGHT = 40;
+// Sized for the tallest group (4 stacked fields — Schedule and Payment).
+const DATA_ROW_HEIGHT = 100;
+
 /* ── Types ────────────────────────────────────────────────────────── */
 
 export type ChildRecord = {
@@ -218,7 +228,7 @@ function MarginBar({ value }: { value: number | null }) {
 
 /* ── Editable cell ────────────────────────────────────────────────── */
 
-const EditableCell = memo(function EditableCell({
+const EditableCellContent = memo(function EditableCellContent({
   id,
   field,
   value,
@@ -226,6 +236,7 @@ const EditableCell = memo(function EditableCell({
   saving,
   onSave,
   locked,
+  compact,
 }: {
   id: number;
   field: keyof ChildRecord;
@@ -238,6 +249,10 @@ const EditableCell = memo(function EditableCell({
     value: string | number | null,
   ) => void;
   locked?: boolean;
+  // Grouped cells stack several of these in one td — compact trims the
+  // vertical padding so three or four stacked fields don't balloon the
+  // row past the fixed height every row now shares (see ROW_HEIGHT).
+  compact?: boolean;
 }) {
   const isAutoPlaceholder =
     col.key === "quotationNo" &&
@@ -262,33 +277,23 @@ const EditableCell = memo(function EditableCell({
       : col.align === "center"
         ? "text-center"
         : "text-left";
-  const baseTdClass = `p-0 ${saving ? "opacity-60" : ""} ${locked ? "bg-amber-50/40" : ""}`;
-  const lockedTitle = locked
-    ? "Locked — someone else has this SRF open"
-    : undefined;
+  const py = compact ? "py-0.5" : "py-2";
 
   if (col.type === "readonly") {
     if (col.key === "margin") {
-      return (
-        <td
-          className="px-2 py-1"
-          title="Auto-calculated, not directly editable"
-        >
-          <MarginBar value={value as number | null} />
-        </td>
-      );
+      return <MarginBar value={value as number | null} />;
     }
     const shown =
       col.key === "totalCost" || col.key === "profit"
         ? MYR(value as number | null)
         : (value as string) || "—";
     return (
-      <td
-        className={`px-2 py-2 text-muted-foreground ${alignClass}`}
+      <div
+        className={`px-2 ${py} text-muted-foreground ${alignClass}`}
         title="Auto-calculated, not directly editable"
       >
         {shown}
-      </td>
+      </div>
     );
   }
 
@@ -310,111 +315,140 @@ const EditableCell = memo(function EditableCell({
   if (col.type === "select") {
     const colorClass = col.colorMap?.[(value as string) ?? ""] ?? "";
     return (
-      <td className={baseTdClass} title={lockedTitle}>
-        <select
-          value={(value as string) ?? ""}
-          onChange={(e) => onSave(id, field, e.target.value || null)}
-          disabled={saving || locked}
-          className={`w-full h-full px-2 py-2 outline-none text-xs cursor-pointer border font-medium ${colorClass || "bg-transparent border-transparent hover:bg-muted/40"} ${alignClass}`}
-        >
-          <option value=""></option>
-          {(col.options ?? []).map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </select>
-      </td>
+      <select
+        value={(value as string) ?? ""}
+        onChange={(e) => onSave(id, field, e.target.value || null)}
+        disabled={saving || locked}
+        className={`w-full h-full px-2 ${py} outline-none text-xs cursor-pointer border font-medium ${colorClass || "bg-transparent border-transparent hover:bg-muted/40"} ${alignClass}`}
+      >
+        <option value=""></option>
+        {(col.options ?? []).map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
     );
   }
 
   if (col.type === "textarea") {
     return (
-      <td className={baseTdClass} title={lockedTitle}>
-        <textarea
-          value={local}
-          onChange={(e) => setLocal(e.target.value)}
-          onBlur={commitText}
-          disabled={saving || locked}
-          rows={1}
-          className="w-full min-w-[180px] px-2 py-2 bg-transparent outline-none text-xs resize-y hover:bg-muted/40 focus:bg-yellow-50"
-        />
-      </td>
+      <textarea
+        value={local}
+        onChange={(e) => setLocal(e.target.value)}
+        onBlur={commitText}
+        disabled={saving || locked}
+        rows={1}
+        className={`w-full min-w-[180px] px-2 ${py} bg-transparent outline-none text-xs resize-y hover:bg-muted/40 focus:bg-yellow-50`}
+      />
     );
   }
 
   if (col.isCurrency) {
     return (
-      <td className={baseTdClass} title={lockedTitle}>
-        <div className="flex items-center gap-1 px-2 hover:bg-muted/40 focus-within:bg-yellow-50">
-          <span className="text-muted-foreground shrink-0">RM</span>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={focused ? local : formatCurrencyDisplay(local)}
-            onFocus={() => setFocused(true)}
-            onChange={(e) => {
-              // Strip anything but digits, a single decimal point, and a
-              // leading minus — covers typing normally and pasting an
-              // already-formatted number like "9,500.00".
-              const cleaned = e.target.value.replace(/[^0-9.-]/g, "");
-              setLocal(cleaned);
-            }}
-            onBlur={() => {
-              setFocused(false);
-              commitText();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            }}
-            disabled={saving || locked}
-            className={`no-spinner w-full py-2 bg-transparent outline-none text-xs ${alignClass}`}
-          />
-        </div>
-      </td>
+      <div className="flex items-center gap-1 px-2 hover:bg-muted/40 focus-within:bg-yellow-50">
+        <span className="text-muted-foreground shrink-0">RM</span>
+        <input
+          type="text"
+          inputMode="decimal"
+          value={focused ? local : formatCurrencyDisplay(local)}
+          onFocus={() => setFocused(true)}
+          onChange={(e) => {
+            // Strip anything but digits, a single decimal point, and a
+            // leading minus — covers typing normally and pasting an
+            // already-formatted number like "9,500.00".
+            const cleaned = e.target.value.replace(/[^0-9.-]/g, "");
+            setLocal(cleaned);
+          }}
+          onBlur={() => {
+            setFocused(false);
+            commitText();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          }}
+          disabled={saving || locked}
+          className={`no-spinner w-full ${py} bg-transparent outline-none text-xs ${alignClass}`}
+        />
+      </div>
     );
   }
 
   const greenTint = col.greenIfFilled && !!local ? "bg-emerald-50" : "";
   return (
+    <input
+      type={
+        col.type === "number" ? "number" : col.type === "date" ? "date" : "text"
+      }
+      value={local}
+      onChange={(e) => setLocal(e.target.value)}
+      onBlur={commitText}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+      }}
+      disabled={saving || locked}
+      className={`w-full px-2 ${py} bg-transparent outline-none text-xs hover:bg-muted/40 focus:bg-yellow-50 ${greenTint} ${alignClass}`}
+    />
+  );
+});
+
+const EditableCell = memo(function EditableCell({
+  id,
+  field,
+  value,
+  col,
+  saving,
+  onSave,
+  locked,
+}: {
+  id: number;
+  field: keyof ChildRecord;
+  value: string | number | null;
+  col: ColumnDef;
+  saving: boolean;
+  onSave: (
+    id: number,
+    field: keyof ChildRecord,
+    value: string | number | null,
+  ) => void;
+  locked?: boolean;
+}) {
+  const baseTdClass = `p-0 ${saving ? "opacity-60" : ""} ${locked ? "bg-amber-50/40" : ""}`;
+  const lockedTitle = locked
+    ? "Locked — someone else has this SRF open"
+    : undefined;
+  return (
     <td className={baseTdClass} title={lockedTitle}>
-      <input
-        type={
-          col.type === "number"
-            ? "number"
-            : col.type === "date"
-              ? "date"
-              : "text"
-        }
-        value={local}
-        onChange={(e) => setLocal(e.target.value)}
-        onBlur={commitText}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-        }}
-        disabled={saving || locked}
-        className={`w-full px-2 py-2 bg-transparent outline-none text-xs hover:bg-muted/40 focus:bg-yellow-50 ${greenTint} ${alignClass}`}
+      <EditableCellContent
+        id={id}
+        field={field}
+        value={value}
+        col={col}
+        saving={saving}
+        onSave={onSave}
+        locked={locked}
       />
     </td>
   );
 });
 
-/* ── Row — memoized so unaffected rows skip re-rendering entirely when a
-   different row is edited, or when the search/filter inputs change. ──── */
-const SrfRow = memo(function SrfRow({
+/* ── Grouped cell — stacks a group's fields in one td instead of one td
+   per field. Compact spacing keeps every row a uniform fixed height (see
+   ROW_HEIGHT) so the virtualized scroller's math stays correct. ────── */
+function GroupedCell({
+  keys,
   row,
-  idx,
-  beforeCols,
-  afterCols,
+  columns,
+  hiddenColumns,
   savingField,
   onSave,
   onRowClick,
   lockedBy,
 }: {
+  keys: string[];
   row: ChildRecord;
-  idx: number;
-  beforeCols: ColumnDef[];
-  afterCols: ColumnDef[];
+  columns: ColumnDef[];
+  hiddenColumns: Set<string>;
   savingField: string | null;
   onSave: (
     id: number,
@@ -424,80 +458,215 @@ const SrfRow = memo(function SrfRow({
   onRowClick: (id: number) => void;
   lockedBy?: RealtimeUser | null;
 }) {
+  const visibleKeys = keys.filter((k) => !hiddenColumns.has(k));
+  if (visibleKeys.length === 0) return null;
+  const locked = !!lockedBy;
   return (
-    <tr
-      className={`border-b border-border/60 hover:bg-muted/20 ${row.cancelled ? "bg-red-50/80" : idx % 2 === 1 ? "bg-muted/25" : ""}`}
+    <td
+      className={`px-0 py-1 align-top ${locked ? "bg-amber-50/40" : ""}`}
+      title={locked ? "Locked — someone else has this SRF open" : undefined}
     >
-      <td
-        className={`p-0 sticky left-0 z-10 ${row.cancelled ? "bg-red-50/80" : idx % 2 === 1 ? "bg-muted/25" : "bg-card"}`}
-      >
-        <input
-          type="text"
-          defaultValue={row.runningNumber ?? ""}
-          onBlur={(e) => {
-            const v = e.target.value.trim();
-            if (v !== (row.runningNumber ?? ""))
-              onSave(row.id, "runningNumber", v || null);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-          }}
-          disabled={savingField === "runningNumber" || !!lockedBy}
-          title={
-            lockedBy ? "Locked — someone else has this SRF open" : undefined
+      <div className="flex flex-col gap-0.5">
+        {visibleKeys.map((k) => {
+          if (k === "srfReference") {
+            return (
+              <div
+                key={k}
+                onClick={() => onRowClick(row.id)}
+                className="px-2 leading-tight cursor-pointer text-primary font-medium text-xs hover:underline"
+                title="Open full record"
+              >
+                {row.srfReference || "—"}
+                {row.cancelled && (
+                  <span className="ml-1.5 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 no-underline">
+                    Cancelled
+                  </span>
+                )}
+                {lockedBy && (
+                  <span
+                    title={`${lockedBy.firstName} ${lockedBy.lastName} currently has this open`}
+                    className="ml-1.5 inline-flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 no-underline"
+                  >
+                    <Lock className="w-2.5 h-2.5" /> {lockedBy.firstName}
+                  </span>
+                )}
+              </div>
+            );
           }
-          placeholder={String(idx + 1)}
-          className="w-14 px-2 py-2 bg-transparent outline-none text-xs text-center hover:bg-muted/40 focus:bg-yellow-50 text-muted-foreground"
-        />
-      </td>
-      {beforeCols.map((col) => (
-        <EditableCell
-          key={String(col.key)}
-          id={row.id}
-          field={col.key}
-          value={row[col.key] as string | number | null}
-          col={col}
-          saving={savingField === String(col.key)}
-          onSave={onSave}
-          locked={!!lockedBy}
-        />
-      ))}
-      <td
-        onClick={() => onRowClick(row.id)}
-        className="px-2 py-2 font-medium text-primary cursor-pointer hover:underline"
-        title="Open full record"
+          const col = colFor(columns, k);
+          if (!col) return null;
+          return (
+            <div key={k} className="leading-tight">
+              <EditableCellContent
+                id={row.id}
+                field={k as keyof ChildRecord}
+                value={row[k as keyof ChildRecord] as string | number | null}
+                col={col}
+                saving={savingField === k}
+                onSave={onSave}
+                locked={locked}
+                compact
+              />
+            </div>
+          );
+        })}
+      </div>
+    </td>
+  );
+}
+
+/* ── Description — its own full-width row above the grouped fields, so
+   it's the first thing visible per record instead of squeezed into a
+   narrow column. Height is fixed (2 lines, no resize) to keep every
+   record a uniform block for the virtualized scroller — a genuinely
+   unbounded height isn't compatible with that, see ROW_HEIGHT. ────── */
+function DescriptionCell({
+  id,
+  value,
+  saving,
+  onSave,
+  locked,
+  colSpan,
+}: {
+  id: number;
+  value: string | null;
+  saving: boolean;
+  onSave: (
+    id: number,
+    field: keyof ChildRecord,
+    value: string | number | null,
+  ) => void;
+  locked?: boolean;
+  colSpan: number;
+}) {
+  const [local, setLocal] = useState(value ?? "");
+  useEffect(() => setLocal(value ?? ""), [value]);
+  return (
+    <td
+      colSpan={colSpan}
+      className={`px-0 ${saving ? "opacity-60" : ""} ${locked ? "bg-amber-50/40" : ""}`}
+    >
+      <textarea
+        value={local}
+        onChange={(e) => setLocal(e.target.value)}
+        onBlur={() => {
+          const trimmed = local.trim();
+          if (trimmed !== (value ?? "")) {
+            onSave(id, "description", trimmed || null);
+          }
+        }}
+        disabled={saving || locked}
+        rows={2}
+        className="w-full px-2 py-1 bg-transparent outline-none text-xs resize-none hover:bg-muted/40 focus:bg-yellow-50 leading-snug"
+        placeholder="No description"
+      />
+    </td>
+  );
+}
+
+const SrfRow = memo(function SrfRow({
+  row,
+  idx,
+  columns,
+  hiddenColumns,
+  totalCols,
+  savingField,
+  onSave,
+  onRowClick,
+  lockedBy,
+}: {
+  row: ChildRecord;
+  idx: number;
+  columns: ColumnDef[];
+  hiddenColumns: Set<string>;
+  totalCols: number;
+  savingField: string | null;
+  onSave: (
+    id: number,
+    field: keyof ChildRecord,
+    value: string | number | null,
+  ) => void;
+  onRowClick: (id: number) => void;
+  lockedBy?: RealtimeUser | null;
+}) {
+  const stripe = row.cancelled
+    ? "bg-red-50/80"
+    : idx % 2 === 1
+      ? "bg-muted/25"
+      : "";
+  return (
+    <>
+      <tr
+        className={`border-t border-border/60 ${stripe}`}
+        style={{ height: DESC_ROW_HEIGHT }}
       >
-        {row.srfReference || "—"}
-        {row.cancelled && (
-          <span className="ml-1.5 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 no-underline">
-            Cancelled
-          </span>
-        )}
-        {lockedBy && (
-          <span
-            title={`${lockedBy.firstName} ${lockedBy.lastName} currently has this open`}
-            className="ml-1.5 inline-flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 no-underline"
-          >
-            <Lock className="w-2.5 h-2.5" /> {lockedBy.firstName}
-          </span>
-        )}
-        {savingField != null && (
-          <Loader2 className="inline w-3 h-3 ml-1 animate-spin" />
-        )}
-      </td>
-      {afterCols.map((col) => (
-        <EditableCell
-          key={String(col.key)}
+        <DescriptionCell
           id={row.id}
-          field={col.key}
-          value={row[col.key] as string | number | null}
-          col={col}
-          saving={savingField === String(col.key)}
+          value={row.description}
+          saving={savingField === "description"}
           onSave={onSave}
           locked={!!lockedBy}
+          colSpan={totalCols}
         />
-      ))}
-    </tr>
+      </tr>
+      <tr
+        className={`border-b border-border/60 hover:bg-muted/20 ${stripe}`}
+        style={{ height: DATA_ROW_HEIGHT }}
+      >
+        <td
+          className={`p-0 sticky left-0 z-10 align-top ${row.cancelled ? "bg-red-50/80" : idx % 2 === 1 ? "bg-muted/25" : "bg-card"}`}
+        >
+          <input
+            type="text"
+            defaultValue={row.runningNumber ?? ""}
+            onBlur={(e) => {
+              const v = e.target.value.trim();
+              if (v !== (row.runningNumber ?? ""))
+                onSave(row.id, "runningNumber", v || null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            }}
+            disabled={savingField === "runningNumber" || !!lockedBy}
+            title={
+              lockedBy ? "Locked — someone else has this SRF open" : undefined
+            }
+            placeholder={String(idx + 1)}
+            className="w-14 px-2 py-2 bg-transparent outline-none text-xs text-center hover:bg-muted/40 focus:bg-yellow-50 text-muted-foreground"
+          />
+        </td>
+        {GROUPS.map((g) => (
+          <GroupedCell
+            key={g.title}
+            keys={g.keys}
+            row={row}
+            columns={columns}
+            hiddenColumns={hiddenColumns}
+            savingField={savingField}
+            onSave={onSave}
+            onRowClick={onRowClick}
+            lockedBy={lockedBy}
+          />
+        ))}
+        {STANDALONE_KEYS.map((k) => {
+          if (hiddenColumns.has(k)) return null;
+          const col = colFor(columns, k);
+          if (!col) return null;
+          return (
+            <EditableCell
+              key={k}
+              id={row.id}
+              field={k as keyof ChildRecord}
+              value={row[k as keyof ChildRecord] as string | number | null}
+              col={col}
+              saving={savingField === k}
+              onSave={onSave}
+              locked={!!lockedBy}
+            />
+          );
+        })}
+      </tr>
+    </>
   );
 });
 
@@ -619,6 +788,43 @@ function buildColumns(sectionOptions: string[]): ColumnDef[] {
   ];
 }
 
+// Maps a field key to its ColumnDef — used by the grouped cells below
+// instead of positional array slicing, since groups no longer sit in a
+// fixed left-to-right order that a single split index could capture.
+function colFor(columns: ColumnDef[], key: string): ColumnDef | undefined {
+  return columns.find((c) => c.key === key);
+}
+
+// Every grouped column in the table. "srf" is special — it includes the
+// srfReference link column, which isn't a normal EditableCell field, so
+// SrfRow handles that one key differently inside the group.
+const GROUPS: { title: string; keys: string[] }[] = [
+  {
+    title: "Quotation",
+    keys: ["quotationNo", "quotationValue", "quotationDate"],
+  },
+  { title: "PO", keys: ["poNo", "poValue", "poDate"] },
+  { title: "SRF", keys: ["srfReference", "srfDate"] },
+  { title: "Type", keys: ["type", "jobType"] },
+  { title: "Section", keys: ["section", "requester"] },
+  {
+    title: "Schedule",
+    keys: ["dateStart", "dateEnd", "jobCompleted", "tsFromWorker"],
+  },
+  { title: "Status", keys: ["mcsDocStatus", "cwcApproval", "srfSubmission"] },
+  { title: "Invoice", keys: ["invoiceDate", "invoiceAmount"] },
+  { title: "Cost", keys: ["cost", "miscCost", "totalCost"] },
+  { title: "Margin & Profit", keys: ["margin", "profit"] },
+  {
+    title: "Payment",
+    keys: ["scSubmissionDate", "erpDate", "paymentStatus", "expectedPayment"],
+  },
+  { title: "Remark", keys: ["remark", "remarkPriority"] },
+];
+// Fields that exist in the config but weren't named in any group — left
+// standalone rather than silently dropped or force-fit somewhere.
+const STANDALONE_KEYS = ["invoiceNo"];
+
 /* ── Component ────────────────────────────────────────────────────── */
 
 export default function SrfList({
@@ -666,7 +872,7 @@ export default function SrfList({
   });
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
-  const ROW_HEIGHT = 33; // must match the actual rendered row height below
+  const ROW_HEIGHT = DESC_ROW_HEIGHT + DATA_ROW_HEIGHT; // must match the two fixed row heights above
   const VIEWPORT_HEIGHT = 560; // fixed height of the scrollable body area
   const OVERSCAN = 10; // extra rows rendered above/below the visible window
 
@@ -703,18 +909,19 @@ export default function SrfList({
       ),
     [sections, records],
   );
-  // Split the config-driven columns at the SRF Reference boundary (its
-  // position in the requested order — 6 columns before it). Computed once
-  // here rather than inside the row-mapping loop.
-  const visibleColumns = useMemo(
-    () => columns.filter((c) => !hiddenColumns.has(String(c.key))),
-    [columns, hiddenColumns],
-  );
-  const beforeCols = useMemo(
-    () => visibleColumns.slice(0, 6),
-    [visibleColumns],
-  );
-  const afterCols = useMemo(() => visibleColumns.slice(6), [visibleColumns]);
+  // Total physical columns in the data row: the running number cell, one
+  // per group that still has at least one visible field, plus any visible
+  // standalone field. Used for the description row's colSpan and the
+  // empty/spacer row placeholders.
+  const totalCols = useMemo(() => {
+    const groupCols = GROUPS.filter((g) =>
+      g.keys.some((k) => !hiddenColumns.has(k)),
+    ).length;
+    const standaloneCols = STANDALONE_KEYS.filter(
+      (k) => !hiddenColumns.has(k),
+    ).length;
+    return 1 + groupCols + standaloneCols;
+  }, [hiddenColumns]);
 
   const handleSave = useCallback(
     async (
@@ -1090,11 +1297,13 @@ export default function SrfList({
                     )}
                   </span>
                 </th>
-                {/* Static header block up through PO Date */}
-                {!hiddenColumns.has("quotationNo") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
+                {/* Grouped headers — order matches GROUPS. Each keeps any
+                   filter controls that used to belong to its individual
+                   fields, just stacked together in one header now. */}
+                {GROUPS[0].keys.some((k) => !hiddenColumns.has(k)) && (
+                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
                     <div className="flex items-center justify-between gap-1">
-                      <span>Quotation No</span>
+                      <span>Quotation</span>
                       <Input
                         value={colFilters.quotationNo || ""}
                         onChange={(e) =>
@@ -1106,20 +1315,10 @@ export default function SrfList({
                     </div>
                   </th>
                 )}
-                {!hiddenColumns.has("quotationValue") && (
-                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
-                    Quotation Value
-                  </th>
-                )}
-                {!hiddenColumns.has("quotationDate") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    Quotation Date
-                  </th>
-                )}
-                {!hiddenColumns.has("poNo") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
+                {GROUPS[1].keys.some((k) => !hiddenColumns.has(k)) && (
+                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
                     <div className="flex items-center justify-between gap-1">
-                      <span>PO No.</span>
+                      <span>PO</span>
                       <Input
                         value={colFilters.poNo || ""}
                         onChange={(e) => updateFilter("poNo", e.target.value)}
@@ -1129,89 +1328,67 @@ export default function SrfList({
                     </div>
                   </th>
                 )}
-                {!hiddenColumns.has("poValue") && (
-                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
-                    PO Value
-                  </th>
-                )}
-                {!hiddenColumns.has("poDate") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    PO Date
-                  </th>
-                )}
-
-                {/* SRF Reference — the link column, always visible */}
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                  <div className="flex items-center justify-between gap-1">
-                    <span>SRF Reference</span>
-                    <Input
-                      value={colFilters.srfRef || ""}
-                      onChange={(e) => updateFilter("srfRef", e.target.value)}
-                      placeholder="Filter…"
-                      className="h-6 w-14 text-[10px] px-1.5 py-0"
-                    />
-                  </div>
-                </th>
-
-                {/* SRF Date through Remark Priority, driven by the config, with dropdown filters spliced in at the right spots */}
-                {!hiddenColumns.has("description") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[260px]">
-                    Description
-                  </th>
-                )}
-                {!hiddenColumns.has("srfDate") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    SRF Date
-                  </th>
-                )}
-                {!hiddenColumns.has("type") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
+                {GROUPS[2].keys.some((k) => !hiddenColumns.has(k)) && (
+                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
                     <div className="flex items-center justify-between gap-1">
-                      <span>Type</span>
-                      <Select
-                        value={colFilters.type || "__all__"}
-                        onValueChange={(v) => updateFilter("type", v)}
-                      >
-                        <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                          <SelectValue placeholder="All" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__all__">All</SelectItem>
-                          {typeOptions.map((o) => (
-                            <SelectItem key={o} value={o}>
-                              {o}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <span>SRF</span>
+                      <Input
+                        value={colFilters.srfRef || ""}
+                        onChange={(e) => updateFilter("srfRef", e.target.value)}
+                        placeholder="Filter…"
+                        className="h-6 w-14 text-[10px] px-1.5 py-0"
+                      />
                     </div>
                   </th>
                 )}
-                {!hiddenColumns.has("jobType") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    <div className="flex items-center justify-between gap-1">
-                      <span>Job Type</span>
-                      <Select
-                        value={colFilters.jobType || "__all__"}
-                        onValueChange={(v) => updateFilter("jobType", v)}
-                      >
-                        <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                          <SelectValue placeholder="All" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__all__">All</SelectItem>
-                          {jobTypeOptions.map((o) => (
-                            <SelectItem key={o} value={o}>
-                              {o}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                {GROUPS[3].keys.some((k) => !hiddenColumns.has(k)) && (
+                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span>Type</span>
+                        <Select
+                          value={colFilters.type || "__all__"}
+                          onValueChange={(v) => updateFilter("type", v)}
+                        >
+                          <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                            <SelectValue placeholder="All" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__all__">All</SelectItem>
+                            {typeOptions.map((o) => (
+                              <SelectItem key={o} value={o}>
+                                {o}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] text-muted-foreground/70">
+                          Job Type
+                        </span>
+                        <Select
+                          value={colFilters.jobType || "__all__"}
+                          onValueChange={(v) => updateFilter("jobType", v)}
+                        >
+                          <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                            <SelectValue placeholder="All" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__all__">All</SelectItem>
+                            {jobTypeOptions.map((o) => (
+                              <SelectItem key={o} value={o}>
+                                {o}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
                     </div>
                   </th>
                 )}
-                {!hiddenColumns.has("section") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                {GROUPS[4].keys.some((k) => !hiddenColumns.has(k)) && (
+                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
                     <div className="flex items-center justify-between gap-1">
                       <span>Section</span>
                       <Select
@@ -1233,45 +1410,15 @@ export default function SrfList({
                     </div>
                   </th>
                 )}
-                {!hiddenColumns.has("requester") && (
+                {GROUPS[5].keys.some((k) => !hiddenColumns.has(k)) && (
                   <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                    Requester
+                    Schedule
                   </th>
                 )}
-                {!hiddenColumns.has("dateStart") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    Date Start
-                  </th>
-                )}
-                {!hiddenColumns.has("dateEnd") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    Date End
-                  </th>
-                )}
-                {!hiddenColumns.has("jobCompleted") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    Job Completed
-                  </th>
-                )}
-                {!hiddenColumns.has("tsFromWorker") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    TS From Worker
-                  </th>
-                )}
-                {!hiddenColumns.has("mcsDocStatus") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                    MCS Doc Status
-                  </th>
-                )}
-                {!hiddenColumns.has("cwcApproval") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    CWC Approval
-                  </th>
-                )}
-                {!hiddenColumns.has("srfSubmission") && (
+                {GROUPS[6].keys.some((k) => !hiddenColumns.has(k)) && (
                   <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
                     <div className="flex items-center justify-between gap-1">
-                      <span>SRF Submission</span>
+                      <span>Status</span>
                       <Select
                         value={colFilters.srfSubmission || "__all__"}
                         onValueChange={(v) => updateFilter("srfSubmission", v)}
@@ -1306,55 +1453,25 @@ export default function SrfList({
                     </div>
                   </th>
                 )}
-                {!hiddenColumns.has("invoiceDate") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    Invoice Date
+                {GROUPS[7].keys.some((k) => !hiddenColumns.has(k)) && (
+                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                    Invoice
                   </th>
                 )}
-                {!hiddenColumns.has("invoiceAmount") && (
-                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
-                    Invoice Amount
-                  </th>
-                )}
-                {!hiddenColumns.has("scSubmissionDate") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                    SC Submission Date
-                  </th>
-                )}
-                {!hiddenColumns.has("cost") && (
-                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                {GROUPS[8].keys.some((k) => !hiddenColumns.has(k)) && (
+                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
                     Cost
                   </th>
                 )}
-                {!hiddenColumns.has("miscCost") && (
-                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
-                    Misc Cost %
+                {GROUPS[9].keys.some((k) => !hiddenColumns.has(k)) && (
+                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                    Margin &amp; Profit
                   </th>
                 )}
-                {!hiddenColumns.has("totalCost") && (
-                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
-                    Total Cost
-                  </th>
-                )}
-                {!hiddenColumns.has("margin") && (
-                  <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                    Margin
-                  </th>
-                )}
-                {!hiddenColumns.has("profit") && (
-                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[90px]">
-                    Profit
-                  </th>
-                )}
-                {!hiddenColumns.has("erpDate") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    ERP Date
-                  </th>
-                )}
-                {!hiddenColumns.has("paymentStatus") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                {GROUPS[10].keys.some((k) => !hiddenColumns.has(k)) && (
+                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
                     <div className="flex items-center justify-between gap-1">
-                      <span>Status</span>
+                      <span>Payment</span>
                       <Select
                         value={colFilters.paymentStatus || "__all__"}
                         onValueChange={(v) => updateFilter("paymentStatus", v)}
@@ -1374,19 +1491,9 @@ export default function SrfList({
                     </div>
                   </th>
                 )}
-                {!hiddenColumns.has("expectedPayment") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
-                    Expected Payment
-                  </th>
-                )}
-                {!hiddenColumns.has("remark") && (
+                {GROUPS[11].keys.some((k) => !hiddenColumns.has(k)) && (
                   <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[180px]">
                     Remark
-                  </th>
-                )}
-                {!hiddenColumns.has("remarkPriority") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    Remark Priority
                   </th>
                 )}
               </tr>
@@ -1395,7 +1502,7 @@ export default function SrfList({
               {filteredRows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={beforeCols.length + afterCols.length + 2}
+                    colSpan={totalCols}
                     className="px-3 py-8 text-center text-muted-foreground"
                   >
                     {hasActiveFilters
@@ -1407,10 +1514,7 @@ export default function SrfList({
                 <>
                   {topSpacerHeight > 0 && (
                     <tr style={{ height: topSpacerHeight }} aria-hidden>
-                      <td
-                        colSpan={beforeCols.length + afterCols.length + 2}
-                        className="p-0"
-                      />
+                      <td colSpan={totalCols} className="p-0" />
                     </tr>
                   )}
                   {visibleRows.map((r, i) => (
@@ -1418,8 +1522,9 @@ export default function SrfList({
                       key={r.id}
                       row={r}
                       idx={startIndex + i}
-                      beforeCols={beforeCols}
-                      afterCols={afterCols}
+                      columns={columns}
+                      hiddenColumns={hiddenColumns}
+                      totalCols={totalCols}
                       savingField={
                         savingCell?.startsWith(`${r.id}:`)
                           ? savingCell.slice(String(r.id).length + 1)
@@ -1432,10 +1537,7 @@ export default function SrfList({
                   ))}
                   {bottomSpacerHeight > 0 && (
                     <tr style={{ height: bottomSpacerHeight }} aria-hidden>
-                      <td
-                        colSpan={beforeCols.length + afterCols.length + 2}
-                        className="p-0"
-                      />
+                      <td colSpan={totalCols} className="p-0" />
                     </tr>
                   )}
                 </>
