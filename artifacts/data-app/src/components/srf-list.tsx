@@ -820,7 +820,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
     keys: ["dateStart", "dateEnd", "jobCompleted", "tsFromWorker"],
   },
   { title: "Status", keys: ["mcsDocStatus", "cwcApproval", "srfSubmission"] },
-  { title: "Invoice", keys: ["invoiceDate", "invoiceAmount"] },
+  { title: "Invoice", keys: ["invoiceNo", "invoiceDate", "invoiceAmount"] },
   { title: "Cost", keys: ["cost", "miscCost", "totalCost"] },
   { title: "Margin & Profit", keys: ["margin", "profit"] },
   {
@@ -831,7 +831,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
 ];
 // Fields that exist in the config but weren't named in any group — left
 // standalone rather than silently dropped or force-fit somewhere.
-const STANDALONE_KEYS = ["invoiceNo"];
+const STANDALONE_KEYS: string[] = [];
 
 /* ── Component ────────────────────────────────────────────────────── */
 
@@ -1463,10 +1463,10 @@ export default function SrfList({
                     </div>
                   </th>
                 )}
-                {!hiddenColumns.has("invoiceNo") && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                {GROUPS[7].keys.some((k) => !hiddenColumns.has(k)) && (
+                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
                     <div className="flex items-center justify-between gap-1">
-                      <span>Our Invoice No.</span>
+                      <span>Invoice</span>
                       <Input
                         value={colFilters.invoiceNo || ""}
                         onChange={(e) =>
@@ -1476,11 +1476,6 @@ export default function SrfList({
                         className="h-6 w-14 text-[10px] px-1.5 py-0"
                       />
                     </div>
-                  </th>
-                )}
-                {GROUPS[7].keys.some((k) => !hiddenColumns.has(k)) && (
-                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    Invoice
                   </th>
                 )}
                 {GROUPS[8].keys.some((k) => !hiddenColumns.has(k)) && (

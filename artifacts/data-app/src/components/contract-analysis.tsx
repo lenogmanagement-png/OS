@@ -284,10 +284,13 @@ export default function ContractAnalysis({
     //   3. Pending Payment       — SC submitted, payment not received
     //   4. Paid                  — payment received
     const invoiceSubmissionCount = inScope.filter(
-      (r) => !r.invoiceApproved,
+      (r) => !r.invoiceApproved && r.paymentStatus !== "Received Payment",
     ).length;
     const pendingScSubmissionCount = inScope.filter(
-      (r) => r.invoiceApproved && !r.scSubmissionDate,
+      (r) =>
+        r.invoiceApproved &&
+        !r.scSubmissionDate &&
+        r.paymentStatus !== "Received Payment",
     ).length;
     const pendingPaymentCount = inScope.filter(
       (r) =>
