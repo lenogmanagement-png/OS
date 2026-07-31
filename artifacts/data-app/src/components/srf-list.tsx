@@ -320,7 +320,7 @@ const EditableCellContent = memo(function EditableCellContent({
         value={(value as string) ?? ""}
         onChange={(e) => onSave(id, field, e.target.value || null)}
         disabled={saving || locked}
-        className={`w-full h-full px-2 ${py} outline-none text-xs cursor-pointer border font-medium ${colorClass || "bg-transparent border-transparent hover:bg-muted/40"} ${alignClass}`}
+        className={`w-full h-full px-2 ${py} outline-none text-xs cursor-pointer border rounded font-medium ${colorClass || "bg-transparent border-input hover:bg-muted/40"} ${alignClass}`}
       >
         <option value=""></option>
         {(col.options ?? []).map((o) => (
@@ -340,14 +340,14 @@ const EditableCellContent = memo(function EditableCellContent({
         onBlur={commitText}
         disabled={saving || locked}
         rows={1}
-        className={`w-full min-w-[180px] px-2 ${py} bg-transparent outline-none text-xs resize-y hover:bg-muted/40 focus:bg-yellow-50`}
+        className={`w-full min-w-[180px] px-2 ${py} bg-transparent outline-none text-xs resize-y border border-input rounded hover:bg-muted/40 focus:bg-yellow-50`}
       />
     );
   }
 
   if (col.isCurrency) {
     return (
-      <div className="flex items-center gap-1 px-2 hover:bg-muted/40 focus-within:bg-yellow-50">
+      <div className="flex items-center gap-1 px-2 border border-input rounded hover:bg-muted/40 focus-within:bg-yellow-50">
         <span className="text-muted-foreground shrink-0">RM</span>
         <input
           type="text"
@@ -388,7 +388,7 @@ const EditableCellContent = memo(function EditableCellContent({
         if (e.key === "Enter") (e.target as HTMLInputElement).blur();
       }}
       disabled={saving || locked}
-      className={`w-full px-2 ${py} bg-transparent outline-none text-xs hover:bg-muted/40 focus:bg-yellow-50 ${greenTint} ${alignClass}`}
+      className={`w-full px-2 ${py} bg-transparent outline-none text-xs border border-input rounded hover:bg-muted/40 focus:bg-yellow-50 ${greenTint} ${alignClass}`}
     />
   );
 });
@@ -640,7 +640,7 @@ const SrfRow = memo(function SrfRow({
               lockedBy ? "Locked — someone else has this SRF open" : undefined
             }
             placeholder={String(idx + 1)}
-            className="w-14 px-2 py-2 bg-transparent outline-none text-xs text-center hover:bg-muted/40 focus:bg-yellow-50 text-muted-foreground"
+            className="w-14 px-2 py-2 bg-transparent outline-none text-xs text-center border border-input rounded hover:bg-muted/40 focus:bg-yellow-50 text-muted-foreground"
           />
         </td>
         {GROUPS.map((g) => (

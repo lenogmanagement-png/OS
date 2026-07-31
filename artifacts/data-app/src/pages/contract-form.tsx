@@ -2776,6 +2776,7 @@ function Stage9({
   register,
   control,
   contractId,
+  srfSubmission,
   expectedPayment,
   scSubmissionDate,
   erpDate,
@@ -2784,11 +2785,13 @@ function Stage9({
   register: Register;
   control: Control;
   contractId?: number;
+  srfSubmission?: string | null;
   expectedPayment?: string | null;
   scSubmissionDate?: string | null;
   erpDate?: string | null;
   paymentStatus?: string | null;
 }) {
+  const submissionDone = srfSubmission === "Complete";
   const scDone = !!scSubmissionDate;
   const erpDone = !!erpDate;
   const paidDone = paymentStatus === "Received Payment";
@@ -2809,12 +2812,25 @@ function Stage9({
 
   return (
     <div className="space-y-4">
-      <Sel
-        label="SRF Submission Status"
-        name="srfSubmission"
-        options={SRF_STATUSES}
-        control={control}
-      />
+      <div className={cardClass(submissionDone)}>
+        <div className="flex items-center gap-1.5 mb-2">
+          {submissionDone && <Check className="w-4 h-4 text-emerald-600" />}
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            SRF Submission Status
+          </p>
+        </div>
+        <Sel
+          label="Status"
+          name="srfSubmission"
+          options={SRF_STATUSES}
+          control={control}
+        />
+        <p className="text-[11px] text-muted-foreground mt-1.5">
+          {submissionDone
+            ? "Complete"
+            : "Marked complete once set to \u201cComplete\u201d."}
+        </p>
+      </div>
       <div className="flex items-stretch gap-2">
         <div className={cardClass(scDone)}>
           <div className="flex items-center gap-1.5 mb-2">
@@ -3925,6 +3941,7 @@ export default function ContractForm() {
                     register={register}
                     control={control}
                     contractId={contractId}
+                    srfSubmission={vals.srfSubmission}
                     expectedPayment={vals.expectedPayment}
                     scSubmissionDate={vals.scSubmissionDate}
                     erpDate={vals.erpDate}
