@@ -35,16 +35,9 @@ function completedRequiredStages(
     (!bool(row.mcsHasOt) || bool(row.docOtForm))
   )
     done++;
-  if (
-    bool(row.subSrfForm) &&
-    bool(row.subCwc) &&
-    bool(row.subMcs) &&
-    bool(row.subInvoice) &&
-    bool(row.subSupportingDocs) &&
-    bool(row.subTransmittal)
-  )
+  if (row.srfSubmission === "Complete") done++;
+  if (str(row.scSubmissionDate) && row.paymentStatus === "Received Payment")
     done++;
-  if (row.scStatus === "Submitted" && row.paymentStatus === "Paid") done++;
   return done; // 0..9
 }
 
@@ -91,18 +84,13 @@ function currentStageName(row: typeof contractsTable.$inferSelect): string {
     {
       name: "Submission",
       short: "Submission",
-      check: () =>
-        bool(row.subSrfForm) &&
-        bool(row.subCwc) &&
-        bool(row.subMcs) &&
-        bool(row.subInvoice) &&
-        bool(row.subSupportingDocs) &&
-        bool(row.subTransmittal),
+      check: () => row.srfSubmission === "Complete",
     },
     {
       name: "Payment",
       short: "Payment",
-      check: () => row.scStatus === "Submitted" && row.paymentStatus === "Paid",
+      check: () =>
+        str(row.scSubmissionDate) && row.paymentStatus === "Received Payment",
     },
   ];
   for (const s of stages) {
@@ -628,7 +616,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     else srfPendingSubmission++;
 
     // CWC Submission donut
-    if (bool(r.subCwc)) cwcYes++;
+    if (r.cwcApproval === "Yes") cwcYes++;
     else cwcPending++;
 
     // SC Submission donut

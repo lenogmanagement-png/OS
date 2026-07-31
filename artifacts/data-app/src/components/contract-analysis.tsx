@@ -279,12 +279,18 @@ export default function ContractAnalysis({
     // was misleading once an invoice was actually approved and moving
     // through SC submission and payment — those records looked identical
     // to ones that hadn't been invoiced at all. Now it's staged:
-    //   1. Invoice Submission   — invoice not yet approved
+    //   1. Invoice Submission   — MCS approved, invoice not yet approved
+    //      (a job still ongoing, with no MCS yet, isn't counted here at
+    //      all — it's premature to call it "pending invoice" when the
+    //      job itself isn't even done)
     //   2. Pending SC Submission — approved, SC not yet submitted
     //   3. Pending Payment       — SC submitted, payment not received
     //   4. Paid                  — payment received
     const invoiceSubmissionCount = inScope.filter(
-      (r) => !r.invoiceApproved && r.paymentStatus !== "Received Payment",
+      (r) =>
+        r.mcsApproved &&
+        !r.invoiceApproved &&
+        r.paymentStatus !== "Received Payment",
     ).length;
     const pendingScSubmissionCount = inScope.filter(
       (r) =>
@@ -421,8 +427,13 @@ export default function ContractAnalysis({
           map.set(k, e);
         }
       }
-      if (r.invoiceAmount && inPeriod(r.invoiceDate)) {
-        const k = monthKey(r.invoiceDate);
+      // Bucketed by poDate, not invoiceDate — an invoice belongs to the
+      // same SRF as its PO, so it should tally under that PO's month, not
+      // whenever the invoice itself happened to be dated. Still requires
+      // an actual poDate to exist; if an SRF was invoiced without ever
+      // getting a PO date recorded, it won't appear on this chart at all.
+      if (r.invoiceAmount && inPeriod(r.poDate)) {
+        const k = monthKey(r.poDate);
         if (k) {
           const e = map.get(k) ?? { po: 0, invoice: 0 };
           e.invoice += r.invoiceAmount;

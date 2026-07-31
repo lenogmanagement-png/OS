@@ -502,42 +502,6 @@ function Inp({
   );
 }
 
-function Chk({
-  label,
-  name,
-  control,
-  hint,
-}: {
-  label: string;
-  name: keyof FormValues;
-  control: Control;
-  hint?: string;
-}) {
-  return (
-    <Controller
-      name={name}
-      control={control}
-      render={({ field }) => (
-        <label className="flex items-start gap-2.5 px-3 py-2.5 rounded-lg border border-border hover:bg-muted/40 cursor-pointer transition-colors">
-          <Checkbox
-            checked={!!field.value}
-            onCheckedChange={(c) => field.onChange(c === true)}
-            className="mt-0.5"
-          />
-          <span className="min-w-0">
-            <span className="text-sm font-medium text-foreground block leading-tight">
-              {label}
-            </span>
-            {hint && (
-              <span className="text-[11px] text-muted-foreground">{hint}</span>
-            )}
-          </span>
-        </label>
-      )}
-    />
-  );
-}
-
 function ContractOwnersField({ control }: { control: Control }) {
   const { fields, append, remove } = useFieldArray({
     control,
@@ -2808,76 +2772,10 @@ function Stage6({
   );
 }
 
-function Stage8({
-  control,
-  contractId,
-}: {
-  control: Control;
-  contractId?: number;
-}) {
-  const [printing, setPrinting] = useState(false);
-  const handlePrint = async () => {
-    if (!contractId) return;
-    setPrinting(true);
-    await printAllDocuments(contractId);
-    setPrinting(false);
-  };
-
-  return (
-    <div className="space-y-4">
-      <Sel
-        label="SRF Submission Status"
-        name="srfSubmission"
-        options={SRF_STATUSES}
-        control={control}
-      />
-      <div>
-        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-          Submission Checklist
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <Chk label="SRF Form" name="subSrfForm" control={control} />
-          <Chk label="CWC" name="subCwc" control={control} />
-          <Chk label="Manpower Control Sheet" name="subMcs" control={control} />
-          <Chk label="Invoice" name="subInvoice" control={control} />
-          <Chk
-            label="Supporting Docs"
-            name="subSupportingDocs"
-            control={control}
-          />
-          <Chk label="OT Form" name="subOtForm" control={control} />
-          <Chk label="Transmittal" name="subTransmittal" control={control} />
-        </div>
-      </div>
-      {contractId && (
-        <div className="pt-2 border-t border-border mt-2">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-            Print Package
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={printing}
-            onClick={handlePrint}
-            className="gap-2 border-primary text-primary hover:bg-primary/10"
-          >
-            <Printer className="w-4 h-4" />
-            {printing ? "Preparing…" : "Print All Attached Documents"}
-          </Button>
-          <p className="text-[11px] text-muted-foreground mt-2">
-            Opens a print-ready page with all documents (SRF form, quotation,
-            PO, timesheets, Manpower Control Sheet/CWC, invoice) grouped by
-            category.
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function Stage9({
   register,
   control,
+  contractId,
   expectedPayment,
   scSubmissionDate,
   erpDate,
@@ -2885,6 +2783,7 @@ function Stage9({
 }: {
   register: Register;
   control: Control;
+  contractId?: number;
   expectedPayment?: string | null;
   scSubmissionDate?: string | null;
   erpDate?: string | null;
@@ -2893,6 +2792,13 @@ function Stage9({
   const scDone = !!scSubmissionDate;
   const erpDone = !!erpDate;
   const paidDone = paymentStatus === "Received Payment";
+  const [printing, setPrinting] = useState(false);
+  const handlePrint = async () => {
+    if (!contractId) return;
+    setPrinting(true);
+    await printAllDocuments(contractId);
+    setPrinting(false);
+  };
 
   const cardClass = (done: boolean) =>
     `rounded-xl border p-4 flex-1 transition-colors ${
@@ -2903,6 +2809,12 @@ function Stage9({
 
   return (
     <div className="space-y-4">
+      <Sel
+        label="SRF Submission Status"
+        name="srfSubmission"
+        options={SRF_STATUSES}
+        control={control}
+      />
       <div className="flex items-stretch gap-2">
         <div className={cardClass(scDone)}>
           <div className="flex items-center gap-1.5 mb-2">
@@ -2981,6 +2893,29 @@ function Stage9({
           </p>
         </div>
       </div>
+
+      {contractId && (
+        <div className="pt-2 border-t border-border mt-2">
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+            Print Package
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={printing}
+            onClick={handlePrint}
+            className="gap-2 border-primary text-primary hover:bg-primary/10"
+          >
+            <Printer className="w-4 h-4" />
+            {printing ? "Preparing…" : "Print All Attached Documents"}
+          </Button>
+          <p className="text-[11px] text-muted-foreground mt-2">
+            Opens a print-ready page with all documents (SRF form, quotation,
+            PO, timesheets, Manpower Control Sheet/CWC, invoice) grouped by
+            category.
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -3986,19 +3921,17 @@ export default function ContractForm() {
                   />
                 )}
                 {activeStage === 6 && (
-                  <Stage8 control={control} contractId={contractId} />
-                )}
-                {activeStage === 7 && (
                   <Stage9
                     register={register}
                     control={control}
+                    contractId={contractId}
                     expectedPayment={vals.expectedPayment}
                     scSubmissionDate={vals.scSubmissionDate}
                     erpDate={vals.erpDate}
                     paymentStatus={vals.paymentStatus}
                   />
                 )}
-                {activeStage === 8 && (
+                {activeStage === 7 && (
                   <Stage10 register={register} control={control} />
                 )}
 

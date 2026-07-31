@@ -103,14 +103,7 @@ router.get("/workspace/tasks", async (req, res): Promise<void> => {
       (r) =>
         r.jobCompleted === "Yes" &&
         r.mcsApproved === true &&
-        !(
-          r.subSrfForm &&
-          r.subCwc &&
-          r.subMcs &&
-          r.subInvoice &&
-          r.subSupportingDocs &&
-          r.subTransmittal
-        ),
+        r.srfSubmission !== "Complete",
     );
     categories.push({
       key: "submission_pending",
@@ -118,7 +111,7 @@ router.get("/workspace/tasks", async (req, res): Promise<void> => {
       count: submissionPending.length,
       color: "pink",
       icon: "submission",
-      stage: 7,
+      stage: 6,
       items: submissionPending.map(toItem),
     });
   }
@@ -174,7 +167,7 @@ router.get("/workspace/tasks", async (req, res): Promise<void> => {
       count: paymentPending.length,
       color: "rose",
       icon: "payment",
-      stage: 8,
+      stage: 6,
       items: paymentPending.map(toItem),
     });
   }

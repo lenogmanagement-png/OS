@@ -2,9 +2,9 @@
 // table, the Kanban board and the Digital Workflow map so the "current stage"
 // is computed identically everywhere.
 //
-// The workflow has 8 stages. Stages 1–7 are required and drive completion;
-// an SRF is "done" once Stage 7 (Payment) is complete. Stage 8 (Remark &
-// Priority) is optional and never blocks completion or progress.
+// The workflow has 7 stages. Stages 1–6 are required and drive completion;
+// an SRF is "done" once Stage 6 (Submission & Payment) is complete. Stage 7
+// (Remark & Priority) is optional and never blocks completion or progress.
 
 export type StageInput = {
   ctrNumber?: string | null;
@@ -18,19 +18,11 @@ export type StageInput = {
   // Stage 4 — server-derived approvals (Job Progress + MCS Approval combined)
   mcsApproved?: boolean | null;
   invoiceApproved?: boolean | null;
-  // Stage 6 — submission checklist
-  subSrfForm?: boolean | null;
-  subCwc?: boolean | null;
-  subMcs?: boolean | null;
-  subInvoice?: boolean | null;
-  subSupportingDocs?: boolean | null;
-  subOtForm?: boolean | null;
-  subTransmittal?: boolean | null;
+  // Stage 6 — submission status & payment
   srfSubmission?: string | null;
-  // Stage 7 — payment
-  scStatus?: string | null;
+  scSubmissionDate?: string | null;
   paymentStatus?: string | null;
-  // Stage 8 — optional remark & priority
+  // Stage 7 — optional remark & priority
   remark?: string | null;
   remarkPriority?: string | null;
   // Lifecycle — manual cancellation flag
@@ -89,27 +81,27 @@ export const SRF_STAGES: Stage[] = [
   },
   {
     id: 6,
-    name: "Submission",
-    short: "Submission",
-    desc: "SRF, CWC, Manpower Control Sheet, invoice, OT form, docs & transmittal",
+    name: "Submission & Payment",
+    short: "Payment",
+    desc: "SRF submission, service confirmation & payment",
+    // Previously checked scStatus === "Submitted" && paymentStatus === "Paid".
+    // scStatus turned out fine (it's auto-derived from scSubmissionDate
+    // elsewhere in the form) — the real bug was "Paid", which is never an
+    // actual value; this app only ever sets paymentStatus to "Sent for
+    // Payment" or "Received Payment", so that half of the check was
+    // silently never passing. Checking scSubmissionDate directly here
+    // instead of scStatus is equivalent (they're kept in lockstep) and
+    // avoids depending on that derivation always having run. Also folded
+    // the old Stage 6 checklist's job into a single srfSubmission field,
+    // now the one authoritative signal for "submission is done" instead
+    // of two separately-tracked mechanisms.
     isDone: (v) =>
-      bool(v.subSrfForm) &&
-      bool(v.subCwc) &&
-      bool(v.subMcs) &&
-      bool(v.subInvoice) &&
-      bool(v.subSupportingDocs) &&
-      bool(v.subOtForm) &&
-      bool(v.subTransmittal),
+      v.srfSubmission === "Complete" &&
+      str(v.scSubmissionDate) &&
+      v.paymentStatus === "Received Payment",
   },
   {
     id: 7,
-    name: "Payment",
-    short: "Payment",
-    desc: "Service confirmation & payment",
-    isDone: (v) => v.scStatus === "Submitted" && v.paymentStatus === "Paid",
-  },
-  {
-    id: 8,
     name: "Remark & Priority",
     short: "Remark",
     desc: "Optional remark & priority",
@@ -122,11 +114,11 @@ export const SRF_STAGES: Stage[] = [
 // Every stage (incl. the optional final stage) — used when rendering the full map.
 export const TOTAL_STAGES = SRF_STAGES.length;
 
-// Required stages only (1–7) — the denominator for progress & completion.
+// Required stages only (1–6) — the denominator for progress & completion.
 export const REQUIRED_STAGES = SRF_STAGES.filter((s) => !s.optional).length;
 
-// The first not-yet-complete stage (1..8), including the optional final stage.
-// Returns TOTAL_STAGES (8) only when every stage is complete.
+// The first not-yet-complete stage (1..7), including the optional final stage.
+// Returns TOTAL_STAGES (7) only when every stage is complete.
 export function detectCurrentStage(v: StageInput): number {
   for (const s of SRF_STAGES) {
     if (!s.isDone(v)) return s.id;
