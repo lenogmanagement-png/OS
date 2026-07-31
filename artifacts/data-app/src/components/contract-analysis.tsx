@@ -274,8 +274,26 @@ export default function ContractAnalysis({
     const paid = inScope.filter(
       (r) => r.paymentStatus === "Received Payment",
     ).length;
-    const pendingInvoiceCount = inScope.filter(
-      (r) => r.invoiceAmount && r.paymentStatus !== "Received Payment",
+    // Invoice & Payment pipeline, in order. Previously this collapsed
+    // everything not yet paid into one "Pending Invoice" bucket, which
+    // was misleading once an invoice was actually approved and moving
+    // through SC submission and payment — those records looked identical
+    // to ones that hadn't been invoiced at all. Now it's staged:
+    //   1. Invoice Submission   — invoice not yet approved
+    //   2. Pending SC Submission — approved, SC not yet submitted
+    //   3. Pending Payment       — SC submitted, payment not received
+    //   4. Paid                  — payment received
+    const invoiceSubmissionCount = inScope.filter(
+      (r) => !r.invoiceApproved,
+    ).length;
+    const pendingScSubmissionCount = inScope.filter(
+      (r) => r.invoiceApproved && !r.scSubmissionDate,
+    ).length;
+    const pendingPaymentCount = inScope.filter(
+      (r) =>
+        r.invoiceApproved &&
+        !!r.scSubmissionDate &&
+        r.paymentStatus !== "Received Payment",
     ).length;
 
     // PO Value by year — mini comparison cards
@@ -300,8 +318,10 @@ export default function ContractAnalysis({
 
     // Invoice & Payment Status donut
     const invoicePaymentData = [
+      { name: "Invoice Submission", value: invoiceSubmissionCount },
+      { name: "Pending SC Submission", value: pendingScSubmissionCount },
+      { name: "Pending Payment", value: pendingPaymentCount },
       { name: "Paid", value: paid },
-      { name: "Pending Invoice", value: pendingInvoiceCount },
     ].filter((d) => d.value > 0);
 
     // JCT/CWC & SC Compliance — submitted vs not, using CWC Approval and
@@ -339,8 +359,10 @@ export default function ContractAnalysis({
     "Pending SC": "#f59e0b",
   };
   const PAYMENT_DONUT_COLORS: Record<string, string> = {
+    "Invoice Submission": "#ef4444",
+    "Pending SC Submission": "#f59e0b",
+    "Pending Payment": "#3b82f6",
     Paid: "#22c55e",
-    "Pending Invoice": "#f59e0b",
   };
 
   // ── Chart 1: SRF Closure ─────────────────────────────────────────────
