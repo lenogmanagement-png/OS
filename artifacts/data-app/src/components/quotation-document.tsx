@@ -430,11 +430,11 @@ function QuotationPage({
 // rates show "Unit/Month".
 const SUPPORT_SERVICES_UNIT_LABELS: Record<string, string> = {
   "Basic Salary": "RM/Month",
-  "Monthly Management Fee": "Unit/Month",
+  "Monthly Management Fee": "Month",
   "Statutory Contribution": "RM/Month",
-  "Normal OT Hours": "Unit/Month",
-  "Sun/PH OT Hours": "Unit/Month",
-  "Monthly Training Allocation": "Unit/Month",
+  "Normal OT Hours": "RM/Month",
+  "Sun/PH OT Hours": "RM/Month",
+  "Monthly Training Allocation": "RM/Month",
 };
 
 function QuotationItemGroup({
