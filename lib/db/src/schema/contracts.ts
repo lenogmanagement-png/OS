@@ -168,6 +168,7 @@ export const contractsTable = pgTable("contracts", {
   invoiceDate: text("invoice_date"),
   scSubmissionDate: text("sc_submission_date"),
   invoiceAmount: numeric("invoice_amount", { precision: 18, scale: 2 }),
+  invoiceRemark: text("invoice_remark"),
 
   // Cost
   cost: numeric("cost", { precision: 18, scale: 2 }),

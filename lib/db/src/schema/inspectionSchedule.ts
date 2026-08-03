@@ -6,6 +6,11 @@ import { z } from "zod/v4";
 // distinct from UAUC, which logs unplanned, random events. contractId
 // references the real contracts table, same pattern as safe_manhours.
 //
+// type: "audit" | "routine" — which the Audit and Inspection dashboard
+// distinguishes in its report table. Added after the fact; existing
+// rows default to "routine" since that's the more common case, not
+// because it's necessarily correct for any specific past record.
+//
 // result: "pass" | "fail". On fail, corrective action, preventive
 // action, and both due dates are required, AND an Open Action Item is
 // automatically created referencing this record (sourceType "inspection").
@@ -18,6 +23,7 @@ export const inspectionScheduleTable = pgTable("inspection_schedule", {
   contractId: integer("contract_id").notNull(),
 
   inspectionDate: date("inspection_date").notNull(),
+  type: text("type").notNull().default("routine"), // "audit" | "routine"
   workActivity: text("work_activity").notNull(),
   location: text("location"),
   inspectedBy: text("inspected_by"),
@@ -39,7 +45,10 @@ export const inspectionScheduleTable = pgTable("inspection_schedule", {
 
 export const insertInspectionScheduleSchema = createInsertSchema(inspectionScheduleTable)
   .omit({ id: true, caseStatus: true, caseClosedAt: true, createdAt: true, updatedAt: true })
-  .extend({ result: z.enum(["pass", "fail"]) })
+  .extend({
+    type: z.enum(["audit", "routine"]),
+    result: z.enum(["pass", "fail"]),
+  })
   .superRefine((val, ctx) => {
     if (val.result === "fail") {
       const need = (field: keyof typeof val, label: string) => {

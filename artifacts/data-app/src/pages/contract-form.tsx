@@ -502,6 +502,42 @@ function Inp({
   );
 }
 
+function Chk({
+  label,
+  name,
+  control,
+  hint,
+}: {
+  label: string;
+  name: keyof FormValues;
+  control: Control;
+  hint?: string;
+}) {
+  return (
+    <Controller
+      name={name}
+      control={control}
+      render={({ field }) => (
+        <label className="flex items-start gap-2.5 px-3 py-2.5 rounded-lg border border-border hover:bg-muted/40 cursor-pointer transition-colors">
+          <Checkbox
+            checked={!!field.value}
+            onCheckedChange={(c) => field.onChange(c === true)}
+            className="mt-0.5"
+          />
+          <span className="min-w-0">
+            <span className="text-sm font-medium text-foreground block leading-tight">
+              {label}
+            </span>
+            {hint && (
+              <span className="text-[11px] text-muted-foreground">{hint}</span>
+            )}
+          </span>
+        </label>
+      )}
+    />
+  );
+}
+
 function ContractOwnersField({ control }: { control: Control }) {
   const { fields, append, remove } = useFieldArray({
     control,
@@ -2189,6 +2225,7 @@ function Stage5({
   id,
   mcsDocStatus,
   setValue,
+  sorType,
 }: {
   register: Register;
   control: Control;
@@ -2197,13 +2234,17 @@ function Stage5({
   id?: number;
   mcsDocStatus?: string | null;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
+  sorType?: string | null;
 }) {
+  const isSupportServices = sorType === "Support Services SoR";
   const sorContractId = parentContractId || contractId;
   const { user } = useAuth();
   const { toast } = useToast();
   const [approving, setApproving] = useState(false);
   const canApprove =
-    user?.role === "super_admin" && mcsDocStatus === "Pending Approval";
+    !isSupportServices &&
+    user?.role === "super_admin" &&
+    mcsDocStatus === "Pending Approval";
 
   async function handleApprove() {
     if (!id) return;
@@ -2247,20 +2288,24 @@ function Stage5({
           {...register("tsFromWorker")}
         />
       </F>
-      <div className="sm:col-span-2">
-        <Chk
-          label="Manpower Control Sheet Approved"
-          name="mcsApproved"
+      {!isSupportServices && (
+        <div className="sm:col-span-2">
+          <Chk
+            label="Manpower Control Sheet Approved"
+            name="mcsApproved"
+            control={control}
+            hint="Marks this stage complete"
+          />
+        </div>
+      )}
+      {!isSupportServices && (
+        <Sel
+          label="Manpower Control Sheet Doc Status"
+          name="mcsDocStatus"
+          options={MCS_STATUSES}
           control={control}
-          hint="Marks this stage complete"
         />
-      </div>
-      <Sel
-        label="Manpower Control Sheet Doc Status"
-        name="mcsDocStatus"
-        options={MCS_STATUSES}
-        control={control}
-      />
+      )}
       <Sel
         label="CWC Approval"
         name="cwcApproval"
@@ -2268,7 +2313,7 @@ function Stage5({
         control={control}
       />
 
-      {mcsDocStatus === "Pending Approval" && (
+      {!isSupportServices && mcsDocStatus === "Pending Approval" && (
         <div className="sm:col-span-2 flex items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
           <div>
             <p className="text-sm font-medium text-amber-800">
@@ -2299,8 +2344,10 @@ function Stage5({
         </div>
       )}
 
-      {/* Embedded Manpower Control Sheet Editor */}
-      {contractId && (
+      {/* Embedded Manpower Control Sheet Editor — Support Services
+          contracts don't use this at all (no OCR timesheet workflow, no
+          MCS document to approve), only CWC applies to them. */}
+      {!isSupportServices && contractId && (
         <div className="sm:col-span-2">
           <MCSEditor
             contractId={contractId}
@@ -2455,6 +2502,7 @@ function Stage6({
   const { toast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const isSuperAdmin = user?.role === "super_admin";
+  const isSupportServices = sorType === "Support Services SoR";
   const status = invoiceStatus || "Draft";
   const revision = invoiceRevision || 0;
   const locked = status === "Approved" && !isSuperAdmin;
@@ -2470,27 +2518,29 @@ function Stage6({
             maximumFractionDigits: 2,
           });
 
-  // Invoice Amount is no longer independently editable — it always follows
-  // whatever the Manpower Control Sheet's Final Claim Amount currently is.
-  // Kept in sync here rather than left as a one-time "copy over" button, so
-  // it can never drift out of sync with the MCS if that value changes later.
+  // Invoice Amount follows the Manpower Control Sheet's Final Claim Amount
+  // for every contract type that actually has an MCS. Support Services
+  // contracts don't — there's no MCS at all for them — so this sync is
+  // skipped and Invoice Amount becomes a normal manual field for them
+  // instead (see the field itself, further down).
   useEffect(() => {
-    if (!setValue) return;
+    if (!setValue || isSupportServices) return;
     if (mcsClaimValue == null) return;
     setValue("invoiceAmount", mcsClaimValue, { shouldDirty: true });
-  }, [mcsClaimValue, setValue]);
+  }, [mcsClaimValue, setValue, isSupportServices]);
 
   // The invoice is effectively "drafted" the moment there's an actual
   // amount to invoice — stamp today's date at that point, same as the
   // Quotation Date auto-fill in Stage 2. Never overwrites an existing date.
+  // Also skipped for Support Services, same reasoning as above.
   useEffect(() => {
-    if (!setValue) return;
+    if (!setValue || isSupportServices) return;
     if (invoiceDate) return;
     if (mcsClaimValue == null) return;
     setValue("invoiceDate", new Date().toISOString().split("T")[0], {
       shouldDirty: true,
     });
-  }, [mcsClaimValue, invoiceDate, setValue]);
+  }, [mcsClaimValue, invoiceDate, setValue, isSupportServices]);
 
   async function runAction(
     action: "invoice-finalise" | "invoice-approve" | "invoice-revision",
@@ -2708,23 +2758,35 @@ function Stage6({
         </F>
         <div className="sm:col-span-2">
           <F label="Invoice Amount (MYR)">
-            <Input
-              className="h-9 text-sm bg-muted/50 cursor-not-allowed"
-              value={
-                mcsClaimValue != null
-                  ? mcsClaimValue.toLocaleString("en-MY", {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })
-                  : ""
-              }
-              placeholder="0.00"
-              readOnly
-              disabled
-            />
+            {isSupportServices ? (
+              <Input
+                className="h-9 text-sm"
+                type="number"
+                step="0.01"
+                disabled={locked}
+                placeholder="0.00"
+                {...register("invoiceAmount")}
+              />
+            ) : (
+              <Input
+                className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+                value={
+                  mcsClaimValue != null
+                    ? mcsClaimValue.toLocaleString("en-MY", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })
+                    : ""
+                }
+                placeholder="0.00"
+                readOnly
+                disabled
+              />
+            )}
             <p className="text-[11px] text-muted-foreground mt-1">
-              Locked — always follows the Manpower Control Sheet's Final Claim
-              Amount.
+              {isSupportServices
+                ? "Entered manually for Support Services — there's no Manpower Control Sheet to follow."
+                : "Locked — always follows the Manpower Control Sheet's Final Claim Amount."}
             </p>
           </F>
         </div>
@@ -3298,10 +3360,12 @@ export default function ContractForm() {
       reset(vals);
       const s = urlStage ? parseInt(urlStage) : NaN;
       setActiveStage(
-        s >= 1 && s <= TOTAL_STAGES ? s : detectCurrentStage(vals),
+        s >= 1 && s <= TOTAL_STAGES
+          ? s
+          : detectCurrentStage({ ...vals, sorType: parentContract?.sorType }),
       );
     }
-  }, [record, isNew, id, reset]);
+  }, [record, isNew, id, reset, parentContract?.sorType]);
 
   // Suggest the next running number for a brand new SRF — highest whole
   // number among the parent's existing SRFs, plus one. Only touches the
@@ -3393,15 +3457,23 @@ export default function ContractForm() {
 
   const vals = watch();
   const isParentRecord = !vals.parentContractId;
+  // sorType lives on the parent contract, not on the SRF's own fields, so
+  // `vals` alone never has it — merged in here once so every stage-related
+  // computation below sees it (needed for Stage 4's Support Services
+  // exception, see srf-stages.ts).
+  const stageVals = useMemo(
+    () => ({ ...vals, sorType: parentContract?.sorType }),
+    [vals, parentContract?.sorType],
+  );
   const stageStatuses = useMemo<StageStatus[]>(() => {
     const statuses: StageStatus[] = [];
     let foundCurrent = false;
     for (const s of STAGES) {
       if (s.optional) {
-        statuses.push(s.isDone(vals) ? "done" : "optional");
+        statuses.push(s.isDone(stageVals) ? "done" : "optional");
         continue;
       }
-      if (s.isDone(vals)) {
+      if (s.isDone(stageVals)) {
         statuses.push("done");
       } else if (!foundCurrent) {
         statuses.push("current");
@@ -3411,8 +3483,8 @@ export default function ContractForm() {
       }
     }
     return statuses;
-  }, [vals]);
-  const totalCompleted = useMemo(() => completedStages(vals), [vals]);
+  }, [stageVals]);
+  const totalCompleted = useMemo(() => completedStages(stageVals), [stageVals]);
   const srfComplete = useMemo(() => isFullyComplete(vals), [vals]);
 
   // Helper to build UploadProps for a given category
@@ -3908,6 +3980,7 @@ export default function ContractForm() {
                       id={id ?? undefined}
                       mcsDocStatus={vals.mcsDocStatus}
                       setValue={setValue}
+                      sorType={parentContract?.sorType}
                     />
                     <Stage5CWC record={buildCwcRecord(vals)} />
                   </div>

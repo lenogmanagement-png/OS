@@ -15,6 +15,9 @@ export type StageInput = {
   poNo?: string | null;
   poValue?: number | string | null;
   jobCompleted?: string | null;
+  // Support Services contracts don't use MCS at all — only CWC — so Stage 4
+  // can't require mcsApproved for them the way it does for everyone else.
+  sorType?: string | null;
   // Stage 4 — server-derived approvals (Job Progress + MCS Approval combined)
   mcsApproved?: boolean | null;
   invoiceApproved?: boolean | null;
@@ -67,10 +70,12 @@ export const SRF_STAGES: Stage[] = [
   },
   {
     id: 4,
-    name: "Manpower Control Sheet Approval",
-    short: "MCS",
+    name: "Job Completion Documentation",
+    short: "Job Docs",
     desc: "Job completion & monthly cost summary approved",
-    isDone: (v) => v.jobCompleted === "Yes" && bool(v.mcsApproved),
+    isDone: (v) =>
+      v.jobCompleted === "Yes" &&
+      (v.sorType === "Support Services SoR" || bool(v.mcsApproved)),
   },
   {
     id: 5,
