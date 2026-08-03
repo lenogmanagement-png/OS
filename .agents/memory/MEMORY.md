@@ -1,4 +1,5 @@
 - [MCS final-claim parity](mcs-claim-parity.md) — keep the client Claim Summary byte-identical to server-persisted contracts.mcs_claim_value (periodDateFor, single rounding, matching SoR orderBy, form reset-once caveat).
+- [AI proxy function tools quirk](ai-proxy-function-tools.md) — gpt-5.6 + tools on chat/completions needs `reasoning_effort: "none"` or it 400s.
 - [Recharts screenshot animation](recharts-screenshot-animation.md) — charts show axes but no bars/lines in screenshots until you set `isAnimationActive={false}`.
 - [Contract filter key](contract-filter-key.md) — filter dashboard by stable business key (ctrNumber), never serial id.
 - [CWC print isolation](cwc-print-isolation.md) — how the CWC certificate prints cleanly / matches its PDF template; window.print gotchas.

@@ -173,6 +173,7 @@ router.post("/ai-assistant/chat", async (req, res): Promise<void> => {
         },
         body: JSON.stringify({
           model: MODEL,
+          reasoning_effort: "none",
           max_completion_tokens: 8192,
           tools: TOOLS,
           messages: conversation,
