@@ -9,9 +9,17 @@ const router: IRouter = Router();
 // deliberately not exposed to any other role.
 router.use("/ai-assistant", requireAuth, requireSuperAdmin);
 
-const ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages";
-const MODEL = "claude-sonnet-5";
+// Replit AI Integrations proxy (OpenAI-compatible). Keys are provisioned by
+// the platform — no user-supplied API key required.
+const MODEL = "gpt-5.6-terra";
 const MAX_TOOL_ITERATIONS = 6;
+
+function aiConfig(): { baseUrl: string; apiKey: string } | null {
+  const baseUrl = process.env["AI_INTEGRATIONS_OPENAI_BASE_URL"];
+  const apiKey = process.env["AI_INTEGRATIONS_OPENAI_API_KEY"];
+  if (!baseUrl || !apiKey) return null;
+  return { baseUrl: baseUrl.replace(/\/$/, ""), apiKey };
+}
 
 // ─── Internal API base ──────────────────────────────────────────────────
 // Tool calls hit this server's own existing endpoints rather than touching
@@ -50,51 +58,60 @@ async function callInternal(
   return body;
 }
 
-// ─── Tool definitions ───────────────────────────────────────────────────
+// ─── Tool definitions (OpenAI function-calling format) ──────────────────
 const TOOLS = [
   {
-    name: "find_records",
-    description:
-      "Search for contracts and SRFs by contract number, quotation number, SRF reference, PO number, requester, client, description, or section. Returns a short list of matches with their id — use the id from here with get_record or update_record.",
-    input_schema: {
-      type: "object" as const,
-      properties: {
-        query: {
-          type: "string" as const,
-          description:
-            "Free text to search for, e.g. an SRF reference, running number, or contractor name.",
+    type: "function" as const,
+    function: {
+      name: "find_records",
+      description:
+        "Search for contracts and SRFs by contract number, quotation number, SRF reference, PO number, requester, client, description, or section. Returns a short list of matches with their id — use the id from here with get_record or update_record.",
+      parameters: {
+        type: "object" as const,
+        properties: {
+          query: {
+            type: "string" as const,
+            description:
+              "Free text to search for, e.g. an SRF reference, running number, or contractor name.",
+          },
         },
+        required: ["query"],
       },
-      required: ["query"],
     },
   },
   {
-    name: "get_record",
-    description:
-      "Fetch the full current details of one contract or SRF record by its numeric id. Use this before updating a record to confirm you have the right one and to see its current field values.",
-    input_schema: {
-      type: "object" as const,
-      properties: {
-        id: { type: "number" as const, description: "The record's id." },
+    type: "function" as const,
+    function: {
+      name: "get_record",
+      description:
+        "Fetch the full current details of one contract or SRF record by its numeric id. Use this before updating a record to confirm you have the right one and to see its current field values.",
+      parameters: {
+        type: "object" as const,
+        properties: {
+          id: { type: "number" as const, description: "The record's id." },
+        },
+        required: ["id"],
       },
-      required: ["id"],
     },
   },
   {
-    name: "update_record",
-    description:
-      "Update one or more fields on an existing contract or SRF record, by id. Common fields: paymentStatus ('Sent for Payment' | 'Received Payment'), scStatus, srfSubmission, mcsDocStatus, cwcApproval, jobCompleted ('Yes'|'No'), invoiceStatus, quotationStatus, mcsApproved, invoiceApproved, remark, remarkPriority, cancelled, and date fields like scSubmissionDate/erpDate/poDate/invoiceDate/srfDate (as YYYY-MM-DD strings). Only pass the fields you actually want to change. Some fields are locked once a quotation/invoice is submitted or approved — if that happens, the record's current status will explain why.",
-    input_schema: {
-      type: "object" as const,
-      properties: {
-        id: { type: "number" as const, description: "The record's id." },
-        patch: {
-          type: "object" as const,
-          description:
-            'An object of only the fields to change, e.g. { "paymentStatus": "Received Payment" }.',
+    type: "function" as const,
+    function: {
+      name: "update_record",
+      description:
+        "Update one or more fields on an existing contract or SRF record, by id. Common fields: paymentStatus ('Sent for Payment' | 'Received Payment'), scStatus, srfSubmission, mcsDocStatus, cwcApproval, jobCompleted ('Yes'|'No'), invoiceStatus, quotationStatus, mcsApproved, invoiceApproved, remark, remarkPriority, cancelled, and date fields like scSubmissionDate/erpDate/poDate/invoiceDate/srfDate (as YYYY-MM-DD strings). Only pass the fields you actually want to change. Some fields are locked once a quotation/invoice is submitted or approved — if that happens, the record's current status will explain why.",
+      parameters: {
+        type: "object" as const,
+        properties: {
+          id: { type: "number" as const, description: "The record's id." },
+          patch: {
+            type: "object" as const,
+            description:
+              'An object of only the fields to change, e.g. { "paymentStatus": "Received Payment" }.',
+          },
         },
+        required: ["id", "patch"],
       },
-      required: ["id", "patch"],
     },
   },
 ];
@@ -109,12 +126,25 @@ Keep replies short and direct. This is an internal operations tool, not a custom
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
 
+type OpenAIToolCall = {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+};
+
+type OpenAIMessage = {
+  role: string;
+  content: string | null;
+  tool_calls?: OpenAIToolCall[];
+  tool_call_id?: string;
+};
+
 router.post("/ai-assistant/chat", async (req, res): Promise<void> => {
-  const apiKey = process.env["ANTHROPIC_API_KEY"];
-  if (!apiKey) {
+  const config = aiConfig();
+  if (!config) {
     res.status(500).json({
       error:
-        "ANTHROPIC_API_KEY is not set. Add it in Replit's Secrets tab, then restart the server.",
+        "The AI integration is not configured on this server. Restart the server and try again.",
     });
     return;
   }
@@ -126,30 +156,24 @@ router.post("/ai-assistant/chat", async (req, res): Promise<void> => {
   }
 
   const cookie = req.headers.cookie;
-  // Anthropic message content blocks — kept loose here since this array
-  // mixes plain-text turns with tool_use/tool_result blocks as the loop
-  // runs, and the SDK's own types aren't installed (no new dependency was
-  // added for this feature — same philosophy as the rest of the API
-  // server, see lib/db/src/auth/password.ts).
-  const conversation: { role: string; content: unknown }[] = incoming.map(
-    (m) => ({ role: m.role, content: m.content }),
-  );
+  const conversation: OpenAIMessage[] = [
+    { role: "system", content: SYSTEM_PROMPT },
+    ...incoming.map((m) => ({ role: m.role, content: m.content })),
+  ];
 
   const actions: { tool: string; input: unknown; ok: boolean }[] = [];
 
   try {
     for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
-      const apiRes = await fetch(ANTHROPIC_API_URL, {
+      const apiRes = await fetch(`${config.baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "x-api-key": apiKey,
-          "anthropic-version": "2023-06-01",
+          authorization: `Bearer ${config.apiKey}`,
         },
         body: JSON.stringify({
           model: MODEL,
-          max_tokens: 1024,
-          system: SYSTEM_PROMPT,
+          max_completion_tokens: 8192,
           tools: TOOLS,
           messages: conversation,
         }),
@@ -157,56 +181,53 @@ router.post("/ai-assistant/chat", async (req, res): Promise<void> => {
 
       if (!apiRes.ok) {
         const errBody = await apiRes.text();
-        logger.error({ status: apiRes.status, errBody }, "Anthropic API error");
+        logger.error({ status: apiRes.status, errBody }, "AI proxy error");
         res
           .status(502)
           .json({ error: "The assistant is temporarily unavailable." });
         return;
       }
 
-      const data = await apiRes.json();
-      const blocks = (data.content ?? []) as {
-        type: string;
-        text?: string;
-        id?: string;
-        name?: string;
-        input?: Record<string, unknown>;
-      }[];
-
-      if (data.stop_reason !== "tool_use") {
-        const reply = blocks
-          .filter((b) => b.type === "text")
-          .map((b) => b.text)
-          .join("\n")
-          .trim();
-        res.json({ reply: reply || "Done.", actions });
+      const data = (await apiRes.json()) as {
+        choices?: { message?: OpenAIMessage }[];
+      };
+      const message = data.choices?.[0]?.message as OpenAIMessage | undefined;
+      if (!message) {
+        logger.error({ data }, "AI proxy returned no message");
+        res
+          .status(502)
+          .json({ error: "The assistant is temporarily unavailable." });
         return;
       }
 
-      // Assistant's tool_use turn goes back into the conversation verbatim.
-      conversation.push({ role: "assistant", content: blocks });
+      const toolCalls = message.tool_calls ?? [];
+      if (toolCalls.length === 0) {
+        res.json({ reply: (message.content ?? "").trim() || "Done.", actions });
+        return;
+      }
 
-      const toolResults: {
-        type: "tool_result";
-        tool_use_id: string;
-        content: string;
-      }[] = [];
+      // Assistant's tool-call turn goes back into the conversation verbatim.
+      conversation.push(message);
 
-      for (const block of blocks) {
-        if (block.type !== "tool_use" || !block.id || !block.name) continue;
-        const input = block.input ?? {};
+      for (const call of toolCalls) {
+        let input: Record<string, unknown> = {};
+        try {
+          input = JSON.parse(call.function.arguments || "{}");
+        } catch {
+          // fall through with empty input; the tool will report the failure
+        }
         let resultPayload: unknown;
         let ok = true;
         try {
-          if (block.name === "find_records") {
+          if (call.function.name === "find_records") {
             const q = encodeURIComponent(String(input["query"] ?? ""));
             resultPayload = await callInternal(`/search?q=${q}`, cookie);
-          } else if (block.name === "get_record") {
+          } else if (call.function.name === "get_record") {
             resultPayload = await callInternal(
               `/contracts/${input["id"]}`,
               cookie,
             );
-          } else if (block.name === "update_record") {
+          } else if (call.function.name === "update_record") {
             resultPayload = await callInternal(
               `/contracts/${input["id"]}`,
               cookie,
@@ -216,7 +237,7 @@ router.post("/ai-assistant/chat", async (req, res): Promise<void> => {
               },
             );
           } else {
-            throw new Error(`Unknown tool: ${block.name}`);
+            throw new Error(`Unknown tool: ${call.function.name}`);
           }
         } catch (err) {
           ok = false;
@@ -224,15 +245,13 @@ router.post("/ai-assistant/chat", async (req, res): Promise<void> => {
             error: err instanceof Error ? err.message : "Tool call failed",
           };
         }
-        actions.push({ tool: block.name, input, ok });
-        toolResults.push({
-          type: "tool_result",
-          tool_use_id: block.id,
+        actions.push({ tool: call.function.name, input, ok });
+        conversation.push({
+          role: "tool",
+          tool_call_id: call.id,
           content: JSON.stringify(resultPayload),
         });
       }
-
-      conversation.push({ role: "user", content: toolResults });
     }
 
     res.json({
