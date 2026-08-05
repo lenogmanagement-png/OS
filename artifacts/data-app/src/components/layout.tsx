@@ -58,14 +58,19 @@ const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
   { href: "/", label: "Personal Workspace", icon: LayoutDashboard },
   { href: "/dashboard", label: "Dashboard", icon: BarChart3 },
   { href: "/contracts", label: "Contract Record", icon: FileText },
-  { href: "/board", label: "Workflow Board", icon: LayoutGrid },
-  { href: "/performance", label: "Performance", icon: Gauge },
   { href: "/contact-depository", label: "Contact Depository", icon: Contact },
   {
     href: "/quotation-running-numbers",
     label: "Quotation Running Number",
     icon: Hash,
   },
+  {
+    href: "/initial-quotation",
+    label: "Initial Quotation",
+    icon: FileText,
+  },
+  { href: "/board", label: "Workflow Board", icon: LayoutGrid },
+  { href: "/performance", label: "Performance", icon: Gauge },
 ];
 
 const HSE_ITEMS: NavItem[] = [
@@ -75,6 +80,7 @@ const HSE_ITEMS: NavItem[] = [
     icon: ShieldAlert,
   },
   { href: "/hse/uauc", label: "UAUC Submission Record", icon: ShieldAlert },
+  { href: "/hse/incidents", label: "Incident Register", icon: ShieldAlert },
   { href: "/hse/safe-manhours", label: "Safe Manhours", icon: ShieldAlert },
   {
     href: "/hse/weekly-activity",

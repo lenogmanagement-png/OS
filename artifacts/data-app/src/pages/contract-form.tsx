@@ -342,6 +342,21 @@ const SECTIONS = [
 ];
 const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
 const SRF_STATUSES = ["Pending Invoice", "Invoiced", "Signed", "Complete"];
+
+// Mirrors the backend's hasModuleAccess("contract_management") exactly —
+// super admin always passes, a user whose moduleAccess is still null has
+// never been restricted, and everyone else needs the module explicitly
+// granted. Used to gate amending locked quotation/invoice fields — the one
+// remaining super-admin-exclusive action is Discard All, on the contract
+// workspace page, not here.
+function canAmendContract(
+  user?: { role?: string; moduleAccess?: string[] | null } | null,
+): boolean {
+  if (!user) return false;
+  if (user.role === "super_admin") return true;
+  if (user.moduleAccess == null) return true;
+  return user.moduleAccess.includes("contract_management");
+}
 const PAYMENT_STATUSES = ["Sent for Payment", "Received Payment"];
 const PRIORITIES = ["None", "Low", "High", "Critical"];
 const PAYMENT_TERMS = ["1", "5", "30", "45", "60", "90"];
@@ -1852,7 +1867,7 @@ function Stage2({
   const { toast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [generatingNo, setGeneratingNo] = useState(false);
-  const isSuperAdmin = user?.role === "super_admin";
+  const canAmend = canAmendContract(user);
 
   // Only fires when the button is clicked — no longer automatic. Registers
   // the next running number against this SRF and fills the field in.
@@ -1897,8 +1912,8 @@ function Stage2({
   const reviewStatus = quotationReviewStatus || "Pending";
   const submissionStatus = quotationSubmissionStatus || "Pending";
   const revision = quotationRevision || 0;
-  const nameLocked = !!quotationNo && !isSuperAdmin;
-  const locked = submissionStatus === "Complete" && !isSuperAdmin;
+  const nameLocked = !!quotationNo && !canAmend;
+  const locked = submissionStatus === "Complete" && !canAmend;
   const displayQuotationNo =
     (quotationNo || "") + (revision > 0 ? ` R${revision}` : "");
 
@@ -2123,13 +2138,13 @@ function Stage2({
             className="h-9 text-sm bg-muted/50 cursor-not-allowed"
             type="date"
             value={quotationDate ?? ""}
-            readOnly={!isSuperAdmin}
-            disabled={!isSuperAdmin}
-            {...(isSuperAdmin ? register("quotationDate") : {})}
+            readOnly={!canAmend}
+            disabled={!canAmend}
+            {...(canAmend ? register("quotationDate") : {})}
           />
           <p className="text-[11px] text-muted-foreground mt-1">
-            {isSuperAdmin
-              ? "Super admin override — normally set automatically when the quotation is created."
+            {canAmend
+              ? "Manual override — normally set automatically when the quotation is created."
               : "Set automatically to the day this quotation was created."}
           </p>
         </F>
@@ -2501,12 +2516,12 @@ function Stage6({
   const { user } = useAuth();
   const { toast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
-  const isSuperAdmin = user?.role === "super_admin";
+  const canAmend = canAmendContract(user);
   const isSupportServices = sorType === "Support Services SoR";
   const status = invoiceStatus || "Draft";
   const revision = invoiceRevision || 0;
-  const locked = status === "Approved" && !isSuperAdmin;
-  const nameLocked = !!invoiceNo && !isSuperAdmin;
+  const locked = status === "Approved" && !canAmend;
+  const nameLocked = !!invoiceNo && !canAmend;
   const fmt = (n: number | null, pct?: boolean) =>
     n == null
       ? "—"

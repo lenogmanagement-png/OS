@@ -70,6 +70,7 @@ import { srfStatus } from "@/lib/srf-stages";
 import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
 import ManpowerPlanner from "@/components/manpower-planner";
 import ManpowerPoSrfTracking from "@/components/manpower-po-srf-tracking";
+import { AccrualTable } from "@/components/accrual-table";
 import ContractAnalysis from "@/components/contract-analysis";
 import SrfList, {
   type ChildRecord as SrfChildRecord,
@@ -97,6 +98,7 @@ const PARENT_TABS = [
   { id: "manpower-planner", label: "Manpower Planner", icon: Users },
   { id: "manpower", label: "Active Manpower", icon: Users },
   { id: "sor", label: "Schedule of Rate", icon: ListChecks },
+  { id: "accrual", label: "Accrual", icon: Receipt },
 ] as const;
 type TabId = (typeof PARENT_TABS)[number]["id"];
 
@@ -749,6 +751,14 @@ export default function ContractWorkspace() {
               isLoading={sorLoading}
             />
           )}
+        </TabsContent>
+
+        <TabsContent value="accrual" className="mt-4">
+          <AccrualTable
+            records={(children.data ?? []) as any[]}
+            sorType={c.sorType}
+            ctrNumber={c.ctrNumber ?? ""}
+          />
         </TabsContent>
       </Tabs>
     </div>

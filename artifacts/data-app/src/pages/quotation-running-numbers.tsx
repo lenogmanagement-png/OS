@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
+import { QuotationPreviewDialog } from "@/components/quotation-preview-dialog";
 
 type RunningNumberRow = {
   id: number;
@@ -21,6 +22,7 @@ export default function QuotationRunningNumbers() {
   const [adding, setAdding] = useState(false);
   const [srfReference, setSrfReference] = useState("");
   const [saving, setSaving] = useState(false);
+  const [previewSrf, setPreviewSrf] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -177,7 +179,11 @@ export default function QuotationRunningNumbers() {
                   key={r.id}
                   className="border-t border-border hover:bg-muted/30"
                 >
-                  <td className="px-4 py-2 font-mono font-medium">
+                  <td
+                    className="px-4 py-2 font-mono font-medium text-primary cursor-pointer hover:underline"
+                    onClick={() => setPreviewSrf(r.srfReference)}
+                    title="Preview this quotation"
+                  >
                     {r.quotationNo}
                   </td>
                   <td className="px-4 py-2">{r.srfReference}</td>
@@ -206,6 +212,13 @@ export default function QuotationRunningNumbers() {
           </table>
         )}
       </div>
+      <QuotationPreviewDialog
+        srfReference={previewSrf}
+        open={!!previewSrf}
+        onOpenChange={(open) => {
+          if (!open) setPreviewSrf(null);
+        }}
+      />
     </div>
   );
 }

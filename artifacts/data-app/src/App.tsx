@@ -23,12 +23,15 @@ import Performance from "@/pages/performance";
 import ContactDepository from "@/pages/contact-depository";
 import HseManpowerPage from "@/pages/hse-manpower";
 import UaucPage from "@/pages/uauc";
+import IncidentRegisterPage from "@/pages/incident-register";
 import SafeManhoursPage from "@/pages/hse-safe-manhours";
 import HseWeeklyActivityPage from "@/pages/hse-weekly-activity";
 import InspectionSchedulePage from "@/pages/inspection-schedule";
 import BocPage from "@/pages/boc";
 import OpenActionItemsPage from "@/pages/open-action-items";
 import QuotationRunningNumbers from "@/pages/quotation-running-numbers";
+import InitialQuotation from "@/pages/initial-quotation";
+import InitialQuotationEditor from "@/pages/initial-quotation-editor";
 import SignatureDepository from "@/pages/signature-depository";
 import AiAssistant from "@/pages/ai-assistant";
 
@@ -99,6 +102,11 @@ function AuthenticatedRouter() {
           path="/quotation-running-numbers"
           component={QuotationRunningNumbers}
         />
+        <Route path="/initial-quotation" component={InitialQuotation} />
+        <Route
+          path="/initial-quotation/:id"
+          component={InitialQuotationEditor}
+        />
         <Route path="/admin/users">
           <SuperAdminRoute component={AdminUsers} />
         </Route>
@@ -116,6 +124,9 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/hse/uauc">
           <OperationRoute component={UaucPage} />
+        </Route>
+        <Route path="/hse/incidents">
+          <OperationRoute component={IncidentRegisterPage} />
         </Route>
         <Route path="/hse/safe-manhours">
           <OperationRoute component={SafeManhoursPage} />

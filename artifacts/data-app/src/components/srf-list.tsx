@@ -26,6 +26,20 @@ import { Button } from "@/components/ui/button";
 import { updateContract } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
 import { useChildLockWatcher, type RealtimeUser } from "@/lib/realtime";
+import { DateTreeFilter } from "@/components/date-tree-filter";
+
+// Every date field that gets the Excel-style Year/Month/Day tree filter.
+const DATE_FILTER_FIELDS = [
+  "quotationDate",
+  "poDate",
+  "srfDate",
+  "dateStart",
+  "dateEnd",
+  "tsFromWorker",
+  "invoiceDate",
+  "scSubmissionDate",
+  "erpDate",
+] as const;
 
 // Every record renders as two fixed-height rows: a description row on top,
 // then the grouped-fields row. Both heights are fixed rather than
@@ -34,6 +48,9 @@ import { useChildLockWatcher, type RealtimeUser } from "@/lib/realtime";
 // toggled visible — see the note on DescriptionCell for why unbounded
 // height isn't compatible with that.
 const DESC_ROW_HEIGHT = 20;
+// Classic (pre-grouping) view — one row per record, no separate
+// description row. This is the default view; grouped is opt-in.
+const CLASSIC_ROW_HEIGHT = 33;
 // Sized for the tallest group (4 stacked fields — Schedule and Payment),
 // each now with a small label line above its value.
 const DATA_ROW_HEIGHT = 150;
@@ -572,6 +589,106 @@ function DescriptionCell({
   );
 }
 
+/* ── Classic row — the pre-grouping layout: one row per record, one td
+   per field, no separate description row. Restored as an alternate view
+   rather than replacing the grouped one; see viewMode. ──────────────── */
+const ClassicRow = memo(function ClassicRow({
+  row,
+  idx,
+  beforeCols,
+  afterCols,
+  savingField,
+  onSave,
+  onRowClick,
+  lockedBy,
+}: {
+  row: ChildRecord;
+  idx: number;
+  beforeCols: ColumnDef[];
+  afterCols: ColumnDef[];
+  savingField: string | null;
+  onSave: (
+    id: number,
+    field: keyof ChildRecord,
+    value: string | number | null,
+  ) => void;
+  onRowClick: (id: number) => void;
+  lockedBy?: RealtimeUser | null;
+}) {
+  return (
+    <tr
+      className={`border-b border-border/60 hover:bg-muted/20 ${row.cancelled ? "bg-red-50/80" : idx % 2 === 1 ? "bg-muted/25" : ""}`}
+    >
+      <td
+        className={`p-0 sticky left-0 z-10 ${row.cancelled ? "bg-red-50/80" : idx % 2 === 1 ? "bg-muted/25" : "bg-card"}`}
+      >
+        <input
+          type="text"
+          defaultValue={row.runningNumber ?? ""}
+          onBlur={(e) => {
+            const v = e.target.value.trim();
+            if (v !== (row.runningNumber ?? ""))
+              onSave(row.id, "runningNumber", v || null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          }}
+          disabled={savingField === "runningNumber" || !!lockedBy}
+          title={
+            lockedBy ? "Locked — someone else has this SRF open" : undefined
+          }
+          placeholder={String(idx + 1)}
+          className="w-14 px-2 py-2 bg-transparent outline-none text-xs text-center hover:bg-muted/40 focus:bg-yellow-50 text-muted-foreground"
+        />
+      </td>
+      {beforeCols.map((col) => (
+        <EditableCell
+          key={String(col.key)}
+          id={row.id}
+          field={col.key}
+          value={row[col.key] as string | number | null}
+          col={col}
+          saving={savingField === String(col.key)}
+          onSave={onSave}
+          locked={!!lockedBy}
+        />
+      ))}
+      <td
+        onClick={() => onRowClick(row.id)}
+        className="px-2 py-2 font-medium text-primary cursor-pointer hover:underline"
+        title="Open full record"
+      >
+        {row.srfReference || "—"}
+        {row.cancelled && (
+          <span className="ml-1.5 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 no-underline">
+            Cancelled
+          </span>
+        )}
+        {lockedBy && (
+          <span
+            title={`${lockedBy.firstName} ${lockedBy.lastName} currently has this open`}
+            className="ml-1.5 inline-flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 no-underline"
+          >
+            <Lock className="w-2.5 h-2.5" /> {lockedBy.firstName}
+          </span>
+        )}
+      </td>
+      {afterCols.map((col) => (
+        <EditableCell
+          key={String(col.key)}
+          id={row.id}
+          field={col.key}
+          value={row[col.key] as string | number | null}
+          col={col}
+          saving={savingField === String(col.key)}
+          onSave={onSave}
+          locked={!!lockedBy}
+        />
+      ))}
+    </tr>
+  );
+});
+
 const SrfRow = memo(function SrfRow({
   row,
   idx,
@@ -859,10 +976,17 @@ export default function SrfList({
   const { toast } = useToast();
   const [globalSearch, setGlobalSearch] = useState("");
   const [colFilters, setColFilters] = useState<Record<string, string>>({});
+  // One entry per date column in DATE_FILTER_FIELDS. A missing key or a
+  // null value means "no filter" — everything passes. A Set means only
+  // rows whose date is in that exact set pass, see DateTreeFilter.
+  const [dateFilters, setDateFilters] = useState<
+    Record<string, Set<string> | null>
+  >({});
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   // Not persisted anywhere on purpose — resets automatically the moment
   // this component remounts (switching to a different contract's SRF list).
   const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set());
+  const [viewMode, setViewMode] = useState<"classic" | "grouped">("classic");
   const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
   // Which SRFs are currently locked (open for editing) by someone else —
   // relies on the parent contract's room already being joined elsewhere
@@ -880,7 +1004,10 @@ export default function SrfList({
   });
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
-  const ROW_HEIGHT = DESC_ROW_HEIGHT + DATA_ROW_HEIGHT; // must match the two fixed row heights above
+  const ROW_HEIGHT =
+    viewMode === "classic"
+      ? CLASSIC_ROW_HEIGHT
+      : DESC_ROW_HEIGHT + DATA_ROW_HEIGHT; // must match the fixed row height(s) for the active view
   const [viewportHeight, setViewportHeight] = useState(560); // replaced by the measured value below once mounted
   const OVERSCAN = 10; // extra rows rendered above/below the visible window
 
@@ -934,11 +1061,23 @@ export default function SrfList({
       ),
     [sections, records],
   );
-  // Total physical columns in the data row: the running number cell, one
-  // per group that still has at least one visible field, plus any visible
-  // standalone field. Used for the description row's colSpan and the
-  // empty/spacer row placeholders.
+  // Total physical columns in the data row — depends on view mode.
+  // Grouped: running number + one per group with a visible field + any
+  // visible standalone field. Classic: running number + every visible
+  // flat column + the SRF Reference link column.
+  const visibleColumns = useMemo(
+    () => columns.filter((c) => !hiddenColumns.has(String(c.key))),
+    [columns, hiddenColumns],
+  );
+  const beforeCols = useMemo(
+    () => visibleColumns.slice(0, 6),
+    [visibleColumns],
+  );
+  const afterCols = useMemo(() => visibleColumns.slice(6), [visibleColumns]);
   const totalCols = useMemo(() => {
+    if (viewMode === "classic") {
+      return 1 + beforeCols.length + 1 + afterCols.length;
+    }
     const groupCols = GROUPS.filter((g) =>
       g.keys.some((k) => !hiddenColumns.has(k)),
     ).length;
@@ -946,7 +1085,7 @@ export default function SrfList({
       (k) => !hiddenColumns.has(k),
     ).length;
     return 1 + groupCols + standaloneCols;
-  }, [hiddenColumns]);
+  }, [viewMode, beforeCols, afterCols, hiddenColumns]);
 
   const handleSave = useCallback(
     async (
@@ -1051,6 +1190,22 @@ export default function SrfList({
     () => uniqueValues(records, "paymentStatus"),
     [records],
   );
+  const mcsDocStatusOptions = useMemo(
+    () => uniqueValues(records, "mcsDocStatus"),
+    [records],
+  );
+  const cwcApprovalOptions = useMemo(
+    () => uniqueValues(records, "cwcApproval"),
+    [records],
+  );
+  const jobCompletedOptions = useMemo(
+    () => uniqueValues(records, "jobCompleted"),
+    [records],
+  );
+  const remarkPriorityOptions = useMemo(
+    () => uniqueValues(records, "remarkPriority"),
+    [records],
+  );
 
   const filteredRows = useMemo(() => {
     const q = globalSearch.toLowerCase().trim();
@@ -1112,6 +1267,25 @@ export default function SrfList({
         r.paymentStatus !== colFilters.paymentStatus
       )
         return false;
+      if (colFilters.mcsDocStatus && r.mcsDocStatus !== colFilters.mcsDocStatus)
+        return false;
+      if (colFilters.cwcApproval && r.cwcApproval !== colFilters.cwcApproval)
+        return false;
+      if (colFilters.jobCompleted && r.jobCompleted !== colFilters.jobCompleted)
+        return false;
+      if (
+        colFilters.remarkPriority &&
+        r.remarkPriority !== colFilters.remarkPriority
+      )
+        return false;
+      for (const field of DATE_FILTER_FIELDS) {
+        const set = dateFilters[field];
+        if (!set) continue;
+        const raw = r[field] as string | null;
+        if (!raw) return false;
+        const norm = raw.slice(0, 10);
+        if (!set.has(norm)) return false;
+      }
       return true;
     });
 
@@ -1131,12 +1305,12 @@ export default function SrfList({
       return sortDir === "asc" ? av - bv : bv - av;
     });
     return filtered;
-  }, [rows, globalSearch, colFilters, sortDir]);
+  }, [rows, globalSearch, colFilters, dateFilters, sortDir]);
 
   useEffect(() => {
     setScrollTop(0);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [globalSearch, colFilters]);
+  }, [globalSearch, colFilters, dateFilters]);
 
   // Only render the rows actually within (or near) the visible scroll
   // window — with 35 columns × potentially hundreds of SRFs, rendering
@@ -1212,6 +1386,22 @@ export default function SrfList({
           />
         </div>
         <div className="flex items-center gap-3">
+          <div className="flex items-center border border-border rounded-md overflow-hidden text-[11px]">
+            <button
+              onClick={() => setViewMode("classic")}
+              className={`px-2 py-1 transition-colors ${viewMode === "classic" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+              title="Classic view — one row per record, every column individually"
+            >
+              Classic
+            </button>
+            <button
+              onClick={() => setViewMode("grouped")}
+              className={`px-2 py-1 border-l border-border transition-colors ${viewMode === "grouped" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+              title="Grouped view — related fields stacked together, description on top"
+            >
+              Grouped
+            </button>
+          </div>
           <div className="relative">
             <button
               onClick={() => setColumnsMenuOpen((v) => !v)}
@@ -1322,199 +1512,926 @@ export default function SrfList({
                     )}
                   </span>
                 </th>
-                {/* Grouped headers — order matches GROUPS. Each keeps any
+                {viewMode === "classic" ? (
+                  <>
+                    {!hiddenColumns.has("quotationNo") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Quotation No</span>
+                          <Input
+                            value={colFilters.quotationNo || ""}
+                            onChange={(e) =>
+                              updateFilter("quotationNo", e.target.value)
+                            }
+                            placeholder="Filter…"
+                            className="h-6 w-14 text-[10px] px-1.5 py-0"
+                          />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("quotationValue") && (
+                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                        Quotation Value
+                      </th>
+                    )}
+                    {!hiddenColumns.has("quotationDate") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Quotation Date</span>
+                          <DateTreeFilter
+                            label="Quotation Date"
+                            dates={rows.map((r) => r.quotationDate)}
+                            selected={dateFilters.quotationDate ?? null}
+                            onChange={(next) =>
+                              setDateFilters((prev) => ({
+                                ...prev,
+                                quotationDate: next,
+                              }))
+                            }
+                          />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("poNo") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>PO No.</span>
+                          <Input
+                            value={colFilters.poNo || ""}
+                            onChange={(e) =>
+                              updateFilter("poNo", e.target.value)
+                            }
+                            placeholder="Filter…"
+                            className="h-6 w-14 text-[10px] px-1.5 py-0"
+                          />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("poValue") && (
+                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                        PO Value
+                      </th>
+                    )}
+                    {!hiddenColumns.has("poDate") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>PO Date</span>
+                          <DateTreeFilter
+                            label="PO Date"
+                            dates={rows.map((r) => r.poDate)}
+                            selected={dateFilters.poDate ?? null}
+                            onChange={(next) =>
+                              setDateFilters((prev) => ({
+                                ...prev,
+                                poDate: next,
+                              }))
+                            }
+                          />
+                        </div>
+                      </th>
+                    )}
+                    <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                      <div className="flex items-center justify-between gap-1">
+                        <span>SRF Reference</span>
+                        <Input
+                          value={colFilters.srfRef || ""}
+                          onChange={(e) =>
+                            updateFilter("srfRef", e.target.value)
+                          }
+                          placeholder="Filter…"
+                          className="h-6 w-14 text-[10px] px-1.5 py-0"
+                        />
+                      </div>
+                    </th>
+                    {!hiddenColumns.has("description") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[220px]">
+                        Description
+                      </th>
+                    )}
+                    {!hiddenColumns.has("srfDate") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>SRF Date</span>
+                          <DateTreeFilter
+                            label="SRF Date"
+                            dates={rows.map((r) => r.srfDate)}
+                            selected={dateFilters.srfDate ?? null}
+                            onChange={(next) =>
+                              setDateFilters((prev) => ({
+                                ...prev,
+                                srfDate: next,
+                              }))
+                            }
+                          />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("type") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Type</span>
+                          <Select
+                            value={colFilters.type || "__all__"}
+                            onValueChange={(v) => updateFilter("type", v)}
+                          >
+                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                              <SelectValue placeholder="All" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__all__">All</SelectItem>
+                              {typeOptions.map((o) => (
+                                <SelectItem key={o} value={o}>
+                                  {o}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("jobType") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Job Type</span>
+                          <Select
+                            value={colFilters.jobType || "__all__"}
+                            onValueChange={(v) => updateFilter("jobType", v)}
+                          >
+                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                              <SelectValue placeholder="All" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__all__">All</SelectItem>
+                              {jobTypeOptions.map((o) => (
+                                <SelectItem key={o} value={o}>
+                                  {o}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("section") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Section</span>
+                          <Select
+                            value={colFilters.section || "__all__"}
+                            onValueChange={(v) => updateFilter("section", v)}
+                          >
+                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                              <SelectValue placeholder="All" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__all__">All</SelectItem>
+                              {sectionFilterOptions.map((o) => (
+                                <SelectItem key={o} value={o}>
+                                  {o}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("requester") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        Requester
+                      </th>
+                    )}
+                    {!hiddenColumns.has("dateStart") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Date Start</span>
+                          <DateTreeFilter
+                            label="Date Start"
+                            dates={rows.map((r) => r.dateStart)}
+                            selected={dateFilters.dateStart ?? null}
+                            onChange={(next) =>
+                              setDateFilters((prev) => ({
+                                ...prev,
+                                dateStart: next,
+                              }))
+                            }
+                          />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("dateEnd") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Date End</span>
+                          <DateTreeFilter
+                            label="Date End"
+                            dates={rows.map((r) => r.dateEnd)}
+                            selected={dateFilters.dateEnd ?? null}
+                            onChange={(next) =>
+                              setDateFilters((prev) => ({
+                                ...prev,
+                                dateEnd: next,
+                              }))
+                            }
+                          />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("jobCompleted") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Job Completed</span>
+                          <Select
+                            value={colFilters.jobCompleted || "__all__"}
+                            onValueChange={(v) =>
+                              updateFilter("jobCompleted", v)
+                            }
+                          >
+                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                              <SelectValue placeholder="All" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__all__">All</SelectItem>
+                              {jobCompletedOptions.map((o) => (
+                                <SelectItem key={o} value={o}>
+                                  {o}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("tsFromWorker") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>TS From Worker</span>
+                          <DateTreeFilter
+                            label="TS From Worker"
+                            dates={rows.map((r) => r.tsFromWorker)}
+                            selected={dateFilters.tsFromWorker ?? null}
+                            onChange={(next) =>
+                              setDateFilters((prev) => ({
+                                ...prev,
+                                tsFromWorker: next,
+                              }))
+                            }
+                          />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("mcsDocStatus") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>MCS Doc Status</span>
+                          <Select
+                            value={colFilters.mcsDocStatus || "__all__"}
+                            onValueChange={(v) =>
+                              updateFilter("mcsDocStatus", v)
+                            }
+                          >
+                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                              <SelectValue placeholder="All" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__all__">All</SelectItem>
+                              {mcsDocStatusOptions.map((o) => (
+                                <SelectItem key={o} value={o}>
+                                  {o}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("cwcApproval") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>CWC Approval</span>
+                          <Select
+                            value={colFilters.cwcApproval || "__all__"}
+                            onValueChange={(v) =>
+                              updateFilter("cwcApproval", v)
+                            }
+                          >
+                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                              <SelectValue placeholder="All" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__all__">All</SelectItem>
+                              {cwcApprovalOptions.map((o) => (
+                                <SelectItem key={o} value={o}>
+                                  {o}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("srfSubmission") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>SRF Submission</span>
+                          <Select
+                            value={colFilters.srfSubmission || "__all__"}
+                            onValueChange={(v) =>
+                              updateFilter("srfSubmission", v)
+                            }
+                          >
+                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                              <SelectValue placeholder="All" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__all__">All</SelectItem>
+                              {submissionOptions.map((o) => (
+                                <SelectItem key={o} value={o}>
+                                  {o}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("invoiceNo") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Our Invoice No.</span>
+                          <Input
+                            value={colFilters.invoiceNo || ""}
+                            onChange={(e) =>
+                              updateFilter("invoiceNo", e.target.value)
+                            }
+                            placeholder="Filter…"
+                            className="h-6 w-14 text-[10px] px-1.5 py-0"
+                          />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("invoiceDate") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Invoice Date</span>
+                          <DateTreeFilter
+                            label="Invoice Date"
+                            dates={rows.map((r) => r.invoiceDate)}
+                            selected={dateFilters.invoiceDate ?? null}
+                            onChange={(next) =>
+                              setDateFilters((prev) => ({
+                                ...prev,
+                                invoiceDate: next,
+                              }))
+                            }
+                          />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("invoiceAmount") && (
+                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                        Invoice Amount
+                      </th>
+                    )}
+                    {!hiddenColumns.has("scSubmissionDate") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>SC Submission Date</span>
+                          <DateTreeFilter
+                            label="SC Submission Date"
+                            dates={rows.map((r) => r.scSubmissionDate)}
+                            selected={dateFilters.scSubmissionDate ?? null}
+                            onChange={(next) =>
+                              setDateFilters((prev) => ({
+                                ...prev,
+                                scSubmissionDate: next,
+                              }))
+                            }
+                          />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("cost") && (
+                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                        Cost
+                      </th>
+                    )}
+                    {!hiddenColumns.has("miscCost") && (
+                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                        Misc Cost %
+                      </th>
+                    )}
+                    {!hiddenColumns.has("totalCost") && (
+                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                        Total Cost
+                      </th>
+                    )}
+                    {!hiddenColumns.has("margin") && (
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        Margin
+                      </th>
+                    )}
+                    {!hiddenColumns.has("profit") && (
+                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[90px]">
+                        Profit
+                      </th>
+                    )}
+                    {!hiddenColumns.has("erpDate") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>ERP Date</span>
+                          <DateTreeFilter
+                            label="ERP Date"
+                            dates={rows.map((r) => r.erpDate)}
+                            selected={dateFilters.erpDate ?? null}
+                            onChange={(next) =>
+                              setDateFilters((prev) => ({
+                                ...prev,
+                                erpDate: next,
+                              }))
+                            }
+                          />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("paymentStatus") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Status</span>
+                          <Select
+                            value={colFilters.paymentStatus || "__all__"}
+                            onValueChange={(v) =>
+                              updateFilter("paymentStatus", v)
+                            }
+                          >
+                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                              <SelectValue placeholder="All" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__all__">All</SelectItem>
+                              {paymentOptions.map((o) => (
+                                <SelectItem key={o} value={o}>
+                                  {o}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("expectedPayment") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
+                        Expected Payment
+                      </th>
+                    )}
+                    {!hiddenColumns.has("remark") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[180px]">
+                        Remark
+                      </th>
+                    )}
+                    {!hiddenColumns.has("remarkPriority") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Remark Priority</span>
+                          <Select
+                            value={colFilters.remarkPriority || "__all__"}
+                            onValueChange={(v) =>
+                              updateFilter("remarkPriority", v)
+                            }
+                          >
+                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                              <SelectValue placeholder="All" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__all__">All</SelectItem>
+                              {remarkPriorityOptions.map((o) => (
+                                <SelectItem key={o} value={o}>
+                                  {o}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </th>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {/* Grouped headers — order matches GROUPS. Each keeps any
                    filter controls that used to belong to its individual
                    fields, just stacked together in one header now. */}
-                {GROUPS[0].keys.some((k) => !hiddenColumns.has(k)) && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
-                    <div className="flex items-center justify-between gap-1">
-                      <span>Quotation</span>
-                      <Input
-                        value={colFilters.quotationNo || ""}
-                        onChange={(e) =>
-                          updateFilter("quotationNo", e.target.value)
-                        }
-                        placeholder="Filter…"
-                        className="h-6 w-14 text-[10px] px-1.5 py-0"
-                      />
-                    </div>
-                  </th>
-                )}
-                {GROUPS[1].keys.some((k) => !hiddenColumns.has(k)) && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
-                    <div className="flex items-center justify-between gap-1">
-                      <span>PO</span>
-                      <Input
-                        value={colFilters.poNo || ""}
-                        onChange={(e) => updateFilter("poNo", e.target.value)}
-                        placeholder="Filter…"
-                        className="h-6 w-14 text-[10px] px-1.5 py-0"
-                      />
-                    </div>
-                  </th>
-                )}
-                {GROUPS[2].keys.some((k) => !hiddenColumns.has(k)) && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
-                    <div className="flex items-center justify-between gap-1">
-                      <span>SRF</span>
-                      <Input
-                        value={colFilters.srfRef || ""}
-                        onChange={(e) => updateFilter("srfRef", e.target.value)}
-                        placeholder="Filter…"
-                        className="h-6 w-14 text-[10px] px-1.5 py-0"
-                      />
-                    </div>
-                  </th>
-                )}
-                {GROUPS[3].keys.some((k) => !hiddenColumns.has(k)) && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span>Type</span>
-                        <Select
-                          value={colFilters.type || "__all__"}
-                          onValueChange={(v) => updateFilter("type", v)}
-                        >
-                          <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                            <SelectValue placeholder="All" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="__all__">All</SelectItem>
-                            {typeOptions.map((o) => (
-                              <SelectItem key={o} value={o}>
-                                {o}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[10px] text-muted-foreground/70">
-                          Job Type
-                        </span>
-                        <Select
-                          value={colFilters.jobType || "__all__"}
-                          onValueChange={(v) => updateFilter("jobType", v)}
-                        >
-                          <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                            <SelectValue placeholder="All" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="__all__">All</SelectItem>
-                            {jobTypeOptions.map((o) => (
-                              <SelectItem key={o} value={o}>
-                                {o}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                  </th>
-                )}
-                {GROUPS[4].keys.some((k) => !hiddenColumns.has(k)) && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
-                    <div className="flex items-center justify-between gap-1">
-                      <span>Section</span>
-                      <Select
-                        value={colFilters.section || "__all__"}
-                        onValueChange={(v) => updateFilter("section", v)}
-                      >
-                        <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                          <SelectValue placeholder="All" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__all__">All</SelectItem>
-                          {sectionFilterOptions.map((o) => (
-                            <SelectItem key={o} value={o}>
-                              {o}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </th>
-                )}
-                {GROUPS[5].keys.some((k) => !hiddenColumns.has(k)) && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                    Schedule
-                  </th>
-                )}
-                {GROUPS[6].keys.some((k) => !hiddenColumns.has(k)) && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
-                    <div className="flex items-center justify-between gap-1">
-                      <span>Status</span>
-                      <Select
-                        value={colFilters.srfSubmission || "__all__"}
-                        onValueChange={(v) => updateFilter("srfSubmission", v)}
-                      >
-                        <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                          <SelectValue placeholder="All" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__all__">All</SelectItem>
-                          {submissionOptions.map((o) => (
-                            <SelectItem key={o} value={o}>
-                              {o}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </th>
-                )}
-                {GROUPS[7].keys.some((k) => !hiddenColumns.has(k)) && (
-                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                    <div className="flex items-center justify-between gap-1">
-                      <span>Invoice</span>
-                      <Input
-                        value={colFilters.invoiceNo || ""}
-                        onChange={(e) =>
-                          updateFilter("invoiceNo", e.target.value)
-                        }
-                        placeholder="Filter…"
-                        className="h-6 w-14 text-[10px] px-1.5 py-0"
-                      />
-                    </div>
-                  </th>
-                )}
-                {GROUPS[8].keys.some((k) => !hiddenColumns.has(k)) && (
-                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    Cost
-                  </th>
-                )}
-                {GROUPS[9].keys.some((k) => !hiddenColumns.has(k)) && (
-                  <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                    Margin &amp; Profit
-                  </th>
-                )}
-                {GROUPS[10].keys.some((k) => !hiddenColumns.has(k)) && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
-                    <div className="flex items-center justify-between gap-1">
-                      <span>Payment</span>
-                      <Select
-                        value={colFilters.paymentStatus || "__all__"}
-                        onValueChange={(v) => updateFilter("paymentStatus", v)}
-                      >
-                        <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                          <SelectValue placeholder="All" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__all__">All</SelectItem>
-                          {paymentOptions.map((o) => (
-                            <SelectItem key={o} value={o}>
-                              {o}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </th>
-                )}
-                {GROUPS[11].keys.some((k) => !hiddenColumns.has(k)) && (
-                  <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[180px]">
-                    Remark
-                  </th>
+                    {GROUPS[0].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Quotation</span>
+                          <div className="flex items-center gap-1">
+                            <Input
+                              value={colFilters.quotationNo || ""}
+                              onChange={(e) =>
+                                updateFilter("quotationNo", e.target.value)
+                              }
+                              placeholder="Filter…"
+                              className="h-6 w-14 text-[10px] px-1.5 py-0"
+                            />
+                            <DateTreeFilter
+                              label="Quotation Date"
+                              dates={rows.map((r) => r.quotationDate)}
+                              selected={dateFilters.quotationDate ?? null}
+                              onChange={(next) =>
+                                setDateFilters((prev) => ({
+                                  ...prev,
+                                  quotationDate: next,
+                                }))
+                              }
+                            />
+                          </div>
+                        </div>
+                      </th>
+                    )}
+                    {GROUPS[1].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>PO</span>
+                          <div className="flex items-center gap-1">
+                            <Input
+                              value={colFilters.poNo || ""}
+                              onChange={(e) =>
+                                updateFilter("poNo", e.target.value)
+                              }
+                              placeholder="Filter…"
+                              className="h-6 w-14 text-[10px] px-1.5 py-0"
+                            />
+                            <DateTreeFilter
+                              label="PO Date"
+                              dates={rows.map((r) => r.poDate)}
+                              selected={dateFilters.poDate ?? null}
+                              onChange={(next) =>
+                                setDateFilters((prev) => ({
+                                  ...prev,
+                                  poDate: next,
+                                }))
+                              }
+                            />
+                          </div>
+                        </div>
+                      </th>
+                    )}
+                    {GROUPS[2].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>SRF</span>
+                          <div className="flex items-center gap-1">
+                            <Input
+                              value={colFilters.srfRef || ""}
+                              onChange={(e) =>
+                                updateFilter("srfRef", e.target.value)
+                              }
+                              placeholder="Filter…"
+                              className="h-6 w-14 text-[10px] px-1.5 py-0"
+                            />
+                            <DateTreeFilter
+                              label="SRF Date"
+                              dates={rows.map((r) => r.srfDate)}
+                              selected={dateFilters.srfDate ?? null}
+                              onChange={(next) =>
+                                setDateFilters((prev) => ({
+                                  ...prev,
+                                  srfDate: next,
+                                }))
+                              }
+                            />
+                          </div>
+                        </div>
+                      </th>
+                    )}
+                    {GROUPS[3].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span>Type</span>
+                            <Select
+                              value={colFilters.type || "__all__"}
+                              onValueChange={(v) => updateFilter("type", v)}
+                            >
+                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {typeOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] text-muted-foreground/70">
+                              Job Type
+                            </span>
+                            <Select
+                              value={colFilters.jobType || "__all__"}
+                              onValueChange={(v) => updateFilter("jobType", v)}
+                            >
+                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {jobTypeOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+                      </th>
+                    )}
+                    {GROUPS[4].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Section</span>
+                          <Select
+                            value={colFilters.section || "__all__"}
+                            onValueChange={(v) => updateFilter("section", v)}
+                          >
+                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                              <SelectValue placeholder="All" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__all__">All</SelectItem>
+                              {sectionFilterOptions.map((o) => (
+                                <SelectItem key={o} value={o}>
+                                  {o}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </th>
+                    )}
+                    {GROUPS[5].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span>Schedule</span>
+                            <Select
+                              value={colFilters.jobCompleted || "__all__"}
+                              onValueChange={(v) =>
+                                updateFilter("jobCompleted", v)
+                              }
+                            >
+                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {jobCompletedOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] text-muted-foreground/70">
+                              Dates
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <DateTreeFilter
+                                label="Date Start"
+                                dates={rows.map((r) => r.dateStart)}
+                                selected={dateFilters.dateStart ?? null}
+                                onChange={(next) =>
+                                  setDateFilters((prev) => ({
+                                    ...prev,
+                                    dateStart: next,
+                                  }))
+                                }
+                              />
+                              <DateTreeFilter
+                                label="Date End"
+                                dates={rows.map((r) => r.dateEnd)}
+                                selected={dateFilters.dateEnd ?? null}
+                                onChange={(next) =>
+                                  setDateFilters((prev) => ({
+                                    ...prev,
+                                    dateEnd: next,
+                                  }))
+                                }
+                              />
+                              <DateTreeFilter
+                                label="TS From Worker"
+                                dates={rows.map((r) => r.tsFromWorker)}
+                                selected={dateFilters.tsFromWorker ?? null}
+                                onChange={(next) =>
+                                  setDateFilters((prev) => ({
+                                    ...prev,
+                                    tsFromWorker: next,
+                                  }))
+                                }
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </th>
+                    )}
+                    {GROUPS[6].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span>MCS Doc</span>
+                            <Select
+                              value={colFilters.mcsDocStatus || "__all__"}
+                              onValueChange={(v) =>
+                                updateFilter("mcsDocStatus", v)
+                              }
+                            >
+                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {mcsDocStatusOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] text-muted-foreground/70">
+                              CWC
+                            </span>
+                            <Select
+                              value={colFilters.cwcApproval || "__all__"}
+                              onValueChange={(v) =>
+                                updateFilter("cwcApproval", v)
+                              }
+                            >
+                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {cwcApprovalOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] text-muted-foreground/70">
+                              SRF Sub.
+                            </span>
+                            <Select
+                              value={colFilters.srfSubmission || "__all__"}
+                              onValueChange={(v) =>
+                                updateFilter("srfSubmission", v)
+                              }
+                            >
+                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {submissionOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+                      </th>
+                    )}
+                    {GROUPS[7].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Invoice</span>
+                          <div className="flex items-center gap-1">
+                            <Input
+                              value={colFilters.invoiceNo || ""}
+                              onChange={(e) =>
+                                updateFilter("invoiceNo", e.target.value)
+                              }
+                              placeholder="Filter…"
+                              className="h-6 w-14 text-[10px] px-1.5 py-0"
+                            />
+                            <DateTreeFilter
+                              label="Invoice Date"
+                              dates={rows.map((r) => r.invoiceDate)}
+                              selected={dateFilters.invoiceDate ?? null}
+                              onChange={(next) =>
+                                setDateFilters((prev) => ({
+                                  ...prev,
+                                  invoiceDate: next,
+                                }))
+                              }
+                            />
+                          </div>
+                        </div>
+                      </th>
+                    )}
+                    {GROUPS[8].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        Cost
+                      </th>
+                    )}
+                    {GROUPS[9].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        Margin &amp; Profit
+                      </th>
+                    )}
+                    {GROUPS[10].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span>Payment</span>
+                            <Select
+                              value={colFilters.paymentStatus || "__all__"}
+                              onValueChange={(v) =>
+                                updateFilter("paymentStatus", v)
+                              }
+                            >
+                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {paymentOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] text-muted-foreground/70">
+                              Dates
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <DateTreeFilter
+                                label="SC Submission Date"
+                                dates={rows.map((r) => r.scSubmissionDate)}
+                                selected={dateFilters.scSubmissionDate ?? null}
+                                onChange={(next) =>
+                                  setDateFilters((prev) => ({
+                                    ...prev,
+                                    scSubmissionDate: next,
+                                  }))
+                                }
+                              />
+                              <DateTreeFilter
+                                label="ERP Date"
+                                dates={rows.map((r) => r.erpDate)}
+                                selected={dateFilters.erpDate ?? null}
+                                onChange={(next) =>
+                                  setDateFilters((prev) => ({
+                                    ...prev,
+                                    erpDate: next,
+                                  }))
+                                }
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </th>
+                    )}
+                    {GROUPS[11].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[180px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>Remark</span>
+                          <Select
+                            value={colFilters.remarkPriority || "__all__"}
+                            onValueChange={(v) =>
+                              updateFilter("remarkPriority", v)
+                            }
+                          >
+                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                              <SelectValue placeholder="All" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__all__">All</SelectItem>
+                              {remarkPriorityOptions.map((o) => (
+                                <SelectItem key={o} value={o}>
+                                  {o}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </th>
+                    )}
+                  </>
                 )}
               </tr>
             </thead>
@@ -1537,24 +2454,42 @@ export default function SrfList({
                       <td colSpan={totalCols} className="p-0" />
                     </tr>
                   )}
-                  {visibleRows.map((r, i) => (
-                    <SrfRow
-                      key={r.id}
-                      row={r}
-                      idx={startIndex + i}
-                      columns={columns}
-                      hiddenColumns={hiddenColumns}
-                      totalCols={totalCols}
-                      savingField={
-                        savingCell?.startsWith(`${r.id}:`)
-                          ? savingCell.slice(String(r.id).length + 1)
-                          : null
-                      }
-                      onSave={handleSave}
-                      onRowClick={onRowClick}
-                      lockedBy={lockedRows.get(r.id) ?? null}
-                    />
-                  ))}
+                  {visibleRows.map((r, i) =>
+                    viewMode === "classic" ? (
+                      <ClassicRow
+                        key={r.id}
+                        row={r}
+                        idx={startIndex + i}
+                        beforeCols={beforeCols}
+                        afterCols={afterCols}
+                        savingField={
+                          savingCell?.startsWith(`${r.id}:`)
+                            ? savingCell.slice(String(r.id).length + 1)
+                            : null
+                        }
+                        onSave={handleSave}
+                        onRowClick={onRowClick}
+                        lockedBy={lockedRows.get(r.id) ?? null}
+                      />
+                    ) : (
+                      <SrfRow
+                        key={r.id}
+                        row={r}
+                        idx={startIndex + i}
+                        columns={columns}
+                        hiddenColumns={hiddenColumns}
+                        totalCols={totalCols}
+                        savingField={
+                          savingCell?.startsWith(`${r.id}:`)
+                            ? savingCell.slice(String(r.id).length + 1)
+                            : null
+                        }
+                        onSave={handleSave}
+                        onRowClick={onRowClick}
+                        lockedBy={lockedRows.get(r.id) ?? null}
+                      />
+                    ),
+                  )}
                   {bottomSpacerHeight > 0 && (
                     <tr style={{ height: bottomSpacerHeight }} aria-hidden>
                       <td colSpan={totalCols} className="p-0" />

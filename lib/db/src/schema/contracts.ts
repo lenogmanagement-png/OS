@@ -169,6 +169,11 @@ export const contractsTable = pgTable("contracts", {
   scSubmissionDate: text("sc_submission_date"),
   invoiceAmount: numeric("invoice_amount", { precision: 18, scale: 2 }),
   invoiceRemark: text("invoice_remark"),
+  // Free text on the Accrual tab specifically — deliberately separate
+  // from `remark`/`remarkPriority` (the SRF list's own remark), since
+  // Accrual is a distinct read-only report where every other column is
+  // pulled straight from the SRF record and only this one is editable.
+  accrualRemark: text("accrual_remark"),
 
   // Cost
   cost: numeric("cost", { precision: 18, scale: 2 }),

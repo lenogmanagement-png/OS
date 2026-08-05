@@ -214,6 +214,7 @@
   body.printing-mcs .mcs-print-area, body.printing-mcs .mcs-print-area * { visibility: visible !important; }
   body.printing-transmittal .transmittal-print-area, body.printing-transmittal .transmittal-print-area * { visibility: visible !important; }
   body.printing-contract-report .contract-report-print-area, body.printing-contract-report .contract-report-print-area * { visibility: visible !important; }
+  body.printing-initial-quotation .initial-quotation-print-area, body.printing-initial-quotation .initial-quotation-print-area * { visibility: visible !important; }
   .cwc-print-area {
     position: absolute;
     top: 0;
@@ -257,6 +258,14 @@
     opacity: 1 !important;
     z-index: 9999 !important;
     pointer-events: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .initial-quotation-print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }

@@ -27,7 +27,7 @@ import {
   GetContractResponse,
   UpdateContractResponse,
 } from "@workspace/api-zod";
-import { requireSuperAdmin } from "../middlewares/auth";
+import { requireSuperAdmin, hasModuleAccess } from "../middlewares/auth";
 import {
   broadcastContractUpdate,
   broadcastChildrenChanged,
@@ -471,6 +471,13 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
 
   const patch = { ...(parsed.data as Record<string, unknown>) };
   const isSuperAdmin = req.user?.role === "super_admin";
+  // Amending submitted/approved fields is allowed for anyone with contract
+  // management access, not just super admins — only Discard All (a
+  // separate, irreversible bulk action, see the discard route below) stays
+  // exclusively super admin.
+  const canAmend = req.user
+    ? hasModuleAccess(req.user, "contract_management")
+    : false;
 
   if (!isSuperAdmin && req.user) {
     const lockedBy = isLockedByOther(existing.id, req.user.id);
@@ -484,13 +491,13 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
 
   // Once a quotation/invoice has been Submitted, its value fields are locked
   // — the only sanctioned way to change it afterwards is a client-requested
-  // revision (which bumps the revision number) or a super admin override.
+  // revision (which bumps the revision number) or an amend by someone with
+  // contract management access.
   const QUOTATION_LOCKED_FIELDS = ["quotationValue", "quotationDate"];
   const INVOICE_LOCKED_FIELDS = ["invoiceAmount", "invoiceDate"];
-  if (!isSuperAdmin) {
+  if (!canAmend) {
     // The quotation/invoice number's base name is locked the moment it's
-    // first set, independent of approval status — only a super admin may
-    // ever change it.
+    // first set, independent of approval status.
     if (
       "quotationNo" in patch &&
       existing.quotationNo &&
@@ -498,7 +505,7 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     ) {
       res.status(403).json({
         error:
-          "The quotation number is locked once set. Only a super admin can change it.",
+          "The quotation number is locked once set. Ask someone with contract management access to change it.",
       });
       return;
     }
@@ -509,7 +516,7 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     ) {
       res.status(403).json({
         error:
-          "The invoice number is locked once set. Only a super admin can change it.",
+          "The invoice number is locked once set. Ask someone with contract management access to change it.",
       });
       return;
     }
@@ -519,7 +526,7 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     ) {
       res.status(403).json({
         error:
-          "This quotation has been submitted and is locked. Request a revision to change its value, or ask a super admin to override.",
+          "This quotation has been submitted and is locked. Request a revision to change its value, or ask someone with contract management access to amend it.",
       });
       return;
     }
@@ -529,7 +536,7 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     ) {
       res.status(403).json({
         error:
-          "This invoice is approved and locked. Start a new revision to change its value, or ask a super admin to override.",
+          "This invoice is approved and locked. Start a new revision to change its value, or ask someone with contract management access to amend it.",
       });
       return;
     }
@@ -546,16 +553,16 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
   }
 
   // Quotation date follows the day the quotation is actually created (first
-  // time a real value is entered), not a manually-typed date — except a
-  // super admin may override it directly.
+  // time a real value is entered), not a manually-typed date — except
+  // someone with contract management access may override it directly.
   const enteringQuotationValue =
     "quotationValue" in patch &&
     Number(patch["quotationValue"]) > 0 &&
     !Number(existing.quotationValue);
   if (enteringQuotationValue && !existing.quotationDate) {
     patch["quotationDate"] = todayStr();
-  } else if ("quotationDate" in patch && !isSuperAdmin) {
-    delete patch["quotationDate"]; // only a super admin may set this manually
+  } else if ("quotationDate" in patch && !canAmend) {
+    delete patch["quotationDate"]; // only someone with contract management access may set this manually
   }
 
   const next = { ...existing, ...patch } as typeof contractsTable.$inferSelect;

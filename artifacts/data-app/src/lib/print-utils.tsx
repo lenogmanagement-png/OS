@@ -13,7 +13,8 @@ export type PrintAreaKind =
   | "mcs"
   | "invoice"
   | "transmittal"
-  | "contract-report";
+  | "contract-report"
+  | "initial-quotation";
 
 export function printArea(kind: PrintAreaKind) {
   const className = `printing-${kind}`;
