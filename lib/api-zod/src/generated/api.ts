@@ -67,6 +67,7 @@ export const ListContractsResponseItem = zod.object({
     )
     .nullish(),
   quotationAttention: zod.string().nullish(),
+  quotationShowNames: zod.boolean().optional(),
   poNo: zod.string().nullish(),
   initialPoValue: zod.number().nullish(),
   poValue: zod.number().nullish(),
@@ -212,6 +213,7 @@ export const CreateContractBody = zod.object({
     )
     .nullish(),
   quotationAttention: zod.string().nullish(),
+  quotationShowNames: zod.boolean().optional(),
   poNo: zod.string().nullish(),
   initialPoValue: zod.number().nullish(),
   poValue: zod.number().nullish(),
@@ -355,6 +357,7 @@ export const GetContractResponse = zod.object({
     )
     .nullish(),
   quotationAttention: zod.string().nullish(),
+  quotationShowNames: zod.boolean().optional(),
   poNo: zod.string().nullish(),
   initialPoValue: zod.number().nullish(),
   poValue: zod.number().nullish(),
@@ -502,6 +505,7 @@ export const UpdateContractBody = zod.object({
     )
     .nullish(),
   quotationAttention: zod.string().nullish(),
+  quotationShowNames: zod.boolean().optional(),
   poNo: zod.string().nullish(),
   initialPoValue: zod.number().nullish(),
   poValue: zod.number().nullish(),
@@ -638,6 +642,7 @@ export const UpdateContractResponse = zod.object({
     )
     .nullish(),
   quotationAttention: zod.string().nullish(),
+  quotationShowNames: zod.boolean().optional(),
   poNo: zod.string().nullish(),
   initialPoValue: zod.number().nullish(),
   poValue: zod.number().nullish(),
@@ -794,6 +799,7 @@ export const GetContractChildrenResponseItem = zod.object({
     )
     .nullish(),
   quotationAttention: zod.string().nullish(),
+  quotationShowNames: zod.boolean().optional(),
   poNo: zod.string().nullish(),
   initialPoValue: zod.number().nullish(),
   poValue: zod.number().nullish(),

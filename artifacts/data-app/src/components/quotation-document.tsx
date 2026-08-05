@@ -59,6 +59,7 @@ export type QuotationDocumentProps = {
   description?: string | null;
   quotationAttention?: string | null;
   sorType?: string | null;
+  showWorkerNames?: boolean;
 };
 
 export function QuotationDocument({
@@ -71,6 +72,7 @@ export function QuotationDocument({
   description,
   quotationAttention,
   sorType,
+  showWorkerNames = true,
 }: QuotationDocumentProps) {
   const { data: proposals } = useGetProposalsByContract(
     contractId as number,
@@ -91,7 +93,9 @@ export function QuotationDocument({
   // One numbered "ITEM" row per position — but grouped by position AND
   // worker name together, so two different people sharing the same
   // position (common for Support Services SoR) each get their own separate
-  // numbered group instead of being merged into one.
+  // numbered group instead of being merged into one. groupKey always
+  // includes the worker name (or row id, as a fallback) so grouping never
+  // changes based on showWorkerNames — only the printed label does.
   const groups = (() => {
     const map = new Map<
       string,
@@ -99,11 +103,14 @@ export function QuotationDocument({
     >();
     for (const row of rows) {
       const basePosition = row.parentPosition || row.position || "(item)";
-      const label = row.workerName
-        ? `${basePosition} - ${row.workerName}`
-        : basePosition;
-      if (!map.has(label)) map.set(label, { basePosition, label, rows: [] });
-      map.get(label)!.rows.push(row);
+      const groupKey = `${basePosition}::${row.workerName || row.id}`;
+      const label =
+        showWorkerNames && row.workerName
+          ? `${basePosition} - ${row.workerName}`
+          : basePosition;
+      if (!map.has(groupKey))
+        map.set(groupKey, { basePosition, label, rows: [] });
+      map.get(groupKey)!.rows.push(row);
     }
     return Array.from(map.values());
   })();

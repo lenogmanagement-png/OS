@@ -2004,10 +2004,19 @@ function SorTable({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [search, setSearch] = useState("");
 
   const createS = useCreateSor();
   const updateS = useUpdateSor();
   const deleteS = useDeleteSor();
+
+  const filteredData = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return data;
+    return data.filter((r: any) =>
+      (r.itemDescription || "").toLowerCase().includes(q),
+    );
+  }, [data, search]);
 
   const emptyRow = {
     itemDescription: "",
@@ -2123,6 +2132,15 @@ function SorTable({
       <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
         <h3 className="text-sm font-semibold">Schedule of Rate</h3>
         <div className="flex items-center gap-2">
+          <div className="relative">
+            <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search position…"
+              className="pl-7 h-7 text-xs w-48"
+            />
+          </div>
           <Button
             size="sm"
             variant="outline"
@@ -2235,10 +2253,14 @@ function SorTable({
             <Skeleton key={i} className="h-12 w-full" />
           ))}
         </div>
-      ) : data.length === 0 ? (
+      ) : filteredData.length === 0 ? (
         <div className="p-8 text-center text-muted-foreground text-sm">
           <ListChecks className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-          <p>No Schedule of Rate entries for this contract yet.</p>
+          <p>
+            {data.length === 0
+              ? "No Schedule of Rate entries for this contract yet."
+              : "No positions match your search."}
+          </p>
           {!adding && (
             <Button
               size="sm"
@@ -2301,7 +2323,7 @@ function SorTable({
               </tr>
             </thead>
             <tbody>
-              {data.map((row: any, idx: number) => (
+              {filteredData.map((row: any, idx: number) => (
                 <tr
                   key={row.id}
                   className={`border-b border-border last:border-0 hover:bg-muted/30 transition-colors ${idx % 2 === 1 ? "bg-muted/25" : ""}`}
@@ -2547,6 +2569,15 @@ function SupportServicesSorTable({
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [search, setSearch] = useState("");
+
+  const filteredData = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return data;
+    return data.filter((r: any) =>
+      (r.itemDescription || "").toLowerCase().includes(q),
+    );
+  }, [data, search]);
 
   const emptyRow = {
     itemDescription: "",
@@ -2718,6 +2749,15 @@ function SupportServicesSorTable({
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <div className="relative">
+            <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search position…"
+              className="pl-7 h-7 text-xs w-48"
+            />
+          </div>
           <Button
             size="sm"
             variant="outline"
@@ -2793,10 +2833,14 @@ function SupportServicesSorTable({
             <Skeleton key={i} className="h-12 w-full" />
           ))}
         </div>
-      ) : data.length === 0 ? (
+      ) : filteredData.length === 0 ? (
         <div className="p-8 text-center text-muted-foreground text-sm">
           <ListChecks className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-          <p>No Support Services rate entries for this contract yet.</p>
+          <p>
+            {data.length === 0
+              ? "No Support Services rate entries for this contract yet."
+              : "No positions match your search."}
+          </p>
           {!adding && (
             <Button
               size="sm"
@@ -2828,7 +2872,7 @@ function SupportServicesSorTable({
               </tr>
             </thead>
             <tbody>
-              {data.map((row: any, idx: number) => (
+              {filteredData.map((row: any, idx: number) => (
                 <tr
                   key={row.id}
                   className={`border-b border-border last:border-0 hover:bg-muted/30 transition-colors ${idx % 2 === 1 ? "bg-muted/25" : ""}`}

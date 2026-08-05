@@ -123,6 +123,11 @@ export const contractsTable = pgTable("contracts", {
   // Who the quotation is addressed to (e.g. "Zailin/Yakim/Zaidi") — filled in
   // by the user in Stage 2, printed on the generated Quotation document.
   quotationAttention: text("quotation_attention"),
+  // Support Services quotations only — whether each line item's individual
+  // worker name is printed alongside their position, or the position
+  // alone. Defaults to true so existing quotations don't change unless
+  // someone explicitly toggles it off in Stage 2.
+  quotationShowNames: boolean("quotation_show_names").notNull().default(true),
   // MCS-derived final claim amount (server-derived from MCS hours × Schedule of Rates)
   mcsClaimValue: numeric("mcs_claim_value", { precision: 18, scale: 2 }),
 

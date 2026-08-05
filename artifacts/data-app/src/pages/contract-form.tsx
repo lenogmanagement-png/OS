@@ -110,6 +110,7 @@ const schema = z.object({
     .nullable(),
   // Who the quotation is addressed to — filled in Stage 2, printed on the Quotation document.
   quotationAttention: z.string().optional().nullable(),
+  quotationShowNames: z.boolean().optional().nullable(),
   poNo: z.string().optional().nullable(),
   poFocal: z.string().optional().nullable(),
   initialPoValue: z.coerce.number().optional().nullable(),
@@ -231,6 +232,7 @@ const EMPTY: FormValues = {
   quotationValue: null,
   quotationDate: "",
   quotationAttention: "",
+  quotationShowNames: true,
   poNo: "",
   poFocal: "",
   initialPoValue: null,
@@ -1819,6 +1821,7 @@ function Stage2({
   quotationNo,
   quotationDate,
   quotationAttention,
+  quotationShowNames,
   quotationValue,
   quotationReviewStatus,
   quotationSubmissionStatus,
@@ -1841,6 +1844,7 @@ function Stage2({
   quotationNo?: string | null;
   quotationDate?: string | null;
   quotationAttention?: string | null;
+  quotationShowNames?: boolean | null;
   quotationValue?: number | null;
   quotationReviewStatus?: string | null;
   quotationSubmissionStatus?: string | null;
@@ -1868,6 +1872,7 @@ function Stage2({
   const [busy, setBusy] = useState<string | null>(null);
   const [generatingNo, setGeneratingNo] = useState(false);
   const canAmend = canAmendContract(user);
+  const isSupportServices = sorType === "Support Services SoR";
 
   // Only fires when the button is clicked — no longer automatic. Registers
   // the next running number against this SRF and fills the field in.
@@ -2186,6 +2191,31 @@ function Stage2({
           contract's Schedule of Rates.
         </div>
       )}
+      {contractId && isSupportServices && (
+        <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-3 py-2">
+          <div>
+            <p className="text-sm font-medium">
+              Show worker names on quotation
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              On: each line shows the position and the individual worker's name.
+              Off: position only, no names printed.
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={quotationShowNames === false ? "outline" : "default"}
+            onClick={() =>
+              setValue?.("quotationShowNames", !(quotationShowNames ?? true), {
+                shouldDirty: true,
+              })
+            }
+          >
+            {quotationShowNames === false ? "Names Hidden" : "Names Shown"}
+          </Button>
+        </div>
+      )}
       {contractId && (
         <QuotationDocument
           contractId={contractId}
@@ -2197,6 +2227,7 @@ function Stage2({
           ctrNumber={ctrNumber}
           description={description}
           sorType={sorType}
+          showWorkerNames={quotationShowNames ?? true}
         />
       )}
     </div>
@@ -3316,6 +3347,7 @@ export default function ContractForm() {
         quotationNo: record.quotationNo ?? "",
         quotationDate: record.quotationDate ?? "",
         quotationAttention: record.quotationAttention ?? "",
+        quotationShowNames: record.quotationShowNames ?? true,
         poNo: record.poNo ?? "",
         poFocal: record.poFocal ?? "",
         poDate: record.poDate ?? "",
@@ -3965,6 +3997,7 @@ export default function ContractForm() {
                     quotationNo={vals.quotationNo}
                     quotationDate={vals.quotationDate}
                     quotationAttention={vals.quotationAttention}
+                    quotationShowNames={vals.quotationShowNames}
                     quotationValue={vals.quotationValue}
                     quotationReviewStatus={vals.quotationReviewStatus}
                     quotationSubmissionStatus={vals.quotationSubmissionStatus}
