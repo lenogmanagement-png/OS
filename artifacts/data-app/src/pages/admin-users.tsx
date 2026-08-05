@@ -44,6 +44,7 @@ import {
   adminListUsers,
   adminApproveUser,
   adminRejectUser,
+  adminDeleteUser,
   adminResetPassword,
   adminSetModuleAccess,
   adminSetRole,
@@ -371,6 +372,21 @@ function UserCard({ user }: { user: PublicUser }) {
     },
   });
 
+  const remove = useMutation({
+    mutationFn: () => adminDeleteUser(user.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      toast({ title: `${user.firstName} ${user.lastName} deleted` });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Failed to delete",
+        description: String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
   const affiliation =
     user.companyType === "lenog"
       ? `Lenog Sdn Bhd — ${user.department}`
@@ -462,6 +478,26 @@ function UserCard({ user }: { user: PublicUser }) {
               </Button>
             </div>
           )}
+
+          <div className="flex gap-2 pt-2 border-t">
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-destructive border-destructive/40 hover:bg-destructive/10"
+              disabled={remove.isPending}
+              onClick={() => {
+                if (
+                  confirm(
+                    `Permanently delete ${user.firstName} ${user.lastName} (${user.email})? This can't be undone, and their email will become available for a new registration.`,
+                  )
+                ) {
+                  remove.mutate();
+                }
+              }}
+            >
+              <Trash2 className="h-4 w-4 mr-1" /> Delete User
+            </Button>
+          </div>
         </CardContent>
       )}
     </Card>

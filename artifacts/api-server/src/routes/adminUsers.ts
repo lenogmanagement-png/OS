@@ -251,4 +251,32 @@ router.patch("/admin/users/:id/position", async (req, res): Promise<void> => {
   res.json(toPublicUser(updated));
 });
 
+// Deletes the user entirely, not just marks them rejected. This is the
+// only way to free up their email for a fresh registration attempt —
+// email has a unique constraint, so a rejected-but-not-deleted row still
+// blocks that same address from registering again.
+router.delete("/admin/users/:id", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid user id" });
+    return;
+  }
+  if (id === req.user!.id) {
+    res.status(400).json({ error: "You can't delete your own account." });
+    return;
+  }
+
+  const [existing] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+
+  await db.delete(usersTable).where(eq(usersTable.id, id));
+  res.status(204).end();
+});
+
 export default router;

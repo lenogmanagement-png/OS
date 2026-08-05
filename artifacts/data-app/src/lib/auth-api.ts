@@ -123,6 +123,15 @@ export function adminRejectUser(id: number) {
   });
 }
 
+// Deletes the user entirely — the only way to free up their email for a
+// fresh registration attempt. Rejecting alone changes status but leaves
+// the row (and its unique email) in place.
+export function adminDeleteUser(id: number) {
+  return request<void>(`/api/admin/users/${id}`, {
+    method: "DELETE",
+  });
+}
+
 export function adminResetPassword(id: number, password: string) {
   return request<PublicUser>(`/api/admin/users/${id}/reset-password`, {
     method: "PATCH",
