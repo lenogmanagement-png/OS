@@ -31,6 +31,7 @@ import {
   BarChart3,
   DollarSign,
   Receipt,
+  Gauge,
   FileClock,
   Wallet,
   Coins,
@@ -71,6 +72,7 @@ import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
 import ManpowerPlanner from "@/components/manpower-planner";
 import ManpowerPoSrfTracking from "@/components/manpower-po-srf-tracking";
 import { AccrualTable } from "@/components/accrual-table";
+import { ManpowerUtilisationTable } from "@/components/manpower-utilisation-table";
 import ContractAnalysis from "@/components/contract-analysis";
 import SrfList, {
   type ChildRecord as SrfChildRecord,
@@ -99,6 +101,7 @@ const PARENT_TABS = [
   { id: "manpower", label: "Active Manpower", icon: Users },
   { id: "sor", label: "Schedule of Rate", icon: ListChecks },
   { id: "accrual", label: "Accrual", icon: Receipt },
+  { id: "utilisation", label: "Manpower Utilisation", icon: Gauge },
 ] as const;
 type TabId = (typeof PARENT_TABS)[number]["id"];
 
@@ -759,6 +762,10 @@ export default function ContractWorkspace() {
             sorType={c.sorType}
             ctrNumber={c.ctrNumber ?? ""}
           />
+        </TabsContent>
+
+        <TabsContent value="utilisation" className="mt-4">
+          <ManpowerUtilisationTable contractId={id as number} />
         </TabsContent>
       </Tabs>
     </div>

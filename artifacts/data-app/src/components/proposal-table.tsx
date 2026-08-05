@@ -22,6 +22,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Plus, Pencil, Trash2, X, Check, Calculator } from "lucide-react";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 
 interface ProposalTableProps {
   contractId: number;
@@ -35,6 +40,100 @@ interface ProposalTableProps {
     position: string;
     salary?: number | null;
   }[];
+}
+
+// OT rate is always derived the same way, regardless of which SoR the
+// person's Basic Salary line happens to quote: basic salary ÷ 26 working
+// days ÷ 8 hours gives the hourly rate, then ×1.5 for Normal OT or ×2.0
+// for Sun/PH OT. Basic Salary comes from the sibling row in the same
+// group (same position + worker), reading its `duration` field — that's
+// where handleAddSupportServicesLine actually stores the person's real
+// salary number, not unitPrice (which is normally RM1 for that line).
+function OtCalculatorButton({
+  row,
+  siblingRows,
+  onApply,
+}: {
+  row: any;
+  siblingRows: any[];
+  onApply: (totalCost: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [hours, setHours] = useState("");
+
+  const basicSalaryRow = siblingRows.find((r) => r.rateType === "Basic Salary");
+  const basicSalary = basicSalaryRow ? Number(basicSalaryRow.duration) || 0 : 0;
+  const hourlyRate = basicSalary / 26 / 8;
+  const multiplier = row.rateType === "Sun/PH OT Hours" ? 2.0 : 1.5;
+  const otRate = hourlyRate * multiplier;
+  const hoursNum = Number(hours) || 0;
+  const totalCost = hoursNum * otRate;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-primary transition-colors"
+          title="OT calculator"
+        >
+          <Calculator className="w-3.5 h-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 text-xs space-y-2" align="start">
+        <p className="font-semibold text-sm">{row.rateType} Calculator</p>
+        {basicSalary === 0 ? (
+          <p className="text-muted-foreground">
+            No Basic Salary line found for this person yet — add that line first
+            so the OT rate can be derived from it.
+          </p>
+        ) : (
+          <>
+            <div className="flex justify-between text-muted-foreground">
+              <span>Basic Salary</span>
+              <span className="tabular-nums">{basicSalary.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between text-muted-foreground">
+              <span>Hourly Rate (÷26÷8)</span>
+              <span className="tabular-nums">{hourlyRate.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between font-medium">
+              <span>OT Rate (×{multiplier})</span>
+              <span className="tabular-nums">{otRate.toFixed(2)}</span>
+            </div>
+            <div className="pt-1 space-y-1">
+              <label className="text-muted-foreground">Hours Needed</label>
+              <Input
+                type="number"
+                step="0.5"
+                autoFocus
+                value={hours}
+                onChange={(e) => setHours(e.target.value)}
+                className="h-7 text-xs"
+                placeholder="e.g. 10"
+              />
+            </div>
+            <div className="flex justify-between font-semibold pt-1 border-t">
+              <span>Total Cost</span>
+              <span className="tabular-nums">{totalCost.toFixed(2)}</span>
+            </div>
+            <Button
+              size="sm"
+              className="w-full h-7 text-xs mt-1"
+              disabled={hoursNum <= 0}
+              onClick={() => {
+                onApply(totalCost);
+                setOpen(false);
+                setHours("");
+              }}
+            >
+              Apply to line item
+            </Button>
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 export default function ProposalTable({
@@ -530,6 +629,33 @@ export default function ProposalTable({
     }
   };
 
+  // OT calculator's "Apply" — writes the computed TOTAL COST straight into
+  // duration, with unitPrice locked to 1, same pattern Basic Salary already
+  // uses (duration = the real dollar amount, rate ≈ 1) — so totalAmount
+  // (duration × unitPrice, computed server-side) comes out to exactly the
+  // total cost shown in the calculator, not an hours count.
+  const applyOtCalculation = async (id: number, totalCost: number) => {
+    try {
+      await updateP.mutateAsync({
+        id,
+        data: {
+          duration: String(totalCost),
+          unitPrice: "1",
+          durationUnit: "",
+        },
+      });
+      qc.invalidateQueries({
+        queryKey: getGetProposalsByContractQueryKey(contractId, { category }),
+      });
+      toast({ title: "OT total cost applied" });
+    } catch {
+      toast({
+        title: "Failed to apply OT calculation",
+        variant: "destructive",
+      });
+    }
+  };
+
   const numCell = (n: number | string | null | undefined) => {
     if (n == null) return "—";
     const num = typeof n === "string" ? parseFloat(n) : n;
@@ -903,15 +1029,32 @@ export default function ProposalTable({
                                 }}
                               />
                             ) : (
-                              <span
-                                className="cursor-pointer hover:bg-primary/10 rounded px-1.5 py-0.5 inline-block tabular-nums"
-                                onClick={() => startDurEdit(row)}
-                                title="Click to edit duration"
-                              >
-                                {row.duration != null
-                                  ? `${numCell(row.duration)} ${row.durationUnit || ""}`
-                                  : "—"}
-                              </span>
+                              <div className="flex items-center justify-center gap-1">
+                                <span
+                                  className="cursor-pointer hover:bg-primary/10 rounded px-1.5 py-0.5 inline-block tabular-nums"
+                                  onClick={() => startDurEdit(row)}
+                                  title="Click to edit duration"
+                                >
+                                  {row.duration != null
+                                    ? `${numCell(row.duration)} ${row.durationUnit || ""}`
+                                    : "—"}
+                                </span>
+                                {(row.rateType === "Normal OT Hours" ||
+                                  row.rateType === "Sun/PH OT Hours") && (
+                                  <OtCalculatorButton
+                                    row={row}
+                                    siblingRows={rows.filter(
+                                      (r: any) =>
+                                        r.parentPosition ===
+                                          row.parentPosition &&
+                                        r.workerName === row.workerName,
+                                    )}
+                                    onApply={(totalCost) =>
+                                      applyOtCalculation(row.id, totalCost)
+                                    }
+                                  />
+                                )}
+                              </div>
                             )}
                           </td>
                           <td className="px-3 py-1.5 text-right tabular-nums">
