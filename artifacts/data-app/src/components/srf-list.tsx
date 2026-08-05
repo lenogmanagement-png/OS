@@ -798,6 +798,11 @@ const SrfRow = memo(function SrfRow({
 /* ── Column configuration — order matches the requested layout ──────── */
 function buildColumns(sectionOptions: string[]): ColumnDef[] {
   return [
+    // srfReference itself renders separately as the link column, right
+    // before this array starts — srfDate and description sit right after
+    // it, then Quotation moves down to make room, per the updated layout.
+    { key: "srfDate", label: "SRF Date", type: "date" },
+    { key: "description", label: "Description", type: "text" },
     { key: "quotationNo", label: "Quotation No", type: "text" },
     {
       key: "quotationValue",
@@ -816,9 +821,6 @@ function buildColumns(sectionOptions: string[]): ColumnDef[] {
       isCurrency: true,
     },
     { key: "poDate", label: "PO Date", type: "date" },
-    // srfReference handled separately as the link column
-    { key: "description", label: "Description", type: "text" },
-    { key: "srfDate", label: "SRF Date", type: "date" },
     { key: "type", label: "Type", type: "select", options: TYPES },
     { key: "jobType", label: "Job Type", type: "select", options: JOB_TYPES },
     {
@@ -924,12 +926,12 @@ function colFor(columns: ColumnDef[], key: string): ColumnDef | undefined {
 // srfReference link column, which isn't a normal EditableCell field, so
 // SrfRow handles that one key differently inside the group.
 const GROUPS: { title: string; keys: string[] }[] = [
+  { title: "SRF", keys: ["srfReference", "srfDate"] },
   {
     title: "Quotation",
     keys: ["quotationNo", "quotationValue", "quotationDate"],
   },
   { title: "PO", keys: ["poNo", "poValue", "poDate"] },
-  { title: "SRF", keys: ["srfReference", "srfDate"] },
   { title: "Type", keys: ["type", "jobType"] },
   { title: "Section", keys: ["section", "requester"] },
   {
@@ -1070,10 +1072,10 @@ export default function SrfList({
     [columns, hiddenColumns],
   );
   const beforeCols = useMemo(
-    () => visibleColumns.slice(0, 6),
+    () => visibleColumns.slice(0, 0),
     [visibleColumns],
   );
-  const afterCols = useMemo(() => visibleColumns.slice(6), [visibleColumns]);
+  const afterCols = useMemo(() => visibleColumns.slice(0), [visibleColumns]);
   const totalCols = useMemo(() => {
     if (viewMode === "classic") {
       return 1 + beforeCols.length + 1 + afterCols.length;
@@ -1514,6 +1516,42 @@ export default function SrfList({
                 </th>
                 {viewMode === "classic" ? (
                   <>
+                    <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                      <div className="flex items-center justify-between gap-1">
+                        <span>SRF Reference</span>
+                        <Input
+                          value={colFilters.srfRef || ""}
+                          onChange={(e) =>
+                            updateFilter("srfRef", e.target.value)
+                          }
+                          placeholder="Filter…"
+                          className="h-6 w-14 text-[10px] px-1.5 py-0"
+                        />
+                      </div>
+                    </th>
+                    {!hiddenColumns.has("srfDate") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>SRF Date</span>
+                          <DateTreeFilter
+                            label="SRF Date"
+                            dates={rows.map((r) => r.srfDate)}
+                            selected={dateFilters.srfDate ?? null}
+                            onChange={(next) =>
+                              setDateFilters((prev) => ({
+                                ...prev,
+                                srfDate: next,
+                              }))
+                            }
+                          />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("description") && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[220px]">
+                        Description
+                      </th>
+                    )}
                     {!hiddenColumns.has("quotationNo") && (
                       <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
                         <div className="flex items-center justify-between gap-1">
@@ -1584,42 +1622,6 @@ export default function SrfList({
                               setDateFilters((prev) => ({
                                 ...prev,
                                 poDate: next,
-                              }))
-                            }
-                          />
-                        </div>
-                      </th>
-                    )}
-                    <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                      <div className="flex items-center justify-between gap-1">
-                        <span>SRF Reference</span>
-                        <Input
-                          value={colFilters.srfRef || ""}
-                          onChange={(e) =>
-                            updateFilter("srfRef", e.target.value)
-                          }
-                          placeholder="Filter…"
-                          className="h-6 w-14 text-[10px] px-1.5 py-0"
-                        />
-                      </div>
-                    </th>
-                    {!hiddenColumns.has("description") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[220px]">
-                        Description
-                      </th>
-                    )}
-                    {!hiddenColumns.has("srfDate") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                        <div className="flex items-center justify-between gap-1">
-                          <span>SRF Date</span>
-                          <DateTreeFilter
-                            label="SRF Date"
-                            dates={rows.map((r) => r.srfDate)}
-                            selected={dateFilters.srfDate ?? null}
-                            onChange={(next) =>
-                              setDateFilters((prev) => ({
-                                ...prev,
-                                srfDate: next,
                               }))
                             }
                           />
@@ -2020,6 +2022,34 @@ export default function SrfList({
                    filter controls that used to belong to its individual
                    fields, just stacked together in one header now. */}
                     {GROUPS[0].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>SRF</span>
+                          <div className="flex items-center gap-1">
+                            <Input
+                              value={colFilters.srfRef || ""}
+                              onChange={(e) =>
+                                updateFilter("srfRef", e.target.value)
+                              }
+                              placeholder="Filter…"
+                              className="h-6 w-14 text-[10px] px-1.5 py-0"
+                            />
+                            <DateTreeFilter
+                              label="SRF Date"
+                              dates={rows.map((r) => r.srfDate)}
+                              selected={dateFilters.srfDate ?? null}
+                              onChange={(next) =>
+                                setDateFilters((prev) => ({
+                                  ...prev,
+                                  srfDate: next,
+                                }))
+                              }
+                            />
+                          </div>
+                        </div>
+                      </th>
+                    )}
+                    {GROUPS[1].keys.some((k) => !hiddenColumns.has(k)) && (
                       <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
                         <div className="flex items-center justify-between gap-1">
                           <span>Quotation</span>
@@ -2047,7 +2077,7 @@ export default function SrfList({
                         </div>
                       </th>
                     )}
-                    {GROUPS[1].keys.some((k) => !hiddenColumns.has(k)) && (
+                    {GROUPS[2].keys.some((k) => !hiddenColumns.has(k)) && (
                       <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
                         <div className="flex items-center justify-between gap-1">
                           <span>PO</span>
@@ -2068,34 +2098,6 @@ export default function SrfList({
                                 setDateFilters((prev) => ({
                                   ...prev,
                                   poDate: next,
-                                }))
-                              }
-                            />
-                          </div>
-                        </div>
-                      </th>
-                    )}
-                    {GROUPS[2].keys.some((k) => !hiddenColumns.has(k)) && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
-                        <div className="flex items-center justify-between gap-1">
-                          <span>SRF</span>
-                          <div className="flex items-center gap-1">
-                            <Input
-                              value={colFilters.srfRef || ""}
-                              onChange={(e) =>
-                                updateFilter("srfRef", e.target.value)
-                              }
-                              placeholder="Filter…"
-                              className="h-6 w-14 text-[10px] px-1.5 py-0"
-                            />
-                            <DateTreeFilter
-                              label="SRF Date"
-                              dates={rows.map((r) => r.srfDate)}
-                              selected={dateFilters.srfDate ?? null}
-                              onChange={(next) =>
-                                setDateFilters((prev) => ({
-                                  ...prev,
-                                  srfDate: next,
                                 }))
                               }
                             />
