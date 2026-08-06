@@ -61,9 +61,7 @@ function OtCalculatorButton({
   const [open, setOpen] = useState(false);
   const [hours, setHours] = useState("");
 
-  const basicSalaryRow = siblingRows.find(
-    (r) => r.rateType === "Basic Salary",
-  );
+  const basicSalaryRow = siblingRows.find((r) => r.rateType === "Basic Salary");
   const basicSalary = basicSalaryRow ? Number(basicSalaryRow.duration) || 0 : 0;
   const hourlyRate = basicSalary / 26 / 8;
   const multiplier = row.rateType === "Sun/PH OT Hours" ? 2.0 : 1.5;
@@ -86,8 +84,8 @@ function OtCalculatorButton({
         <p className="font-semibold text-sm">{row.rateType} Calculator</p>
         {basicSalary === 0 ? (
           <p className="text-muted-foreground">
-            No Basic Salary line found for this person yet — add that line
-            first so the OT rate can be derived from it.
+            No Basic Salary line found for this person yet — add that line first
+            so the OT rate can be derived from it.
           </p>
         ) : (
           <>
@@ -152,9 +150,7 @@ function StatutoryCalculatorButton({
   const [open, setOpen] = useState(false);
   const [percent, setPercent] = useState("15");
 
-  const basicSalaryRow = siblingRows.find(
-    (r) => r.rateType === "Basic Salary",
-  );
+  const basicSalaryRow = siblingRows.find((r) => r.rateType === "Basic Salary");
   const basicSalary = basicSalaryRow ? Number(basicSalaryRow.duration) || 0 : 0;
   const percentNum = Number(percent) || 0;
   const totalCost = basicSalary * (percentNum / 100);
@@ -171,11 +167,13 @@ function StatutoryCalculatorButton({
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-64 text-xs space-y-2" align="start">
-        <p className="font-semibold text-sm">Statutory Contribution Calculator</p>
+        <p className="font-semibold text-sm">
+          Statutory Contribution Calculator
+        </p>
         {basicSalary === 0 ? (
           <p className="text-muted-foreground">
-            No Basic Salary line found for this person yet — add that line
-            first so the contribution can be calculated from it.
+            No Basic Salary line found for this person yet — add that line first
+            so the contribution can be calculated from it.
           </p>
         ) : (
           <>
@@ -471,6 +469,7 @@ export default function ProposalTable({
   // already in this table.
   const [ssPosition, setSsPosition] = useState("");
   const [ssPersonId, setSsPersonId] = useState("");
+  const [addPickerValue, setAddPickerValue] = useState("");
 
   const handleAddSupportServicesLine = async () => {
     const rateRow = (supportServicesSorData ?? []).find(
@@ -734,7 +733,10 @@ export default function ProposalTable({
       });
       toast({ title: "OT total cost applied" });
     } catch {
-      toast({ title: "Failed to apply OT calculation", variant: "destructive" });
+      toast({
+        title: "Failed to apply OT calculation",
+        variant: "destructive",
+      });
     }
   };
 
@@ -809,35 +811,23 @@ export default function ProposalTable({
               </Button>
             </>
           ) : (
-            <Select
-              onValueChange={(v) => {
+            <SearchableSelect
+              value={addPickerValue}
+              onChange={(v) => {
+                setAddPickerValue("");
                 if (v) handleAddFromSoR(v);
               }}
-            >
-              <SelectTrigger className="h-7 text-xs w-[220px] gap-1 bg-primary text-primary-foreground hover:bg-primary/90 border-0">
-                <Plus className="w-3.5 h-3.5" />
-                <SelectValue placeholder="Add from Schedule of Rates" />
-              </SelectTrigger>
-              <SelectContent className="max-h-72 overflow-y-auto">
-                {(() => {
-                  const existing = new Set(grouped.map(([p]) => p));
-                  const available = sorItems.filter(
-                    (s: string) => !existing.has(s),
-                  );
-                  return available.length === 0 ? (
-                    <div className="px-3 py-2 text-xs text-muted-foreground">
-                      All SoR items added
-                    </div>
-                  ) : (
-                    available.map((s: string) => (
-                      <SelectItem key={s} value={s}>
-                        {s}
-                      </SelectItem>
-                    ))
-                  );
-                })()}
-              </SelectContent>
-            </Select>
+              options={(() => {
+                const existing = new Set(grouped.map(([p]) => p));
+                return sorItems
+                  .filter((s: string) => !existing.has(s))
+                  .map((s: string) => ({ value: s, label: s }));
+              })()}
+              placeholder="+ Add from Schedule of Rates"
+              searchPlaceholder="Search position…"
+              emptyText="All SoR items added"
+              className="w-[240px] bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground border-0"
+            />
           )}
         </div>
       </div>
@@ -1127,7 +1117,8 @@ export default function ProposalTable({
                                     row={row}
                                     siblingRows={rows.filter(
                                       (r: any) =>
-                                        r.parentPosition === row.parentPosition &&
+                                        r.parentPosition ===
+                                          row.parentPosition &&
                                         r.workerName === row.workerName,
                                     )}
                                     onApply={(totalCost) =>
@@ -1139,7 +1130,8 @@ export default function ProposalTable({
                                   <StatutoryCalculatorButton
                                     siblingRows={rows.filter(
                                       (r: any) =>
-                                        r.parentPosition === row.parentPosition &&
+                                        r.parentPosition ===
+                                          row.parentPosition &&
                                         r.workerName === row.workerName,
                                     )}
                                     onApply={(totalCost) =>
