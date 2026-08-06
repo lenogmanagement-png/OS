@@ -725,7 +725,9 @@ export default function ContractWorkspace() {
                 contractId={id as number}
                 data={manpower ?? []}
                 isLoading={mpLoading}
-                sorData={sor ?? []}
+                sorData={
+                  isSupportServices ? (supportServicesSor ?? []) : (sor ?? [])
+                }
                 contractOwners={(c.contractOwners ?? [])
                   .map((o: any) => o.name)
                   .filter(Boolean)}
@@ -885,7 +887,12 @@ function ManpowerTable({
   const sorItems = sorData.map((s: any) => ({
     label: s.itemDescription,
     value: String(s.itemDescription),
-    rate: s.monthlyRate ?? s.dailyNormal ?? s.hourlyNormal ?? null,
+    rate:
+      s.monthlyRate ??
+      s.dailyNormal ??
+      s.hourlyNormal ??
+      s.basicSalaryRate ??
+      null,
   }));
 
   function formatDuration(start: string, end: string): string {

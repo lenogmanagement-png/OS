@@ -61,7 +61,9 @@ function OtCalculatorButton({
   const [open, setOpen] = useState(false);
   const [hours, setHours] = useState("");
 
-  const basicSalaryRow = siblingRows.find((r) => r.rateType === "Basic Salary");
+  const basicSalaryRow = siblingRows.find(
+    (r) => r.rateType === "Basic Salary",
+  );
   const basicSalary = basicSalaryRow ? Number(basicSalaryRow.duration) || 0 : 0;
   const hourlyRate = basicSalary / 26 / 8;
   const multiplier = row.rateType === "Sun/PH OT Hours" ? 2.0 : 1.5;
@@ -84,8 +86,8 @@ function OtCalculatorButton({
         <p className="font-semibold text-sm">{row.rateType} Calculator</p>
         {basicSalary === 0 ? (
           <p className="text-muted-foreground">
-            No Basic Salary line found for this person yet — add that line first
-            so the OT rate can be derived from it.
+            No Basic Salary line found for this person yet — add that line
+            first so the OT rate can be derived from it.
           </p>
         ) : (
           <>
@@ -148,9 +150,11 @@ function StatutoryCalculatorButton({
   onApply: (totalCost: number) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [percent, setPercent] = useState("13");
+  const [percent, setPercent] = useState("15");
 
-  const basicSalaryRow = siblingRows.find((r) => r.rateType === "Basic Salary");
+  const basicSalaryRow = siblingRows.find(
+    (r) => r.rateType === "Basic Salary",
+  );
   const basicSalary = basicSalaryRow ? Number(basicSalaryRow.duration) || 0 : 0;
   const percentNum = Number(percent) || 0;
   const totalCost = basicSalary * (percentNum / 100);
@@ -167,13 +171,11 @@ function StatutoryCalculatorButton({
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-64 text-xs space-y-2" align="start">
-        <p className="font-semibold text-sm">
-          Statutory Contribution Calculator
-        </p>
+        <p className="font-semibold text-sm">Statutory Contribution Calculator</p>
         {basicSalary === 0 ? (
           <p className="text-muted-foreground">
-            No Basic Salary line found for this person yet — add that line first
-            so the contribution can be calculated from it.
+            No Basic Salary line found for this person yet — add that line
+            first so the contribution can be calculated from it.
           </p>
         ) : (
           <>
@@ -192,7 +194,7 @@ function StatutoryCalculatorButton({
                 value={percent}
                 onChange={(e) => setPercent(e.target.value)}
                 className="h-7 text-xs"
-                placeholder="13"
+                placeholder="15"
               />
             </div>
             <div className="flex justify-between font-semibold pt-1 border-t">
@@ -206,7 +208,7 @@ function StatutoryCalculatorButton({
               onClick={() => {
                 onApply(totalCost);
                 setOpen(false);
-                setPercent("13");
+                setPercent("15");
               }}
             >
               Apply to line item
@@ -732,10 +734,7 @@ export default function ProposalTable({
       });
       toast({ title: "OT total cost applied" });
     } catch {
-      toast({
-        title: "Failed to apply OT calculation",
-        variant: "destructive",
-      });
+      toast({ title: "Failed to apply OT calculation", variant: "destructive" });
     }
   };
 
@@ -1128,8 +1127,7 @@ export default function ProposalTable({
                                     row={row}
                                     siblingRows={rows.filter(
                                       (r: any) =>
-                                        r.parentPosition ===
-                                          row.parentPosition &&
+                                        r.parentPosition === row.parentPosition &&
                                         r.workerName === row.workerName,
                                     )}
                                     onApply={(totalCost) =>
@@ -1141,8 +1139,7 @@ export default function ProposalTable({
                                   <StatutoryCalculatorButton
                                     siblingRows={rows.filter(
                                       (r: any) =>
-                                        r.parentPosition ===
-                                          row.parentPosition &&
+                                        r.parentPosition === row.parentPosition &&
                                         r.workerName === row.workerName,
                                     )}
                                     onApply={(totalCost) =>
