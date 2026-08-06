@@ -136,6 +136,88 @@ function OtCalculatorButton({
   );
 }
 
+// Same idea as OtCalculatorButton, but simpler math: statutory
+// contribution is just a percentage of Basic Salary, defaulting to 13%
+// but editable per line, since different positions can carry different
+// statutory rates.
+function StatutoryCalculatorButton({
+  siblingRows,
+  onApply,
+}: {
+  siblingRows: any[];
+  onApply: (totalCost: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [percent, setPercent] = useState("13");
+
+  const basicSalaryRow = siblingRows.find((r) => r.rateType === "Basic Salary");
+  const basicSalary = basicSalaryRow ? Number(basicSalaryRow.duration) || 0 : 0;
+  const percentNum = Number(percent) || 0;
+  const totalCost = basicSalary * (percentNum / 100);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-primary transition-colors"
+          title="Statutory contribution calculator"
+        >
+          <Calculator className="w-3.5 h-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 text-xs space-y-2" align="start">
+        <p className="font-semibold text-sm">
+          Statutory Contribution Calculator
+        </p>
+        {basicSalary === 0 ? (
+          <p className="text-muted-foreground">
+            No Basic Salary line found for this person yet — add that line first
+            so the contribution can be calculated from it.
+          </p>
+        ) : (
+          <>
+            <div className="flex justify-between text-muted-foreground">
+              <span>Basic Salary</span>
+              <span className="tabular-nums">{basicSalary.toFixed(2)}</span>
+            </div>
+            <div className="pt-1 space-y-1">
+              <label className="text-muted-foreground">
+                Statutory Contribution (%)
+              </label>
+              <Input
+                type="number"
+                step="0.1"
+                autoFocus
+                value={percent}
+                onChange={(e) => setPercent(e.target.value)}
+                className="h-7 text-xs"
+                placeholder="13"
+              />
+            </div>
+            <div className="flex justify-between font-semibold pt-1 border-t">
+              <span>Total Cost</span>
+              <span className="tabular-nums">{totalCost.toFixed(2)}</span>
+            </div>
+            <Button
+              size="sm"
+              className="w-full h-7 text-xs mt-1"
+              disabled={percentNum <= 0}
+              onClick={() => {
+                onApply(totalCost);
+                setOpen(false);
+                setPercent("13");
+              }}
+            >
+              Apply to line item
+            </Button>
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export default function ProposalTable({
   contractId,
   sorContractId,
@@ -629,7 +711,8 @@ export default function ProposalTable({
     }
   };
 
-  // OT calculator's "Apply" — writes the computed TOTAL COST straight into
+  // Shared "Apply" handler for the OT and Statutory Contribution
+  // calculators — writes the computed TOTAL COST straight into
   // duration, with unitPrice locked to 1, same pattern Basic Salary already
   // uses (duration = the real dollar amount, rate ≈ 1) — so totalAmount
   // (duration × unitPrice, computed server-side) comes out to exactly the
@@ -1043,6 +1126,19 @@ export default function ProposalTable({
                                   row.rateType === "Sun/PH OT Hours") && (
                                   <OtCalculatorButton
                                     row={row}
+                                    siblingRows={rows.filter(
+                                      (r: any) =>
+                                        r.parentPosition ===
+                                          row.parentPosition &&
+                                        r.workerName === row.workerName,
+                                    )}
+                                    onApply={(totalCost) =>
+                                      applyOtCalculation(row.id, totalCost)
+                                    }
+                                  />
+                                )}
+                                {row.rateType === "Statutory Contribution" && (
+                                  <StatutoryCalculatorButton
                                     siblingRows={rows.filter(
                                       (r: any) =>
                                         r.parentPosition ===
