@@ -538,25 +538,45 @@ export default function ManpowerPlanner({
                       {/* Worker list – only when expanded */}
                       {isExpanded && (
                         <div className="space-y-1.5 mt-1.5">
-                          {srfWorkers.map((w) => (
-                            <WorkerRow
-                              key={w.id}
-                              worker={w}
-                              editing={editing[w.id]}
-                              onEdit={(patch) =>
-                                setEditing((prev) => ({
-                                  ...prev,
-                                  [w.id]: { ...prev[w.id], ...patch },
-                                }))
-                              }
-                              onSave={() => handleSave(w.id)}
-                              onDelete={() => {
-                                deleteMut.mutate(w.id);
-                                toast({ title: "Worker removed" });
-                              }}
-                              isSaving={updateMut.isPending}
-                            />
-                          ))}
+                          {srfWorkers.length > 0 && (
+                            <table className="w-full text-[11px] border-collapse border border-border">
+                              <thead>
+                                <tr className="text-muted-foreground bg-muted/40">
+                                  <th className="text-left font-medium px-2 py-1 border border-border">
+                                    Name
+                                  </th>
+                                  <th className="text-left font-medium px-2 py-1 border border-border w-24">
+                                    Position
+                                  </th>
+                                  <th className="text-right font-medium px-2 py-1 border border-border w-20">
+                                    Rate
+                                  </th>
+                                  <th className="w-12 border border-border"></th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {srfWorkers.map((w) => (
+                                  <WorkerRow
+                                    key={w.id}
+                                    worker={w}
+                                    editing={editing[w.id]}
+                                    onEdit={(patch) =>
+                                      setEditing((prev) => ({
+                                        ...prev,
+                                        [w.id]: { ...prev[w.id], ...patch },
+                                      }))
+                                    }
+                                    onSave={() => handleSave(w.id)}
+                                    onDelete={() => {
+                                      deleteMut.mutate(w.id);
+                                      toast({ title: "Worker removed" });
+                                    }}
+                                    isSaving={updateMut.isPending}
+                                  />
+                                ))}
+                              </tbody>
+                            </table>
+                          )}
                           {addingFor === srf.id ? (
                             <div className="space-y-1 rounded-md border border-dashed border-primary/40 p-1.5">
                               <Input
@@ -747,72 +767,82 @@ function WorkerRow({
 }) {
   const isEditing = !!editing;
   return (
-    <div className="flex items-center gap-1.5 rounded-md bg-muted/30 px-2 py-1">
+    <tr className="hover:bg-muted/20">
       {isEditing ? (
         <>
-          <Input
-            className="h-6 text-[11px] px-1.5 flex-1"
-            value={editing?.workerName ?? worker.workerName}
-            onChange={(e) => onEdit({ workerName: e.target.value })}
-            placeholder="Name"
-          />
-          <Input
-            className="h-6 text-[11px] px-1.5 w-20"
-            value={editing?.position ?? (worker.position || "")}
-            onChange={(e) => onEdit({ position: e.target.value })}
-            placeholder="Position"
-          />
-          <Input
-            className="h-6 text-[11px] px-1.5 w-16"
-            type="number"
-            step="0.01"
-            value={editing?.hourlyRate ?? (worker.hourlyRate || "")}
-            onChange={(e) => onEdit({ hourlyRate: e.target.value })}
-            placeholder="Rate"
-          />
-          <button
-            type="button"
-            onClick={onSave}
-            disabled={isSaving}
-            className="text-emerald-600 hover:text-emerald-700"
-          >
-            <Save className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            onClick={onDelete}
-            className="text-red-500 hover:text-red-600"
-          >
-            <Trash2 className="w-3 h-3" />
-          </button>
+          <td className="px-2 py-1 border border-border">
+            <Input
+              className="h-6 text-[11px] px-1.5 w-full"
+              value={editing?.workerName ?? worker.workerName}
+              onChange={(e) => onEdit({ workerName: e.target.value })}
+              placeholder="Name"
+            />
+          </td>
+          <td className="px-2 py-1 border border-border">
+            <Input
+              className="h-6 text-[11px] px-1.5 w-full"
+              value={editing?.position ?? (worker.position || "")}
+              onChange={(e) => onEdit({ position: e.target.value })}
+              placeholder="Position"
+            />
+          </td>
+          <td className="px-2 py-1 border border-border">
+            <Input
+              className="h-6 text-[11px] px-1.5 w-full text-right"
+              type="number"
+              step="0.01"
+              value={editing?.hourlyRate ?? (worker.hourlyRate || "")}
+              onChange={(e) => onEdit({ hourlyRate: e.target.value })}
+              placeholder="Rate"
+            />
+          </td>
+          <td className="px-2 py-1 border border-border">
+            <div className="flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={onSave}
+                disabled={isSaving}
+                className="text-emerald-600 hover:text-emerald-700"
+              >
+                <Save className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={onDelete}
+                className="text-red-500 hover:text-red-600"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            </div>
+          </td>
         </>
       ) : (
         <>
-          <span
-            className="text-[11px] font-medium truncate flex-1"
+          <td
+            className="px-2 py-1 border border-border font-medium truncate max-w-0"
             title={worker.workerName}
           >
             {worker.workerName}
-          </span>
-          {worker.position && (
-            <span className="text-[10px] text-muted-foreground truncate max-w-[80px]">
-              {worker.position}
-            </span>
-          )}
-          {worker.hourlyRate && Number(worker.hourlyRate) > 0 && (
-            <span className="text-[10px] tabular-nums text-muted-foreground">
-              RM{Number(worker.hourlyRate).toFixed(2)}/hr
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => onEdit({})}
-            className="text-muted-foreground hover:text-foreground ml-auto"
-          >
-            <Pencil className="w-3 h-3" />
-          </button>
+          </td>
+          <td className="px-2 py-1 border border-border text-muted-foreground truncate">
+            {worker.position || "—"}
+          </td>
+          <td className="px-2 py-1 border border-border text-right tabular-nums text-muted-foreground">
+            {worker.hourlyRate && Number(worker.hourlyRate) > 0
+              ? `RM${Number(worker.hourlyRate).toFixed(2)}/hr`
+              : "—"}
+          </td>
+          <td className="px-2 py-1 border border-border text-right">
+            <button
+              type="button"
+              onClick={() => onEdit({})}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <Pencil className="w-3 h-3" />
+            </button>
+          </td>
         </>
       )}
-    </div>
+    </tr>
   );
 }

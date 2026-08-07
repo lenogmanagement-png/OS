@@ -73,6 +73,9 @@ import ManpowerPlanner from "@/components/manpower-planner";
 import ManpowerPoSrfTracking from "@/components/manpower-po-srf-tracking";
 import { AccrualTable } from "@/components/accrual-table";
 import { ManpowerUtilisationTable } from "@/components/manpower-utilisation-table";
+import { ContractAnalysisDashboardOverview } from "@/components/contract-analysis-dashboard";
+import { ContractAnalysisDashboardTrends } from "@/components/contract-analysis-dashboard";
+import { ContractAnalysisDashboardForecast } from "@/components/contract-analysis-dashboard";
 import ContractAnalysis from "@/components/contract-analysis";
 import SrfList, {
   type ChildRecord as SrfChildRecord,
@@ -512,11 +515,30 @@ export default function ContractWorkspace() {
               <p>No SRF records to analyze yet.</p>
             </div>
           ) : (
-            <ContractAnalysis
-              records={children.data as any[]}
-              acv={c.acv}
-              acvTopups={c.acvTopups}
-            />
+            <Tabs defaultValue="dashboard" className="w-full">
+              <TabsList>
+                <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
+                <TabsTrigger value="detailed">Detailed Analysis</TabsTrigger>
+              </TabsList>
+              <TabsContent value="dashboard" className="mt-3 space-y-4">
+                <ContractAnalysisDashboardOverview
+                  records={children.data as any[]}
+                />
+                <ContractAnalysisDashboardTrends
+                  records={children.data as any[]}
+                />
+                <ContractAnalysisDashboardForecast
+                  records={children.data as any[]}
+                />
+              </TabsContent>
+              <TabsContent value="detailed" className="mt-3">
+                <ContractAnalysis
+                  records={children.data as any[]}
+                  acv={c.acv}
+                  acvTopups={c.acvTopups}
+                />
+              </TabsContent>
+            </Tabs>
           )}
         </TabsContent>
 
