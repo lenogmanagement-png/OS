@@ -1,11 +1,13 @@
 import { Router, type IRouter } from "express";
-import { eq, gte, desc, and } from "drizzle-orm";
+import { eq, gte, desc, and, count } from "drizzle-orm";
 import { z } from "zod/v4";
 import {
   db,
   usersTable,
   subDepartmentsTable,
   loginLogsTable,
+  loginFailedAttemptsTable,
+  blockedIpsTable,
   hashPassword,
   verifyPassword,
   createSession,
@@ -147,10 +149,26 @@ const loginSchema = z.object({
   password: z.string().min(1),
 });
 
+const FAILED_ATTEMPT_LIMIT = 5;
+
 router.post("/auth/login", async (req, res): Promise<void> => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Enter a valid email and password" });
+    return;
+  }
+
+  const ip = req.ip || "unknown";
+
+  const [blocked] = await db
+    .select()
+    .from(blockedIpsTable)
+    .where(eq(blockedIpsTable.ipAddress, ip));
+  if (blocked) {
+    res.status(403).json({
+      error:
+        "Too many failed login attempts from this network. Ask a super admin to unblock it.",
+    });
     return;
   }
 
@@ -160,11 +178,33 @@ router.post("/auth/login", async (req, res): Promise<void> => {
     .where(eq(usersTable.email, parsed.data.email));
 
   // Deliberately generic — never reveal whether the email exists.
-  const invalidCredentials = () =>
+  const invalidCredentials = async () => {
+    await db.insert(loginFailedAttemptsTable).values({
+      ipAddress: ip,
+      emailAttempted: parsed.data.email,
+    });
+    const [{ value: failedCount }] = await db
+      .select({ value: count() })
+      .from(loginFailedAttemptsTable)
+      .where(eq(loginFailedAttemptsTable.ipAddress, ip));
+    if (failedCount >= FAILED_ATTEMPT_LIMIT) {
+      // onConflictDoNothing — a race between two near-simultaneous failed
+      // requests from the same IP should never crash on the unique
+      // constraint, it should just result in one block row either way.
+      await db
+        .insert(blockedIpsTable)
+        .values({
+          ipAddress: ip,
+          failedAttemptCount: failedCount,
+          lastEmailAttempted: parsed.data.email,
+        })
+        .onConflictDoNothing();
+    }
     res.status(401).json({ error: "Invalid email or password" });
+  };
 
   if (!user) {
-    invalidCredentials();
+    await invalidCredentials();
     return;
   }
 
@@ -173,9 +213,15 @@ router.post("/auth/login", async (req, res): Promise<void> => {
     user.passwordHash,
   );
   if (!validPassword) {
-    invalidCredentials();
+    await invalidCredentials();
     return;
   }
+
+  // Correct credentials from a previously-troubled IP — clear its failed
+  // history so past mistakes don't count toward a future block.
+  await db
+    .delete(loginFailedAttemptsTable)
+    .where(eq(loginFailedAttemptsTable.ipAddress, ip));
 
   // Credentials are correct — from here on, the response can reveal
   // this account's own status, since only its owner reaches this point.

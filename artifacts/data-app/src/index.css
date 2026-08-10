@@ -215,6 +215,9 @@
   body.printing-transmittal .transmittal-print-area, body.printing-transmittal .transmittal-print-area * { visibility: visible !important; }
   body.printing-contract-report .contract-report-print-area, body.printing-contract-report .contract-report-print-area * { visibility: visible !important; }
   body.printing-initial-quotation .initial-quotation-print-area, body.printing-initial-quotation .initial-quotation-print-area * { visibility: visible !important; }
+  body.printing-manpower-timesheet .manpower-timesheet-print-area, body.printing-manpower-timesheet .manpower-timesheet-print-area * { visibility: visible !important; }
+  body.printing-leave-application .leave-application-print-area, body.printing-leave-application .leave-application-print-area * { visibility: visible !important; }
+  body.printing-overtime-request .overtime-request-print-area, body.printing-overtime-request .overtime-request-print-area * { visibility: visible !important; }
   .cwc-print-area {
     position: absolute;
     top: 0;
@@ -262,6 +265,30 @@
     print-color-adjust: exact !important;
   }
   .initial-quotation-print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .manpower-timesheet-print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .leave-application-print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .overtime-request-print-area {
     position: absolute;
     top: 0;
     left: 0;

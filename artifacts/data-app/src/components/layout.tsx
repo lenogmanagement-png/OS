@@ -13,6 +13,8 @@ import {
   Sun,
   ChevronDown,
   ShieldCheck,
+  HardHat,
+  CalendarX,
   Clock,
   PenTool,
   LogOut,
@@ -106,6 +108,20 @@ const ADMIN_ITEMS: NavItem[] = [
   { href: "/admin/users", label: "Users", icon: ShieldCheck },
   { href: "/admin/login-monitoring", label: "Login Monitoring", icon: Clock },
   { href: "/admin/signatures", label: "Signature Depository", icon: PenTool },
+];
+
+const HR_ITEMS: NavItem[] = [
+  { href: "/admin/manpower-users", label: "Manpower Accounts", icon: HardHat },
+  {
+    href: "/admin/leave-cancellations",
+    label: "Leave Cancellations",
+    icon: CalendarX,
+  },
+  {
+    href: "/admin/overtime-cancellations",
+    label: "OT Cancellations",
+    icon: Clock,
+  },
 ];
 
 /* ─── Collapsible nav group (dropdown) ─────────────────────────────────────── */
@@ -301,6 +317,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 label="Contract Management"
                 icon={Briefcase}
                 items={contractManagementItems}
+                isActive={isActive}
+                variant="card"
+              />
+            )}
+            {canSeeAdmin && (
+              <NavGroupSection
+                label="HR Administration"
+                icon={HardHat}
+                items={HR_ITEMS}
                 isActive={isActive}
                 variant="card"
               />

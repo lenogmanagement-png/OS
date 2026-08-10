@@ -4,9 +4,12 @@ import { db } from "../client";
 import { sessionsTable } from "../schema/sessions";
 import { usersTable, type User } from "../schema/users";
 
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days — absolute cap
+const INACTIVITY_TIMEOUT_MS = 12 * 60 * 60 * 1000; // 12 hours — auto-logout if idle
 
-export async function createSession(userId: number): Promise<{ token: string; expiresAt: Date }> {
+export async function createSession(
+  userId: number,
+): Promise<{ token: string; expiresAt: Date }> {
   const token = randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
 
@@ -17,19 +20,44 @@ export async function createSession(userId: number): Promise<{ token: string; ex
 
 /**
  * Looks up a session token and returns the associated user if the session
- * exists and has not expired. Returns null otherwise (including for
- * expired sessions — it does not distinguish "not found" from "expired"
- * to the caller, since the handling is identical: treat as unauthenticated).
+ * exists and neither limit has been hit: the absolute 7-day expiresAt cap,
+ * or 12 hours since the last authenticated request (lastActiveAt). Either
+ * one alone is enough to invalidate the session — this does not
+ * distinguish which reason to the caller, since the handling is
+ * identical: treat as unauthenticated.
+ *
+ * On success, lastActiveAt is bumped to now — this is what makes the
+ * 12-hour window a sliding one tied to actual activity, not a fixed
+ * countdown from login.
  */
-export async function getUserBySessionToken(token: string): Promise<User | null> {
-  const [session] = await db.select().from(sessionsTable).where(eq(sessionsTable.token, token));
+export async function getUserBySessionToken(
+  token: string,
+): Promise<User | null> {
+  const [session] = await db
+    .select()
+    .from(sessionsTable)
+    .where(eq(sessionsTable.token, token));
   if (!session) return null;
-  if (session.expiresAt.getTime() < Date.now()) {
+
+  const now = Date.now();
+  const inactiveFor = now - session.lastActiveAt.getTime();
+  if (
+    session.expiresAt.getTime() < now ||
+    inactiveFor > INACTIVITY_TIMEOUT_MS
+  ) {
     await db.delete(sessionsTable).where(eq(sessionsTable.token, token));
     return null;
   }
 
-  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, session.userId));
+  await db
+    .update(sessionsTable)
+    .set({ lastActiveAt: new Date() })
+    .where(eq(sessionsTable.token, token));
+
+  const [user] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.id, session.userId));
   return user ?? null;
 }
 

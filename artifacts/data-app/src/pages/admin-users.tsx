@@ -16,7 +16,7 @@ import {
   Users2,
   Briefcase,
 } from "lucide-react";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -45,6 +45,9 @@ import {
   adminApproveUser,
   adminRejectUser,
   adminDeleteUser,
+  adminListBlockedIps,
+  adminUnblockIp,
+  type BlockedIp,
   adminResetPassword,
   adminSetModuleAccess,
   adminSetRole,
@@ -785,6 +788,93 @@ function SubDepartmentsPanel() {
   );
 }
 
+function BlockedIpsPanel() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [expanded, setExpanded] = useState(false);
+
+  const { data: blockedIps, isLoading } = useQuery({
+    queryKey: ["admin-blocked-ips"],
+    queryFn: adminListBlockedIps,
+    enabled: expanded,
+  });
+
+  const unblock = useMutation({
+    mutationFn: (id: number) => adminUnblockIp(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin-blocked-ips"] });
+      toast({ title: "IP address unblocked" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Failed to unblock",
+        description: String(err),
+        variant: "destructive",
+      }),
+  });
+
+  return (
+    <Card>
+      <CardHeader
+        className="cursor-pointer flex-row items-center justify-between gap-4 py-4"
+        onClick={() => setExpanded((v) => !v)}
+      >
+        <div>
+          <CardTitle className="text-base flex items-center gap-2">
+            <ShieldAlert className="h-4 w-4" /> Blocked IP Addresses
+          </CardTitle>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            IPs are blocked automatically after 5 failed login attempts. Only a
+            super admin can unblock one.
+          </p>
+        </div>
+        {expanded ? (
+          <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" />
+        ) : (
+          <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+        )}
+      </CardHeader>
+      {expanded && (
+        <CardContent className="pt-0 space-y-3">
+          {isLoading && (
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          )}
+          {!isLoading && blockedIps?.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              No IP addresses are currently blocked.
+            </p>
+          )}
+          {blockedIps?.map((b: BlockedIp) => (
+            <div
+              key={b.id}
+              className="flex items-center justify-between gap-4 rounded-md border px-3 py-2"
+            >
+              <div>
+                <p className="text-sm font-mono font-medium">{b.ipAddress}</p>
+                <p className="text-xs text-muted-foreground">
+                  {b.failedAttemptCount} failed attempts
+                  {b.lastEmailAttempted
+                    ? ` — last tried "${b.lastEmailAttempted}"`
+                    : ""}{" "}
+                  · blocked {new Date(b.blockedAt).toLocaleString("en-MY")}
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={unblock.isPending}
+                onClick={() => unblock.mutate(b.id)}
+              >
+                Unblock
+              </Button>
+            </div>
+          ))}
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
 export default function AdminUsers() {
   const [tab, setTab] = useState<UserStatus | "all">("pending");
 
@@ -803,6 +893,7 @@ export default function AdminUsers() {
       </div>
 
       <SubDepartmentsPanel />
+      <BlockedIpsPanel />
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as UserStatus | "all")}>
         <TabsList>

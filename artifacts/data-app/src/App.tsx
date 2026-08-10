@@ -1,14 +1,35 @@
-import { Switch, Route, Router as WouterRouter, Redirect } from "wouter";
+import {
+  Switch,
+  Route,
+  Router as WouterRouter,
+  Redirect,
+  useLocation,
+  Link,
+} from "wouter";
+import { FileText, CalendarDays, Clock } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import { AppLayout } from "@/components/layout";
 import { AuthProvider, useAuth } from "@/components/auth-provider";
+import {
+  ManpowerAuthProvider,
+  useManpowerAuth,
+} from "@/components/manpower-auth-provider";
+import ManpowerLogin from "@/pages/manpower-login";
+import LoginChooser from "@/pages/login-chooser";
+import ManpowerTimesheetPage from "@/pages/manpower-timesheet";
+import ManpowerLeavePage from "@/pages/manpower-leave";
+import ManpowerOvertimePage from "@/pages/manpower-overtime";
 import Login from "@/pages/login";
 import Register from "@/pages/register";
 import AccountStatus from "@/pages/account-status";
 import AdminUsers from "@/pages/admin-users";
+import AdminManpowerUsers from "@/pages/admin-manpower-users";
+import AdminLeaveCancellations from "@/pages/admin-leave-cancellations";
+import AdminOvertimeCancellations from "@/pages/admin-overtime-cancellations";
 import LoginMonitoring from "@/pages/login-monitoring";
 import Dashboard from "@/pages/dashboard";
 import PersonalWorkspace from "@/pages/personal-workspace";
@@ -47,7 +68,8 @@ const queryClient = new QueryClient({
 function PublicRouter() {
   return (
     <Switch>
-      <Route path="/login" component={Login} />
+      <Route path="/login" component={LoginChooser} />
+      <Route path="/login/staff" component={Login} />
       <Route path="/register" component={Register} />
       <Route path="/account-status" component={AccountStatus} />
       <Route>
@@ -82,6 +104,127 @@ function OperationRoute({
   return <Component />;
 }
 
+// Shell — keeps a small header with the signed-in name and a logout
+// button, wraps whichever section (chooser, timesheet, leave) is
+// actually being shown.
+function ManpowerShell({ children }: { children: React.ReactNode }) {
+  const { user, logout } = useManpowerAuth();
+  const [, setLocation] = useLocation();
+  return (
+    <div className="min-h-screen">
+      <div className="flex items-center justify-between px-4 py-2 border-b bg-card">
+        <span className="text-sm font-medium">{user?.name}</span>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={async () => {
+            await logout();
+            setLocation("/login");
+          }}
+        >
+          Log out
+        </Button>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+// The first thing a Manpower user sees after logging in — two buttons,
+// nothing else. Per spec, timesheet and leave application are the only
+// two functions available to this account type.
+function ManpowerChooser() {
+  return (
+    <div className="min-h-[calc(100vh-49px)] flex items-center justify-center p-4">
+      <div className="w-full max-w-sm space-y-3">
+        <Link
+          href="/manpower/timesheet"
+          className="flex items-center gap-3 rounded-lg border border-border px-4 py-4 hover:bg-muted/60 transition-colors bg-card"
+        >
+          <FileText className="w-5 h-5 text-primary shrink-0" />
+          <div>
+            <p className="text-sm font-medium">Timesheet</p>
+            <p className="text-xs text-muted-foreground">
+              Fill in and print your timesheet
+            </p>
+          </div>
+        </Link>
+        <Link
+          href="/manpower/leave"
+          className="flex items-center gap-3 rounded-lg border border-border px-4 py-4 hover:bg-muted/60 transition-colors bg-card"
+        >
+          <CalendarDays className="w-5 h-5 text-primary shrink-0" />
+          <div>
+            <p className="text-sm font-medium">Leave Application</p>
+            <p className="text-xs text-muted-foreground">
+              Apply for leave and check your balance
+            </p>
+          </div>
+        </Link>
+        <Link
+          href="/manpower/overtime"
+          className="flex items-center gap-3 rounded-lg border border-border px-4 py-4 hover:bg-muted/60 transition-colors bg-card"
+        >
+          <Clock className="w-5 h-5 text-primary shrink-0" />
+          <div>
+            <p className="text-sm font-medium">OT Requests</p>
+            <p className="text-xs text-muted-foreground">
+              Apply for overtime and track approval
+            </p>
+          </div>
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function ManpowerRouter() {
+  const { status } = useManpowerAuth();
+  const [location] = useLocation();
+
+  if (status === "checking") {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-muted-foreground">
+        Loading…
+      </div>
+    );
+  }
+  if (status === "signed-out" && location !== "/manpower/login") {
+    return <Redirect to="/manpower/login" />;
+  }
+
+  return (
+    <Switch>
+      <Route path="/manpower/login" component={ManpowerLogin} />
+      <Route path="/manpower">
+        <ManpowerShell>
+          <ManpowerChooser />
+        </ManpowerShell>
+      </Route>
+      <Route path="/manpower/timesheet">
+        <ManpowerShell>
+          <ManpowerTimesheetPage />
+        </ManpowerShell>
+      </Route>
+      <Route path="/manpower/leave">
+        <ManpowerShell>
+          <ManpowerLeavePage />
+        </ManpowerShell>
+      </Route>
+      <Route path="/manpower/overtime">
+        <ManpowerShell>
+          <ManpowerOvertimePage />
+        </ManpowerShell>
+      </Route>
+      <Route>
+        <Redirect
+          to={status === "signed-in" ? "/manpower" : "/manpower/login"}
+        />
+      </Route>
+    </Switch>
+  );
+}
+
 function AuthenticatedRouter() {
   return (
     <AppLayout>
@@ -109,6 +252,15 @@ function AuthenticatedRouter() {
         />
         <Route path="/admin/users">
           <SuperAdminRoute component={AdminUsers} />
+        </Route>
+        <Route path="/admin/manpower-users">
+          <SuperAdminRoute component={AdminManpowerUsers} />
+        </Route>
+        <Route path="/admin/leave-cancellations">
+          <SuperAdminRoute component={AdminLeaveCancellations} />
+        </Route>
+        <Route path="/admin/overtime-cancellations">
+          <SuperAdminRoute component={AdminOvertimeCancellations} />
         </Route>
         <Route path="/admin/ai-assistant">
           <SuperAdminRoute component={AiAssistant} />
@@ -173,14 +325,33 @@ function RootRouter() {
   return status === "signed-in" ? <AuthenticatedRouter /> : <PublicRouter />;
 }
 
+// Plain string check, deliberately not relying on any router library's
+// wildcard/nest path-matching semantics for this top-level split — those
+// have subtle edge cases (e.g. whether a bare prefix with nothing after
+// it counts as a match) that are easy to get wrong and hard to verify
+// without running the app live. This is unambiguous either way.
+function AppRouterSplit() {
+  const [location] = useLocation();
+  if (location === "/manpower" || location.startsWith("/manpower/")) {
+    return (
+      <ManpowerAuthProvider>
+        <ManpowerRouter />
+      </ManpowerAuthProvider>
+    );
+  }
+  return (
+    <AuthProvider>
+      <RootRouter />
+    </AuthProvider>
+  );
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <AuthProvider>
-            <RootRouter />
-          </AuthProvider>
+          <AppRouterSplit />
         </WouterRouter>
         <Toaster />
       </TooltipProvider>

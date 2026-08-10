@@ -132,6 +132,24 @@ export function adminDeleteUser(id: number) {
   });
 }
 
+export interface BlockedIp {
+  id: number;
+  ipAddress: string;
+  failedAttemptCount: number;
+  lastEmailAttempted: string | null;
+  blockedAt: string;
+}
+
+export function adminListBlockedIps() {
+  return request<BlockedIp[]>("/api/admin/blocked-ips");
+}
+
+export function adminUnblockIp(id: number) {
+  return request<void>(`/api/admin/blocked-ips/${id}`, {
+    method: "DELETE",
+  });
+}
+
 export function adminResetPassword(id: number, password: string) {
   return request<PublicUser>(`/api/admin/users/${id}/reset-password`, {
     method: "PATCH",

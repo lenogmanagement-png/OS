@@ -5,8 +5,14 @@ import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { attachUser } from "./middlewares/auth";
+import { attachManpowerUser } from "./middlewares/manpowerAuth";
 
 const app: Express = express();
+
+// Replit sits behind a reverse proxy — without this, req.ip returns the
+// proxy's internal address for every request, which would make IP-based
+// login blocking meaningless (every client would appear to share one IP).
+app.set("trust proxy", true);
 
 app.use(
   pinoHttp({
@@ -35,6 +41,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use(attachUser);
+app.use(attachManpowerUser);
 
 app.use("/api", router);
 

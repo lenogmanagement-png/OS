@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { useLocation, Link } from "wouter";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  CardFooter,
+} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,7 +37,11 @@ export default function Login() {
         setLocation("/account-status?status=rejected");
       }
     } catch (err) {
-      setError(err instanceof AuthApiError ? err.message : "Something went wrong. Try again.");
+      setError(
+        err instanceof AuthApiError
+          ? err.message
+          : "Something went wrong. Try again.",
+      );
     } finally {
       setSubmitting(false);
     }

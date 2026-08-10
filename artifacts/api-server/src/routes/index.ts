@@ -25,6 +25,13 @@ import openActionItemsRouter from "./openActionItems";
 import incidentRegisterRouter from "./incidentRegister";
 import initialQuotationsRouter from "./initialQuotations";
 import manpowerUtilisationRouter from "./manpowerUtilisation";
+import manpowerAuthRouter from "./manpowerAuth";
+import adminManpowerUsersRouter from "./adminManpowerUsers";
+import manpowerTimesheetsRouter from "./manpowerTimesheets";
+import manpowerLeaveAttachmentsRouter from "./manpowerLeaveAttachments";
+import manpowerOvertimeRouter from "./manpowerOvertime";
+import adminManpowerOvertimeRouter from "./adminManpowerOvertime";
+import adminManpowerLeaveRouter from "./adminManpowerLeave";
 import contactsRouter from "./contacts";
 import subDepartmentsRouter from "./subDepartments";
 import workspaceRouter from "./workspace";
@@ -34,6 +41,10 @@ const router: IRouter = Router();
 // Public — no session required.
 router.use(healthRouter);
 router.use(authRouter);
+router.use(manpowerAuthRouter);
+router.use(manpowerTimesheetsRouter);
+router.use(manpowerLeaveAttachmentsRouter);
+router.use(manpowerOvertimeRouter);
 // Everything below requires an approved, authenticated user.
 // (adminUsersRouter layers requireSuperAdmin on top of this internally.)
 router.use(requireAuth);
@@ -61,6 +72,9 @@ router.use(openActionItemsRouter);
 router.use(incidentRegisterRouter);
 router.use(initialQuotationsRouter);
 router.use(manpowerUtilisationRouter);
+router.use(adminManpowerUsersRouter);
+router.use(adminManpowerLeaveRouter);
+router.use(adminManpowerOvertimeRouter);
 router.use(contactsRouter);
 router.use(subDepartmentsRouter);
 router.use(workspaceRouter);

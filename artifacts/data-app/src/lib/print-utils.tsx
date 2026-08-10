@@ -14,7 +14,10 @@ export type PrintAreaKind =
   | "invoice"
   | "transmittal"
   | "contract-report"
-  | "initial-quotation";
+  | "initial-quotation"
+  | "manpower-timesheet"
+  | "leave-application"
+  | "overtime-request";
 
 export function printArea(kind: PrintAreaKind) {
   const className = `printing-${kind}`;

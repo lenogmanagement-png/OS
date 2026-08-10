@@ -1,6 +1,12 @@
 import { Router, type IRouter } from "express";
 import { eq, desc } from "drizzle-orm";
-import { db, usersTable, hashPassword } from "@workspace/db";
+import {
+  db,
+  usersTable,
+  hashPassword,
+  blockedIpsTable,
+  loginFailedAttemptsTable,
+} from "@workspace/db";
 import { requireAuth, requireSuperAdmin } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -12,6 +18,7 @@ function toPublicUser<T extends { passwordHash: string }>(user: T) {
 
 // Every route below requires an approved, authenticated super admin.
 router.use("/admin/users", requireAuth, requireSuperAdmin);
+router.use("/admin/blocked-ips", requireAuth, requireSuperAdmin);
 
 router.get("/admin/users", async (req, res): Promise<void> => {
   const statusFilter =
@@ -276,6 +283,40 @@ router.delete("/admin/users/:id", async (req, res): Promise<void> => {
   }
 
   await db.delete(usersTable).where(eq(usersTable.id, id));
+  res.status(204).end();
+});
+
+// ── Blocked IPs ─────────────────────────────────────────────────────
+router.get("/admin/blocked-ips", async (_req, res): Promise<void> => {
+  const rows = await db
+    .select()
+    .from(blockedIpsTable)
+    .orderBy(desc(blockedIpsTable.blockedAt));
+  res.json(rows);
+});
+
+// Unblocking deletes the block row AND clears that IP's failed-attempt
+// history — otherwise the very next failed attempt (if any) would
+// instantly re-trip the 5-attempt threshold using leftover history from
+// before the unblock.
+router.delete("/admin/blocked-ips/:id", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [existing] = await db
+    .select()
+    .from(blockedIpsTable)
+    .where(eq(blockedIpsTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+  await db
+    .delete(loginFailedAttemptsTable)
+    .where(eq(loginFailedAttemptsTable.ipAddress, existing.ipAddress));
+  await db.delete(blockedIpsTable).where(eq(blockedIpsTable.id, id));
   res.status(204).end();
 });
 
