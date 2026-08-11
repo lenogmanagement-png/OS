@@ -22,7 +22,7 @@ export const usersTable = pgTable("users", {
   passwordHash: text("password_hash").notNull(), // "scrypt:<saltHex>:<hashHex>"
   role: text("role").notNull().default("user"), // "super_admin" | "user"
   status: text("status").notNull().default("pending"), // "pending" | "approved" | "rejected"
-  // Which sidebar modules this user can access — "contract_management" | "hse" | "system".
+  // Which sidebar modules this user can access — "contract_management" | "hse" | "system" | "hr_administration".
   // NULL means "not yet managed by a super admin", which is treated as full access so
   // existing users are never locked out the moment this feature ships. Once a super
   // admin explicitly sets this (even to an empty array), only the listed modules apply.

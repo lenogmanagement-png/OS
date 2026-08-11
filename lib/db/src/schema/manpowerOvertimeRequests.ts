@@ -5,6 +5,7 @@ import {
   date,
   text,
   timestamp,
+  boolean,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -35,6 +36,9 @@ export const manpowerOvertimeRequestsTable = pgTable(
     status: text("status").notNull().default("active"), // "active" | "cancellation_requested"
     cancellationRemark: text("cancellation_remark"),
 
+    // Set only by a super admin from the record review screen.
+    verified: boolean("verified").notNull().default(false),
+
     dateApplied: date("date_applied").notNull(),
 
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -53,6 +57,7 @@ export const insertManpowerOvertimeRequestSchema = createInsertSchema(
   id: true,
   manpowerUserId: true,
   status: true,
+  verified: true,
   cancellationRemark: true,
   dateApplied: true,
   createdAt: true,

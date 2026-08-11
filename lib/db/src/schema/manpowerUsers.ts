@@ -5,6 +5,7 @@ import {
   text,
   numeric,
   timestamp,
+  unique,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -19,51 +20,75 @@ import { z } from "zod/v4";
 // contract this person works under) — per spec, this must be real
 // contract data, not a free-text field, so the timesheet and everything
 // downstream reflects an actual contract, not a disconnected label.
-export const manpowerUsersTable = pgTable("manpower_users", {
-  id: serial("id").primaryKey(),
+export const manpowerUsersTable = pgTable(
+  "manpower_users",
+  {
+    id: serial("id").primaryKey(),
 
-  name: text("name").notNull(),
-  nric: text("nric").notNull(),
-  idName: text("id_name").notNull().unique(), // login identifier, not an email
-  passwordHash: text("password_hash").notNull(),
-  position: text("position"),
+    name: text("name").notNull(),
+    nric: text("nric").notNull(),
+    idName: text("id_name").notNull().unique(), // login identifier, not an email
+    passwordHash: text("password_hash").notNull(),
+    position: text("position"),
 
-  attachedContractId: integer("attached_contract_id").notNull(),
+    attachedContractId: integer("attached_contract_id").notNull(),
 
-  // Set by HR (a super admin) when the account is created. Leave BALANCE
-  // is never stored directly — it's always computed as entitlement minus
-  // the sum of that person's active leave applications for that type
-  // (see the /manpower/leave-balance route). This means cancelling a
-  // leave application (once HR approves it) restores the balance
-  // automatically just by the application row going away, nothing needs
-  // to be separately incremented back.
-  annualLeaveEntitlement: numeric("annual_leave_entitlement", {
-    precision: 5,
-    scale: 1,
-  })
-    .notNull()
-    .default("0"),
-  compassionateLeaveEntitlement: numeric("compassionate_leave_entitlement", {
-    precision: 5,
-    scale: 1,
-  })
-    .notNull()
-    .default("0"),
-  maternityPaternityLeaveEntitlement: numeric(
-    "maternity_paternity_leave_entitlement",
-    { precision: 5, scale: 1 },
-  )
-    .notNull()
-    .default("0"),
+    // Explicit link to a specific row in the contract's own Active
+    // Manpower table — as of this workflow, REQUIRED for every account
+    // going forward (enforced at the route level, see
+    // adminManpowerUsers.ts), and unique: one Active Manpower record can
+    // back at most one login account. That uniqueness is the actual rule
+    // behind "the manpower cannot be duplicated unless it is on a
+    // different contract" — since each Active Manpower row already
+    // belongs to exactly one contract, the same person showing up under
+    // two different contracts is two different rows, and each can get
+    // its own account; the same row can't get two.
+    //
+    // Still nullable at the column level (not .notNull()) purely for
+    // backward compatibility with accounts created before this field
+    // existed — those keep working, they just show blank in the columns
+    // sourced from this link until someone attaches one via the edit
+    // dialog.
+    linkedManpowerId: integer("linked_manpower_id"),
 
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .notNull()
-    .defaultNow()
-    .$onUpdate(() => new Date()),
-});
+    // Set by HR (a super admin) when the account is created. Leave BALANCE
+    // is never stored directly — it's always computed as entitlement minus
+    // the sum of that person's active leave applications for that type
+    // (see the /manpower/leave-balance route). This means cancelling a
+    // leave application (once HR approves it) restores the balance
+    // automatically just by the application row going away, nothing needs
+    // to be separately incremented back.
+    annualLeaveEntitlement: numeric("annual_leave_entitlement", {
+      precision: 5,
+      scale: 1,
+    })
+      .notNull()
+      .default("0"),
+    compassionateLeaveEntitlement: numeric("compassionate_leave_entitlement", {
+      precision: 5,
+      scale: 1,
+    })
+      .notNull()
+      .default("0"),
+    maternityPaternityLeaveEntitlement: numeric(
+      "maternity_paternity_leave_entitlement",
+      { precision: 5, scale: 1 },
+    )
+      .notNull()
+      .default("0"),
+
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => ({
+    oneAccountPerManpowerRecord: unique().on(table.linkedManpowerId),
+  }),
+);
 
 // Insert schema deliberately takes a plain `password` field, not
 // `passwordHash` — the route hashes it before writing, same convention

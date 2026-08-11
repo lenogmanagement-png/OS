@@ -64,6 +64,7 @@ const MODULES: { key: ModuleKey; label: string }[] = [
   { key: "contract_management", label: "Contract Management" },
   { key: "hse", label: "HSE Management System" },
   { key: "system", label: "System" },
+  { key: "hr_administration", label: "HR Administration" },
 ];
 
 const DEPARTMENTS = ["Operation", "Finance", "Project", "Sales", "Technical"];

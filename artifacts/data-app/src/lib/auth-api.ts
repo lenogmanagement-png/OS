@@ -7,7 +7,11 @@ export type Department =
   | "Technical";
 export type UserRole = "super_admin" | "user";
 export type UserStatus = "pending" | "approved" | "rejected";
-export type ModuleKey = "contract_management" | "hse" | "system";
+export type ModuleKey =
+  | "contract_management"
+  | "hse"
+  | "system"
+  | "hr_administration";
 
 export interface SubDepartment {
   id: number;

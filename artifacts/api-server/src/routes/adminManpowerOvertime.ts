@@ -5,11 +5,15 @@ import {
   manpowerOvertimeRequestsTable,
   manpowerUsersTable,
 } from "@workspace/db";
-import { requireAuth, requireSuperAdmin } from "../middlewares/auth";
+import { requireAuth, requireModule } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
-router.use("/admin/overtime-requests", requireAuth, requireSuperAdmin);
+router.use(
+  "/admin/overtime-requests",
+  requireAuth,
+  requireModule("hr_administration"),
+);
 
 router.get(
   "/admin/overtime-requests/cancellation-requests",

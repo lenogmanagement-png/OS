@@ -34,6 +34,8 @@ export * from "./manpowerTimesheetEntries";
 export * from "./manpowerLeaveApplications";
 export * from "./manpowerLeaveAttachments";
 export * from "./manpowerOvertimeRequests";
+export * from "./manpowerTimesheetAttachments";
+export * from "./manpowerOvertimeAttachments";
 export * from "./incidentRegister";
 export * from "./riskRegister";
 export * from "./toolboxMeetings";

@@ -6,6 +6,7 @@ import {
   text,
   numeric,
   timestamp,
+  boolean,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -44,6 +45,12 @@ export const manpowerLeaveApplicationsTable = pgTable(
 
     status: text("status").notNull().default("active"), // "active" | "cancellation_requested"
     cancellationRemark: text("cancellation_remark"), // why the Manpower user is asking to cancel — separate from remark above, which was the reason for the original leave
+
+    // Set only by a super admin from the record review screen — marks
+    // that HR has actually looked at and signed off on this application.
+    // Independent of status: a cancellation-pending application can
+    // still be verified (or not) on its own timeline.
+    verified: boolean("verified").notNull().default(false),
 
     annualLeaveBalance: numeric("annual_leave_balance", {
       precision: 5,
@@ -91,6 +98,7 @@ export const insertManpowerLeaveApplicationSchema = createInsertSchema(
     id: true,
     manpowerUserId: true,
     status: true,
+    verified: true,
     annualLeaveBalance: true,
     compassionateLeaveBalance: true,
     maternityPaternityLeaveBalance: true,

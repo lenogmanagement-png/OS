@@ -6,6 +6,7 @@ export interface TimesheetPeriod {
   srfRef: string | null;
   location: string | null;
   client: string | null;
+  verified: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -42,6 +43,7 @@ export interface LeaveApplication {
   remark: string | null;
   status: "active" | "cancellation_requested";
   cancellationRemark: string | null;
+  verified: boolean;
   annualLeaveBalance: string | null;
   compassionateLeaveBalance: string | null;
   maternityPaternityLeaveBalance: string | null;
@@ -182,6 +184,44 @@ export const deleteLeaveAttachment = (id: number) =>
 export const leaveAttachmentFileUrl = (id: number) =>
   `/api/manpower/leave-attachments/${id}/file`;
 
+export interface TimesheetAttachment {
+  id: number;
+  periodId: number;
+  filename: string;
+  originalName: string;
+  mimeType: string | null;
+  fileSize: number | null;
+  createdAt: string;
+}
+
+export const listTimesheetAttachments = (periodId: number) =>
+  request<TimesheetAttachment[]>(
+    `/api/manpower/timesheet-periods/${periodId}/attachments`,
+  );
+
+export async function uploadTimesheetAttachments(
+  periodId: number,
+  files: FileList | File[],
+): Promise<TimesheetAttachment[]> {
+  const form = new FormData();
+  Array.from(files).forEach((f) => form.append("files", f));
+  const res = await fetch(
+    `/api/manpower/timesheet-periods/${periodId}/attachments`,
+    { method: "POST", credentials: "include", body: form },
+  );
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(body?.error || `Request failed (${res.status})`);
+  return body as TimesheetAttachment[];
+}
+
+export const deleteTimesheetAttachment = (id: number) =>
+  request<{ ok: true }>(`/api/manpower/timesheet-attachments/${id}`, {
+    method: "DELETE",
+  });
+
+export const timesheetAttachmentFileUrl = (id: number) =>
+  `/api/manpower/timesheet-attachments/${id}/file`;
+
 export interface OvertimeRequest {
   id: number;
   manpowerUserId: number;
@@ -192,6 +232,7 @@ export interface OvertimeRequest {
   purpose: string;
   status: "active" | "cancellation_requested";
   cancellationRemark: string | null;
+  verified: boolean;
   dateApplied: string;
 }
 
@@ -215,3 +256,145 @@ export const requestOvertimeCancellation = (id: number, remark: string) =>
     `/api/manpower/overtime-requests/${id}/request-cancellation`,
     { method: "POST", body: JSON.stringify({ remark }) },
   );
+
+// Staff (super admin) reading a specific Manpower account's records —
+// deliberately separate functions from the ones above, which always
+// operate on the CURRENT session's own Manpower user. These hit a
+// different backend route (adminManpowerRecords.ts), gated by staff
+// auth, not Manpower auth.
+export const adminListManpowerUserTimesheetPeriods = (manpowerUserId: number) =>
+  request<TimesheetPeriod[]>(
+    `/api/admin/manpower-users/${manpowerUserId}/timesheet-periods`,
+  );
+
+export const adminGetManpowerUserTimesheetPeriod = (
+  manpowerUserId: number,
+  periodId: number,
+) =>
+  request<TimesheetPeriodDetail>(
+    `/api/admin/manpower-users/${manpowerUserId}/timesheet-periods/${periodId}`,
+  );
+
+export const adminListManpowerUserLeaveApplications = (
+  manpowerUserId: number,
+) =>
+  request<LeaveApplication[]>(
+    `/api/admin/manpower-users/${manpowerUserId}/leave-applications`,
+  );
+
+export const adminListManpowerUserOvertimeRequests = (manpowerUserId: number) =>
+  request<OvertimeRequest[]>(
+    `/api/admin/manpower-users/${manpowerUserId}/overtime-requests`,
+  );
+
+export const adminVerifyTimesheetPeriod = (
+  manpowerUserId: number,
+  periodId: number,
+  verified: boolean,
+) =>
+  request<TimesheetPeriod>(
+    `/api/admin/manpower-users/${manpowerUserId}/timesheet-periods/${periodId}/verify`,
+    { method: "PATCH", body: JSON.stringify({ verified }) },
+  );
+
+export const adminVerifyLeaveApplication = (
+  manpowerUserId: number,
+  applicationId: number,
+  verified: boolean,
+) =>
+  request<LeaveApplication>(
+    `/api/admin/manpower-users/${manpowerUserId}/leave-applications/${applicationId}/verify`,
+    { method: "PATCH", body: JSON.stringify({ verified }) },
+  );
+
+export const adminVerifyOvertimeRequest = (
+  manpowerUserId: number,
+  requestId: number,
+  verified: boolean,
+) =>
+  request<OvertimeRequest>(
+    `/api/admin/manpower-users/${manpowerUserId}/overtime-requests/${requestId}/verify`,
+    { method: "PATCH", body: JSON.stringify({ verified }) },
+  );
+
+export interface OvertimeAttachment {
+  id: number;
+  overtimeRequestId: number;
+  filename: string;
+  originalName: string;
+  mimeType: string | null;
+  fileSize: number | null;
+  createdAt: string;
+}
+
+export const listOvertimeAttachments = (overtimeRequestId: number) =>
+  request<OvertimeAttachment[]>(
+    `/api/manpower/overtime-requests/${overtimeRequestId}/attachments`,
+  );
+
+export async function uploadOvertimeAttachments(
+  overtimeRequestId: number,
+  files: FileList | File[],
+): Promise<OvertimeAttachment[]> {
+  const form = new FormData();
+  Array.from(files).forEach((f) => form.append("files", f));
+  const res = await fetch(
+    `/api/manpower/overtime-requests/${overtimeRequestId}/attachments`,
+    { method: "POST", credentials: "include", body: form },
+  );
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(body?.error || `Request failed (${res.status})`);
+  return body as OvertimeAttachment[];
+}
+
+export const deleteOvertimeAttachment = (id: number) =>
+  request<{ ok: true }>(`/api/manpower/overtime-attachments/${id}`, {
+    method: "DELETE",
+  });
+
+export const overtimeAttachmentFileUrl = (id: number) =>
+  `/api/manpower/overtime-attachments/${id}/file`;
+
+// Staff (super admin) viewing attachments already uploaded by a
+// Manpower user — read-only, no upload capability on this side.
+export const adminListManpowerUserTimesheetAttachments = (
+  manpowerUserId: number,
+  periodId: number,
+) =>
+  request<TimesheetAttachment[]>(
+    `/api/admin/manpower-users/${manpowerUserId}/timesheet-periods/${periodId}/attachments`,
+  );
+
+export const adminTimesheetAttachmentFileUrl = (
+  manpowerUserId: number,
+  attachmentId: number,
+) =>
+  `/api/admin/manpower-users/${manpowerUserId}/timesheet-attachments/${attachmentId}/file`;
+
+export const adminListManpowerUserLeaveAttachments = (
+  manpowerUserId: number,
+  applicationId: number,
+) =>
+  request<LeaveAttachment[]>(
+    `/api/admin/manpower-users/${manpowerUserId}/leave-applications/${applicationId}/attachments`,
+  );
+
+export const adminLeaveAttachmentFileUrl = (
+  manpowerUserId: number,
+  attachmentId: number,
+) =>
+  `/api/admin/manpower-users/${manpowerUserId}/leave-attachments/${attachmentId}/file`;
+
+export const adminListManpowerUserOvertimeAttachments = (
+  manpowerUserId: number,
+  requestId: number,
+) =>
+  request<OvertimeAttachment[]>(
+    `/api/admin/manpower-users/${manpowerUserId}/overtime-requests/${requestId}/attachments`,
+  );
+
+export const adminOvertimeAttachmentFileUrl = (
+  manpowerUserId: number,
+  attachmentId: number,
+) =>
+  `/api/admin/manpower-users/${manpowerUserId}/overtime-attachments/${attachmentId}/file`;

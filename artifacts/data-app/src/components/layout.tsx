@@ -52,7 +52,22 @@ type NavItem = {
   label: string;
   icon: typeof LayoutDashboard;
   badge?: number;
+  // If present, this item renders as a nested sub-group (its own small
+  // toggle) instead of a direct link — href is unused in that case, just
+  // keep it as an empty string for the type.
+  items?: NavItem[];
 };
+
+// True if this item or any item nested inside it points at the current
+// page — used so a parent group auto-expands when you're already
+// somewhere inside it, however deep.
+function containsActive(
+  item: NavItem,
+  isActive: (href: string) => boolean,
+): boolean {
+  if (isActive(item.href)) return true;
+  return item.items?.some((child) => containsActive(child, isActive)) ?? false;
+}
 
 // The four top-level sidebar sections, in the exact order they should render.
 // Each one is a dropdown: clicking the header expands/collapses its module list.
@@ -111,16 +126,27 @@ const ADMIN_ITEMS: NavItem[] = [
 ];
 
 const HR_ITEMS: NavItem[] = [
-  { href: "/admin/manpower-users", label: "Manpower Accounts", icon: HardHat },
   {
-    href: "/admin/leave-cancellations",
-    label: "Leave Cancellations",
-    icon: CalendarX,
-  },
-  {
-    href: "/admin/overtime-cancellations",
-    label: "OT Cancellations",
-    icon: Clock,
+    href: "",
+    label: "Contract Manpower Management",
+    icon: HardHat,
+    items: [
+      {
+        href: "/admin/manpower-users",
+        label: "Manpower Accounts",
+        icon: HardHat,
+      },
+      {
+        href: "/admin/leave-cancellations",
+        label: "Leave Cancellations",
+        icon: CalendarX,
+      },
+      {
+        href: "/admin/overtime-cancellations",
+        label: "OT Cancellations",
+        icon: Clock,
+      },
+    ],
   },
 ];
 
@@ -143,7 +169,7 @@ function NavGroupSection({
   // landing directly on a URL inside a group doesn't hide it behind a closed
   // dropdown. Otherwise it starts collapsed.
   const [open, setOpen] = useState(() =>
-    items.some((item) => isActive(item.href)),
+    items.some((item) => containsActive(item, isActive)),
   );
   const isCard = variant === "card";
 
@@ -186,35 +212,93 @@ function NavGroupSection({
         </CollapsibleTrigger>
         <CollapsibleContent>
           <SidebarMenu className={isCard ? "px-1 pb-1.5" : ""}>
-            {items.map((item) => {
-              const Icon = item.icon;
-              const active = isActive(item.href);
-              return (
-                <SidebarMenuItem key={item.href}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={active}
-                    className="justify-start text-left text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
-                  >
-                    <Link href={item.href}>
-                      <Icon className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate text-left flex-1">
-                        {item.label}
-                      </span>
-                      {!!item.badge && (
-                        <span className="ml-auto shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
-                          {item.badge > 99 ? "99+" : item.badge}
-                        </span>
-                      )}
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              );
-            })}
+            {items.map((item) =>
+              item.items && item.items.length > 0 ? (
+                <NestedNavGroup
+                  key={item.label}
+                  item={item}
+                  isActive={isActive}
+                />
+              ) : (
+                <NavLeafItem
+                  key={item.href}
+                  item={item}
+                  isActive={isActive(item.href)}
+                />
+              ),
+            )}
           </SidebarMenu>
         </CollapsibleContent>
       </Collapsible>
     </SidebarGroup>
+  );
+}
+
+function NavLeafItem({ item, isActive }: { item: NavItem; isActive: boolean }) {
+  const Icon = item.icon;
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        asChild
+        isActive={isActive}
+        className="justify-start text-left text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-sidebar-foreground/15 data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-md mx-1 h-8 text-[12px]"
+      >
+        <Link href={item.href}>
+          <Icon className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate text-left flex-1">{item.label}</span>
+          {!!item.badge && (
+            <span className="ml-auto shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+              {item.badge > 99 ? "99+" : item.badge}
+            </span>
+          )}
+        </Link>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
+// A second-level toggle nested inside a top-level nav group — same idea
+// as NavGroupSection but visually smaller/indented, since it's one level
+// deeper. Used for sub-modules like "Contract Manpower Management" that
+// bundle several pages under one collapsible label.
+function NestedNavGroup({
+  item,
+  isActive,
+}: {
+  item: NavItem;
+  isActive: (href: string) => boolean;
+}) {
+  const [open, setOpen] = useState(() => containsActive(item, isActive));
+  const Icon = item.icon;
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger asChild>
+        <button
+          type="button"
+          className="w-full flex items-center gap-2 text-left rounded-md mx-1 h-8 px-2 text-[12px] text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 transition-colors"
+        >
+          <Icon className="w-3.5 h-3.5 shrink-0" />
+          <span className="flex-1 min-w-0 truncate text-left">
+            {item.label}
+          </span>
+          <ChevronDown
+            className={`w-3 h-3 shrink-0 transition-transform ${open ? "" : "-rotate-90"}`}
+          />
+        </button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <SidebarMenu className="pl-3">
+          {item.items!.map((child) => (
+            <NavLeafItem
+              key={child.href}
+              item={child}
+              isActive={isActive(child.href)}
+            />
+          ))}
+        </SidebarMenu>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -231,7 +315,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
   // a user whose moduleAccess is still null has never been managed by a super
   // admin and keeps full access (so nobody is locked out the moment this
   // feature ships), and once explicitly managed only the granted list applies.
-  const hasModule = (key: "contract_management" | "hse" | "system") => {
+  const hasModule = (
+    key: "contract_management" | "hse" | "system" | "hr_administration",
+  ) => {
     if (!user) return false;
     if (user.role === "super_admin") return true;
     if (user.moduleAccess == null) return true;
@@ -244,6 +330,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
     hasModule("hse") ||
     (user?.companyType === "lenog" && user?.department === "Operation");
   const canSeeSystem = hasModule("system");
+  const canSeeHrAdministration = hasModule("hr_administration");
+  // "Admin" (Users) is intentionally never grantable — stays super-admin-only.
   const canSeeAdmin = user?.role === "super_admin";
 
   const [refreshing, setRefreshing] = useState(false);
@@ -321,7 +409,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 variant="card"
               />
             )}
-            {canSeeAdmin && (
+            {canSeeHrAdministration && (
               <NavGroupSection
                 label="HR Administration"
                 icon={HardHat}

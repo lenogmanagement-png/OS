@@ -5,6 +5,7 @@ import {
   text,
   date,
   timestamp,
+  boolean,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -32,6 +33,11 @@ export const manpowerTimesheetPeriodsTable = pgTable(
     location: text("location"), // e.g. "Plant 1", "Plant 1 / Plant 2"
     client: text("client"), // no structured client field exists on contracts, so this is manual, same as location/srfRef
 
+    // Set only by a super admin from the record review screen — never by
+    // the Manpower user themselves, and never at creation. Marks that HR
+    // has actually looked at this timesheet and signed off on it.
+    verified: boolean("verified").notNull().default(false),
+
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -44,7 +50,13 @@ export const manpowerTimesheetPeriodsTable = pgTable(
 
 export const insertManpowerTimesheetPeriodSchema = createInsertSchema(
   manpowerTimesheetPeriodsTable,
-).omit({ id: true, manpowerUserId: true, createdAt: true, updatedAt: true });
+).omit({
+  id: true,
+  manpowerUserId: true,
+  verified: true,
+  createdAt: true,
+  updatedAt: true,
+});
 
 export type InsertManpowerTimesheetPeriod = z.infer<
   typeof insertManpowerTimesheetPeriodSchema

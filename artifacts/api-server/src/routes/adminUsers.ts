@@ -155,7 +155,12 @@ router.patch(
         .json({ error: "moduleAccess must be an array of module keys" });
       return;
     }
-    const valid = new Set(["contract_management", "hse", "system"]);
+    const valid = new Set([
+      "contract_management",
+      "hse",
+      "system",
+      "hr_administration",
+    ]);
     const moduleAccess = raw.filter((m) => valid.has(m));
 
     const [existing] = await db

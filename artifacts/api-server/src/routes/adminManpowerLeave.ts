@@ -5,11 +5,15 @@ import {
   manpowerLeaveApplicationsTable,
   manpowerUsersTable,
 } from "@workspace/db";
-import { requireAuth, requireSuperAdmin } from "../middlewares/auth";
+import { requireAuth, requireModule } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
-router.use("/admin/leave-applications", requireAuth, requireSuperAdmin);
+router.use(
+  "/admin/leave-applications",
+  requireAuth,
+  requireModule("hr_administration"),
+);
 
 // Only pending cancellation requests — this is HR's review queue, not a
 // general list of every leave application ever made.

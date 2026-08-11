@@ -6,6 +6,7 @@ import { useManpowerAuth } from "@/components/manpower-auth-provider";
 import { OvertimeRequestDialog } from "@/components/overtime-request-dialog";
 import { OvertimeRequestDocument } from "@/components/overtime-request-document";
 import { CancelOvertimeDialog } from "@/components/cancel-overtime-dialog";
+import { OvertimeRequestDetailDialog } from "@/components/overtime-request-detail-dialog";
 import { printArea } from "@/lib/print-utils";
 import { listOvertimeRequests } from "@/lib/manpower-timesheet-api";
 
@@ -17,6 +18,7 @@ const STATUS_LABELS: Record<string, string> = {
 function MyOvertimeRequests() {
   const { user } = useManpowerAuth();
   const [printingId, setPrintingId] = useState<number | null>(null);
+  const [detailId, setDetailId] = useState<number | null>(null);
 
   const { data: requests, isLoading } = useQuery({
     queryKey: ["overtime-requests"],
@@ -39,12 +41,16 @@ function MyOvertimeRequests() {
   }
 
   const printingRequest = requests.find((r) => r.id === printingId);
+  const detailRequest = requests.find((r) => r.id === detailId);
 
   return (
     <div className="border rounded-lg divide-y divide-border">
       {requests.map((r) => (
         <div key={r.id} className="flex items-center justify-between px-4 py-3">
-          <div>
+          <button
+            onClick={() => setDetailId(r.id)}
+            className="flex-1 text-left"
+          >
             <p className="text-sm font-medium">
               {new Date(r.dateOt + "T00:00:00").toLocaleDateString("en-MY", {
                 day: "2-digit",
@@ -63,11 +69,12 @@ function MyOvertimeRequests() {
                 {STATUS_LABELS[r.status] ?? r.status}
               </span>
             </p>
-          </div>
+          </button>
           <div className="flex items-center gap-2">
             <button
               title="Print / Save PDF"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 setPrintingId(r.id);
                 setTimeout(() => printArea("overtime-request"), 50);
               }}
@@ -87,6 +94,16 @@ function MyOvertimeRequests() {
             name={user?.name ?? ""}
           />
         </div>
+      )}
+
+      {detailRequest && (
+        <OvertimeRequestDetailDialog
+          request={detailRequest}
+          open={detailId !== null}
+          onOpenChange={(next) => {
+            if (!next) setDetailId(null);
+          }}
+        />
       )}
     </div>
   );

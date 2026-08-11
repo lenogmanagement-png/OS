@@ -5,9 +5,27 @@ export interface ManpowerUserAdminView {
   idName: string;
   position: string | null;
   attachedContractId: number;
+  linkedManpowerId: number | null;
   annualLeaveEntitlement: string;
   compassionateLeaveEntitlement: string;
   maternityPaternityLeaveEntitlement: string;
+  leaveUsed: {
+    annual: number;
+    compassionate: number;
+    maternityPaternity: number;
+  };
+  activeManpower: {
+    attachedTo: string | null;
+    contractStartDate: string | null;
+    contractEndDate: string | null;
+    contractItem: string | null;
+    salary: number | null;
+    totalCost: number | null;
+    basicCosting: number | null;
+    claimRate: number | null;
+    profit: number | null;
+    status: string;
+  } | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -19,6 +37,7 @@ export interface CreateManpowerUserInput {
   password: string;
   position: string | null;
   attachedContractId: number;
+  linkedManpowerId?: number | null;
   annualLeaveEntitlement?: string;
   compassionateLeaveEntitlement?: string;
   maternityPaternityLeaveEntitlement?: string;
@@ -69,6 +88,29 @@ export const adminUpdateLeaveEntitlement = (
       body: JSON.stringify(entitlement),
     },
   );
+
+export const adminUpdateLinkedManpower = (
+  id: number,
+  linkedManpowerId: number | null,
+) =>
+  request<ManpowerUserAdminView>(
+    `/api/admin/manpower-users/${id}/linked-manpower`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ linkedManpowerId }),
+    },
+  );
+
+export interface ActiveManpowerOption {
+  id: number;
+  contractId: number;
+  name: string | null;
+  position: string;
+  contractItem: string | null;
+}
+
+export const adminListActiveManpowerForContract = (contractId: number) =>
+  request<ActiveManpowerOption[]>(`/api/contracts/${contractId}/manpower`);
 
 export const adminDeleteManpowerUser = (id: number) =>
   request<void>(`/api/admin/manpower-users/${id}`, { method: "DELETE" });

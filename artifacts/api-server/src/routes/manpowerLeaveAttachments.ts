@@ -26,7 +26,24 @@ const storage = multer.diskStorage({
   },
 });
 
-const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024 } });
+const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB — applies to every Manpower upload type (leave, timesheet, OT), not just this one
+const upload = multer({ storage, limits: { fileSize: MAX_FILE_SIZE } });
+
+// Wraps upload.array so a file over the limit becomes a clean 400 with a
+// readable message, instead of multer's raw error reaching the client.
+function handleUpload(req: any, res: any, next: any) {
+  upload.array("files")(req, res, (err: any) => {
+    if (err) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        res.status(400).json({ error: "Each file must be 10MB or smaller" });
+        return;
+      }
+      res.status(400).json({ error: err.message || "Upload failed" });
+      return;
+    }
+    next();
+  });
+}
 
 const router: IRouter = Router();
 
@@ -66,7 +83,7 @@ router.get(
 
 router.post(
   "/manpower/leave-applications/:id/attachments",
-  upload.array("files"),
+  handleUpload,
   async (req, res): Promise<void> => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) {

@@ -61,7 +61,7 @@ export function LeaveApplicationDetailDialog({
   });
 
   const uploadMutation = useMutation({
-    mutationFn: (files: FileList) =>
+    mutationFn: (files: File[]) =>
       uploadLeaveAttachments(application.id, files),
     onSuccess: () => {
       queryClient.invalidateQueries({
@@ -148,7 +148,7 @@ export function LeaveApplicationDetailDialog({
             </p>
             <p className="text-xs text-muted-foreground">
               Print the form from the leave list, get it signed, then upload a
-              photo or scan of it here.
+              photo or scan of it here. Max 10MB per file.
             </p>
 
             {isLoading && (
@@ -195,8 +195,9 @@ export function LeaveApplicationDetailDialog({
               className="hidden"
               onChange={(e) => {
                 if (e.target.files && e.target.files.length > 0) {
-                  uploadMutation.mutate(e.target.files);
+                  const files = Array.from(e.target.files);
                   e.target.value = "";
+                  uploadMutation.mutate(files);
                 }
               }}
             />

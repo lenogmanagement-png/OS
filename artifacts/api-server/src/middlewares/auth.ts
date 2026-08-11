@@ -97,10 +97,15 @@ export const requireSuperAdmin: RequestHandler = (req, res, next) => {
   }
   next();
 };
-// The three grantable sidebar modules. "Admin" (Users) is intentionally not
+// The four grantable sidebar modules. "Admin" (Users) is intentionally not
 // here — it's always super-admin-only regardless of grants, enforced by
 // requireSuperAdmin instead.
-export const MODULE_KEYS = ["contract_management", "hse", "system"] as const;
+export const MODULE_KEYS = [
+  "contract_management",
+  "hse",
+  "system",
+  "hr_administration",
+] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 // A user with moduleAccess === null has never been managed by a super admin
 // under the new granting system, and keeps full access to every module —
