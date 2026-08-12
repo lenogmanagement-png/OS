@@ -317,7 +317,7 @@ const TYPES = [
   "Material Supply",
   "Project/Other Services",
 ];
-const SOR_TYPES = ["Fixed SoR", "Support Services SoR"];
+const SOR_TYPES = ["Fixed SoR", "Support Services SoR", "Direct SoR"];
 const SECTIONS = [
   "Admin",
   "CCA",
@@ -2874,6 +2874,7 @@ function Stage6({
           poNo={poNo}
           description={description}
           quotationAttention={quotationAttention}
+          sorType={sorType}
         />
       )}
     </div>

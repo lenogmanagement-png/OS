@@ -63,6 +63,7 @@ export type InvoiceDocumentProps = {
   // there's no separate invoice-specific attention field, the contact is
   // normally the same person for both documents on one SRF.
   quotationAttention?: string | null;
+  sorType?: string | null;
 };
 
 export function InvoiceDocument({
@@ -74,6 +75,7 @@ export function InvoiceDocument({
   poNo,
   description,
   quotationAttention,
+  sorType,
 }: InvoiceDocumentProps) {
   const { data: parentContract } = useGetContract(parentContractId as number, {
     query: {
@@ -96,6 +98,8 @@ export function InvoiceDocument({
   );
 
   const rows: ProposalRow[] = proposals ?? [];
+  const isSupportServices = sorType === "Support Services SoR";
+  const isDirectSor = sorType === "Direct SoR";
 
   // One numbered "ITEM" row per named worker (falls back to position if a
   // line has no worker name, e.g. one added manually rather than synced
@@ -138,6 +142,8 @@ export function InvoiceDocument({
           contractNo={contractNo}
           paymentTermDays={paymentTermDays}
           grandTotal={grandTotal}
+          isSupportServices={isSupportServices}
+          isDirectSor={isDirectSor}
         />
       ) : (
         pages.map((pageGroups, pageIndex) => {
@@ -159,6 +165,8 @@ export function InvoiceDocument({
               contractNo={contractNo}
               paymentTermDays={paymentTermDays}
               grandTotal={grandTotal}
+              isSupportServices={isSupportServices}
+              isDirectSor={isDirectSor}
             />
           );
         })
@@ -202,6 +210,8 @@ function InvoicePage({
   contractNo,
   paymentTermDays,
   grandTotal,
+  isSupportServices,
+  isDirectSor,
 }: {
   pageIndex: number;
   isLastPage: boolean;
@@ -216,7 +226,10 @@ function InvoicePage({
   contractNo: string;
   paymentTermDays?: number | null;
   grandTotal: number;
+  isSupportServices: boolean;
+  isDirectSor: boolean;
 }) {
+  const useUnitColumns = isSupportServices || isDirectSor;
   return (
     <div className="bg-white text-black mx-auto max-w-[820px] p-6 print:p-0 print:max-w-none print:w-full [font-family:Arial,Helvetica,sans-serif] text-[12px] leading-tight print:break-after-page last:print:break-after-auto">
       <img src={lenogHeader} alt="Lenog" className="w-full h-auto block" />
@@ -294,11 +307,18 @@ function InvoicePage({
             <th className="border border-black px-1 py-1">DESCRIPTION</th>
             <th className="border border-black px-1 py-1 w-12">QTY</th>
             <th className="border border-black px-1 py-1 w-14">UOM</th>
-            <th className="border border-black px-1 py-1 w-20">
-              DURATION
-              <br />
-              (DAYS/HOURS)
-            </th>
+            {useUnitColumns ? (
+              <>
+                <th className="border border-black px-1 py-1 w-16">UNIT QTY</th>
+                <th className="border border-black px-1 py-1 w-20">UNIT</th>
+              </>
+            ) : (
+              <th className="border border-black px-1 py-1 w-20">
+                DURATION
+                <br />
+                (DAYS/HOURS)
+              </th>
+            )}
             <th className="border border-black px-1 py-1 w-20">
               UNIT PRICE
               <br />
@@ -315,7 +335,7 @@ function InvoicePage({
           {groups.length === 0 ? (
             <tr>
               <td
-                colSpan={8}
+                colSpan={useUnitColumns ? 9 : 8}
                 className="border border-black px-2 py-4 text-center text-muted-foreground"
               >
                 No invoice line items yet — these sync automatically when the
@@ -329,6 +349,8 @@ function InvoicePage({
                 itemNumber={startingItemNumber + gi}
                 worker={worker}
                 rows={groupRows}
+                isSupportServices={isSupportServices}
+                isDirectSor={isDirectSor}
               />
             ))
           )}
@@ -337,7 +359,7 @@ function InvoicePage({
           <tfoot>
             <tr>
               <td
-                colSpan={7}
+                colSpan={useUnitColumns ? 8 : 7}
                 className="border border-black px-2 py-1 text-right font-bold"
               >
                 TOTAL (RM)
@@ -403,17 +425,34 @@ function InvoicePage({
   );
 }
 
+// Same fixed per-rate-type unit labels as the quotation document — kept
+// in sync deliberately, since these two documents need to agree on what
+// each Support Services rate type actually means.
+const SUPPORT_SERVICES_UNIT_LABELS: Record<string, string> = {
+  "Basic Salary": "RM/Month",
+  "Monthly Management Fee": "Month",
+  "Statutory Contribution": "RM/Month",
+  "Normal OT Hours": "RM/Month",
+  "Sun/PH OT Hours": "RM/Month",
+  "Monthly Training Allocation": "RM/Month",
+};
+
 function InvoiceItemGroup({
   itemNumber,
   worker,
   rows,
+  isSupportServices,
+  isDirectSor,
 }: {
   itemNumber: number;
   worker: string;
   rows: ProposalRow[];
+  isSupportServices: boolean;
+  isDirectSor: boolean;
 }) {
   const position = rows[0]?.parentPosition || rows[0]?.position || "";
   const hasWorkerName = !!rows[0]?.workerName;
+  const useUnitColumns = isSupportServices || isDirectSor;
   return (
     <>
       <tr>
@@ -423,7 +462,10 @@ function InvoiceItemGroup({
         >
           {itemNumber}
         </td>
-        <td className="border border-black px-1 py-1" colSpan={7}>
+        <td
+          className="border border-black px-1 py-1"
+          colSpan={useUnitColumns ? 8 : 7}
+        >
           {hasWorkerName && (
             <span className="font-bold block">
               (NAME: {worker.toUpperCase()})
@@ -435,6 +477,11 @@ function InvoiceItemGroup({
       {rows.map((row) => {
         const dur = Number(row.duration) || 0;
         const total = Number(row.totalAmount) || 0;
+        const unitLabel = isDirectSor
+          ? row.durationUnit || ""
+          : row.rateType
+            ? SUPPORT_SERVICES_UNIT_LABELS[row.rateType]
+            : undefined;
         return (
           <tr key={row.id}>
             <td className="border border-black px-1 py-1">
@@ -449,9 +496,20 @@ function InvoiceItemGroup({
             <td className="border border-black px-1 py-1 text-center">
               {row.uom || ""}
             </td>
-            <td className="border border-black px-1 py-1 text-center">
-              {dur > 0 ? `${dur} ${row.durationUnit || ""}` : ""}
-            </td>
+            {useUnitColumns ? (
+              <>
+                <td className="border border-black px-1 py-1 text-center">
+                  {dur}
+                </td>
+                <td className="border border-black px-1 py-1 text-center">
+                  {unitLabel || ""}
+                </td>
+              </>
+            ) : (
+              <td className="border border-black px-1 py-1 text-center">
+                {dur > 0 ? `${dur} ${row.durationUnit || ""}` : ""}
+              </td>
+            )}
             <td className="border border-black px-1 py-1 text-right">
               {money(row.unitPrice)}
             </td>

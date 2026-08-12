@@ -20,6 +20,7 @@ export * from "./contacts";
 export * from "./subDepartments";
 export * from "./loginLogs";
 export * from "./supportServicesSor";
+export * from "./directSor";
 export * from "./signatures";
 export * from "./quotationRunningNumbers";
 export * from "./manpowerPersonalDetails";

@@ -57,7 +57,7 @@ export const contractsTable = pgTable("contracts", {
   // original hourly/daily/monthly rate structure; "support_services" uses
   // the Basic Salary / Management Fee / Statutory Contribution structure
   // instead. Only meaningful on the parent contract record.
-  sorType: text("sor_type").notNull().default("Fixed SoR"), // "Fixed SoR" | "Support Services SoR"
+  sorType: text("sor_type").notNull().default("Fixed SoR"), // "Fixed SoR" | "Support Services SoR" | "Direct SoR"
 
   // Quotation
   quotationNo: text("quotation_no").notNull(),

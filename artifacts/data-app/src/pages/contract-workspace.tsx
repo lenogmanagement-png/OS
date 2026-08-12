@@ -18,6 +18,8 @@ import type { Contract } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  ChevronDown,
+  ChevronRight,
   FileText,
   ClipboardList,
   Plus,
@@ -220,6 +222,7 @@ export default function ContractWorkspace() {
     },
   );
   const isSupportServices = contract?.sorType === "Support Services SoR";
+  const isDirectSor = contract?.sorType === "Direct SoR";
   const { data: supportServicesSor, isLoading: supportServicesSorLoading } =
     useQuery({
       queryKey: ["support-services-sor", id],
@@ -230,6 +233,15 @@ export default function ContractWorkspace() {
       },
       enabled: !!id && !contract?.parentContractId && isSupportServices,
     });
+  const { data: directSor, isLoading: directSorLoading } = useQuery({
+    queryKey: ["direct-sor", id],
+    queryFn: async () => {
+      const res = await fetch(`/api/contracts/${id}/direct-sor`);
+      if (!res.ok) throw new Error("Failed to load Direct SoR");
+      return res.json();
+    },
+    enabled: !!id && !contract?.parentContractId && isDirectSor,
+  });
 
   const rollup = useMemo(() => {
     const rows = (children.data ?? []) as any[];
@@ -770,6 +782,12 @@ export default function ContractWorkspace() {
               contractId={id as number}
               data={supportServicesSor ?? []}
               isLoading={supportServicesSorLoading}
+            />
+          ) : isDirectSor ? (
+            <DirectSorTable
+              contractId={id as number}
+              data={directSor ?? []}
+              isLoading={directSorLoading}
             />
           ) : (
             <SorTable
@@ -3007,6 +3025,496 @@ function SupportServicesSorTable({
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+function DirectSorTable({
+  contractId,
+  data,
+  isLoading,
+}: {
+  contractId: number;
+  data: any[];
+  isLoading: boolean;
+}) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [search, setSearch] = useState("");
+  const [addingItem, setAddingItem] = useState(false);
+  const [newItemName, setNewItemName] = useState("");
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [addingLineFor, setAddingLineFor] = useState<number | null>(null);
+  const [editingLineId, setEditingLineId] = useState<number | null>(null);
+
+  const emptyLine = { label: "", itemCode: "", rate: "", unit: "" };
+  const [lineForm, setLineForm] = useState<Record<string, string>>(emptyLine);
+  const [lineEditForm, setLineEditForm] =
+    useState<Record<string, string>>(emptyLine);
+
+  const invalidate = () =>
+    qc.invalidateQueries({ queryKey: ["direct-sor", contractId] });
+
+  const filteredData = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return data;
+    return data.filter((item: any) =>
+      (item.itemDescription || "").toLowerCase().includes(q),
+    );
+  }, [data, search]);
+
+  function toggleExpanded(id: number) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  const handleAddItem = async () => {
+    if (!newItemName.trim()) {
+      toast({ title: "Position is required", variant: "destructive" });
+      return;
+    }
+    try {
+      const res = await fetch(`/api/contracts/${contractId}/direct-sor`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemDescription: newItemName }),
+      });
+      if (!res.ok) throw new Error("Failed to add");
+      const created = await res.json();
+      invalidate();
+      setNewItemName("");
+      setAddingItem(false);
+      setExpanded((prev) => new Set(prev).add(created.id));
+      toast({ title: "Position added" });
+    } catch {
+      toast({ title: "Failed to add position", variant: "destructive" });
+    }
+  };
+
+  const handleDeleteItem = async (id: number) => {
+    if (!confirm("Delete this position and every rate line under it?")) return;
+    try {
+      await fetch(`/api/direct-sor/${id}`, { method: "DELETE" });
+      invalidate();
+      toast({ title: "Position deleted" });
+    } catch {
+      toast({ title: "Delete failed", variant: "destructive" });
+    }
+  };
+
+  const handleAddLine = async (itemId: number) => {
+    if (!lineForm.label.trim()) {
+      toast({ title: "A label is required", variant: "destructive" });
+      return;
+    }
+    try {
+      const res = await fetch(`/api/direct-sor/${itemId}/lines`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          label: lineForm.label,
+          itemCode: lineForm.itemCode || null,
+          rate: lineForm.rate ? Number(lineForm.rate) : null,
+          unit: lineForm.unit || null,
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to add line");
+      invalidate();
+      setLineForm(emptyLine);
+      setAddingLineFor(null);
+      toast({ title: "Rate line added" });
+    } catch {
+      toast({ title: "Failed to add rate line", variant: "destructive" });
+    }
+  };
+
+  const startEditLine = (line: any) => {
+    setEditingLineId(line.id);
+    setLineEditForm({
+      label: line.label || "",
+      itemCode: line.itemCode || "",
+      rate: line.rate != null ? String(line.rate) : "",
+      unit: line.unit || "",
+    });
+  };
+
+  const handleUpdateLine = async (id: number) => {
+    try {
+      const res = await fetch(`/api/direct-sor-lines/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          label: lineEditForm.label,
+          itemCode: lineEditForm.itemCode || null,
+          rate: lineEditForm.rate ? Number(lineEditForm.rate) : null,
+          unit: lineEditForm.unit || null,
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to update");
+      invalidate();
+      setEditingLineId(null);
+      toast({ title: "Rate line updated" });
+    } catch {
+      toast({ title: "Update failed", variant: "destructive" });
+    }
+  };
+
+  const handleDeleteLine = async (id: number) => {
+    if (!confirm("Delete this rate line?")) return;
+    try {
+      await fetch(`/api/direct-sor-lines/${id}`, { method: "DELETE" });
+      invalidate();
+      toast({ title: "Rate line deleted" });
+    } catch {
+      toast({ title: "Delete failed", variant: "destructive" });
+    }
+  };
+
+  return (
+    <div className="bg-card border rounded-lg overflow-hidden">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
+        <div>
+          <h3 className="text-sm font-semibold">Direct Schedule of Rate</h3>
+          <p className="text-[11px] text-muted-foreground mt-0.5">
+            Each position has its own list of rate lines — add as many as this
+            contract actually needs, each with its own label, code, rate, and
+            unit.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="relative">
+            <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search position…"
+              className="pl-7 h-7 text-xs w-48"
+            />
+          </div>
+          {!addingItem && (
+            <Button
+              size="sm"
+              className="gap-1.5 h-7 text-xs"
+              onClick={() => setAddingItem(true)}
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Position
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {addingItem && (
+        <div className="p-3 border-b bg-amber-50/50 flex items-end gap-2">
+          <div className="space-y-0.5 flex-1">
+            <Label className="text-[10px]">Position *</Label>
+            <Input
+              value={newItemName}
+              onChange={(e) => setNewItemName(e.target.value)}
+              placeholder="e.g. Project Planner"
+              className="h-7 text-xs px-2"
+            />
+          </div>
+          <Button size="sm" className="h-7 text-xs" onClick={handleAddItem}>
+            <Check className="w-3.5 h-3.5" /> Save
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 text-xs"
+            onClick={() => {
+              setAddingItem(false);
+              setNewItemName("");
+            }}
+          >
+            <X className="w-3.5 h-3.5" />
+          </Button>
+        </div>
+      )}
+
+      {isLoading && (
+        <div className="p-6 text-center text-sm text-muted-foreground">
+          Loading…
+        </div>
+      )}
+      {!isLoading && filteredData.length === 0 && (
+        <div className="p-6 text-center text-sm text-muted-foreground">
+          {data.length === 0
+            ? "No positions yet — click Add Position to start."
+            : "No positions match your search."}
+        </div>
+      )}
+
+      <div className="divide-y">
+        {filteredData.map((item: any) => {
+          const isOpen = expanded.has(item.id);
+          const lines = item.lines ?? [];
+          return (
+            <div key={item.id}>
+              <button
+                onClick={() => toggleExpanded(item.id)}
+                className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-muted/30 transition-colors text-left"
+              >
+                <div className="flex items-center gap-2">
+                  {isOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                  )}
+                  <span className="text-sm font-medium">
+                    {item.itemDescription}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {lines.length} rate line{lines.length === 1 ? "" : "s"}
+                  </span>
+                </div>
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDeleteItem(item.id);
+                  }}
+                  className="p-1 rounded hover:bg-red-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                </span>
+              </button>
+
+              {isOpen && (
+                <div className="px-4 pb-3 pl-9 space-y-2">
+                  {lines.length > 0 && (
+                    <div className="border rounded-md overflow-hidden">
+                      <table className="w-full text-xs">
+                        <thead className="bg-muted/40">
+                          <tr>
+                            <th className="px-2 py-1.5 text-left font-medium text-muted-foreground">
+                              Label
+                            </th>
+                            <th className="px-2 py-1.5 text-left font-medium text-muted-foreground">
+                              Code
+                            </th>
+                            <th className="px-2 py-1.5 text-left font-medium text-muted-foreground">
+                              Rate
+                            </th>
+                            <th className="px-2 py-1.5 text-left font-medium text-muted-foreground">
+                              Unit
+                            </th>
+                            <th className="px-2 py-1.5 w-16"></th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y">
+                          {lines.map((line: any) =>
+                            editingLineId === line.id ? (
+                              <tr key={line.id} className="bg-amber-50/40">
+                                <td className="px-2 py-1">
+                                  <Input
+                                    value={lineEditForm.label}
+                                    onChange={(e) =>
+                                      setLineEditForm((p) => ({
+                                        ...p,
+                                        label: e.target.value,
+                                      }))
+                                    }
+                                    className="h-6 text-xs px-1.5"
+                                  />
+                                </td>
+                                <td className="px-2 py-1">
+                                  <Input
+                                    value={lineEditForm.itemCode}
+                                    onChange={(e) =>
+                                      setLineEditForm((p) => ({
+                                        ...p,
+                                        itemCode: e.target.value,
+                                      }))
+                                    }
+                                    className="h-6 text-xs px-1.5"
+                                  />
+                                </td>
+                                <td className="px-2 py-1">
+                                  <Input
+                                    type="number"
+                                    value={lineEditForm.rate}
+                                    onChange={(e) =>
+                                      setLineEditForm((p) => ({
+                                        ...p,
+                                        rate: e.target.value,
+                                      }))
+                                    }
+                                    className="h-6 text-xs px-1.5"
+                                  />
+                                </td>
+                                <td className="px-2 py-1">
+                                  <Input
+                                    value={lineEditForm.unit}
+                                    onChange={(e) =>
+                                      setLineEditForm((p) => ({
+                                        ...p,
+                                        unit: e.target.value,
+                                      }))
+                                    }
+                                    className="h-6 text-xs px-1.5"
+                                  />
+                                </td>
+                                <td className="px-2 py-1">
+                                  <div className="flex items-center gap-1">
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-6 w-6 p-0"
+                                      onClick={() => handleUpdateLine(line.id)}
+                                    >
+                                      <Check className="w-3.5 h-3.5" />
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-6 w-6 p-0"
+                                      onClick={() => setEditingLineId(null)}
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </Button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ) : (
+                              <tr key={line.id}>
+                                <td className="px-2 py-1.5">{line.label}</td>
+                                <td className="px-2 py-1.5 text-muted-foreground">
+                                  {line.itemCode || "—"}
+                                </td>
+                                <td className="px-2 py-1.5">
+                                  {line.rate != null
+                                    ? Number(line.rate).toFixed(2)
+                                    : "—"}
+                                </td>
+                                <td className="px-2 py-1.5 text-muted-foreground">
+                                  {line.unit || "—"}
+                                </td>
+                                <td className="px-2 py-1.5">
+                                  <div className="flex items-center gap-1">
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-6 w-6 p-0"
+                                      onClick={() => startEditLine(line)}
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-6 w-6 p-0"
+                                      onClick={() => handleDeleteLine(line.id)}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                                    </Button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ),
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {addingLineFor === item.id ? (
+                    <div className="flex items-end gap-1.5 p-2 border rounded-md bg-amber-50/40">
+                      <div className="space-y-0.5 flex-1">
+                        <Label className="text-[10px]">Label *</Label>
+                        <Input
+                          value={lineForm.label}
+                          onChange={(e) =>
+                            setLineForm((p) => ({
+                              ...p,
+                              label: e.target.value,
+                            }))
+                          }
+                          placeholder="e.g. Basic Salary"
+                          className="h-7 text-xs px-2"
+                        />
+                      </div>
+                      <div className="space-y-0.5 w-24">
+                        <Label className="text-[10px]">Code</Label>
+                        <Input
+                          value={lineForm.itemCode}
+                          onChange={(e) =>
+                            setLineForm((p) => ({
+                              ...p,
+                              itemCode: e.target.value,
+                            }))
+                          }
+                          className="h-7 text-xs px-2"
+                        />
+                      </div>
+                      <div className="space-y-0.5 w-24">
+                        <Label className="text-[10px]">Rate</Label>
+                        <Input
+                          type="number"
+                          value={lineForm.rate}
+                          onChange={(e) =>
+                            setLineForm((p) => ({
+                              ...p,
+                              rate: e.target.value,
+                            }))
+                          }
+                          placeholder="0.00"
+                          className="h-7 text-xs px-2"
+                        />
+                      </div>
+                      <div className="space-y-0.5 w-28">
+                        <Label className="text-[10px]">Unit</Label>
+                        <Input
+                          value={lineForm.unit}
+                          onChange={(e) =>
+                            setLineForm((p) => ({
+                              ...p,
+                              unit: e.target.value,
+                            }))
+                          }
+                          placeholder="e.g. RM/Month"
+                          className="h-7 text-xs px-2"
+                        />
+                      </div>
+                      <Button
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() => handleAddLine(item.id)}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 text-xs"
+                        onClick={() => {
+                          setAddingLineFor(null);
+                          setLineForm(emptyLine);
+                        }}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="gap-1.5 h-7 text-xs"
+                      onClick={() => setAddingLineFor(item.id)}
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Rate Line
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -89,6 +89,7 @@ export function QuotationDocument({
 
   const rows: ProposalRow[] = proposals ?? [];
   const isSupportServices = sorType === "Support Services SoR";
+  const isDirectSor = sorType === "Direct SoR";
 
   // One numbered "ITEM" row per position. For Support Services, grouping
   // also includes the worker (or row id, as a fallback) so two different
@@ -146,6 +147,7 @@ export function QuotationDocument({
           contractNo={contractNo}
           grandTotal={grandTotal}
           isSupportServices={isSupportServices}
+          isDirectSor={isDirectSor}
         />
       ) : (
         pages.map((pageGroups, pageIndex) => {
@@ -166,6 +168,7 @@ export function QuotationDocument({
               contractNo={contractNo}
               grandTotal={grandTotal}
               isSupportServices={isSupportServices}
+              isDirectSor={isDirectSor}
             />
           );
         })
@@ -208,6 +211,7 @@ function QuotationPage({
   contractNo,
   grandTotal,
   isSupportServices,
+  isDirectSor,
 }: {
   pageIndex: number;
   isLastPage: boolean;
@@ -221,7 +225,14 @@ function QuotationPage({
   contractNo: string;
   grandTotal: number;
   isSupportServices: boolean;
+  isDirectSor: boolean;
 }) {
+  // Support Services and Direct SoR share the same column shape (UNIT
+  // QTY / UNIT) — they only differ in where the unit text comes from:
+  // Support Services looks it up from a fixed, known set of rate-type
+  // names; Direct SoR's rate types are arbitrary and user-typed, so its
+  // unit has to come from what was actually stored on the line itself.
+  const useUnitColumns = isSupportServices || isDirectSor;
   return (
     <div className="bg-white text-black mx-auto max-w-[820px] p-6 print:p-0 print:max-w-none print:w-full [font-family:Arial,Helvetica,sans-serif] text-[12px] leading-tight print:break-after-page last:print:break-after-auto">
       <img src={lenogHeader} alt="Lenog" className="w-full h-auto block" />
@@ -299,7 +310,7 @@ function QuotationPage({
             <th className="border border-black px-1 py-1">DESCRIPTION</th>
             <th className="border border-black px-1 py-1 w-12">QTY</th>
             <th className="border border-black px-1 py-1 w-14">UOM</th>
-            {isSupportServices ? (
+            {useUnitColumns ? (
               <>
                 <th className="border border-black px-1 py-1 w-16">UNIT QTY</th>
                 <th className="border border-black px-1 py-1 w-20">UNIT</th>
@@ -327,7 +338,7 @@ function QuotationPage({
           {groups.length === 0 ? (
             <tr>
               <td
-                colSpan={isSupportServices ? 9 : 8}
+                colSpan={useUnitColumns ? 9 : 8}
                 className="border border-black px-2 py-4 text-center text-muted-foreground"
               >
                 No quotation line items added in Stage 2 yet.
@@ -340,6 +351,7 @@ function QuotationPage({
                 itemNumber={startingItemNumber + gi}
                 group={group}
                 isSupportServices={isSupportServices}
+                isDirectSor={isDirectSor}
               />
             ))
           )}
@@ -348,7 +360,7 @@ function QuotationPage({
           <tfoot>
             <tr>
               <td
-                colSpan={isSupportServices ? 8 : 7}
+                colSpan={useUnitColumns ? 8 : 7}
                 className="border border-black px-2 py-1 text-right font-bold"
               >
                 TOTAL (RM)
@@ -452,13 +464,16 @@ function QuotationItemGroup({
   itemNumber,
   group,
   isSupportServices,
+  isDirectSor,
 }: {
   itemNumber: number;
   group: { basePosition: string; label: string; rows: ProposalRow[] };
   isSupportServices: boolean;
+  isDirectSor: boolean;
 }) {
   const { basePosition, label, rows } = group;
-  const colSpan = isSupportServices ? 8 : 7;
+  const useUnitColumns = isSupportServices || isDirectSor;
+  const colSpan = useUnitColumns ? 8 : 7;
   return (
     <>
       <tr>
@@ -475,9 +490,16 @@ function QuotationItemGroup({
       {rows.map((row) => {
         const dur = Number(row.duration) || 0;
         const total = Number(row.totalAmount) || 0;
-        const unitLabel = row.rateType
-          ? SUPPORT_SERVICES_UNIT_LABELS[row.rateType]
-          : undefined;
+        // Support Services' units come from a fixed, known lookup keyed
+        // by its predefined rate-type names. Direct SoR has no such fixed
+        // set — its rate types are whatever the user typed as a line
+        // label — so its unit has to be the real value stored on the
+        // line itself (row.durationUnit), not looked up from anywhere.
+        const unitLabel = isDirectSor
+          ? row.durationUnit || ""
+          : row.rateType
+            ? SUPPORT_SERVICES_UNIT_LABELS[row.rateType]
+            : undefined;
         return (
           <tr key={row.id}>
             <td className="border border-black px-1 py-1">
@@ -492,7 +514,7 @@ function QuotationItemGroup({
             <td className="border border-black px-1 py-1 text-center">
               {row.uom || ""}
             </td>
-            {isSupportServices ? (
+            {useUnitColumns ? (
               <>
                 <td className="border border-black px-1 py-1 text-center">
                   {dur}

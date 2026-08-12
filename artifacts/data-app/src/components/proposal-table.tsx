@@ -230,6 +230,7 @@ export default function ProposalTable({
   const { toast } = useToast();
   const category = variant;
   const isSupportServices = sorType === "Support Services SoR";
+  const isDirectSor = sorType === "Direct SoR";
 
   const { data: proposals, isLoading: proposalsLoading } =
     useGetProposalsByContract(
@@ -244,7 +245,7 @@ export default function ProposalTable({
   const { data: sorData } = useGetSorByContract(sorContractId, {
     query: {
       queryKey: getGetSorByContractQueryKey(sorContractId),
-      enabled: !isSupportServices,
+      enabled: !isSupportServices && !isDirectSor,
     },
   });
   const { data: supportServicesSorData } = useQuery({
@@ -257,6 +258,15 @@ export default function ProposalTable({
       return res.json();
     },
     enabled: isSupportServices,
+  });
+  const { data: directSorData } = useQuery({
+    queryKey: ["direct-sor", sorContractId],
+    queryFn: async () => {
+      const res = await fetch(`/api/contracts/${sorContractId}/direct-sor`);
+      if (!res.ok) throw new Error("Failed to load Direct SoR");
+      return res.json();
+    },
+    enabled: isDirectSor,
   });
 
   const data = proposals ?? [];
@@ -445,6 +455,53 @@ export default function ProposalTable({
         proposedSalary: null,
       };
     });
+
+    try {
+      for (const body of batch) {
+        await createP.mutateAsync({ id: contractId, data: body });
+      }
+      qc.invalidateQueries({
+        queryKey: getGetProposalsByContractQueryKey(contractId, { category }),
+      });
+      toast({ title: `${batch.length} line items added for ${parent}` });
+    } catch {
+      toast({ title: "Failed to add lines", variant: "destructive" });
+    }
+  };
+
+  // Same idea as handleAddFromSoR, but for Direct SoR: instead of a fixed
+  // set of 5 rate variants, each item carries however many rate lines
+  // the user actually defined, each with its own label and unit — the
+  // unit becomes durationUnit here, same field Fixed SoR uses, just
+  // sourced from something the user typed rather than a fixed menu.
+  const handleAddFromDirectSor = async (parent: string) => {
+    const item = (directSorData ?? []).find(
+      (i: any) => i.itemDescription === parent,
+    );
+    if (!item || !item.lines || item.lines.length === 0) {
+      toast({
+        title: "No rate lines found for this position",
+        description: "Add rate lines to it on the Schedule of Rate tab first.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const batch = item.lines.map((line: any) => ({
+      category,
+      parentPosition: parent,
+      position: parent,
+      contractItem: parent,
+      contractItemRate: line.rate ?? 0,
+      itemCode: line.itemCode || "",
+      rateType: line.label,
+      qty: "1",
+      uom: "Pax",
+      duration: "0",
+      durationUnit: line.unit || "",
+      unitPrice: line.rate != null ? String(line.rate) : "0",
+      proposedSalary: null,
+    }));
 
     try {
       for (const body of batch) {
@@ -810,6 +867,24 @@ export default function ProposalTable({
                 <Plus className="w-3.5 h-3.5" /> Add
               </Button>
             </>
+          ) : isDirectSor ? (
+            <SearchableSelect
+              value={addPickerValue}
+              onChange={(v) => {
+                setAddPickerValue("");
+                if (v) handleAddFromDirectSor(v);
+              }}
+              options={(() => {
+                const existing = new Set(grouped.map(([p]) => p));
+                return (directSorData ?? [])
+                  .map((i: any) => i.itemDescription)
+                  .filter((s: string) => s && !existing.has(s));
+              })().map((s: string) => ({ value: s, label: s }))}
+              placeholder="+ Add from Schedule of Rates"
+              searchPlaceholder="Search position…"
+              emptyText="All SoR items added"
+              className="w-[240px] bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground border-0"
+            />
           ) : (
             <SearchableSelect
               value={addPickerValue}
