@@ -121,34 +121,32 @@ function monthLabel(ym: string) {
   return dt.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
 }
 
-// Same two helpers as contract-analysis-dashboard.tsx — kept in sync
-// deliberately, this dashboard's Contract Net Transaction panel is a
-// separate implementation from that one, but the forecast methodology
-// underneath both needs to mean the same thing.
-function trailingSma(
-  values: number[],
-  windowSize: number,
-  index: number,
-): number | null {
-  if (index + 1 < windowSize) return null;
-  const slice = values.slice(index + 1 - windowSize, index + 1);
-  return slice.reduce((s, v) => s + v, 0) / windowSize;
-}
-function trailingWma(
-  values: number[],
-  windowSize: number,
-  index: number,
-): number | null {
-  if (index + 1 < windowSize) return null;
-  const slice = values.slice(index + 1 - windowSize, index + 1);
-  let weightedSum = 0;
-  let weightTotal = 0;
-  slice.forEach((v, i) => {
-    const weight = i + 1;
-    weightedSum += v * weight;
-    weightTotal += weight;
-  });
-  return weightedSum / weightTotal;
+// Holt's linear method (double exponential smoothing) — kept in sync
+// with contract-analysis-dashboard.tsx's identical function, same
+// reasoning there. Level + trend, updated a little every real month;
+// past the real data, extends forward as level + trend * h, the
+// standard way Holt's method produces a multi-step forecast.
+function holtForecast(
+  realValues: number[],
+  totalMonths: number,
+  alpha = 0.4,
+  beta = 0.15,
+): (number | null)[] {
+  if (realValues.length < 2) return new Array(totalMonths).fill(null);
+  const preds: (number | null)[] = [null, null];
+  let level = realValues[0];
+  let trend = realValues[1] - realValues[0];
+  for (let i = 2; i < realValues.length; i++) {
+    preds.push(level + trend);
+    const newLevel = alpha * realValues[i] + (1 - alpha) * (level + trend);
+    const newTrend = beta * (newLevel - level) + (1 - beta) * trend;
+    level = newLevel;
+    trend = newTrend;
+  }
+  for (let h = 1; h <= totalMonths - realValues.length; h++) {
+    preds.push(level + trend * h);
+  }
+  return preds;
 }
 
 type ContractOption = {
@@ -248,36 +246,22 @@ function NetTransactionForecastPanel({
           )
         : 6;
 
-    // One-step-ahead rolling forecast — see contract-analysis-
-    // dashboard.tsx for the full reasoning, kept in sync deliberately.
-    // Every month's estimate, including historical ones, is computed
-    // only from data strictly before it, so the gap between actual and
-    // estimate is real accuracy tracking across the whole chart, not
-    // two lines that happen to overlap until an arbitrary cutoff.
+    // One-step-ahead rolling forecast using Holt's linear method — see
+    // contract-analysis-dashboard.tsx for the full reasoning, kept in
+    // sync deliberately. Every month's estimate, including historical
+    // ones, is computed only from data strictly before it, so the gap
+    // between actual and estimate is real accuracy tracking across the
+    // whole chart, not two lines that happen to overlap until an
+    // arbitrary cutoff.
     const totalMonths = rawValues.length + forecastMonths;
-    const inputSeries: number[] = [...rawValues];
-    const smaPredictions: (number | null)[] = [];
-    const wmaPredictions: (number | null)[] = [];
-    for (let i = 0; i < totalMonths; i++) {
-      const smaVal = trailingSma(inputSeries, 12, i - 1);
-      const wmaVal = trailingWma(inputSeries, 6, i - 1);
-      smaPredictions.push(smaVal);
-      wmaPredictions.push(wmaVal);
-      if (i >= rawValues.length) {
-        const assumed =
-          smaVal ?? wmaVal ?? inputSeries[inputSeries.length - 1] ?? 0;
-        inputSeries.push(assumed);
-      }
-    }
+    const holtPredictions = holtForecast(rawValues, totalMonths);
 
     let cumActual = 0;
-    let cumSma: number | null = null;
-    let cumWma: number | null = null;
+    let cumHolt: number | null = null;
     const rows: {
       month: string;
       actual: number | null;
-      sma12: number | null;
-      wma6: number | null;
+      holt: number | null;
     }[] = [];
     for (let i = 0; i < totalMonths; i++) {
       const isHistorical = i < rawValues.length;
@@ -285,25 +269,20 @@ function NetTransactionForecastPanel({
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 
       if (isHistorical) cumActual += rawValues[i];
-      if (smaPredictions[i] != null)
-        cumSma = (cumSma ?? 0) + smaPredictions[i]!;
-      if (wmaPredictions[i] != null)
-        cumWma = (cumWma ?? 0) + wmaPredictions[i]!;
+      if (holtPredictions[i] != null)
+        cumHolt = (cumHolt ?? 0) + holtPredictions[i]!;
 
       rows.push({
         month: key,
         actual: isHistorical ? Math.round(cumActual) : null,
-        sma12: cumSma == null ? null : Math.round(cumSma),
-        wma6: cumWma == null ? null : Math.round(cumWma),
+        holt: cumHolt == null ? null : Math.round(cumHolt),
       });
     }
 
     return rows;
   }, [data, latestContractEndDate]);
 
-  const hasEnoughHistory = chartData.some(
-    (r) => r.sma12 != null || r.wma6 != null,
-  );
+  const hasEnoughHistory = chartData.some((r) => r.holt != null);
 
   return (
     <Panel title="Contract Forecast vs Actual">
@@ -313,8 +292,8 @@ function NetTransactionForecastPanel({
         </p>
       ) : !hasEnoughHistory ? (
         <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
-          Not enough monthly history yet — the 6-month average needs at least 6
-          months of PO data, the 12-month average needs 12.
+          Not enough monthly history yet — Holt's linear method needs at least 2
+          months of PO data before it can start estimating.
         </p>
       ) : (
         <ResponsiveContainer width="100%" height={440}>
@@ -362,20 +341,11 @@ function NetTransactionForecastPanel({
             />
             <Line
               type="monotone"
-              dataKey="sma12"
-              name="12-Month Moving Average"
+              dataKey="holt"
+              name="Holt's Linear Estimate"
               stroke={TEAL}
               strokeWidth={2}
               dot={false}
-            />
-            <Line
-              type="monotone"
-              dataKey="wma6"
-              name="6-Month Weighted Average"
-              stroke={BLUE}
-              strokeWidth={2}
-              dot={false}
-              strokeDasharray="4 3"
             />
           </LineChart>
         </ResponsiveContainer>
