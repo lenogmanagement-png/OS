@@ -121,28 +121,24 @@ function computeProfit(row: typeof contractsTable.$inferSelect) {
 
 function filterRows(
   rows: (typeof contractsTable.$inferSelect)[],
-  ctrNumber?: string,
-  year?: string,
+  contractId?: string,
+  subContractId?: string,
   fromDate?: string,
   toDate?: string,
 ) {
+  const parsedContractId = contractId ? Number(contractId) : null;
+  const parsedSubContractId = subContractId ? Number(subContractId) : null;
   return rows.filter((r) => {
     if (r.cancelled) return false; // cancelled SRFs are kept in the list but excluded from all analysis
-    if (
-      ctrNumber &&
-      (r.ctrNumber ?? "").trim().toLowerCase() !==
-        ctrNumber.trim().toLowerCase()
-    )
-      return false;
-    if (year) {
-      const y = year;
-      const inYear =
-        (r.quotationDate ?? "").startsWith(y) ||
-        (r.poDate ?? "").startsWith(y) ||
-        (r.dateStart ?? "").startsWith(y) ||
-        (r.dateEnd ?? "").startsWith(y) ||
-        r.createdAt.toISOString().startsWith(y);
-      if (!inYear) return false;
+    if (parsedSubContractId != null) {
+      // A specific section/SRF was picked — narrow to exactly that row.
+      if (r.id !== parsedSubContractId) return false;
+    } else if (parsedContractId != null) {
+      // Only the parent Contract was picked — match the whole family:
+      // the parent row itself, plus every section registered under it.
+      const inFamily =
+        r.id === parsedContractId || r.parentContractId === parsedContractId;
+      if (!inFamily) return false;
     }
     if (fromDate || toDate) {
       const dates = [r.quotationDate, r.poDate, r.dateStart, r.dateEnd].filter(
@@ -159,11 +155,11 @@ function filterRows(
 
 router.get("/dashboard/summary", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
 
   let totalQuotationValue = 0;
   let totalPoValue = 0;
@@ -228,11 +224,11 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
 
 router.get("/dashboard/by-payment-status", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
   const groups: Record<
     string,
     { count: number; totalInvoiced: number; totalProfit: number }
@@ -262,11 +258,11 @@ router.get("/dashboard/by-payment-status", async (req, res): Promise<void> => {
 
 router.get("/dashboard/by-srf-status", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
   const groups: Record<string, { count: number; totalInvoiced: number }> = {};
 
   for (const r of rows) {
@@ -289,11 +285,11 @@ router.get("/dashboard/by-srf-status", async (req, res): Promise<void> => {
 
 router.get("/dashboard/by-section", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
   const groups: Record<
     string,
     {
@@ -347,11 +343,11 @@ router.get("/dashboard/by-section", async (req, res): Promise<void> => {
 
 router.get("/dashboard/monthly-trend", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
   const monthMap: Record<
     string,
     { quotationValue: number; invoiced: number; profit: number }
@@ -388,6 +384,7 @@ router.get("/dashboard/contracts", async (req, res): Promise<void> => {
       id: contractsTable.id,
       ctrNumber: contractsTable.ctrNumber,
       description: contractsTable.description,
+      parentContractId: contractsTable.parentContractId,
     })
     .from(contractsTable);
   res.json(rows);
@@ -395,11 +392,11 @@ router.get("/dashboard/contracts", async (req, res): Promise<void> => {
 
 router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -423,11 +420,27 @@ router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
 
   const pending = rows
     .filter((r) => {
+      // Step 1 — the job must actually be completed, not just past its
+      // planned end date. srfSubmission === "Complete" is the real
+      // "done" signal this app uses elsewhere; a job that's simply
+      // running late isn't the same thing as one that's finished and
+      // still unpaid.
+      if (r.srfSubmission !== "Complete") return false;
       if (!r.dateEnd) return false;
       const end = new Date(r.dateEnd);
       if (isNaN(end.getTime())) return false;
-      const paid = (r.paymentStatus || "").toLowerCase().trim() === "paid";
-      return end < today && !paid;
+      // Step 3 — "Received Payment" is the real terminal paid status
+      // this app uses (see PAYMENT_STATUSES) — comparing against the
+      // literal string "paid" never matched anything, which is why
+      // every completed SRF was showing here regardless of payment.
+      const paid = (r.paymentStatus || "").trim() === "Received Payment";
+      if (paid) return false;
+      // Step 2 — only alert once genuinely 30+ days have passed since
+      // completion, not from day one of being overdue at all.
+      const daysOverdue = Math.floor(
+        (today.getTime() - end.getTime()) / (1000 * 60 * 60 * 24),
+      );
+      return daysOverdue >= 30;
     })
     .map((r) => {
       const end = new Date(r.dateEnd!);
@@ -465,11 +478,11 @@ router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
 // it's been since the invoice date: "30", "60", "90", "100+" days.
 router.get("/dashboard/aging-invoices", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -544,11 +557,20 @@ const MTCE_SECTIONS = new Set([
 
 router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { ctrNumber, year, fromDate, toDate } = req.query as Record<
+  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, ctrNumber, year, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
+
+  // Latest end date among the filtered rows — drives how far forward
+  // the Contract Forecast vs Actual panel projects, instead of a fixed
+  // number of months.
+  const latestContractEndDate = rows.reduce<string | null>((max, r) => {
+    if (!r.dateEnd) return max;
+    if (!max || r.dateEnd > max) return r.dateEnd;
+    return max;
+  }, null);
 
   // ── KPI row ──
   let poReceived = 0,
@@ -724,6 +746,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
         poValue: +d.poValue.toFixed(2),
         invoiceAmount: +d.invoiceAmount.toFixed(2),
       })),
+    latestContractEndDate,
     departmentAmounts: {
       mtce: Object.entries(deptAmounts)
         .filter(([section]) => MTCE_SECTIONS.has(section))

@@ -129,6 +129,247 @@ function StatusDonut({
   );
 }
 
+// Trailing simple moving average — the plain average of the most recent
+// `windowSize` values ending at `index`, every month weighted equally.
+// Returns null until there's enough history to actually fill the window.
+function trailingSma(
+  values: number[],
+  windowSize: number,
+  index: number,
+): number | null {
+  if (index + 1 < windowSize) return null;
+  const slice = values.slice(index + 1 - windowSize, index + 1);
+  return slice.reduce((s, v) => s + v, 0) / windowSize;
+}
+
+// Trailing weighted moving average — same idea, but the most recent
+// month in the window counts the most (weight windowSize), the oldest
+// counts the least (weight 1). This is the standard WMA definition —
+// it's meant to react faster to recent changes than a plain SMA does.
+function trailingWma(
+  values: number[],
+  windowSize: number,
+  index: number,
+): number | null {
+  if (index + 1 < windowSize) return null;
+  const slice = values.slice(index + 1 - windowSize, index + 1);
+  let weightedSum = 0;
+  let weightTotal = 0;
+  slice.forEach((v, i) => {
+    const weight = i + 1;
+    weightedSum += v * weight;
+    weightTotal += weight;
+  });
+  return weightedSum / weightTotal;
+}
+
+// Forecast vs Actual — sits directly under Contract Net Transaction,
+// same monthly PO data. Two disclosed, standard averaging methods shown
+// side by side rather than blended into one opaque number, same
+// transparency approach as the Forecast Projection panel above: a
+// 12-month simple moving average (slow, smooths out noise) and a
+// 6-month weighted moving average (faster, reacts to recent months more
+// than older ones). Both are shown as trailing lines over the actual
+// history, then projected forward by rolling each average's own
+// forecasted value back into the next calculation — a standard, if
+// simple, moving-average forecasting technique, not a hidden model.
+export function ContractNetTransactionForecast({
+  records,
+}: {
+  records: any[];
+}) {
+  const chartData = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of records) {
+      if (!r.poValue) continue;
+      const k = monthKey(r.poDate ?? refDate(r));
+      if (!k) continue;
+      map.set(k, (map.get(k) ?? 0) + r.poValue);
+    }
+    const sorted = Array.from(map.entries()).sort(([a], [b]) =>
+      a.localeCompare(b),
+    );
+    if (sorted.length === 0) return [];
+
+    const rawValues = sorted.map(([, v]) => v);
+    const [lastY, lastM] = sorted[sorted.length - 1][0].split("-").map(Number);
+    const lastHistoricalDate = new Date(lastY, lastM - 1, 1);
+
+    // Project forward until the latest contract end date among the
+    // filtered records — not a fixed cap. Falls back to 6 months if no
+    // record has a usable dateEnd at all.
+    const latestContractEnd = records.reduce<Date | null>((max, r) => {
+      if (!r.dateEnd) return max;
+      const d = new Date(r.dateEnd);
+      if (isNaN(d.getTime())) return max;
+      return !max || d > max ? d : max;
+    }, null);
+    const forecastMonths = latestContractEnd
+      ? Math.max(
+          0,
+          (latestContractEnd.getFullYear() - lastHistoricalDate.getFullYear()) *
+            12 +
+            (latestContractEnd.getMonth() - lastHistoricalDate.getMonth()),
+        )
+      : 6;
+
+    // One-step-ahead rolling forecast: month i's estimate is computed
+    // ONLY from data strictly before it (index i-1 and earlier), never
+    // from month i's own actual value. This applies across the entire
+    // chart, not just the forecast tail — every historical month also
+    // gets a "what would the trend have predicted here" figure, so the
+    // gap between the actual line and each average's line is real,
+    // ongoing accuracy tracking, not two lines that happen to overlap
+    // until an arbitrary cutoff. Months without 12 (or 6) prior months
+    // of real history simply have no estimate yet — no partial-window
+    // average pretending to be a full one.
+    const totalMonths = rawValues.length + forecastMonths;
+    const inputSeries: number[] = [...rawValues];
+    const smaPredictions: (number | null)[] = [];
+    const wmaPredictions: (number | null)[] = [];
+    for (let i = 0; i < totalMonths; i++) {
+      const smaVal = trailingSma(inputSeries, 12, i - 1);
+      const wmaVal = trailingWma(inputSeries, 6, i - 1);
+      smaPredictions.push(smaVal);
+      wmaPredictions.push(wmaVal);
+      // Past the real data, each new month needs an assumed value so
+      // later months' averages can include it — the SMA prediction
+      // drives this (falling back to WMA, then the last known value)
+      // since it's the more stable of the two.
+      if (i >= rawValues.length) {
+        const assumed =
+          smaVal ?? wmaVal ?? inputSeries[inputSeries.length - 1] ?? 0;
+        inputSeries.push(assumed);
+      }
+    }
+
+    let cumActual = 0;
+    let cumSma: number | null = null;
+    let cumWma: number | null = null;
+    const rows: {
+      key: string;
+      month: string;
+      actual: number | null;
+      sma12: number | null;
+      wma6: number | null;
+    }[] = [];
+    for (let i = 0; i < totalMonths; i++) {
+      const isHistorical = i < rawValues.length;
+      const d = new Date(lastY, lastM - 1 - (rawValues.length - 1) + i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+
+      if (isHistorical) cumActual += rawValues[i];
+      if (smaPredictions[i] != null)
+        cumSma = (cumSma ?? 0) + smaPredictions[i]!;
+      if (wmaPredictions[i] != null)
+        cumWma = (cumWma ?? 0) + wmaPredictions[i]!;
+
+      rows.push({
+        key,
+        month: isHistorical
+          ? monthLabel(key)
+          : d.toLocaleDateString("en-MY", { month: "short", year: "2-digit" }),
+        actual: isHistorical ? Math.round(cumActual) : null,
+        sma12: cumSma == null ? null : Math.round(cumSma),
+        wma6: cumWma == null ? null : Math.round(cumWma),
+      });
+    }
+
+    return rows;
+  }, [records]);
+
+  const MYR = (n: number) =>
+    n >= 1_000_000
+      ? `RM${(n / 1_000_000).toFixed(2)}M`
+      : `RM${(n / 1000).toFixed(0)}k`;
+
+  const hasEnoughHistory = chartData.some(
+    (r) => r.sma12 != null || r.wma6 != null,
+  );
+
+  return (
+    <div className="bg-card border border-border rounded-lg p-4">
+      <p className="text-xs font-bold text-foreground uppercase tracking-wide">
+        Contract Forecast vs Actual
+      </p>
+      {chartData.length === 0 ? (
+        <p className="text-xs text-muted-foreground py-16 text-center">
+          No data available.
+        </p>
+      ) : !hasEnoughHistory ? (
+        <p className="text-xs text-muted-foreground py-16 text-center">
+          Not enough monthly history yet — the 6-month average needs at least 6
+          months of PO data, the 12-month average needs 12.
+        </p>
+      ) : (
+        <div className="w-full h-[512px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={chartData} margin={{ left: 4 }}>
+              <CartesianGrid
+                strokeDasharray="3 3"
+                stroke="hsl(var(--border))"
+                vertical={false}
+              />
+              <XAxis
+                dataKey="month"
+                stroke="hsl(var(--muted-foreground))"
+                fontSize={10}
+              />
+              <YAxis
+                stroke="hsl(var(--muted-foreground))"
+                fontSize={10}
+                tickFormatter={MYR}
+              />
+              <Tooltip
+                contentStyle={{
+                  background: "hsl(var(--card))",
+                  border: "1px solid hsl(var(--border))",
+                  borderRadius: 6,
+                  fontSize: 11,
+                }}
+                formatter={(v: number) => MYR(v)}
+              />
+              <Legend
+                wrapperStyle={{
+                  fontSize: 11,
+                  color: "hsl(var(--muted-foreground))",
+                }}
+              />
+              <Line
+                type="monotone"
+                dataKey="actual"
+                name="Actual (PO Value)"
+                stroke="#64748b"
+                strokeWidth={2}
+                dot={{ r: 2 }}
+                connectNulls={false}
+              />
+              <Line
+                type="monotone"
+                dataKey="sma12"
+                name="12-Month Moving Average"
+                stroke="#2dd4bf"
+                strokeWidth={2}
+                dot={false}
+                strokeDasharray="0"
+              />
+              <Line
+                type="monotone"
+                dataKey="wma6"
+                name="6-Month Weighted Average"
+                stroke="#f59e0b"
+                strokeWidth={2}
+                dot={false}
+                strokeDasharray="4 3"
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Forecast: a simple, disclosed trend projection — NOT a statistical
 // model. Actual = running cumulative PO value, month by month, from real
 // data only. Forecast = that same cumulative line continued forward using
@@ -462,6 +703,8 @@ export function ContractAnalysisDashboardTrends({
           </ResponsiveContainer>
         </div>
       </div>
+
+      <ContractNetTransactionForecast records={records} />
     </div>
   );
 }

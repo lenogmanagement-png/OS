@@ -14,6 +14,7 @@ import {
   AreaChart,
   Area,
   Line,
+  LineChart,
 } from "recharts";
 import { useState, useMemo } from "react";
 import { useLocation } from "wouter";
@@ -106,13 +107,6 @@ const MYR = (n: number | null | undefined, compact = true) => {
   return "RM" + n.toLocaleString("en-MY", { maximumFractionDigits: 0 });
 };
 
-const YEAR_OPTIONS = [
-  { id: "__all__", label: "All Years" },
-  { id: "2024", label: "2024" },
-  { id: "2025", label: "2025" },
-  { id: "2026", label: "2026" },
-];
-
 function buildQs(params: Record<string, string>) {
   const qs = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
@@ -127,10 +121,41 @@ function monthLabel(ym: string) {
   return dt.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
 }
 
+// Same two helpers as contract-analysis-dashboard.tsx — kept in sync
+// deliberately, this dashboard's Contract Net Transaction panel is a
+// separate implementation from that one, but the forecast methodology
+// underneath both needs to mean the same thing.
+function trailingSma(
+  values: number[],
+  windowSize: number,
+  index: number,
+): number | null {
+  if (index + 1 < windowSize) return null;
+  const slice = values.slice(index + 1 - windowSize, index + 1);
+  return slice.reduce((s, v) => s + v, 0) / windowSize;
+}
+function trailingWma(
+  values: number[],
+  windowSize: number,
+  index: number,
+): number | null {
+  if (index + 1 < windowSize) return null;
+  const slice = values.slice(index + 1 - windowSize, index + 1);
+  let weightedSum = 0;
+  let weightTotal = 0;
+  slice.forEach((v, i) => {
+    const weight = i + 1;
+    weightedSum += v * weight;
+    weightTotal += weight;
+  });
+  return weightedSum / weightTotal;
+}
+
 type ContractOption = {
   id: number;
   ctrNumber: string | null;
   description: string | null;
+  parentContractId: number | null;
 };
 
 type CommercialSummary = {
@@ -157,6 +182,7 @@ type CommercialSummary = {
     poValue: number;
     invoiceAmount: number;
   }[];
+  latestContractEndDate: string | null;
   departmentAmounts: {
     mtce: { section: string; claimed: number; planned: number }[];
     nonMtce: { section: string; claimed: number; planned: number }[];
@@ -186,6 +212,175 @@ function Panel({
       </h3>
       {children}
     </div>
+  );
+}
+
+// Forecast vs Actual, directly under Contract Net Transaction on this
+// page too — same methodology as the one in contract-analysis-
+// dashboard.tsx, just built against this page's own already-aggregated
+// netTransactionMonthly data instead of raw records, since this page
+// fetches its data pre-summarized from the server.
+function NetTransactionForecastPanel({
+  data,
+  latestContractEndDate,
+}: {
+  data: { month: string; poValue: number; invoiceAmount: number }[];
+  latestContractEndDate: string | null;
+}) {
+  const chartData = useMemo(() => {
+    if (data.length === 0) return [];
+    const sorted = [...data].sort((a, b) => a.month.localeCompare(b.month));
+    const rawValues = sorted.map((r) => r.poValue);
+    const [lastY, lastM] = sorted[sorted.length - 1].month
+      .split("-")
+      .map(Number);
+    const lastHistoricalDate = new Date(lastY, lastM - 1, 1);
+
+    const latestEnd = latestContractEndDate
+      ? new Date(latestContractEndDate)
+      : null;
+    const forecastMonths =
+      latestEnd && !isNaN(latestEnd.getTime())
+        ? Math.max(
+            0,
+            (latestEnd.getFullYear() - lastHistoricalDate.getFullYear()) * 12 +
+              (latestEnd.getMonth() - lastHistoricalDate.getMonth()),
+          )
+        : 6;
+
+    // One-step-ahead rolling forecast — see contract-analysis-
+    // dashboard.tsx for the full reasoning, kept in sync deliberately.
+    // Every month's estimate, including historical ones, is computed
+    // only from data strictly before it, so the gap between actual and
+    // estimate is real accuracy tracking across the whole chart, not
+    // two lines that happen to overlap until an arbitrary cutoff.
+    const totalMonths = rawValues.length + forecastMonths;
+    const inputSeries: number[] = [...rawValues];
+    const smaPredictions: (number | null)[] = [];
+    const wmaPredictions: (number | null)[] = [];
+    for (let i = 0; i < totalMonths; i++) {
+      const smaVal = trailingSma(inputSeries, 12, i - 1);
+      const wmaVal = trailingWma(inputSeries, 6, i - 1);
+      smaPredictions.push(smaVal);
+      wmaPredictions.push(wmaVal);
+      if (i >= rawValues.length) {
+        const assumed =
+          smaVal ?? wmaVal ?? inputSeries[inputSeries.length - 1] ?? 0;
+        inputSeries.push(assumed);
+      }
+    }
+
+    let cumActual = 0;
+    let cumSma: number | null = null;
+    let cumWma: number | null = null;
+    const rows: {
+      month: string;
+      actual: number | null;
+      sma12: number | null;
+      wma6: number | null;
+    }[] = [];
+    for (let i = 0; i < totalMonths; i++) {
+      const isHistorical = i < rawValues.length;
+      const d = new Date(lastY, lastM - 1 - (rawValues.length - 1) + i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+
+      if (isHistorical) cumActual += rawValues[i];
+      if (smaPredictions[i] != null)
+        cumSma = (cumSma ?? 0) + smaPredictions[i]!;
+      if (wmaPredictions[i] != null)
+        cumWma = (cumWma ?? 0) + wmaPredictions[i]!;
+
+      rows.push({
+        month: key,
+        actual: isHistorical ? Math.round(cumActual) : null,
+        sma12: cumSma == null ? null : Math.round(cumSma),
+        wma6: cumWma == null ? null : Math.round(cumWma),
+      });
+    }
+
+    return rows;
+  }, [data, latestContractEndDate]);
+
+  const hasEnoughHistory = chartData.some(
+    (r) => r.sma12 != null || r.wma6 != null,
+  );
+
+  return (
+    <Panel title="Contract Forecast vs Actual">
+      {chartData.length === 0 ? (
+        <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
+          No data
+        </p>
+      ) : !hasEnoughHistory ? (
+        <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
+          Not enough monthly history yet — the 6-month average needs at least 6
+          months of PO data, the 12-month average needs 12.
+        </p>
+      ) : (
+        <ResponsiveContainer width="100%" height={440}>
+          <LineChart
+            data={chartData}
+            margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
+          >
+            <CartesianGrid
+              strokeDasharray="3 3"
+              vertical={false}
+              stroke={BORDER}
+            />
+            <XAxis
+              dataKey="month"
+              tickFormatter={monthLabel}
+              tick={{ fontSize: 10, fill: MUTED }}
+              tickLine={false}
+              axisLine={false}
+            />
+            <YAxis
+              tickFormatter={(v) => MYR(v)}
+              tick={{ fontSize: 10, fill: MUTED }}
+              tickLine={false}
+              axisLine={false}
+            />
+            <Tooltip
+              contentStyle={{
+                backgroundColor: PANEL,
+                border: `1px solid ${BORDER}`,
+                borderRadius: 8,
+                fontSize: 11,
+              }}
+              labelFormatter={monthLabel}
+              formatter={(v: number) => MYR(v, false)}
+            />
+            <Legend wrapperStyle={{ fontSize: 10, color: MUTED }} />
+            <Line
+              type="monotone"
+              dataKey="actual"
+              name="Actual (PO Value)"
+              stroke={TEXT}
+              strokeWidth={2}
+              dot={{ r: 2 }}
+              connectNulls={false}
+            />
+            <Line
+              type="monotone"
+              dataKey="sma12"
+              name="12-Month Moving Average"
+              stroke={TEAL}
+              strokeWidth={2}
+              dot={false}
+            />
+            <Line
+              type="monotone"
+              dataKey="wma6"
+              name="6-Month Weighted Average"
+              stroke={BLUE}
+              strokeWidth={2}
+              dot={false}
+              strokeDasharray="4 3"
+            />
+          </LineChart>
+        </ResponsiveContainer>
+      )}
+    </Panel>
   );
 }
 
@@ -383,82 +578,10 @@ function GroupedTaskList<T extends { id: number; contractTitle: string }>({
   );
 }
 
-function DeptPanel({
-  title,
-  rows,
-}: {
-  title: string;
-  rows: { section: string; claimed: number; planned: number }[];
-}) {
-  return (
-    <Panel title={title}>
-      {rows.length > 0 ? (
-        <ResponsiveContainer
-          width="100%"
-          height={Math.max(160, rows.length * 26)}
-        >
-          <BarChart
-            data={rows}
-            layout="vertical"
-            margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
-          >
-            <CartesianGrid
-              strokeDasharray="3 3"
-              horizontal={false}
-              stroke={BORDER}
-            />
-            <XAxis
-              type="number"
-              tickFormatter={(v) => MYR(v)}
-              tick={{ fontSize: 10, fill: MUTED }}
-              tickLine={false}
-              axisLine={false}
-            />
-            <YAxis
-              type="category"
-              dataKey="section"
-              tick={{ fontSize: 10, fill: MUTED }}
-              width={80}
-              tickLine={false}
-              axisLine={false}
-            />
-            <Tooltip
-              contentStyle={{
-                backgroundColor: PANEL,
-                border: `1px solid ${BORDER}`,
-                borderRadius: 8,
-                fontSize: 11,
-              }}
-              formatter={(v: number) => MYR(v, false)}
-            />
-            <Legend wrapperStyle={{ fontSize: 10, color: MUTED }} />
-            <Bar
-              dataKey="claimed"
-              name="Claimed Amount"
-              fill={TEAL}
-              radius={[0, 3, 3, 0]}
-            />
-            <Bar
-              dataKey="planned"
-              name="Planned PO Amount"
-              fill={BLUE}
-              radius={[0, 3, 3, 0]}
-            />
-          </BarChart>
-        </ResponsiveContainer>
-      ) : (
-        <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
-          No data
-        </p>
-      )}
-    </Panel>
-  );
-}
-
 export default function Dashboard() {
   const [, navigate] = useLocation();
-  const [year, setYear] = useState("__all__");
-  const [ctrNumber, setCtrNumber] = useState("__all__");
+  const [contractId, setContractId] = useState("__all__");
+  const [subContractId, setSubContractId] = useState("__all__");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
@@ -469,8 +592,8 @@ export default function Dashboard() {
   });
 
   const filters = useMemo(
-    () => ({ year, ctrNumber, fromDate, toDate }),
-    [year, ctrNumber, fromDate, toDate],
+    () => ({ contractId, subContractId, fromDate, toDate }),
+    [contractId, subContractId, fromDate, toDate],
   );
   const qs = useMemo(() => buildQs(filters), [filters]);
 
@@ -526,9 +649,22 @@ export default function Dashboard() {
   });
 
   const hasFilters =
-    year !== "__all__" || ctrNumber !== "__all__" || !!fromDate || !!toDate;
-  const activeContract = contracts.data?.find((c) => c.ctrNumber === ctrNumber);
-  const contractOptions = contracts.data ?? [];
+    contractId !== "__all__" ||
+    subContractId !== "__all__" ||
+    !!fromDate ||
+    !!toDate;
+  const contractOptions = (contracts.data ?? []).filter(
+    (c) => !c.parentContractId,
+  );
+  const subContractOptions = (contracts.data ?? []).filter(
+    (c) => c.parentContractId === Number(contractId),
+  );
+  const activeContract = contracts.data?.find(
+    (c) => c.id === Number(contractId),
+  );
+  const activeSubContract = contracts.data?.find(
+    (c) => c.id === Number(subContractId),
+  );
   const d = summary.data;
   const today = new Date().toLocaleDateString("en-GB");
 
@@ -566,69 +702,111 @@ export default function Dashboard() {
         <div className="flex items-center gap-2 flex-wrap justify-between">
           <p className="text-[11px]" style={{ color: MUTED }}>
             {hasFilters
-              ? `Filtered by${year !== "__all__" ? ` Year: ${year}` : ""}${ctrNumber !== "__all__" ? ` · Contract: ${activeContract?.ctrNumber}` : ""}${fromDate || toDate ? ` · ${fromDate || "…"} to ${toDate || "…"}` : ""}`
-              : "All contracts across all years"}
+              ? `Filtered by${contractId !== "__all__" ? ` Contract: ${activeContract?.ctrNumber}` : ""}${subContractId !== "__all__" ? ` · Sub Contract: ${activeSubContract?.ctrNumber}` : ""}${fromDate || toDate ? ` · ${fromDate || "…"} to ${toDate || "…"}` : ""}`
+              : "All contracts"}
           </p>
-          <div className="flex items-center gap-2 flex-wrap">
-            <Select value={year} onValueChange={setYear}>
-              <SelectTrigger
-                className="h-8 text-xs w-[110px]"
-                style={{
-                  backgroundColor: PANEL,
-                  borderColor: BORDER,
-                  color: TEXT,
+          <div className="flex items-end gap-2 flex-wrap">
+            <div className="flex flex-col gap-1">
+              <label
+                className="text-[10px] font-medium"
+                style={{ color: MUTED }}
+              >
+                Contract
+              </label>
+              <Select
+                value={contractId}
+                onValueChange={(v) => {
+                  setContractId(v);
+                  // A different Contract invalidates whatever Sub Contract
+                  // was picked before, since it belonged to the old parent.
+                  setSubContractId("__all__");
                 }}
               >
-                <SelectValue placeholder="All Years" />
-              </SelectTrigger>
-              <SelectContent>
-                {YEAR_OPTIONS.map((y) => (
-                  <SelectItem key={y.id} value={y.id}>
-                    {y.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={ctrNumber} onValueChange={setCtrNumber}>
-              <SelectTrigger
-                className="h-8 text-xs w-[200px]"
-                style={{
-                  backgroundColor: PANEL,
-                  borderColor: BORDER,
-                  color: TEXT,
-                }}
+                <SelectTrigger
+                  className="h-8 text-xs w-[200px]"
+                  style={{
+                    backgroundColor: PANEL,
+                    borderColor: BORDER,
+                    color: TEXT,
+                  }}
+                >
+                  <SelectValue placeholder="All Contracts" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">All Contracts</SelectItem>
+                  {contractOptions.map((c) => (
+                    <SelectItem key={c.id} value={String(c.id)}>
+                      {c.ctrNumber ?? `ID ${c.id}`}
+                      {c.description ? ` — ${c.description}` : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label
+                className="text-[10px] font-medium"
+                style={{ color: MUTED }}
               >
-                <SelectValue placeholder="All Contracts" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__all__">All Contracts</SelectItem>
-                {contractOptions.map((c) => (
-                  <SelectItem key={c.id} value={c.ctrNumber ?? String(c.id)}>
-                    {c.ctrNumber ?? `ID ${c.id}`}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <div className="flex items-center gap-1.5">
+                Sub Contract
+              </label>
+              <Select
+                value={subContractId}
+                onValueChange={setSubContractId}
+                disabled={contractId === "__all__"}
+              >
+                <SelectTrigger
+                  className="h-8 text-xs w-[200px]"
+                  style={{
+                    backgroundColor: PANEL,
+                    borderColor: BORDER,
+                    color: TEXT,
+                  }}
+                >
+                  <SelectValue placeholder="All Sub Contracts" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">All Sub Contracts</SelectItem>
+                  {subContractOptions.map((c) => (
+                    <SelectItem key={c.id} value={String(c.id)}>
+                      {c.ctrNumber ?? `ID ${c.id}`}
+                      {c.description ? ` — ${c.description}` : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label
+                className="text-[10px] font-medium"
+                style={{ color: MUTED }}
+              >
+                Date From
+              </label>
               <Input
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="h-8 text-xs w-[135px]"
+                className="h-8 text-xs w-[165px]"
                 style={{
                   backgroundColor: PANEL,
                   borderColor: BORDER,
                   color: TEXT,
                 }}
               />
-              <span style={{ color: MUTED }} className="text-[11px]">
-                to
-              </span>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label
+                className="text-[10px] font-medium"
+                style={{ color: MUTED }}
+              >
+                Date To
+              </label>
               <Input
                 type="date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="h-8 text-xs w-[135px]"
+                className="h-8 text-xs w-[165px]"
                 style={{
                   backgroundColor: PANEL,
                   borderColor: BORDER,
@@ -639,8 +817,8 @@ export default function Dashboard() {
             {hasFilters && (
               <button
                 onClick={() => {
-                  setYear("__all__");
-                  setCtrNumber("__all__");
+                  setContractId("__all__");
+                  setSubContractId("__all__");
                   setFromDate("");
                   setToDate("");
                 }}
@@ -969,17 +1147,10 @@ export default function Dashboard() {
               )}
             </Panel>
 
-            {/* Department amounts */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              <DeptPanel
-                title="MTCE Department Amount"
-                rows={d.departmentAmounts.mtce}
-              />
-              <DeptPanel
-                title="Non-MTCE Department Amount"
-                rows={d.departmentAmounts.nonMtce}
-              />
-            </div>
+            <NetTransactionForecastPanel
+              data={d.netTransactionMonthly}
+              latestContractEndDate={d.latestContractEndDate}
+            />
 
             {/* Job type by plant */}
             {d.plants.length > 0 && (
