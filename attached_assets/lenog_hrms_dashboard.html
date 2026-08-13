@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HR Analytics Dashboard | Lenog</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800&family=Figtree:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f0f4f3;--bg2:#ffffff;--bg3:#f7faf9;--bg4:#e6efed;
+  --teal:#00897b;--bright:#00b09b;--teal-dim:rgba(0,137,123,0.08);--teal-border:rgba(0,137,123,0.18);
+  --orange:#e8471f;--blue:#1976d2;--yellow:#d97706;--purple:#7c3aed;--green:#059669;--pink:#db2777;
+  --text:#0f1e1d;--text2:#4a6b67;--text3:#9ab5b0;
+  --shadow:0 1px 4px rgba(0,0,0,0.07),0 2px 8px rgba(0,0,0,0.04);
+  --shadow-h:0 4px 18px rgba(0,137,123,0.14),0 2px 6px rgba(0,0,0,0.06);
+  --radius:12px;--radius-sm:8px;
+  --fh:'Barlow Condensed',sans-serif;--fb:'Figtree',sans-serif;
+}
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--bg);color:var(--text);font-family:var(--fb);font-size:14px;min-height:100vh;overflow-x:hidden;}
+.hdr{background:var(--bg2);border-bottom:1px solid var(--teal-border);padding:0 28px;height:64px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:200;box-shadow:var(--shadow);}
+.logo-a{display:flex;align-items:center;gap:12px;}
+.logo-i{width:40px;height:40px;background:linear-gradient(135deg,var(--teal),var(--bright));border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;box-shadow:0 2px 8px rgba(0,137,123,0.3);}
+.logo-n{font-family:var(--fh);font-size:22px;font-weight:800;letter-spacing:3px;color:var(--teal);}
+.logo-s{font-size:10px;color:var(--text3);letter-spacing:0.5px;margin-top:1px;}
+.hdr-t{font-family:var(--fh);font-size:22px;font-weight:700;letter-spacing:3px;color:var(--text);}
+.dpill{background:var(--teal-dim);border:1px solid var(--teal-border);border-radius:8px;padding:6px 14px;font-size:12px;color:var(--teal);font-weight:600;}
+.nav{background:var(--bg2);border-bottom:1px solid var(--teal-border);padding:0 28px;display:flex;overflow-x:auto;box-shadow:0 1px 3px rgba(0,0,0,0.04);}
+.nav::-webkit-scrollbar{height:0;}
+.ntab{padding:14px 22px;font-family:var(--fh);font-size:12px;font-weight:600;letter-spacing:1.5px;color:var(--text3);cursor:pointer;border-bottom:2px solid transparent;transition:all 0.2s;white-space:nowrap;text-transform:uppercase;user-select:none;}
+.ntab:hover{color:var(--teal);background:var(--teal-dim);}
+.ntab.active{color:var(--teal);border-bottom-color:var(--teal);background:var(--teal-dim);}
+.layout{display:flex;min-height:calc(100vh - 114px);}
+.sidebar{width:232px;background:var(--bg2);border-right:1px solid var(--teal-border);padding:20px 16px;flex-shrink:0;overflow-y:auto;box-shadow:1px 0 4px rgba(0,0,0,0.04);}
+.sb-t{font-family:var(--fh);font-size:10px;font-weight:700;letter-spacing:2px;color:var(--text3);text-transform:uppercase;margin-bottom:8px;margin-top:4px;}
+.sb-l{font-size:11px;color:var(--text2);display:block;margin-bottom:4px;margin-top:10px;font-weight:500;}
+.filt{width:100%;background:var(--bg4);border:1px solid var(--teal-border);border-radius:var(--radius-sm);padding:9px 10px;color:var(--text);font-family:var(--fb);font-size:12px;cursor:pointer;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath fill='%2300897b' d='M5 7L0 2h10z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;margin-bottom:2px;transition:border-color 0.15s;}
+.filt:focus{outline:none;border-color:var(--teal);}
+.btn-reset{width:100%;margin-top:12px;padding:9px;background:var(--teal);color:#fff;border:none;border-radius:var(--radius-sm);font-family:var(--fh);font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;cursor:pointer;transition:all 0.15s;}
+.btn-reset:hover{background:var(--bright);box-shadow:0 2px 8px rgba(0,137,123,0.3);}
+.sumbox{background:var(--bg4);border:1px solid var(--teal-border);border-radius:var(--radius);padding:14px;margin-top:8px;}
+.sumrow{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid rgba(0,137,123,0.1);}
+.sumrow:last-child{border-bottom:none;}
+.sumlab{font-size:11px;color:var(--text2);}
+.sumval{font-family:var(--fh);font-size:17px;font-weight:700;color:var(--teal);}
+.main{flex:1;padding:22px 26px;overflow-y:auto;}
+.main::-webkit-scrollbar{width:5px;}
+.main::-webkit-scrollbar-thumb{background:var(--teal-border);border-radius:3px;}
+.tpage{display:none;}
+.tpage.active{display:block;animation:fadeUp 0.25s ease;}
+@keyframes fadeUp{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+.sec-h{font-family:var(--fh);font-size:17px;font-weight:700;letter-spacing:2.5px;color:var(--text);text-transform:uppercase;margin-bottom:20px;padding-bottom:10px;border-bottom:2px solid var(--teal-border);display:flex;align-items:center;gap:10px;}
+.sec-h::before{content:'';width:4px;height:20px;background:var(--teal);border-radius:2px;flex-shrink:0;}
+.kpi-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:20px;}
+.kpi{background:var(--bg2);border:1px solid var(--teal-border);border-radius:var(--radius);padding:16px 14px;position:relative;overflow:hidden;transition:all 0.2s;box-shadow:var(--shadow);}
+.kpi::after{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:var(--kpi-color,var(--teal));}
+.kpi:hover{box-shadow:var(--shadow-h);transform:translateY(-2px);}
+.kpi-l{font-size:10px;font-weight:600;color:var(--text3);letter-spacing:0.8px;text-transform:uppercase;margin-bottom:8px;}
+.kpi-v{font-family:var(--fh);font-size:32px;font-weight:800;color:var(--kpi-color,var(--teal));line-height:1;}
+.kpi-s{font-size:10px;color:var(--text3);margin-top:3px;}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-bottom:14px;}
+.ccard{background:var(--bg2);border:1px solid var(--teal-border);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow);}
+.ctitle{font-family:var(--fh);font-size:12px;font-weight:700;letter-spacing:1.5px;color:var(--text2);text-transform:uppercase;margin-bottom:14px;}
+.ch{position:relative;height:200px;}
+.ch-lg{position:relative;height:255px;}
+.dtable{width:100%;border-collapse:collapse;font-size:12px;}
+.dtable th{font-family:var(--fh);font-size:10px;font-weight:700;letter-spacing:1.5px;color:var(--text3);text-transform:uppercase;padding:8px 10px;border-bottom:2px solid var(--teal-border);text-align:left;background:var(--bg4);}
+.dtable td{padding:9px 10px;border-bottom:1px solid var(--teal-border);color:var(--text);}
+.dtable tr:hover td{background:var(--teal-dim);}
+.badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:10px;font-weight:700;}
+.b-open{background:rgba(0,176,155,0.12);color:#00897b;border:1px solid rgba(0,137,123,0.25);}
+.b-hold{background:rgba(217,119,6,0.12);color:#d97706;border:1px solid rgba(217,119,6,0.25);}
+.b-done{background:rgba(25,118,210,0.12);color:#1565c0;border:1px solid rgba(25,118,210,0.25);}
+.b-nc{background:rgba(232,71,31,0.12);color:#c62828;border:1px solid rgba(232,71,31,0.25);}
+.emp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;}
+.emp-card{background:var(--bg2);border:1px solid var(--teal-border);border-radius:var(--radius);overflow:hidden;transition:all 0.2s;box-shadow:var(--shadow);}
+.emp-card:hover{box-shadow:var(--shadow-h);transform:translateY(-2px);border-color:var(--teal);}
+.emp-photo{width:100%;height:130px;background:linear-gradient(135deg,#e8f5f3,var(--bg4));display:flex;align-items:center;justify-content:center;position:relative;border-bottom:1px solid var(--teal-border);overflow:hidden;}
+.emp-av{width:80px;height:80px;border-radius:50%;background:linear-gradient(135deg,var(--teal),var(--bright));border:3px solid #fff;display:flex;align-items:center;justify-content:center;font-family:var(--fh);font-size:26px;font-weight:800;color:#fff;box-shadow:0 3px 12px rgba(0,137,123,0.3);overflow:hidden;}
+.emp-av img{width:100%;height:100%;object-fit:cover;object-position:center top;}
+.emp-type-badge{position:absolute;top:10px;right:10px;padding:3px 10px;border-radius:20px;font-size:10px;font-weight:700;}
+.emp-body{padding:14px 14px 12px;}
+.emp-name{font-weight:700;font-size:13px;color:var(--text);margin-bottom:2px;line-height:1.3;}
+.emp-id{font-size:10px;color:var(--text3);margin-bottom:10px;}
+.emp-row{display:flex;justify-content:space-between;padding:4px 0;font-size:11px;border-bottom:1px solid var(--bg4);}
+.emp-row:last-child{border-bottom:none;}
+.emp-k{color:var(--text3);font-weight:500;}
+.emp-v{color:var(--text);font-weight:600;text-align:right;max-width:130px;}
+.sc-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:16px;}
+.sc{background:var(--bg2);border:1px solid var(--teal-border);border-radius:var(--radius);padding:16px;text-align:center;box-shadow:var(--shadow);}
+.sc-l{font-size:9px;font-weight:700;letter-spacing:1px;color:var(--text3);text-transform:uppercase;margin-bottom:6px;}
+.sc-v{font-family:var(--fh);font-size:28px;font-weight:800;color:var(--teal);}
+.sc-s{font-size:9px;color:var(--text3);margin-top:3px;}
+.chips{display:flex;gap:10px;margin-bottom:18px;flex-wrap:wrap;}
+.chip{display:inline-flex;align-items:center;gap:8px;background:var(--bg2);border:1px solid var(--teal-border);border-radius:8px;padding:10px 16px;box-shadow:var(--shadow);}
+.chip-lbl{font-size:11px;color:var(--text2);font-weight:500;}
+.chip-v{font-family:var(--fh);font-size:22px;font-weight:800;}
+.pb-wrap{margin:8px 0;}
+.pb-top{display:flex;justify-content:space-between;font-size:11px;color:var(--text2);margin-bottom:4px;font-weight:500;}
+.pb-track{height:7px;background:var(--bg4);border-radius:4px;overflow:hidden;}
+.pb-fill{height:100%;background:linear-gradient(90deg,var(--teal),var(--bright));border-radius:4px;transition:width 0.8s ease;}
+.search{background:var(--bg2);border:1px solid var(--teal-border);border-radius:var(--radius-sm);padding:10px 14px;color:var(--text);font-family:var(--fb);font-size:13px;width:100%;margin-bottom:16px;box-shadow:var(--shadow);}
+.search:focus{outline:none;border-color:var(--teal);}
+.search::placeholder{color:var(--text3);}
+.leg{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin-top:10px;}
+.leg-item{font-size:10px;color:var(--text2);}
+.no-res{color:var(--text3);padding:60px;grid-column:1/-1;text-align:center;font-size:14px;}
+::-webkit-scrollbar{width:5px;height:5px;}
+::-webkit-scrollbar-track{background:var(--bg);}
+::-webkit-scrollbar-thumb{background:var(--teal-border);border-radius:3px;}
+@media(max-width:1280px){.kpi-grid{grid-template-columns:repeat(3,1fr);}.sc-grid{grid-template-columns:repeat(3,1fr);}}
+@media(max-width:960px){.sidebar{display:none;}.g2,.g3{grid-template-columns:1fr;}}
+</style>
+</head>
+<body>
+
+<header class="hdr">
+  <div class="logo-a">
+    <div class="logo-i"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 2L2 7l10 5 10-5-10-5z" fill="currentColor" opacity="0.9"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg></div>
+    <div><div class="logo-n">LENOG</div><div class="logo-s">Empowering Future</div></div>
+  </div>
+  <div class="hdr-t">HR ANALYTICS DASHBOARD</div>
+  <div class="dpill">&#128197;&nbsp; 5 May 2026</div>
+</header>
+
+<nav class="nav">
+  <div class="ntab active" data-tab="summary">&#127968; Main Summary</div>
+  <div class="ntab" data-tab="demographics">&#128101; Demographics</div>
+  <div class="ntab" data-tab="hiring">&#128203; Hiring Pipeline</div>
+  <div class="ntab" data-tab="satisfaction">&#11088; Satisfaction</div>
+  <div class="ntab" data-tab="payroll">&#128176; Payroll</div>
+  <div class="ntab" data-tab="profiles">&#128100; Employee Profiles</div>
+  <div class="ntab" data-tab="training">&#127979; Training</div>
+</nav>
+
+<div class="layout">
+<aside class="sidebar">
+  <div class="sb-t">Active Filters</div>
+  <span class="sb-l">Department</span>
+  <select class="filt" id="f-dept" onchange="applyFilters()">
+    <option value="All">All Departments</option>
+    <option>C-Level</option><option>Engineering</option><option>Finance</option>
+    <option>Human Resources</option><option>Operation</option><option>Project</option>
+    <option>Sales &amp; Marketing</option><option>Tendering</option>
+  </select>
+  <span class="sb-l">Employment Type</span>
+  <select class="filt" id="f-type" onchange="applyFilters()">
+    <option value="All">All Types</option><option>FTE</option><option>ICS</option><option>Intern</option>
+  </select>
+  <span class="sb-l">Position Grade</span>
+  <select class="filt" id="f-grade" onchange="applyFilters()">
+    <option value="All">All Grades</option>
+    <option>G1</option><option>G2</option><option>G3</option><option>G4</option>
+    <option>G5</option><option>G6</option><option>G9</option><option>G11</option>
+    <option>G12</option><option>G13</option><option>G14</option>
+  </select>
+  <button class="btn-reset" onclick="resetFilters()">&#8635; Reset Filters</button>
+  <div class="sb-t" style="margin-top:20px;">Live Summary</div>
+  <div class="sumbox">
+    <div class="sumrow"><span class="sumlab">Showing</span><span class="sumval" id="sb-total">46</span></div>
+    <div class="sumrow"><span class="sumlab">FTE</span><span class="sumval" id="sb-fte">28</span></div>
+    <div class="sumrow"><span class="sumlab">ICS</span><span class="sumval" id="sb-ics" style="color:var(--blue)">10</span></div>
+    <div class="sumrow"><span class="sumlab">Intern</span><span class="sumval" id="sb-intern" style="color:var(--yellow)">4</span></div>
+    <div class="sumrow"><span class="sumlab">Avg Age</span><span class="sumval" id="sb-age">29.3</span></div>
+    <div class="sumrow"><span class="sumlab">Attrition</span><span class="sumval" style="color:var(--orange)">18</span></div>
+  </div>
+</aside>
+
+<main class="main">
+
+<!-- MAIN SUMMARY -->
+<div id="tab-summary" class="tpage active">
+  <div class="sec-h">Main HR Summary</div>
+  <div class="kpi-grid">
+    <div class="kpi" style="--kpi-color:var(--teal)"><div class="kpi-l">Total Shown</div><div class="kpi-v" id="k-total">0</div><div class="kpi-s">Filtered headcount</div></div>
+    <div class="kpi" style="--kpi-color:var(--teal)"><div class="kpi-l">Active FTE</div><div class="kpi-v" id="k-fte">0</div><div class="kpi-s">Full-time employees</div></div>
+    <div class="kpi" style="--kpi-color:var(--blue)"><div class="kpi-l">Active ICS</div><div class="kpi-v" id="k-ics">0</div><div class="kpi-s">Contract staff</div></div>
+    <div class="kpi" style="--kpi-color:var(--yellow)"><div class="kpi-l">Active Interns</div><div class="kpi-v" id="k-intern">0</div><div class="kpi-s">Internship programme</div></div>
+    <div class="kpi" style="--kpi-color:var(--purple)"><div class="kpi-l">Average Age</div><div class="kpi-v" id="k-age">0</div><div class="kpi-s">Years</div></div>
+    <div class="kpi" style="--kpi-color:var(--orange)"><div class="kpi-l">Total Attrition</div><div class="kpi-v" id="k-atr">18</div><div class="kpi-s">Since 2020</div></div>
+  </div>
+  <div class="g3">
+    <div class="ccard">
+      <div class="ctitle">Department Distribution</div>
+      <div class="ch"><canvas id="cDept"></canvas></div>
+      <div class="leg" id="legDept"></div>
+    </div>
+    <div class="ccard">
+      <div class="ctitle">Headcount Growth by Year</div>
+      <div class="ch"><canvas id="cHCYear"></canvas></div>
+    </div>
+    <div class="ccard">
+      <div class="ctitle">Educational Background</div>
+      <div class="ch"><canvas id="cEdu"></canvas></div>
+    </div>
+  </div>
+  <div class="g2">
+    <div class="ccard">
+      <div class="ctitle">Monthly FTE New Hires vs Terminations</div>
+      <div class="ch-lg"><canvas id="cHires"></canvas></div>
+    </div>
+    <div class="ccard">
+      <div class="ctitle">Onboarding by Department and Year</div>
+      <div class="ch-lg"><canvas id="cBoarding"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- DEMOGRAPHICS -->
+<div id="tab-demographics" class="tpage">
+  <div class="sec-h">Workforce Demographics</div>
+  <div class="g3">
+    <div class="ccard">
+      <div class="ctitle">Gender Distribution</div>
+      <div class="ch"><canvas id="cGender"></canvas></div>
+      <div style="display:flex;justify-content:center;gap:20px;margin-top:10px;">
+        <span style="font-size:11px;color:var(--text2)"><span style="color:var(--teal)">&#9679;</span> Male <strong id="g-male">25</strong></span>
+        <span style="font-size:11px;color:var(--text2)"><span style="color:var(--blue)">&#9679;</span> Female <strong id="g-female">21</strong></span>
+      </div>
+    </div>
+    <div class="ccard"><div class="ctitle">Age Distribution by Type</div><div class="ch"><canvas id="cAge"></canvas></div></div>
+    <div class="ccard"><div class="ctitle">Position Grade Distribution</div><div class="ch"><canvas id="cGrade"></canvas></div></div>
+  </div>
+  <div class="g2">
+    <div class="ccard"><div class="ctitle">Employee Locality by State</div><div class="ch-lg"><canvas id="cLocality"></canvas></div></div>
+    <div class="ccard"><div class="ctitle">Headcount Growth by Year</div><div class="ch-lg"><canvas id="cEmpYear"></canvas></div></div>
+  </div>
+</div>
+
+<!-- HIRING PIPELINE -->
+<div id="tab-hiring" class="tpage">
+  <div class="sec-h">Hiring Pipeline</div>
+  <div class="chips">
+    <div class="chip"><span class="chip-lbl">Total Requests</span><span class="chip-v" id="h-total">26</span></div>
+    <div class="chip"><span class="chip-lbl">Completed</span><span class="chip-v" id="h-done" style="color:var(--blue)">19</span></div>
+    <div class="chip"><span class="chip-lbl">Open</span><span class="chip-v" id="h-open" style="color:var(--teal)">4</span></div>
+    <div class="chip"><span class="chip-lbl">On Hold</span><span class="chip-v" id="h-hold" style="color:var(--yellow)">2</span></div>
+    <div class="chip"><span class="chip-lbl">Not Completed</span><span class="chip-v" id="h-nc" style="color:var(--orange)">1</span></div>
+  </div>
+  <div class="g2">
+    <div class="ccard"><div class="ctitle">Monthly New Hires vs Terminations</div><div class="ch-lg"><canvas id="cFTEHire"></canvas></div></div>
+    <div class="ccard"><div class="ctitle">Recruitment Status Overview</div><div class="ch-lg"><canvas id="cHireStatus"></canvas></div></div>
+  </div>
+  <div class="g2">
+    <div class="ccard"><div class="ctitle">Requests by Department</div><div class="ch"><canvas id="cOpenDept"></canvas></div></div>
+    <div class="ccard" style="overflow:hidden;">
+      <div class="ctitle">Recruitment Request Details</div>
+      <div style="overflow-y:auto;max-height:275px;">
+        <table class="dtable"><thead><tr><th>ID</th><th>Position</th><th>Dept</th><th>Date</th><th>Level</th><th>Status</th></tr></thead>
+        <tbody id="hireTbody"></tbody></table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SATISFACTION -->
+<div id="tab-satisfaction" class="tpage">
+  <div class="sec-h">Employee Satisfaction</div>
+  <div class="sc-grid">
+    <div class="sc">
+      <div style="font-size:22px;margin-bottom:4px;">&#128200;</div>
+      <div class="sc-l">ENP Score</div>
+      <div class="sc-v" id="sat-enp">72</div>
+      <div class="sc-s">Net Promoter</div>
+    </div>
+    <div class="sc">
+      <div style="font-size:22px;margin-bottom:4px;">&#128203;</div>
+      <div class="sc-l">ESI Score</div>
+      <div class="sc-v" id="sat-esi">4.2</div>
+      <div class="sc-s">Satisfaction Index</div>
+    </div>
+    <div class="sc">
+      <div style="font-size:22px;margin-bottom:4px;">&#128101;</div>
+      <div class="sc-l">Respondents</div>
+      <div class="sc-v" id="sat-resp">24</div>
+      <div class="sc-s">Total responses</div>
+    </div>
+    <div class="sc">
+      <div style="font-size:22px;margin-bottom:4px;">&#128228;</div>
+      <div class="sc-l">Response Rate</div>
+      <div class="sc-v" id="sat-rate">86%</div>
+      <div class="sc-s">Of active workforce</div>
+    </div>
+    <div class="sc">
+      <div style="font-size:22px;margin-bottom:4px;">&#128513;</div>
+      <div class="sc-l">Promoters</div>
+      <div class="sc-v" id="sat-pro" style="color:var(--green)">18</div>
+      <div class="sc-s">Highly satisfied</div>
+    </div>
+    <div class="sc">
+      <div style="font-size:22px;margin-bottom:4px;">&#128546;</div>
+      <div class="sc-l">Detractors</div>
+      <div class="sc-v" id="sat-det" style="color:var(--orange)">3</div>
+      <div class="sc-s">Low satisfaction</div>
+    </div>
+  </div>
+  <div class="g3">
+    <div class="ccard"><div class="ctitle">ENP by Department</div><div class="ch"><canvas id="cENP"></canvas></div></div>
+    <div class="ccard"><div class="ctitle">ESI by Department</div><div class="ch"><canvas id="cESI"></canvas></div></div>
+    <div class="ccard"><div class="ctitle">Grade by Department</div><div class="ch"><canvas id="cGradeDept"></canvas></div></div>
+  </div>
+  <div class="ccard"><div class="ctitle">ENP and ESI Trend Over Time</div><div class="ch-lg"><canvas id="cTrend"></canvas></div></div>
+</div>
+
+<!-- PAYROLL -->
+<div id="tab-payroll" class="tpage">
+  <div class="sec-h">Payroll Overview</div>
+  <div class="kpi-grid">
+    <div class="kpi" style="--kpi-color:var(--teal)"><div class="kpi-l">Total Monthly Cost</div><div class="kpi-v" id="py-total" style="font-size:20px">RM 0</div><div class="kpi-s">Filtered employees</div></div>
+    <div class="kpi" style="--kpi-color:var(--teal)"><div class="kpi-l">FTE Payroll</div><div class="kpi-v" id="py-fte" style="font-size:20px">RM 0</div><div class="kpi-s">Full-time staff</div></div>
+    <div class="kpi" style="--kpi-color:var(--blue)"><div class="kpi-l">ICS Payroll</div><div class="kpi-v" id="py-ics" style="font-size:20px">RM 0</div><div class="kpi-s">Contract staff</div></div>
+    <div class="kpi" style="--kpi-color:var(--yellow)"><div class="kpi-l">Intern Allowance</div><div class="kpi-v" id="py-intern" style="font-size:20px">RM 0</div><div class="kpi-s">Internship allowance</div></div>
+    <div class="kpi" style="--kpi-color:var(--purple)"><div class="kpi-l">Avg Cost / Head</div><div class="kpi-v" id="py-avg" style="font-size:20px">RM 0</div><div class="kpi-s">Per employee</div></div>
+    <div class="kpi" style="--kpi-color:var(--orange)"><div class="kpi-l">Annual Projection</div><div class="kpi-v" id="py-annual" style="font-size:20px">RM 0</div><div class="kpi-s">x12 months</div></div>
+  </div>
+  <div class="g2">
+    <div class="ccard"><div class="ctitle">Monthly Cost by Department</div><div class="ch-lg"><canvas id="cPayDept"></canvas></div></div>
+    <div class="ccard"><div class="ctitle">Payroll Split by Employment Type</div><div class="ch-lg"><canvas id="cPayType"></canvas></div></div>
+  </div>
+  <div class="g2">
+    <div class="ccard"><div class="ctitle">Monthly Payroll Trend (Mock)</div><div class="ch-lg"><canvas id="cPayTrend"></canvas></div></div>
+    <div class="ccard" style="overflow:hidden;">
+      <div class="ctitle">Cost by Department</div>
+      <div style="overflow-y:auto;max-height:275px;">
+        <table class="dtable"><thead><tr><th>Department</th><th>Headcount</th><th>Monthly Cost</th><th>Avg / Head</th></tr></thead>
+        <tbody id="payTbody"></tbody></table>
+      </div>
+    </div>
+  </div>
+  <div style="font-size:11px;color:var(--text3);margin-top:4px;font-style:italic;text-align:center;">&#9432; All payroll figures are illustrative mock data. Connect LPS payroll system for actual figures.</div>
+</div>
+
+<!-- PROFILES -->
+<div id="tab-profiles" class="tpage">
+  <div class="sec-h">Employee Profiles</div>
+  <input type="text" class="search" id="empSearch" placeholder="Search by name, ID, department, position, locality..." oninput="renderEmps(getFiltered())">
+  <div class="emp-grid" id="empGrid"></div>
+</div>
+
+<!-- TRAINING -->
+<div id="tab-training" class="tpage">
+  <div class="sec-h">Training Management</div>
+
+  <!-- KPIs -->
+  <div class="kpi-grid">
+    <div class="kpi" style="--kpi-color:var(--teal)"><div class="kpi-l">Sessions This Year</div><div class="kpi-v" id="tr-sessions">8</div><div class="kpi-s">Completed trainings</div></div>
+    <div class="kpi" style="--kpi-color:var(--blue)"><div class="kpi-l">Total Hours Delivered</div><div class="kpi-v" id="tr-hours">186</div><div class="kpi-s">Across all programmes</div></div>
+    <div class="kpi" style="--kpi-color:var(--yellow)"><div class="kpi-l">Budget Used</div><div class="kpi-v" id="tr-spent" style="font-size:22px">RM 31.4K</div><div class="kpi-s">of RM 60K limit</div></div>
+    <div class="kpi" style="--kpi-color:var(--green)"><div class="kpi-l">Employees Trained</div><div class="kpi-v" id="tr-emps">28</div><div class="kpi-s">Unique participants</div></div>
+    <div class="kpi" style="--kpi-color:var(--purple)"><div class="kpi-l">Avg Hours / Employee</div><div class="kpi-v" id="tr-avg">6.6</div><div class="kpi-s">Year to date</div></div>
+    <div class="kpi" style="--kpi-color:var(--orange)"><div class="kpi-l">Completion Rate</div><div class="kpi-v" id="tr-rate">73%</div><div class="kpi-s">Assigned courses done</div></div>
+  </div>
+
+  <!-- Charts row 1 -->
+  <div class="g2">
+    <div class="ccard">
+      <div class="ctitle">Budget Utilisation by Category</div>
+      <div style="margin-bottom:14px;">
+        <div class="pb-wrap"><div class="pb-top"><span>&#128165; Safety</span><span id="pb-safe">RM 6,800 / RM 12,000</span></div><div class="pb-track"><div class="pb-fill" id="pf-safe" style="width:57%;background:linear-gradient(90deg,#e8471f,#ff8a65)"></div></div></div>
+        <div class="pb-wrap"><div class="pb-top"><span>&#128295; Technical</span><span id="pb-tech">RM 17,000 / RM 28,000</span></div><div class="pb-track"><div class="pb-fill" id="pf-tech" style="width:61%"></div></div></div>
+        <div class="pb-wrap"><div class="pb-top"><span>&#127775; Leadership</span><span id="pb-lead">RM 5,700 / RM 12,000</span></div><div class="pb-track"><div class="pb-fill" id="pf-lead" style="width:48%;background:linear-gradient(90deg,#7c3aed,#a78bfa)"></div></div></div>
+        <div class="pb-wrap"><div class="pb-top"><span>&#128203; Compliance</span><span id="pb-comp">RM 1,900 / RM 8,000</span></div><div class="pb-track"><div class="pb-fill" id="pf-comp" style="width:24%;background:linear-gradient(90deg,#1976d2,#64b5f6)"></div></div></div>
+      </div>
+      <div class="ch" style="height:160px;"><canvas id="cBudget"></canvas></div>
+    </div>
+    <div class="ccard">
+      <div class="ctitle">Target vs Actual Hours by Department</div>
+      <div class="ch-lg"><canvas id="cTrHours"></canvas></div>
+    </div>
+  </div>
+
+  <!-- Training Matrix -->
+  <div class="ccard" style="margin-bottom:14px;">
+    <div class="ctitle" style="margin-bottom:8px;">Training Competency Matrix
+      <span style="font-size:9px;font-weight:400;color:var(--text3);margin-left:10px;">
+        <span style="background:#d1fae5;color:#065f46;padding:2px 7px;border-radius:4px;margin-right:4px;">&#10003; Done</span>
+        <span style="background:#dbeafe;color:#1e40af;padding:2px 7px;border-radius:4px;margin-right:4px;">&#9711; Planned</span>
+        <span style="background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:4px;margin-right:4px;">&#8987; In Progress</span>
+        <span style="background:#f1f5f9;color:#64748b;padding:2px 7px;border-radius:4px;">&#8212; Not Required</span>
+      </span>
+    </div>
+    <div style="overflow-x:auto;overflow-y:auto;max-height:340px;">
+      <table class="dtable" id="trMatrix" style="min-width:900px;white-space:nowrap;">
+        <thead id="trMatrixHead"></thead>
+        <tbody id="trMatrixBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Planned + Recent -->
+  <div class="g2">
+    <div class="ccard" style="overflow:hidden;">
+      <div class="ctitle">Planned Training 2026</div>
+      <div style="overflow-y:auto;max-height:290px;">
+        <table class="dtable" id="plannedTable">
+          <thead><tr><th>Programme</th><th>Date</th><th>Dept</th><th>Duration</th><th>Budget</th></tr></thead>
+          <tbody id="plannedBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="ccard" style="overflow:hidden;">
+      <div class="ctitle">Recent Training Sessions</div>
+      <div style="overflow-y:auto;max-height:290px;">
+        <table class="dtable" id="recentTable">
+          <thead><tr><th>Programme</th><th>Date</th><th>Category</th><th>Hours</th><th>Cost</th><th>Participants</th></tr></thead>
+          <tbody id="recentBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+</main>
+</div>
+
+<script>
+Chart.defaults.color='#4a6b67';
+Chart.defaults.borderColor='rgba(0,137,123,0.13)';
+Chart.defaults.font.family="'Figtree',sans-serif";
+Chart.defaults.font.size=11;
+
+const DC=['#00897b','#26a69a','#1976d2','#d97706','#e8471f','#7c3aed','#059669','#db2777'];
+const gO={grid:{color:'rgba(0,137,123,0.09)'}};
+const nG={grid:{display:false}};
+
+/* ===== STATIC SALARY BANDS (mock) ===== */
+const SALARY = {G1:18000,G2:12000,G3:8500,G4:7500,G5:6500,G6:5500,G9:4200,G11:3500,G12:2800,G13:2500,G14:1500};
+
+/* ===== FULL EMPLOYEE DATA ===== */
+const FAIQ_PHOTO = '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';
+
+const EMP = [
+  {id:'MGT-0001',name:'Tan Han Yeong',dept:'C-Level',type:'FTE',grade:'G1',pos:'Chief Executive Officer',loc:'Negeri Sembilan',gen:'Male',age:31,edu:'Petroleum Engineer',sy:2020,photo:''},
+  {id:'MGT-0002',name:'Cheok Jia Jun',dept:'C-Level',type:'FTE',grade:'G2',pos:'Chief Commercial Officer',loc:'Negeri Sembilan',gen:'Male',age:31,edu:'Mechanical Engineer',sy:2020,photo:''},
+  {id:'MGT-0003',name:'Dwayne Marshall Labangka',dept:'C-Level',type:'FTE',grade:'G2',pos:'Chief Project Officer',loc:'Labuan',gen:'Male',age:31,edu:'Mechanical Engineer',sy:2020,photo:''},
+  {id:'MGT-0004',name:'Jason Ng Yang-Zhi',dept:'C-Level',type:'FTE',grade:'G2',pos:'Chief Operation Officer',loc:'Selangor',gen:'Male',age:33,edu:'Civil Engineer',sy:2020,photo:''},
+  {id:'MGT-008',name:'Darren Denis Jr Kueh',dept:'C-Level',type:'FTE',grade:'G3',pos:'Deputy Chief Finance Officer',loc:'Selangor',gen:'Male',age:30,edu:'Accountancy',sy:2025,photo:''},
+  {id:'LENOG-001',name:'Rydell Nestor Rensen Wong',dept:'Engineering',type:'FTE',grade:'G9',pos:'QAQC Engineer',loc:'Sabah',gen:'Male',age:30,edu:'Petrochemical Engineer',sy:2022,photo:''},
+  {id:'MGT-0007',name:'Yap Kah Lok',dept:'Finance',type:'FTE',grade:'G5',pos:'HOD (Finance)',loc:'Negeri Sembilan',gen:'Female',age:32,edu:'Science',sy:2024,photo:''},
+  {id:'LENOG-016',name:'Oldelsyierla Sonny',dept:'Finance',type:'FTE',grade:'G12',pos:'Finance Non-Executive',loc:'Sabah',gen:'Female',age:23,edu:'Physical Science',sy:2024,photo:''},
+  {id:'LENOG-026',name:'Memeherne Binti Rajimin',dept:'Finance',type:'FTE',grade:'G12',pos:'Finance Non-Executive',loc:'Labuan',gen:'Female',age:27,edu:'Electronic Technology',sy:2025,photo:''},
+  {id:'LENOG-032',name:'Siti Nurhafizah Binti Bitur',dept:'Finance',type:'FTE',grade:'G12',pos:'Purchaser Non-Executive',loc:'Labuan',gen:'Female',age:22,edu:'Logistics and Supply Chain',sy:2025,photo:''},
+  {id:'LENOG-033',name:'Nurul Shafikah Binti Hussin',dept:'Finance',type:'FTE',grade:'G9',pos:'Finance Executive',loc:'Sabah',gen:'Female',age:28,edu:'Islamic Finance',sy:2026,photo:''},
+  {id:'LENOG-006',name:'Angela Jerome Mijin',dept:'Human Resources',type:'FTE',grade:'G12',pos:'HR Non-Executive',loc:'Labuan',gen:'Female',age:25,edu:'Social Science',sy:2024,photo:''},
+  {id:'LENOG-020',name:'Marzianna Binti Ismar',dept:'Human Resources',type:'FTE',grade:'G9',pos:'HR Executive',loc:'Labuan',gen:'Female',age:37,edu:'International Business',sy:2025,photo:''},
+  {id:'LENOG-029',name:'Nurul Syahidah Binti Azzril',dept:'Human Resources',type:'FTE',grade:'G12',pos:'HR Non-Executive',loc:'Labuan',gen:'Female',age:23,edu:'Medical Lab Technology',sy:2025,photo:''},
+  {id:'LENOG-011',name:'Faisal Bin Masdin',dept:'Operation',type:'FTE',grade:'G11',pos:'Warehouse Supervisor',loc:'Sabah',gen:'Male',age:40,edu:'STPM',sy:2024,photo:''},
+  {id:'LENOG-012',name:"Muhammad Fa'iq Aim Bin Jusnih",dept:'Operation',type:'FTE',grade:'G9',pos:'OEBT Executive',loc:'Sabah',gen:'Male',age:26,edu:'Chemical Engineer',sy:2024,photo:'data:image/jpeg;base64,'+FAIQ_PHOTO},
+  {id:'LENOG-025',name:'Nurkamaliah Binti Dalmasi',dept:'Operation',type:'FTE',grade:'G12',pos:'Admin Non-Executive',loc:'Labuan',gen:'Female',age:27,edu:'Hospitality and Tourism',sy:2025,photo:''},
+  {id:'MGT-0005',name:'Sao Lip Zhou',dept:'Project',type:'FTE',grade:'G4',pos:'HOD (Project)',loc:'Negeri Sembilan',gen:'Male',age:32,edu:'Mechanical Engineer',sy:2024,photo:''},
+  {id:'LENOG-003',name:'Asmin Bin Mandja',dept:'Project',type:'FTE',grade:'G9',pos:'Project Engineer',loc:'Sabah',gen:'Male',age:30,edu:'Mechanical Engineer',sy:2023,photo:''},
+  {id:'LENOG-014',name:'Ibnu Hafiz Bin Mohd Kula',dept:'Project',type:'FTE',grade:'G11',pos:'Site Supervisor',loc:'Labuan',gen:'Male',age:32,edu:'SPM',sy:2024,photo:''},
+  {id:'LENOG-015',name:'Abdul Najib Bin Lagut',dept:'Project',type:'FTE',grade:'G11',pos:'Site Supervisor',loc:'Sabah',gen:'Male',age:37,edu:'SPM',sy:2024,photo:''},
+  {id:'LENOG-019',name:'Isaac Bernard Funk',dept:'Project',type:'FTE',grade:'G9',pos:'Project Engineer',loc:'Sabah',gen:'Male',age:25,edu:'Chemical Engineer',sy:2025,photo:''},
+  {id:'LENOG-028',name:'Mohammad Ezlii Erzuan Lee',dept:'Project',type:'FTE',grade:'G9',pos:'Project Engineer',loc:'Labuan',gen:'Male',age:25,edu:'Mechanical Engineer',sy:2025,photo:''},
+  {id:'MGT-0006',name:'Martin Prashant',dept:'Sales & Marketing',type:'FTE',grade:'G6',pos:'Sales Manager',loc:'Perak',gen:'Male',age:34,edu:'Mechanical Engineer',sy:2024,photo:''},
+  {id:'LENOG-034',name:'Nur Izzatul B Harifin',dept:'Sales & Marketing',type:'FTE',grade:'G9',pos:'Sales Executive',loc:'Labuan',gen:'Female',age:28,edu:'Chemical Engineer',sy:2026,photo:''},
+  {id:'LENOG-027',name:'Siaw Hing Binti Sunjiuh',dept:'Tendering',type:'FTE',grade:'G12',pos:'Trading Procurement Non-Executive',loc:'Labuan',gen:'Female',age:34,edu:'SPM',sy:2025,photo:''},
+  {id:'LENOG-030',name:'Siti Nuraslinda Binti Asmauwi',dept:'Tendering',type:'FTE',grade:'G12',pos:'Trading Admin Clerk',loc:'Labuan',gen:'Female',age:24,edu:'Electronic',sy:2025,photo:''},
+  {id:'LENOG-031',name:'Farizatul Hameera Binti Danial',dept:'Tendering',type:'FTE',grade:'G12',pos:'Trading Procurement Non-Executive',loc:'Labuan',gen:'Female',age:22,edu:'Accountancy',sy:2025,photo:''},
+  {id:'LENOGCS006',name:'Frincky Bin Baris',dept:'Operation',type:'ICS',grade:'G13',pos:'Warehouse Supervisor cum Driver',loc:'Sabah',gen:'Male',age:36,edu:'SPM',sy:2025,photo:''},
+  {id:'LENOGCS001',name:'Rexly Pony',dept:'Project',type:'ICS',grade:'G13',pos:'Data Technician cum General Worker',loc:'Sabah',gen:'Male',age:27,edu:'SPM',sy:2025,photo:''},
+  {id:'LPSCS010',name:'Norhusnina Binti Bakarin',dept:'Project',type:'ICS',grade:'G12',pos:'Documenter',loc:'Labuan',gen:'Female',age:31,edu:'Finance',sy:2025,photo:''},
+  {id:'LPSCS011',name:'Al Basri Bin Kungkoy',dept:'Operation',type:'ICS',grade:'G13',pos:'Warehouse Assistant cum Driver',loc:'Labuan',gen:'Male',age:27,edu:'Certificate Holder (Tech)',sy:2025,photo:''},
+  {id:'LPSCS012',name:'Saffawati Binti Mohd Suhardi',dept:'Operation',type:'ICS',grade:'G12',pos:'HR Non-Executive',loc:'Labuan',gen:'Female',age:21,edu:'Business Management',sy:2025,photo:''},
+  {id:'LENOICS-001',name:'Eddie Salu Jr.',dept:'Operation',type:'ICS',grade:'G9',pos:'Site Safety Supervisor',loc:'Labuan',gen:'Male',age:38,edu:'Occupational Safety and Health',sy:2025,photo:''},
+  {id:'LENOICS-002',name:'Mohd Afini Bin Mahmud',dept:'Operation',type:'ICS',grade:'G12',pos:'Documenter',loc:'Labuan',gen:'Male',age:42,edu:'Finance',sy:2025,photo:''},
+  {id:'LENOGCS005',name:'Mohd. Syahmi Bin Ali',dept:'Operation',type:'ICS',grade:'G12',pos:'HSE Admin Non-Executive',loc:'Labuan',gen:'Male',age:24,edu:'Welding',sy:2026,photo:''},
+  {id:'LPSCS013',name:'Effa Batrisyia Syafiah',dept:'Operation',type:'ICS',grade:'G13',pos:'Documenter',loc:'Labuan',gen:'Female',age:24,edu:'International Business',sy:2026,photo:''},
+  {id:'LPSCS009',name:'Dayang Syariffah Syaqillah',dept:'Operation',type:'ICS',grade:'G12',pos:'Documenter',loc:'Labuan',gen:'Female',age:24,edu:'SPM',sy:2026,photo:''},
+  {id:'INTERN-006',name:'Muhamad Khairulamirun Bin Rosley',dept:'Project',type:'Intern',grade:'G14',pos:'Intern (Project)',loc:'Labuan',gen:'Male',age:22,edu:'Welding',sy:2026,photo:''},
+  {id:'INTERN-007',name:'Muhamad Taufiqillahh Bin Jamarat',dept:'Project',type:'Intern',grade:'G14',pos:'Intern (Project)',loc:'Labuan',gen:'Male',age:21,edu:'Welding',sy:2026,photo:''},
+  {id:'INTERN-008',name:'Theodore Asher Funk',dept:'Operation',type:'Intern',grade:'G14',pos:'Intern (Operation)',loc:'Sabah',gen:'Male',age:27,edu:'HSE',sy:2026,photo:''},
+  {id:'INTERN-011',name:'Nur Anatashya Nabilah Binti Yunos',dept:'Tendering',type:'Intern',grade:'G14',pos:'Intern (Tendering)',loc:'Labuan',gen:'Female',age:21,edu:'Finance',sy:2026,photo:''},
+];
+
+/* ===== RECRUITMENT DATA ===== */
+const RD=[
+  {id:'HR-RRF-001',pos:'Sales Admin',dept:'Sales & Marketing',lvl:'Non Executive',date:'02.10.2024',status:'Completed'},
+  {id:'HR-RRF-001',pos:'Sales Admin',dept:'Sales & Marketing',lvl:'Non Executive',date:'26.03.2025',status:'Completed'},
+  {id:'HR-RRF-002',pos:'QAQC Engineer',dept:'Engineering',lvl:'Executive',date:'14.01.2025',status:'Completed'},
+  {id:'HR-RRF-003',pos:'HR Manager',dept:'Human Resources',lvl:'Executive',date:'18.01.2025',status:'Completed'},
+  {id:'HR-RRF-004',pos:'Warehouse Supervisor cum Driver',dept:'Operation',lvl:'Non Executive',date:'19.01.2025',status:'Completed'},
+  {id:'HR-RRF-005',pos:'Sales Executive',dept:'Sales & Marketing',lvl:'Executive',date:'20.01.2025',status:'Completed'},
+  {id:'HR-RRF-006',pos:'Procurement Executive',dept:'Finance',lvl:'Executive',date:'24.01.2025',status:'Not Completed'},
+  {id:'HR-RRF-007',pos:'Procurement Non-Executive',dept:'Finance',lvl:'Non Executive',date:'24.01.2025',status:'Completed'},
+  {id:'HR-RRF-008',pos:'Driver',dept:'Operation',lvl:'Non Executive',date:'16.07.2025',status:'Completed'},
+  {id:'HR-RRF-010',pos:'HR Non-Executive',dept:'Operation',lvl:'Non Executive',date:'15.07.2025',status:'Completed'},
+  {id:'HR-RRF-011',pos:'Trading Procurement',dept:'Tendering',lvl:'Non Executive',date:'19.07.2025',status:'Completed'},
+  {id:'HR-RRF-012',pos:'Sales Executive',dept:'Sales & Marketing',lvl:'Executive',date:'19.07.2025',status:'Completed'},
+  {id:'HR-RRF-013',pos:'Tender Admin Clerk',dept:'Tendering',lvl:'Non Executive',date:'19.07.2025',status:'Completed'},
+  {id:'HR-RRF-014',pos:'Tendering Executive',dept:'Tendering',lvl:'Executive',date:'19.07.2025',status:'Open'},
+  {id:'HR-RRF-015',pos:'Business Development',dept:'Sales & Marketing',lvl:'Executive',date:'19.07.2025',status:'Open'},
+  {id:'HR-RRF-016',pos:'Admin Non-Executive',dept:'Operation',lvl:'Non Executive',date:'18.07.2025',status:'Completed'},
+  {id:'HR-RRF-017',pos:'Project Engineer',dept:'Project',lvl:'Executive',date:'29.07.2025',status:'Completed'},
+  {id:'HR-RRF-018',pos:'HSE Engineer',dept:'Operation',lvl:'Executive',date:'01.08.2025',status:'Hold'},
+  {id:'HR-RRF-019',pos:'Finance Non-Executive',dept:'Finance',lvl:'Non Executive',date:'01.08.2025',status:'Completed'},
+  {id:'HR-RRF-020',pos:'HR Non-Executive',dept:'Operation',lvl:'Non Executive',date:'08.10.2025',status:'Completed'},
+  {id:'HR-RRF-021',pos:'Purchaser Non-Executive',dept:'Finance',lvl:'Non Executive',date:'09.10.2025',status:'Completed'},
+  {id:'HR-RRF-022',pos:'Engineering HOD',dept:'Engineering',lvl:'Top Management',date:'03.10.2025',status:'Open'},
+  {id:'HR-RRF-023',pos:'HR Manager',dept:'Operation',lvl:'Top Management',date:'05.11.2025',status:'Hold'},
+  {id:'HR-RRF-024',pos:'Associate Director - Deputy Finance Officer',dept:'Finance',lvl:'Top Management',date:'24.10.2025',status:'Completed'},
+  {id:'HR-RRF-025',pos:'Finance Executive',dept:'Finance',lvl:'Executive',date:'18.11.2025',status:'Completed'},
+  {id:'HR-RRF-026',pos:'Project Engineer',dept:'Project',lvl:'Executive',date:'01.01.2026',status:'Open'},
+];
+
+/* ===== CHART REGISTRY ===== */
+const charts={};
+function mc(id,cfg){const el=document.getElementById(id);if(!el)return;if(charts[id])charts[id].destroy();charts[id]=new Chart(el,cfg);}
+function cu(id){if(charts[id])charts[id].update('none');}
+
+/* ===== CONSTANTS ===== */
+const DEPTS=['C-Level','Engineering','Finance','Human Resources','Operation','Project','Sales & Marketing','Tendering'];
+const GRADES=['G1','G2','G3','G4','G5','G6','G9','G11','G12','G13','G14'];
+const LOCS=['Labuan','Sabah','Negeri Sembilan','Selangor','Perak'];
+const BINS=['20-24','25-29','30-34','35-39','40+'];
+const YEARS=[2020,2021,2022,2023,2024,2025,2026];
+
+/* ===== HELPERS ===== */
+function binOf(a){return a<25?'20-24':a<30?'25-29':a<35?'30-34':a<40?'35-39':'40+';}
+function empSalary(e){return SALARY[e.grade]||2800;}
+function fmtRM(n){if(n>=1000000)return'RM '+(n/1000000).toFixed(2)+'M';if(n>=1000)return'RM '+(n/1000).toFixed(1)+'K';return'RM '+n;}
+function avgAge(arr){const a=arr.filter(e=>e.age);return a.length?(a.reduce((s,e)=>s+e.age,0)/a.length).toFixed(1):'0';}
+
+function eduTop(arr){
+  const m={};arr.forEach(e=>{m[e.edu]=(m[e.edu]||0)+1;});
+  const s=Object.entries(m).sort((a,b)=>b[1]-a[1]);
+  const top7=s.slice(0,7),others=s.slice(7).reduce((x,[,v])=>x+v,0);
+  return{labels:[...top7.map(([k])=>k.length>18?k.slice(0,17)+'..':k),'Others'],data:[...top7.map(([,v])=>v),others]};
+}
+
+/* ===== FILTER STATE ===== */
+let F={dept:'All',type:'All',grade:'All'};
+
+function getFiltered(){
+  const q=(document.getElementById('empSearch')||{value:''}).value.toLowerCase();
+  return EMP.filter(e=>
+    (F.dept==='All'||e.dept===F.dept)&&
+    (F.type==='All'||e.type===F.type)&&
+    (F.grade==='All'||e.grade===F.grade)&&
+    (!q||e.name.toLowerCase().includes(q)||e.dept.toLowerCase().includes(q)||
+      e.pos.toLowerCase().includes(q)||e.id.toLowerCase().includes(q)||
+      e.loc.toLowerCase().includes(q)||e.edu.toLowerCase().includes(q))
+  );
+}
+
+function applyFilters(){
+  F.dept=document.getElementById('f-dept').value;
+  F.type=document.getElementById('f-type').value;
+  F.grade=document.getElementById('f-grade').value;
+  updateAll(getFiltered());
+}
+
+function resetFilters(){
+  document.getElementById('f-dept').value='All';
+  document.getElementById('f-type').value='All';
+  document.getElementById('f-grade').value='All';
+  const s=document.getElementById('empSearch');if(s)s.value='';
+  F={dept:'All',type:'All',grade:'All'};
+  updateAll(EMP);
+}
+
+/* ===== ANIMATED COUNTER ===== */
+function animTo(id,target,prefix){
+  const el=document.getElementById(id);if(!el)return;
+  const start=0,steps=22;let i=0;
+  const t=setInterval(()=>{
+    i++;const v=start+(target-start)*(i/steps);
+    el.textContent=(prefix||'')+(Number.isInteger(target)?Math.round(v):parseFloat(v).toFixed(1));
+    if(i>=steps){el.textContent=(prefix||'')+(Number.isInteger(target)?target:parseFloat(target).toFixed(1));clearInterval(t);}
+  },20);
+}
+
+/* ===== UPDATE ALL ===== */
+function updateAll(arr){
+  updateKPIs(arr);
+  updateSidebar(arr);
+  updateSummaryCharts(arr);
+  if(charts['cGender']) updateDemoCharts(arr);
+  if(charts['cFTEHire']) updateHiringCharts(arr);
+  if(charts['cPayDept']) updatePayrollCharts(arr);
+  if(charts['cTrHours']) updateTrainingCharts(arr);
+  renderEmps(arr);
+}
+
+function updateKPIs(arr){
+  const fte=arr.filter(e=>e.type==='FTE').length;
+  const ics=arr.filter(e=>e.type==='ICS').length;
+  const intern=arr.filter(e=>e.type==='Intern').length;
+  animTo('k-total',arr.length);animTo('k-fte',fte);animTo('k-ics',ics);animTo('k-intern',intern);
+  animTo('k-age',parseFloat(avgAge(arr)));
+}
+
+function updateSidebar(arr){
+  document.getElementById('sb-total').textContent=arr.length;
+  document.getElementById('sb-fte').textContent=arr.filter(e=>e.type==='FTE').length;
+  document.getElementById('sb-ics').textContent=arr.filter(e=>e.type==='ICS').length;
+  document.getElementById('sb-intern').textContent=arr.filter(e=>e.type==='Intern').length;
+  document.getElementById('sb-age').textContent=avgAge(arr);
+  const gm=document.getElementById('g-male'),gf=document.getElementById('g-female');
+  if(gm)gm.textContent=arr.filter(e=>e.gen==='Male').length;
+  if(gf)gf.textContent=arr.filter(e=>e.gen==='Female').length;
+}
+
+/* ===== SUMMARY CHARTS ===== */
+function updateSummaryCharts(arr){
+  if(!charts['cDept']) return;
+
+  // Department donut
+  const dd=DEPTS.map(d=>arr.filter(e=>e.dept===d).length);
+  const nzD=DEPTS.filter((_,i)=>dd[i]>0),nzV=dd.filter(v=>v>0),nzC=DC.filter((_,i)=>dd[i]>0);
+  charts['cDept'].data.labels=nzD;
+  charts['cDept'].data.datasets[0].data=nzV;
+  charts['cDept'].data.datasets[0].backgroundColor=nzC;
+  cu('cDept');
+  const lg=document.getElementById('legDept');if(lg){lg.innerHTML='';nzD.forEach((d,i)=>{const pct=arr.length?Math.round(nzV[i]/arr.length*100):0;lg.innerHTML+=`<div class="leg-item"><span style="color:${nzC[i]}">&#9679;</span> ${d} ${pct}%</div>`;});}
+
+  // Education
+  const edu=eduTop(arr);
+  charts['cEdu'].data.labels=edu.labels;
+  charts['cEdu'].data.datasets[0].data=edu.data;
+  cu('cEdu');
+
+  // Headcount by year (filtered: cumulative count of employees joined by year)
+  const hcData=YEARS.map(y=>arr.filter(e=>e.sy<=y).length);
+  const hcNew=YEARS.map(y=>arr.filter(e=>e.sy===y).length);
+  charts['cHCYear'].data.datasets[0].data=hcData;
+  charts['cHCYear'].data.datasets[1].data=hcNew;
+  cu('cHCYear');
+}
+
+/* ===== DEMO CHARTS ===== */
+function updateDemoCharts(arr){
+  if(!charts['cGender']) return;
+  const m=arr.filter(e=>e.gen==='Male').length,f=arr.filter(e=>e.gen==='Female').length;
+  charts['cGender'].data.datasets[0].data=[m,f]; cu('cGender');
+
+  const ftB=BINS.map(b=>arr.filter(e=>e.type==='FTE'&&binOf(e.age)===b).length);
+  const icB=BINS.map(b=>arr.filter(e=>e.type==='ICS'&&binOf(e.age)===b).length);
+  const inB=BINS.map(b=>arr.filter(e=>e.type==='Intern'&&binOf(e.age)===b).length);
+  charts['cAge'].data.datasets[0].data=ftB;
+  charts['cAge'].data.datasets[1].data=icB;
+  charts['cAge'].data.datasets[2].data=inB;
+  cu('cAge');
+
+  charts['cGrade'].data.datasets[0].data=GRADES.map(g=>arr.filter(e=>e.grade===g).length);
+  cu('cGrade');
+
+  const fL=LOCS.map(l=>arr.filter(e=>e.type==='FTE'&&e.loc===l).length);
+  const iL=LOCS.map(l=>arr.filter(e=>e.type==='ICS'&&e.loc===l).length);
+  const nL=LOCS.map(l=>arr.filter(e=>e.type==='Intern'&&e.loc===l).length);
+  charts['cLocality'].data.datasets[0].data=fL;
+  charts['cLocality'].data.datasets[1].data=iL;
+  charts['cLocality'].data.datasets[2].data=nL;
+  cu('cLocality');
+
+  // Headcount by year (same logic)
+  charts['cEmpYear'].data.datasets[0].data=YEARS.map(y=>arr.filter(e=>e.sy<=y).length);
+  charts['cEmpYear'].data.datasets[1].data=YEARS.map(y=>arr.filter(e=>e.sy===y).length);
+  cu('cEmpYear');
+}
+
+/* ===== HIRING CHARTS ===== */
+function updateHiringCharts(arr){
+  // Filter recruitment by selected dept
+  const deptMap={'All':'All','C-Level':'C-Level','Engineering':'Engineering','Finance':'Finance',
+    'Human Resources':'Human Resources','Operation':'Operation','Project':'Project',
+    'Sales & Marketing':'Sales & Marketing','Tendering':'Tendering'};
+  const filtRD = F.dept==='All' ? RD : RD.filter(r=>r.dept===deptMap[F.dept]);
+  const filtType = F.type==='All' ? filtRD : filtRD; // hiring data is independent of type filter but show note
+
+  const done=filtRD.filter(r=>r.status==='Completed').length;
+  const open=filtRD.filter(r=>r.status==='Open').length;
+  const hold=filtRD.filter(r=>r.status==='Hold').length;
+  const nc=filtRD.filter(r=>r.status==='Not Completed').length;
+
+  // Update chips
+  document.getElementById('h-total').textContent=filtRD.length;
+  document.getElementById('h-done').textContent=done;
+  document.getElementById('h-open').textContent=open;
+  document.getElementById('h-hold').textContent=hold;
+  document.getElementById('h-nc').textContent=nc;
+
+  // Update table
+  const tb=document.getElementById('hireTbody');if(!tb)return;
+  tb.innerHTML='';
+  filtRD.forEach(r=>{
+    const s=r.status.trim(),cls=s==='Open'?'b-open':s==='Hold'?'b-hold':s==='Not Completed'?'b-nc':'b-done';
+    tb.innerHTML+=`<tr><td style="font-size:10px;color:var(--text2)">${r.id}</td><td>${r.pos}</td><td style="font-size:10px;color:var(--text2)">${r.dept}</td><td style="font-size:10px;color:var(--text2)">${r.date}</td><td style="font-size:10px;color:var(--text2)">${r.lvl}</td><td><span class="badge ${cls}">${r.status}</span></td></tr>`;
+  });
+
+  // Status overview donut
+  charts['cHireStatus'].data.datasets[0].data=[done,open,hold,nc];
+  cu('cHireStatus');
+
+  // Dept donut (filtered)
+  const deptCounts=DEPTS.map(d=>filtRD.filter(r=>r.dept===d).length);
+  const nzD=DEPTS.filter((_,i)=>deptCounts[i]>0),nzV=deptCounts.filter(v=>v>0),nzC=DC.filter((_,i)=>deptCounts[i]>0);
+  charts['cOpenDept'].data.labels=nzD;
+  charts['cOpenDept'].data.datasets[0].data=nzV;
+  charts['cOpenDept'].data.datasets[0].backgroundColor=nzC;
+  cu('cOpenDept');
+
+  // Mock monthly hires based on filter - scale proportionally
+  const scale = arr.length/EMP.length;
+  const baseH=[2,1,1,3,3,1,1,1,1,1,1,1,5,0,0,0,2,1,3,3,1,1].map(v=>Math.round(v*scale));
+  const baseT=[0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,2,2,4,0,0,0,0].map(v=>Math.round(v*scale));
+  charts['cFTEHire'].data.datasets[0].data=baseH;
+  charts['cFTEHire'].data.datasets[1].data=baseT;
+  cu('cFTEHire');
+}
+
+/* ===== PAYROLL CHARTS ===== */
+function updatePayrollCharts(arr){
+  const total=arr.reduce((s,e)=>s+empSalary(e),0);
+  const fteC=arr.filter(e=>e.type==='FTE').reduce((s,e)=>s+empSalary(e),0);
+  const icsC=arr.filter(e=>e.type==='ICS').reduce((s,e)=>s+empSalary(e),0);
+  const intC=arr.filter(e=>e.type==='Intern').reduce((s,e)=>s+empSalary(e),0);
+  const avg=arr.length?Math.round(total/arr.length):0;
+
+  document.getElementById('py-total').textContent=fmtRM(total);
+  document.getElementById('py-fte').textContent=fmtRM(fteC);
+  document.getElementById('py-ics').textContent=fmtRM(icsC);
+  document.getElementById('py-intern').textContent=fmtRM(intC);
+  document.getElementById('py-avg').textContent=fmtRM(avg);
+  document.getElementById('py-annual').textContent=fmtRM(total*12);
+
+  // Dept cost bar
+  const dC=DEPTS.map(d=>arr.filter(e=>e.dept===d).reduce((s,e)=>s+empSalary(e),0)/1000);
+  charts['cPayDept'].data.datasets[0].data=dC; cu('cPayDept');
+
+  // Type split donut
+  charts['cPayType'].data.datasets[0].data=[fteC,icsC,intC]; cu('cPayType');
+
+  // Dept table
+  const tb=document.getElementById('payTbody');if(!tb)return;
+  tb.innerHTML='';
+  DEPTS.forEach((d,i)=>{
+    const cnt=arr.filter(e=>e.dept===d).length;
+    if(!cnt)return;
+    const cost=Math.round(dC[i]*1000);
+    const avg2=cnt?Math.round(cost/cnt):0;
+    tb.innerHTML+=`<tr><td>${d}</td><td style="text-align:center">${cnt}</td><td style="font-weight:600;color:var(--teal)">RM ${cost.toLocaleString()}</td><td style="color:var(--text2)">RM ${avg2.toLocaleString()}</td></tr>`;
+  });
+
+  // Monthly trend (mock - scale by filter)
+  const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const baseTrend=[195,198,201,199,205,208,212,210,215,218,220,224].map(v=>Math.round(v*arr.length/EMP.length));
+  charts['cPayTrend'].data.datasets[0].data=baseTrend; cu('cPayTrend');
+}
+
+/* ===== INIT CHARTS ===== */
+function initSummary(){
+  const arr=EMP;
+  const dd=DEPTS.map(d=>arr.filter(e=>e.dept===d).length);
+  const edu=eduTop(arr);
+
+  mc('cDept',{type:'doughnut',data:{labels:DEPTS,datasets:[{data:dd,backgroundColor:DC,borderWidth:0,hoverBorderWidth:2,hoverBorderColor:'#fff'}]},options:{cutout:'62%',plugins:{legend:{display:false}},responsive:true,maintainAspectRatio:false}});
+  const lg=document.getElementById('legDept');if(lg){DEPTS.forEach((d,i)=>{const pct=Math.round(dd[i]/arr.length*100)||0;lg.innerHTML+=`<div class="leg-item"><span style="color:${DC[i]}">&#9679;</span> ${d} ${pct}%</div>`;});}
+
+  mc('cHCYear',{type:'bar',data:{labels:YEARS.map(String),datasets:[{label:'Cumulative Active',data:YEARS.map(y=>arr.filter(e=>e.sy<=y).length),backgroundColor:'#00897b',borderRadius:5,order:2},{label:'Joined that Year',data:YEARS.map(y=>arr.filter(e=>e.sy===y).length),type:'line',borderColor:'#e8471f',backgroundColor:'rgba(232,71,31,0)',pointBackgroundColor:'#e8471f',tension:0.35,order:1,pointRadius:4}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{boxWidth:10}}},scales:{y:gO,x:nG}}});
+
+  mc('cEdu',{type:'bar',data:{labels:edu.labels,datasets:[{data:edu.data,backgroundColor:DC,borderRadius:4,borderSkipped:false}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:gO,y:nG}}});
+
+  mc('cHires',{type:'bar',data:{labels:['May 23','Aug 23','Dec 23','Jan 24','Feb 24','Mar 24','May 24','Jul 24','Aug 24','Oct 24','Dec 24','Mar 25','Apr 25','Aug 25','Sep 25','Nov 25','Dec 25','Jan 26','Feb 26'],datasets:[{label:'New Hires',data:[2,1,1,3,3,1,1,1,1,1,1,1,5,2,1,3,3,1,1],backgroundColor:'#00897b',borderRadius:3},{label:'Terminations',data:[0,0,0,0,0,0,0,0,0,0,0,0,1,2,4,0,0,0,0],backgroundColor:'#e8471f',borderRadius:3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{boxWidth:9}}},scales:{x:{...nG,ticks:{font:{size:8}}},y:gO}}});
+
+  mc('cBoarding',{type:'bar',data:{labels:['2020','2022','2023','2024','2025','2026'],datasets:[{label:'C-Level',data:[4,0,0,0,1,0],backgroundColor:DC[1],borderRadius:3},{label:'Engineering',data:[0,1,1,0,0,0],backgroundColor:DC[7],borderRadius:3},{label:'Finance',data:[0,0,0,3,2,1],backgroundColor:DC[2],borderRadius:3},{label:'HR',data:[0,0,0,1,2,0],backgroundColor:DC[3],borderRadius:3},{label:'Operation',data:[0,0,1,3,3,0],backgroundColor:DC[0],borderRadius:3},{label:'Project',data:[0,0,1,4,2,0],backgroundColor:DC[5],borderRadius:3},{label:'Sales',data:[0,0,0,1,1,1],backgroundColor:DC[6],borderRadius:3},{label:'Tendering',data:[0,0,0,2,5,0],backgroundColor:DC[4],borderRadius:3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{boxWidth:8,font:{size:9}}}},scales:{x:{stacked:true,...nG},y:{stacked:true,...gO}}}});
+}
+
+function initDemographics(){
+  const arr=getFiltered();
+  mc('cGender',{type:'doughnut',data:{labels:['Male','Female'],datasets:[{data:[arr.filter(e=>e.gen==='Male').length,arr.filter(e=>e.gen==='Female').length],backgroundColor:['#00897b','#1976d2'],borderWidth:0}]},options:{cutout:'65%',plugins:{legend:{display:false}},responsive:true,maintainAspectRatio:false}});
+  mc('cAge',{type:'bar',data:{labels:BINS,datasets:[{label:'FTE',data:BINS.map(b=>arr.filter(e=>e.type==='FTE'&&binOf(e.age)===b).length),backgroundColor:'#00897b',borderRadius:3},{label:'ICS',data:BINS.map(b=>arr.filter(e=>e.type==='ICS'&&binOf(e.age)===b).length),backgroundColor:'#1976d2',borderRadius:3},{label:'Intern',data:BINS.map(b=>arr.filter(e=>e.type==='Intern'&&binOf(e.age)===b).length),backgroundColor:'#d97706',borderRadius:3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{boxWidth:9}}},scales:{x:nG,y:gO}}});
+  mc('cGrade',{type:'bar',data:{labels:GRADES,datasets:[{data:GRADES.map(g=>arr.filter(e=>e.grade===g).length),backgroundColor:DC,borderRadius:4}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{...nG,ticks:{font:{size:9}}},y:gO}}});
+  mc('cLocality',{type:'bar',data:{labels:LOCS,datasets:[{label:'FTE',data:LOCS.map(l=>arr.filter(e=>e.type==='FTE'&&e.loc===l).length),backgroundColor:'#00897b',borderRadius:4},{label:'ICS',data:LOCS.map(l=>arr.filter(e=>e.type==='ICS'&&e.loc===l).length),backgroundColor:'#1976d2',borderRadius:4},{label:'Intern',data:LOCS.map(l=>arr.filter(e=>e.type==='Intern'&&e.loc===l).length),backgroundColor:'#d97706',borderRadius:4}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{boxWidth:9}}},scales:{x:nG,y:gO}}});
+  mc('cEmpYear',{type:'bar',data:{labels:YEARS.map(String),datasets:[{label:'Cumulative Active',data:YEARS.map(y=>arr.filter(e=>e.sy<=y).length),backgroundColor:'#00897b',borderRadius:4,order:2},{label:'Joined that Year',data:YEARS.map(y=>arr.filter(e=>e.sy===y).length),type:'line',borderColor:'#e8471f',backgroundColor:'rgba(232,71,31,0.06)',tension:0.4,fill:true,pointBackgroundColor:'#e8471f',order:1,pointRadius:4}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{boxWidth:9}}},scales:{x:nG,y:gO}}});
+}
+
+function initHiring(){
+  mc('cFTEHire',{type:'bar',data:{labels:['May 23','Aug 23','Dec 23','Jan 24','Feb 24','Mar 24','May 24','Jul 24','Aug 24','Oct 24','Dec 24','Mar 25','Apr 25','May 25','Jun 25','Jul 25','Aug 25','Sep 25','Nov 25','Dec 25','Jan 26','Feb 26'],datasets:[{label:'New Hires',data:[2,1,1,3,3,1,1,1,1,1,1,1,5,0,0,0,2,1,3,3,1,1],backgroundColor:'#00897b',borderRadius:3},{label:'Terminations',data:[0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,2,2,4,0,0,0,0],backgroundColor:'#e8471f',borderRadius:3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{boxWidth:9}}},scales:{x:{...nG,ticks:{font:{size:8}}},y:gO}}});
+  mc('cHireStatus',{type:'doughnut',data:{labels:['Completed','Open','Hold','Not Completed'],datasets:[{data:[19,4,2,1],backgroundColor:['#1976d2','#00897b','#d97706','#e8471f'],borderWidth:0}]},options:{cutout:'58%',responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{boxWidth:9,font:{size:10}}}}}});
+  mc('cOpenDept',{type:'doughnut',data:{labels:DEPTS,datasets:[{data:DEPTS.map(d=>RD.filter(r=>r.dept===d).length),backgroundColor:DC,borderWidth:0}]},options:{cutout:'52%',responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{boxWidth:8,font:{size:9}}}}}});
+  updateHiringCharts(getFiltered());
+}
+
+function initSatisfaction(){
+  mc('cENP',{type:'doughnut',data:{labels:DEPTS,datasets:[{data:[22,4,18,11,11,22,7,4],backgroundColor:DC,borderWidth:0}]},options:{cutout:'58%',responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{boxWidth:8,font:{size:9}}}}}});
+  mc('cESI',{type:'bar',data:{labels:['C-Level','Project','Finance','Operation','HR','Tendering','Sales','Engineering'],datasets:[{data:[4.6,4.3,4.2,4.0,4.5,3.9,4.1,4.4],backgroundColor:DC,borderRadius:4,borderSkipped:false}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{...gO,min:0,max:5,ticks:{stepSize:1}},y:nG}}});
+  mc('cGradeDept',{type:'bar',data:{labels:GRADES,datasets:[{label:'C-Level',data:[1,3,1,0,0,0,0,0,0,0,0],backgroundColor:DC[1],borderRadius:2},{label:'Finance',data:[0,0,0,0,1,0,2,0,2,0,0],backgroundColor:DC[2],borderRadius:2},{label:'Operation',data:[0,0,0,0,0,0,1,1,1,2,0],backgroundColor:DC[0],borderRadius:2},{label:'Project',data:[0,0,0,1,0,0,3,2,2,2,2],backgroundColor:DC[5],borderRadius:2},{label:'HR',data:[0,0,0,0,0,0,1,0,2,0,0],backgroundColor:DC[3],borderRadius:2},{label:'Tendering',data:[0,0,0,0,0,0,0,0,3,0,2],backgroundColor:DC[4],borderRadius:2},{label:'Sales',data:[0,0,0,0,0,1,1,0,0,0,0],backgroundColor:DC[6],borderRadius:2},{label:'Engineering',data:[0,0,0,0,0,0,1,0,0,0,0],backgroundColor:DC[7],borderRadius:2}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{boxWidth:7,font:{size:9}}}},scales:{x:{stacked:true,...nG,ticks:{font:{size:8}}},y:{stacked:true,...gO}}}});
+  mc('cTrend',{type:'line',data:{labels:['Dec 20','Jun 22','Dec 22','Jun 23','Dec 23','Mar 24','Jun 24','Sep 24','Dec 24','Mar 25','Jun 25','Sep 25'],datasets:[{label:'ENP Score',data:[80,75,70,68,72,74,71,69,72,75,73,72],borderColor:'#00897b',backgroundColor:'rgba(0,137,123,0.07)',tension:0.4,fill:true,pointBackgroundColor:'#00897b',pointRadius:4},{label:'ESI x20',data:[84,80,72,70,76,78,74,72,76,80,76,84],borderColor:'#d97706',backgroundColor:'rgba(217,119,6,0.05)',tension:0.4,fill:false,pointBackgroundColor:'#d97706',pointRadius:4}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{boxWidth:10}}},scales:{x:{...nG,ticks:{font:{size:9}}},y:{...gO,min:60,max:90}}}});
+}
+
+function initPayroll(){
+  const arr=getFiltered();
+  const dC=DEPTS.map(d=>arr.filter(e=>e.dept===d).reduce((s,e)=>s+empSalary(e),0)/1000);
+  mc('cPayDept',{type:'bar',data:{labels:DEPTS,datasets:[{label:'Monthly Cost (RM k)',data:dC,backgroundColor:DC,borderRadius:5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{...nG,ticks:{font:{size:9}}},y:{...gO,title:{display:true,text:'RM (thousands)',color:'#4a6b67',font:{size:10}}}}}});
+  const fC=arr.filter(e=>e.type==='FTE').reduce((s,e)=>s+empSalary(e),0);
+  const iC=arr.filter(e=>e.type==='ICS').reduce((s,e)=>s+empSalary(e),0);
+  const nC=arr.filter(e=>e.type==='Intern').reduce((s,e)=>s+empSalary(e),0);
+  mc('cPayType',{type:'doughnut',data:{labels:['FTE','ICS','Intern'],datasets:[{data:[fC,iC,nC],backgroundColor:['#00897b','#1976d2','#d97706'],borderWidth:0}]},options:{cutout:'60%',responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{boxWidth:10}}}}});
+  const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const base=[195,198,201,199,205,208,212,210,215,218,220,224].map(v=>Math.round(v*arr.length/EMP.length));
+  mc('cPayTrend',{type:'line',data:{labels:months,datasets:[{label:'Monthly Payroll (RM k)',data:base,borderColor:'#00897b',backgroundColor:'rgba(0,137,123,0.08)',tension:0.4,fill:true,pointBackgroundColor:'#00897b',pointRadius:4}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{boxWidth:10}}},scales:{x:nG,y:{...gO,title:{display:true,text:'RM (thousands)',color:'#4a6b67',font:{size:10}}}}}});
+  updatePayrollCharts(arr);
+}
+
+/* ===== EMPLOYEE PROFILE CARDS ===== */
+function typeColor(t){return t==='FTE'?'#00897b':t==='ICS'?'#1976d2':'#d97706';}
+function typeBg(t){return t==='FTE'?'rgba(0,137,123,0.12)':t==='ICS'?'rgba(25,118,210,0.12)':'rgba(217,119,6,0.12)';}
+
+function renderEmps(arr){
+  const q=(document.getElementById('empSearch')||{value:''}).value.toLowerCase();
+  const list=arr.filter(e=>!q||e.name.toLowerCase().includes(q)||e.dept.toLowerCase().includes(q)||e.pos.toLowerCase().includes(q)||e.id.toLowerCase().includes(q)||e.loc.toLowerCase().includes(q)||e.edu.toLowerCase().includes(q));
+  const g=document.getElementById('empGrid');if(!g)return;
+  if(!list.length){g.innerHTML='<div class="no-res">&#128269; No employees match your current filters.</div>';return;}
+  g.innerHTML=list.map(e=>{
+    const init=e.name.split(' ').slice(0,2).map(w=>w[0]).join('').toUpperCase();
+    const photoInner=e.photo?`<img src="${e.photo}" alt="${e.name}" style="width:100%;height:100%;object-fit:cover;object-position:center top;border-radius:50%;" onerror="this.style.display='none'">`:init;
+    return `<div class="emp-card">
+      <div class="emp-photo">
+        <div class="emp-av">${photoInner}${e.photo?'':''}</div>
+        <span class="emp-type-badge" style="background:${typeBg(e.type)};color:${typeColor(e.type)}">${e.type}</span>
+      </div>
+      <div class="emp-body">
+        <div class="emp-name">${e.name}</div>
+        <div class="emp-id">${e.id}</div>
+        <div class="emp-row"><span class="emp-k">Position</span><span class="emp-v">${e.pos}</span></div>
+        <div class="emp-row"><span class="emp-k">Department</span><span class="emp-v">${e.dept}</span></div>
+        <div class="emp-row"><span class="emp-k">Grade</span><span class="emp-v">${e.grade}</span></div>
+        <div class="emp-row"><span class="emp-k">Locality</span><span class="emp-v">${e.loc}</span></div>
+        <div class="emp-row"><span class="emp-k">Age</span><span class="emp-v">${e.age} yrs &bull; ${e.gen}</span></div>
+        <div class="emp-row"><span class="emp-k">Education</span><span class="emp-v">${e.edu}</span></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* ===== TAB SWITCHING ===== */
+const inited={};
+document.querySelectorAll('.ntab').forEach(tab=>{
+  tab.addEventListener('click',()=>{
+    const id=tab.dataset.tab;
+    document.querySelectorAll('.ntab').forEach(t=>t.classList.remove('active'));
+    document.querySelectorAll('.tpage').forEach(p=>p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('tab-'+id).classList.add('active');
+    if(!inited[id]){
+      inited[id]=true;
+      setTimeout(()=>{
+        if(id==='demographics') initDemographics();
+        else if(id==='hiring')  initHiring();
+        else if(id==='satisfaction') initSatisfaction();
+        else if(id==='payroll') initPayroll();
+        else if(id==='training') initTraining();
+      },60);
+    } else {
+      const arr=getFiltered();
+      if(id==='demographics') updateDemoCharts(arr);
+      else if(id==='hiring')  updateHiringCharts(arr);
+      else if(id==='payroll') updatePayrollCharts(arr);
+      else if(id==='training') updateTrainingCharts(arr);
+    }
+  });
+});
+
+/* ===== INIT ===== */
+
+/* ===== TRAINING DATA (mock) ===== */
+const COURSES=[
+  {id:'C01',short:'Safety\nInduction',   name:'Safety Induction',         cat:'Safety',     hrs:8,  reqDepts:['all']},
+  {id:'C02',short:'Chemical\nHandling',  name:'Chemical Handling',         cat:'Technical',  hrs:16, reqDepts:['Operation','Engineering']},
+  {id:'C03',short:'HSE\nLevel 2',        name:'HSE Level 2',               cat:'Safety',     hrs:8,  reqDepts:['Operation','Engineering','Project']},
+  {id:'C04',short:'Leadership\nDev',     name:'Leadership Development',     cat:'Leadership', hrs:16, reqDepts:['C-Level','Project','Human Resources','Sales & Marketing']},
+  {id:'C05',short:'QAQC\nFundamentals', name:'QAQC Fundamentals',          cat:'Technical',  hrs:24, reqDepts:['Engineering','Project','Operation']},
+  {id:'C06',short:'Project\nMgmt',       name:'Project Management',        cat:'Technical',  hrs:24, reqDepts:['Project','C-Level']},
+  {id:'C07',short:'Finance\nReporting',  name:'Finance & Reporting',       cat:'Compliance', hrs:8,  reqDepts:['Finance','Human Resources','C-Level']},
+  {id:'C08',short:'Welding\nCert',       name:'Welding Certification',     cat:'Technical',  hrs:40, reqDepts:['Operation']},
+  {id:'C09',short:'Tendering\nSkills',   name:'Tendering & Procurement',   cat:'Technical',  hrs:16, reqDepts:['Tendering','Finance','Sales & Marketing']},
+];
+
+// C=Completed I=In-Progress P=Planned N=Not-Required ''=Not Assigned
+const MATRIX={
+  'MGT-0001':   ['C','N','N','C','N','C','C','N','N'],
+  'MGT-0002':   ['C','N','N','C','N','C','C','N','P'],
+  'MGT-0003':   ['C','N','N','C','P','C','N','N','N'],
+  'MGT-0004':   ['C','C','C','C','N','C','C','N','N'],
+  'MGT-008':    ['C','N','N','C','N','N','C','N','N'],
+  'LENOG-001':  ['C','C','C','N','C','N','N','N','N'],
+  'MGT-0007':   ['C','N','N','C','N','N','C','N','P'],
+  'LENOG-016':  ['C','N','N','N','N','N','C','N','P'],
+  'LENOG-026':  ['C','N','N','N','N','N','C','N','P'],
+  'LENOG-032':  ['C','N','N','N','N','N','C','N','C'],
+  'LENOG-033':  ['C','N','N','N','N','N','I','N','P'],
+  'LENOG-006':  ['C','N','N','N','N','N','P','N','N'],
+  'LENOG-020':  ['C','N','N','C','N','N','C','N','N'],
+  'LENOG-029':  ['C','N','N','N','N','N','P','N','N'],
+  'LENOG-011':  ['C','C','C','N','N','N','N','C','N'],
+  'LENOG-012':  ['C','C','C','N','C','N','N','N','N'],
+  'LENOG-025':  ['C','P','N','N','N','N','N','N','N'],
+  'MGT-0005':   ['C','N','N','C','P','C','N','N','N'],
+  'LENOG-003':  ['C','N','C','N','I','C','N','N','N'],
+  'LENOG-014':  ['C','N','C','N','N','C','N','N','N'],
+  'LENOG-015':  ['C','N','C','N','N','C','N','N','N'],
+  'LENOG-019':  ['C','N','C','N','P','I','N','N','N'],
+  'LENOG-028':  ['C','N','P','N','P','P','N','N','N'],
+  'MGT-0006':   ['C','N','N','C','N','N','N','N','C'],
+  'LENOG-034':  ['C','N','N','N','N','N','N','N','P'],
+  'LENOG-027':  ['C','N','N','N','N','N','N','N','C'],
+  'LENOG-030':  ['C','N','N','N','N','N','N','N','I'],
+  'LENOG-031':  ['P','N','N','N','N','N','N','N','P'],
+};
+
+const PLANNED_TR=[
+  {name:'HSE Refresher Course',          date:'15 Jun 2026', dept:'All',                dur:'8 hrs', trainer:'NIOSH (External)', budget:'RM 6,400'},
+  {name:'Leadership Excellence Workshop',date:'28 Jun 2026', dept:'Management',         dur:'16 hrs',trainer:'TalentCorp',       budget:'RM 8,000'},
+  {name:'Project Mgmt Advanced',         date:'14 Jul 2026', dept:'Project/Engineering',dur:'24 hrs',trainer:'PMI Malaysia',     budget:'RM 9,600'},
+  {name:'Digital Tools & ERP Basics',    date:'04 Aug 2026', dept:'All Staff',          dur:'8 hrs', trainer:'Internal IT',      budget:'RM 2,400'},
+  {name:'Tender Documentation Master',   date:'09 Sep 2026', dept:'Tendering/Finance',  dur:'16 hrs',trainer:'CIDB (External)',  budget:'RM 4,800'},
+  {name:'Annual Safety Drill',           date:'12 Dec 2026', dept:'All',                dur:'4 hrs', trainer:'Internal HSE',     budget:'RM 1,200'},
+];
+
+const RECENT_TR=[
+  {name:'Safety Induction Batch 1',      date:'03 Jan 2026', cat:'Safety',     hrs:8,  cost:'RM 2,400', trainer:'Internal HSE',    pax:["Fa'iq","Ezlii","Izzatul","Darren","Syahidah","Nuraslinda","Farizatul"]},
+  {name:'Leadership Essentials',         date:'25 Jan 2026', cat:'Leadership', hrs:16, cost:'RM 5,700', trainer:'TalentCorp',      pax:['Tan Han Yeong','Cheok','Dwayne','Jason','Marzianna','Martin','Sao Lip']},
+  {name:'Finance & Reporting Workshop',  date:'15 Jan 2026', cat:'Compliance', hrs:8,  cost:'RM 1,500', trainer:'Internal Finance', pax:['Shafikah','Memeherne','Siti NH','Angela']},
+  {name:'Tendering & Procurement',       date:'18 Feb 2026', cat:'Technical',  hrs:16, cost:'RM 3,800', trainer:'CIDB (External)', pax:['Siaw Hing','Nuraslinda','Memeherne','Siti NH']},
+  {name:'Chemical Handling Safety',      date:'20 Feb 2026', cat:'Safety',     hrs:16, cost:'RM 4,800', trainer:'NIOSH',           pax:["Fa'iq",'Faisal','Nurkamaliah']},
+  {name:'Project Management Basics',     date:'05 Mar 2026', cat:'Technical',  hrs:24, cost:'RM 6,000', trainer:'PMI Malaysia',    pax:['Asmin','Isaac','Ezlii','Ibnu','Abdul Najib']},
+  {name:'QAQC Certification Prep',       date:'12 Mar 2026', cat:'Technical',  hrs:24, cost:'RM 7,200', trainer:'Bureau Veritas',  pax:["Rydell","Fa'iq","Asmin","Isaac"]},
+];
+
+const DEPT_TRAIN_TARGET=[40,48,32,32,40,40,32,32];
+const DEPT_TRAIN_ACTUAL=[22,36,12,8,28,26,16,14];
+
+/* ===== TRAINING INIT ===== */
+function initTraining(){
+  // Budget donut
+  mc('cBudget',{type:'doughnut',data:{labels:['Safety','Technical','Leadership','Compliance','Remaining'],datasets:[{data:[6800,17000,5700,1900,28600],backgroundColor:['#e8471f','#00897b','#7c3aed','#1976d2','#e8eceb'],borderWidth:0}]},options:{cutout:'65%',plugins:{legend:{position:'right',labels:{boxWidth:9,font:{size:10}}}},responsive:true,maintainAspectRatio:false}});
+
+  // Target vs Actual hours
+  mc('cTrHours',{type:'bar',data:{labels:['C-Level','Eng','Finance','HR','Operation','Project','Sales','Tendering'],datasets:[{label:'Target Hrs',data:DEPT_TRAIN_TARGET,backgroundColor:'rgba(0,137,123,0.18)',borderColor:'#00897b',borderWidth:1.5,borderRadius:4},{label:'Actual Hrs',data:DEPT_TRAIN_ACTUAL,backgroundColor:'#00897b',borderRadius:4}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{boxWidth:9}}},scales:{x:{...nG,ticks:{font:{size:9}}},y:{...gO,title:{display:true,text:'Hours / Employee',color:'#4a6b67',font:{size:10}}}}}});
+
+  // Render planned trainings
+  const pb=document.getElementById('plannedBody');
+  pb.innerHTML=PLANNED_TR.map(r=>`<tr>
+    <td style="font-weight:600">${r.name}</td>
+    <td><span style="font-size:10px;background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:4px">${r.date}</span></td>
+    <td style="font-size:10px;color:var(--text2)">${r.dept}</td>
+    <td style="font-size:10px;color:var(--text2)">${r.dur}</td>
+    <td style="font-weight:600;color:var(--teal)">${r.budget}</td>
+  </tr>`).join('');
+
+  // Render recent trainings
+  const rb=document.getElementById('recentBody');
+  rb.innerHTML=RECENT_TR.map(r=>`<tr>
+    <td style="font-weight:600">${r.name}</td>
+    <td style="font-size:10px;color:var(--text2)">${r.date}</td>
+    <td><span style="font-size:9px;padding:2px 8px;border-radius:4px;font-weight:700;background:${r.cat==='Safety'?'rgba(232,71,31,0.12)':r.cat==='Leadership'?'rgba(124,58,237,0.12)':r.cat==='Compliance'?'rgba(25,118,210,0.12)':'rgba(0,137,123,0.12)'};color:${r.cat==='Safety'?'#c62828':r.cat==='Leadership'?'#6d28d9':r.cat==='Compliance'?'#1565c0':'#00695c'}">${r.cat}</span></td>
+    <td style="font-size:10px;text-align:center">${r.hrs}h</td>
+    <td style="font-weight:600;color:var(--teal)">${r.cost}</td>
+    <td style="font-size:10px;color:var(--text2)">${r.pax.join(', ')}</td>
+  </tr>`).join('');
+
+  renderMatrix(getFiltered());
+}
+
+/* ===== TRAINING MATRIX ===== */
+const MAT_STYLE={
+  'C':'background:#d1fae5;color:#065f46',
+  'I':'background:#fef3c7;color:#92400e',
+  'P':'background:#dbeafe;color:#1e40af',
+  'N':'background:#f1f5f9;color:#94a3b8',
+  '':'background:transparent;color:#d1d5db'
+};
+const MAT_ICON={'C':'&#10003;','I':'&#8987;','P':'&#9711;','N':'&mdash;','':''};
+
+function renderMatrix(arr){
+  const head=document.getElementById('trMatrixHead');
+  const body=document.getElementById('trMatrixBody');
+  if(!head||!body)return;
+  // Header
+  head.innerHTML='<tr><th style="min-width:160px;position:sticky;left:0;background:#f8fafb;z-index:2">Employee</th><th style="min-width:80px">Dept</th>'+
+    COURSES.map(c=>`<th style="min-width:80px;text-align:center;font-size:9px;white-space:pre-line">${c.short}</th>`).join('')+'</tr>';
+  // Rows – show FTE only in matrix (ICS/Intern show partial)
+  const showEmp=arr.filter(e=>e.type==='FTE'||e.type==='ICS');
+  body.innerHTML=showEmp.map(e=>{
+    const m=MATRIX[e.id]||COURSES.map(c=>c.reqDepts.includes('all')||c.reqDepts.includes(e.dept)?'P':'N');
+    const cells=COURSES.map((c,i)=>{
+      const st=m[i]||'';
+      const req=c.reqDepts.includes('all')||c.reqDepts.includes(e.dept);
+      const finalSt= (!req&&!st)?'N': (st||'');
+      return `<td style="text-align:center;padding:5px 2px"><span style="display:inline-block;min-width:32px;padding:2px 4px;border-radius:4px;font-size:11px;font-weight:700;${MAT_STYLE[finalSt]||MAT_STYLE['N']}">${MAT_ICON[finalSt]||MAT_ICON['N']}</span></td>`;
+    }).join('');
+    const typeC=e.type==='FTE'?'#00897b':e.type==='ICS'?'#1976d2':'#d97706';
+    return `<tr>
+      <td style="font-weight:600;font-size:12px;position:sticky;left:0;background:#fff;z-index:1;min-width:160px">${e.name.length>22?e.name.slice(0,21)+'..':e.name}</td>
+      <td style="font-size:10px;color:var(--text2)">${e.dept}</td>${cells}</tr>`;
+  }).join('');
+}
+
+function updateTrainingCharts(arr){
+  if(!charts['cTrHours'])return;
+  // Recompute avg hours per dept from filter
+  const dActual=DEPTS.map((d,i)=>{
+    const ratio=EMP.filter(e=>e.dept===d).length>0?arr.filter(e=>e.dept===d).length/EMP.filter(e=>e.dept===d).length:0;
+    return Math.round(DEPT_TRAIN_ACTUAL[i]*ratio);
+  });
+  const dTarget=DEPTS.map((d,i)=>{
+    const ratio=EMP.filter(e=>e.dept===d).length>0?arr.filter(e=>e.dept===d).length/EMP.filter(e=>e.dept===d).length:0;
+    return Math.round(DEPT_TRAIN_TARGET[i]*ratio);
+  });
+  charts['cTrHours'].data.datasets[0].data=dTarget;
+  charts['cTrHours'].data.datasets[1].data=dActual;
+  cu('cTrHours');
+
+  // Update KPIs
+  const empC=Math.round(28*arr.length/EMP.length);
+  const hrC=Math.round(186*arr.length/EMP.length);
+  document.getElementById('tr-emps').textContent=empC;
+  document.getElementById('tr-hours').textContent=hrC;
+  document.getElementById('tr-avg').textContent=(empC?hrC/empC:0).toFixed(1);
+
+  renderMatrix(arr);
+}
+
+
+window.addEventListener('load',()=>{
+  inited['summary']=true;
+  initSummary();
+  updateAll(EMP);
+});
+</script>
+</body>
+</html>

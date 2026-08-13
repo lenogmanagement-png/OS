@@ -14,6 +14,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import { AppLayout } from "@/components/layout";
 import { AuthProvider, useAuth } from "@/components/auth-provider";
+import type { ModuleKey } from "@/lib/auth-api";
 import {
   ManpowerAuthProvider,
   useManpowerAuth,
@@ -55,6 +56,12 @@ import InitialQuotation from "@/pages/initial-quotation";
 import InitialQuotationEditor from "@/pages/initial-quotation-editor";
 import SignatureDepository from "@/pages/signature-depository";
 import AiAssistant from "@/pages/ai-assistant";
+import HrmsEmployees from "@/pages/hrms-employees";
+import HrmsTraining from "@/pages/hrms-training";
+import HrmsRecruitment from "@/pages/hrms-recruitment";
+import HrmsSatisfaction from "@/pages/hrms-satisfaction";
+import HrmsDashboard from "@/pages/hrms-dashboard";
+import HrmsLinking from "@/pages/hrms-linking";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -87,6 +94,28 @@ function SuperAdminRoute({
 }) {
   const { user } = useAuth();
   if (user?.role !== "super_admin") return <NotFound />;
+  return <Component />;
+}
+
+// Frontend mirror of `hasModuleAccess` on the server. The null case is
+// deliberate and must match: a user whose moduleAccess has never been set by
+// a super admin keeps access to everything, so shipping a new module doesn't
+// lock out anyone who could already use the app.
+function ModuleRoute({
+  moduleKey,
+  component: Component,
+}: {
+  moduleKey: ModuleKey;
+  component: () => React.JSX.Element;
+}) {
+  const { user } = useAuth();
+  if (!user) return <NotFound />;
+  const allowed =
+    user.role === "super_admin" ||
+    (user.role === "hr_super_admin" && moduleKey === "hrms") ||
+    user.moduleAccess == null ||
+    user.moduleAccess.includes(moduleKey);
+  if (!allowed) return <NotFound />;
   return <Component />;
 }
 
@@ -270,6 +299,24 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/admin/signatures">
           <SuperAdminRoute component={SignatureDepository} />
+        </Route>
+        <Route path="/hrms/employees">
+          <ModuleRoute moduleKey="hrms" component={HrmsEmployees} />
+        </Route>
+        <Route path="/hrms/training">
+          <ModuleRoute moduleKey="hrms" component={HrmsTraining} />
+        </Route>
+        <Route path="/hrms/recruitment">
+          <ModuleRoute moduleKey="hrms" component={HrmsRecruitment} />
+        </Route>
+        <Route path="/hrms/satisfaction">
+          <ModuleRoute moduleKey="hrms" component={HrmsSatisfaction} />
+        </Route>
+        <Route path="/hrms/dashboard">
+          <ModuleRoute moduleKey="hrms" component={HrmsDashboard} />
+        </Route>
+        <Route path="/hrms/linking">
+          <ModuleRoute moduleKey="hrms" component={HrmsLinking} />
         </Route>
         <Route path="/hse/manpower">
           <OperationRoute component={HseManpowerPage} />

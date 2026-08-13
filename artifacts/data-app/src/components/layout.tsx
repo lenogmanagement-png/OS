@@ -25,6 +25,10 @@ import {
   RefreshCw,
   Hash,
   Sparkles,
+  Users,
+  GraduationCap,
+  Star,
+  Link2,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
@@ -123,6 +127,39 @@ const ADMIN_ITEMS: NavItem[] = [
   { href: "/admin/users", label: "Users", icon: ShieldCheck },
   { href: "/admin/login-monitoring", label: "Login Monitoring", icon: Clock },
   { href: "/admin/signatures", label: "Signature Depository", icon: PenTool },
+];
+
+const HRMS_ITEMS: NavItem[] = [
+  {
+    href: "/hrms/dashboard",
+    label: "HRMS Dashboard",
+    icon: LayoutDashboard,
+  },
+  {
+    href: "/hrms/employees",
+    label: "Employee Directory",
+    icon: Users,
+  },
+  {
+    href: "/hrms/training",
+    label: "Training & Competency",
+    icon: GraduationCap,
+  },
+  {
+    href: "/hrms/recruitment",
+    label: "Recruitment Requests",
+    icon: Briefcase,
+  },
+  {
+    href: "/hrms/satisfaction",
+    label: "Employee Satisfaction",
+    icon: Star,
+  },
+  {
+    href: "/hrms/linking",
+    label: "Record Linking",
+    icon: Link2,
+  },
 ];
 
 const HR_ITEMS: NavItem[] = [
@@ -316,10 +353,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
   // admin and keeps full access (so nobody is locked out the moment this
   // feature ships), and once explicitly managed only the granted list applies.
   const hasModule = (
-    key: "contract_management" | "hse" | "system" | "hr_administration",
+    key: "contract_management" | "hse" | "system" | "hr_administration" | "hrms",
   ) => {
     if (!user) return false;
     if (user.role === "super_admin") return true;
+    // An HR super admin always holds HRMS and gains nothing else.
+    if (user.role === "hr_super_admin" && key === "hrms") return true;
     if (user.moduleAccess == null) return true;
     return user.moduleAccess.includes(key);
   };
@@ -331,6 +370,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
     (user?.companyType === "lenog" && user?.department === "Operation");
   const canSeeSystem = hasModule("system");
   const canSeeHrAdministration = hasModule("hr_administration");
+  const canSeeHrms = hasModule("hrms");
   // "Admin" (Users) is intentionally never grantable — stays super-admin-only.
   const canSeeAdmin = user?.role === "super_admin";
 
@@ -405,6 +445,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 label="Contract Management"
                 icon={Briefcase}
                 items={contractManagementItems}
+                isActive={isActive}
+                variant="card"
+              />
+            )}
+            {canSeeHrms && (
+              <NavGroupSection
+                label="HRMS"
+                icon={Users}
+                items={HRMS_ITEMS}
                 isActive={isActive}
                 variant="card"
               />

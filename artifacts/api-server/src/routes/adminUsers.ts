@@ -7,7 +7,12 @@ import {
   blockedIpsTable,
   loginFailedAttemptsTable,
 } from "@workspace/db";
-import { requireAuth, requireSuperAdmin } from "../middlewares/auth";
+import {
+  requireAuth,
+  requireSuperAdmin,
+  MODULE_KEYS,
+  USER_ROLES,
+} from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -155,12 +160,10 @@ router.patch(
         .json({ error: "moduleAccess must be an array of module keys" });
       return;
     }
-    const valid = new Set([
-      "contract_management",
-      "hse",
-      "system",
-      "hr_administration",
-    ]);
+    // Derived from MODULE_KEYS rather than repeated here — this list had
+    // already drifted out of sync once, which silently dropped grants for
+    // any module added after it was written.
+    const valid = new Set<string>(MODULE_KEYS);
     const moduleAccess = raw.filter((m) => valid.has(m));
 
     const [existing] = await db
@@ -188,9 +191,10 @@ router.patch(
   },
 );
 
-// Promote a user to super admin, or demote a super admin back to a regular
-// user. Self-demotion is blocked so a super admin can't accidentally lock
-// everyone (including themselves) out of the Admin module.
+// Set a user's role: "user", "hr_super_admin" (HRMS control plus salary-band
+// visibility, and nothing else — see USER_ROLES) or "super_admin".
+// Self-demotion is blocked so a super admin can't accidentally lock everyone
+// (including themselves) out of the Admin module.
 router.patch("/admin/users/:id/role", async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) {
@@ -199,8 +203,10 @@ router.patch("/admin/users/:id/role", async (req, res): Promise<void> => {
   }
 
   const role = req.body?.role;
-  if (role !== "super_admin" && role !== "user") {
-    res.status(400).json({ error: 'role must be "super_admin" or "user"' });
+  if (!USER_ROLES.includes(role)) {
+    res
+      .status(400)
+      .json({ error: `role must be one of: ${USER_ROLES.join(", ")}` });
     return;
   }
 

@@ -97,7 +97,46 @@ export const requireSuperAdmin: RequestHandler = (req, res, next) => {
   }
   next();
 };
-// The four grantable sidebar modules. "Admin" (Users) is intentionally not
+
+/**
+ * The three account roles. `role` is a plain text column with no database
+ * constraint, so this list is the only thing defining what is valid — keep
+ * the check in `PATCH /admin/users/:id/role` in step with it.
+ *
+ * `hr_super_admin` is deliberately NOT a weaker super admin: it confers no
+ * access outside HRMS. It exists for exactly one reason — compensation.
+ * Salary bands are readable only by `super_admin` and `hr_super_admin`;
+ * everyone else, including staff who hold the `hrms` module grant, gets them
+ * redacted. NRIC is not part of this and stays visible to the whole module.
+ */
+export const USER_ROLES = ["super_admin", "hr_super_admin", "user"] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+/**
+ * May this user see grade salary bands and anything derived from them?
+ *
+ * Used both to redact fields and to withhold whole response sections. Any new
+ * endpoint that returns `hrms_grades.monthly_band`, or a figure computed from
+ * it, must gate on this — the module grant alone is not sufficient.
+ */
+export function canReadCompensation(user: PublicUser): boolean {
+  return user.role === "super_admin" || user.role === "hr_super_admin";
+}
+
+export const requireCompensation: RequestHandler = (req, res, next) => {
+  if (!req.user) {
+    res.status(401).json({ error: "Not authenticated" });
+    return;
+  }
+  if (!canReadCompensation(req.user)) {
+    res.status(403).json({
+      error: "Salary information is restricted to HR super admins.",
+    });
+    return;
+  }
+  next();
+};
+// The grantable sidebar modules. "Admin" (Users) is intentionally not
 // here — it's always super-admin-only regardless of grants, enforced by
 // requireSuperAdmin instead.
 export const MODULE_KEYS = [
@@ -105,6 +144,7 @@ export const MODULE_KEYS = [
   "hse",
   "system",
   "hr_administration",
+  "hrms",
 ] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 // A user with moduleAccess === null has never been managed by a super admin
@@ -118,6 +158,10 @@ export function hasModuleAccess(
   moduleKey: ModuleKey,
 ): boolean {
   if (user.role === "super_admin") return true;
+  // An HR super admin always holds HRMS — that is what the role is — but
+  // gains nothing elsewhere, so the normal rules still decide every other
+  // module for them.
+  if (user.role === "hr_super_admin" && moduleKey === "hrms") return true;
   if (user.moduleAccess == null) return true;
   return user.moduleAccess.includes(moduleKey);
 }

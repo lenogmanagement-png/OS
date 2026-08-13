@@ -39,6 +39,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+
 import { useAuth } from "@/components/auth-provider";
 import {
   adminListUsers,
@@ -58,13 +59,28 @@ import {
   type PublicUser,
   type UserStatus,
   type ModuleKey,
+  type UserRole,
 } from "@/lib/auth-api";
+const ROLE_LABELS: Record<UserRole, string> = {
+  user: "User",
+  hr_super_admin: "HR Super Admin",
+  super_admin: "Super Admin",
+};
+
+const ROLE_CONFIRM: Record<UserRole, (name: string) => string> = {
+  user: (n) => `Make ${n} a regular user? They lose any role-based access.`,
+  hr_super_admin: (n) =>
+    `Make ${n} an HR super admin? They'll get the HRMS module and can see grade salary bands. No access outside HRMS.`,
+  super_admin: (n) =>
+    `Make ${n} a super admin? They'll get full access to every module, including this Users page.`,
+};
 
 const MODULES: { key: ModuleKey; label: string }[] = [
   { key: "contract_management", label: "Contract Management" },
   { key: "hse", label: "HSE Management System" },
   { key: "system", label: "System" },
   { key: "hr_administration", label: "HR Administration" },
+  { key: "hrms", label: "HRMS" },
 ];
 
 const DEPARTMENTS = ["Operation", "Finance", "Project", "Sales", "Technical"];
@@ -103,14 +119,11 @@ function ManagementPanel({ user }: { user: PublicUser }) {
   const isSelf = currentUser?.id === user.id;
 
   const setRole = useMutation({
-    mutationFn: (role: "super_admin" | "user") => adminSetRole(user.id, role),
+    mutationFn: (role: UserRole) => adminSetRole(user.id, role),
     onSuccess: (_data, role) => {
       queryClient.invalidateQueries({ queryKey: ["admin-users"] });
       toast({
-        title:
-          role === "super_admin"
-            ? `${user.firstName} ${user.lastName} is now a super admin`
-            : `${user.firstName} ${user.lastName} is now a regular user`,
+        title: `${user.firstName} ${user.lastName} is now ${ROLE_LABELS[role].toLowerCase()}`,
       });
     },
     onError: (err: unknown) => {
@@ -218,31 +231,35 @@ function ManagementPanel({ user }: { user: PublicUser }) {
         <p className="text-sm font-medium flex items-center gap-1.5">
           <ShieldAlert className="h-3.5 w-3.5" /> Role
         </p>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Badge variant={user.role === "super_admin" ? "default" : "outline"}>
-            {user.role === "super_admin" ? "Super Admin" : "User"}
+            {ROLE_LABELS[user.role]}
           </Badge>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={
-              setRole.isPending || (user.role === "super_admin" && isSelf)
-            }
-            onClick={() => {
-              const nextRole =
-                user.role === "super_admin" ? "user" : "super_admin";
-              const message =
-                nextRole === "super_admin"
-                  ? `Make ${user.firstName} ${user.lastName} a super admin? They'll get full access to every module, including this Users page.`
-                  : `Remove super admin access from ${user.firstName} ${user.lastName}?`;
-              if (confirm(message)) setRole.mutate(nextRole);
+          <Select
+            value={user.role}
+            disabled={setRole.isPending || (user.role === "super_admin" && isSelf)}
+            onValueChange={(next) => {
+              const role = next as UserRole;
+              if (role === user.role) return;
+              if (confirm(ROLE_CONFIRM[role](`${user.firstName} ${user.lastName}`)))
+                setRole.mutate(role);
             }}
           >
-            {user.role === "super_admin"
-              ? "Remove Super Admin"
-              : "Make Super Admin"}
-          </Button>
+            <SelectTrigger className="h-8 w-[190px] text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="user">User</SelectItem>
+              <SelectItem value="hr_super_admin">HR Super Admin</SelectItem>
+              <SelectItem value="super_admin">Super Admin</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
+        <p className="text-xs text-muted-foreground">
+          An HR super admin gets the HRMS module and is the only role besides
+          super admin that can see grade salary bands. It grants nothing
+          outside HRMS — other modules still follow the grants below.
+        </p>
         {user.role === "super_admin" && isSelf && (
           <p className="text-xs text-muted-foreground">
             You can't remove your own super admin access.

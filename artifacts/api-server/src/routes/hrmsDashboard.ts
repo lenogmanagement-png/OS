@@ -1,0 +1,575 @@
+import { Router, type IRouter } from "express";
+import { sql } from "drizzle-orm";
+import { db } from "@workspace/db";
+import { requireModule, canReadCompensation } from "../middlewares/auth";
+
+const router: IRouter = Router();
+
+router.use("/hrms/dashboard", requireModule("hrms"));
+
+const rowsOf = (r: any) => (r.rows ?? r) as any[];
+
+/**
+ * Every figure the HRMS dashboard shows, computed from live tables.
+ *
+ * The prototype hardcoded all of this — headcount trends, payroll totals and
+ * training hours were literal arrays. Everything here is derived, so a single
+ * employee edit moves every chart that depends on it and none of them can
+ * disagree with each other.
+ */
+router.get("/hrms/dashboard", async (req, res): Promise<void> => {
+  /**
+   * Every payroll figure below is a sum of grade bands, so the whole block is
+   * compensation and is withheld from readers who may not see bands. It is
+   * omitted from the response entirely rather than zeroed — a department
+   * showing "RM 0" would be read as a fact about the department.
+   *
+   * Aggregation is not a substitute for the gate: a two-person department's
+   * monthly cost divided by its headcount is one person's band.
+   */
+  const withComp = canReadCompensation(req.user!);
+  // ── Headline counts ──────────────────────────────────────────────────
+  const [headline] = rowsOf(
+    await db.execute(sql`
+      SELECT count(*) FILTER (WHERE exit_date IS NULL)::int                            AS total,
+             count(*) FILTER (WHERE exit_date IS NULL AND employment_type='FTE')::int    AS fte,
+             count(*) FILTER (WHERE exit_date IS NULL AND employment_type='ICS')::int    AS ics,
+             count(*) FILTER (WHERE exit_date IS NULL AND employment_type='Intern')::int AS intern,
+             count(*) FILTER (WHERE exit_date IS NOT NULL)::int                          AS exited,
+             -- Attrition: exits in the last 12 months over CURRENT active
+             -- headcount. Not average headcount over the period — that would
+             -- need a headcount series, and this denominator is the one the
+             -- other tiles on the row are counting.
+             -- Reported as NULL rather than 0 when there is no headcount to
+             -- divide by, so an empty system does not read as "0% attrition".
+             CASE WHEN count(*) FILTER (WHERE exit_date IS NULL) > 0
+                  THEN ROUND(
+                    (count(*) FILTER (WHERE exit_date >= CURRENT_DATE - interval '12 months')::numeric
+                     / NULLIF(count(*) FILTER (WHERE exit_date IS NULL), 0)) * 100, 1)
+             END                                                                          AS attrition_rate,
+             ROUND(AVG(EXTRACT(YEAR FROM age(CURRENT_DATE, date_of_birth)))
+                   FILTER (WHERE exit_date IS NULL AND date_of_birth IS NOT NULL), 1)    AS avg_age
+      FROM employees
+    `),
+  );
+
+  // ── Demographics ─────────────────────────────────────────────────────
+  const byDepartment = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(d.name,'Unassigned') AS name, count(*)::int AS value
+      FROM employees e LEFT JOIN hrms_departments d ON d.id = e.department_id
+      WHERE e.exit_date IS NULL GROUP BY d.name ORDER BY count(*) DESC
+    `),
+  );
+  const byGender = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(gender,'Unspecified') AS name, count(*)::int AS value
+      FROM employees WHERE exit_date IS NULL GROUP BY gender ORDER BY count(*) DESC
+    `),
+  );
+  const byLocation = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(location,'Unspecified') AS name, count(*)::int AS value
+      FROM employees WHERE exit_date IS NULL GROUP BY location ORDER BY count(*) DESC
+    `),
+  );
+  const byEducation = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(education,'Unspecified') AS name, count(*)::int AS value
+      FROM employees WHERE exit_date IS NULL GROUP BY education ORDER BY count(*) DESC
+    `),
+  );
+  const byGrade = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(g.code,'Unassigned') AS name, count(*)::int AS value
+      FROM employees e LEFT JOIN hrms_grades g ON g.id = e.grade_id
+      WHERE e.exit_date IS NULL
+      GROUP BY g.code, g.sort_order ORDER BY MIN(g.sort_order) NULLS LAST
+    `),
+  );
+  // Age bands mirror the prototype's buckets.
+  const byAgeBand = rowsOf(
+    await db.execute(sql`
+      SELECT band, employment_type, count(*)::int AS value FROM (
+        SELECT employment_type,
+               CASE
+                 WHEN EXTRACT(YEAR FROM age(CURRENT_DATE, date_of_birth)) < 25 THEN '20-24'
+                 WHEN EXTRACT(YEAR FROM age(CURRENT_DATE, date_of_birth)) < 30 THEN '25-29'
+                 WHEN EXTRACT(YEAR FROM age(CURRENT_DATE, date_of_birth)) < 35 THEN '30-34'
+                 WHEN EXTRACT(YEAR FROM age(CURRENT_DATE, date_of_birth)) < 40 THEN '35-39'
+                 ELSE '40+'
+               END AS band
+        FROM employees
+        WHERE exit_date IS NULL AND date_of_birth IS NOT NULL
+      ) t GROUP BY band, employment_type ORDER BY band
+    `),
+  );
+
+  // ── Headcount over time ──────────────────────────────────────────────
+  // Cumulative active headcount at each year end, from join/exit dates.
+  const headcountByYear = rowsOf(
+    await db.execute(sql`
+      WITH years AS (
+        SELECT generate_series(
+          COALESCE(EXTRACT(YEAR FROM MIN(join_date))::int, EXTRACT(YEAR FROM CURRENT_DATE)::int),
+          EXTRACT(YEAR FROM CURRENT_DATE)::int
+        ) AS yr FROM employees
+      )
+      SELECT y.yr::int AS year,
+             count(e.id)::int AS value
+      FROM years y
+      LEFT JOIN employees e
+        ON e.join_date IS NOT NULL
+       AND EXTRACT(YEAR FROM e.join_date) <= y.yr
+       AND (e.exit_date IS NULL OR EXTRACT(YEAR FROM e.exit_date) > y.yr)
+      GROUP BY y.yr ORDER BY y.yr
+    `),
+  );
+  const hiresByYear = rowsOf(
+    await db.execute(sql`
+      SELECT EXTRACT(YEAR FROM join_date)::int AS year, count(*)::int AS hires
+      FROM employees WHERE join_date IS NOT NULL
+      GROUP BY 1 ORDER BY 1
+    `),
+  );
+  const exitsByYear = rowsOf(
+    await db.execute(sql`
+      SELECT EXTRACT(YEAR FROM exit_date)::int AS year, count(*)::int AS exits
+      FROM employees WHERE exit_date IS NOT NULL
+      GROUP BY 1 ORDER BY 1
+    `),
+  );
+  const onboardingByDeptYear = rowsOf(
+    await db.execute(sql`
+      SELECT EXTRACT(YEAR FROM e.join_date)::int AS year,
+             COALESCE(d.name,'Unassigned') AS department,
+             count(*)::int AS value
+      FROM employees e LEFT JOIN hrms_departments d ON d.id = e.department_id
+      WHERE e.join_date IS NOT NULL
+      GROUP BY 1,2 ORDER BY 1,2
+    `),
+  );
+
+  // ── Payroll (derived from grade bands, never per-person) ─────────────
+  const payrollByDepartment = !withComp ? [] : rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(d.name,'Unassigned') AS name,
+             count(*)::int                              AS headcount,
+             COALESCE(SUM(g.monthly_band),0)::numeric   AS monthly_cost,
+             CASE WHEN count(*) > 0
+                  THEN ROUND(COALESCE(SUM(g.monthly_band),0) / count(*), 2)
+                  ELSE 0 END                            AS avg_per_head
+      FROM employees e
+      LEFT JOIN hrms_departments d ON d.id = e.department_id
+      LEFT JOIN hrms_grades g      ON g.id = e.grade_id
+      WHERE e.exit_date IS NULL
+      GROUP BY d.name ORDER BY monthly_cost DESC
+    `),
+  );
+  const payrollByType = !withComp ? [] : rowsOf(
+    await db.execute(sql`
+      SELECT e.employment_type AS name,
+             count(*)::int AS headcount,
+             COALESCE(SUM(g.monthly_band),0)::numeric AS monthly_cost
+      FROM employees e LEFT JOIN hrms_grades g ON g.id = e.grade_id
+      WHERE e.exit_date IS NULL
+      GROUP BY e.employment_type ORDER BY monthly_cost DESC
+    `),
+  );
+
+  // ── Hiring ───────────────────────────────────────────────────────────
+  const recruitmentByStatus = rowsOf(
+    await db.execute(sql`
+      SELECT status AS name, count(*)::int AS value
+      FROM hrms_recruitment_requests GROUP BY status
+    `),
+  );
+  const recruitmentByDepartment = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(d.name,'Unassigned') AS name, count(*)::int AS value
+      FROM hrms_recruitment_requests r
+      LEFT JOIN hrms_departments d ON d.id = r.department_id
+      GROUP BY d.name ORDER BY count(*) DESC
+    `),
+  );
+
+  // ── Training ─────────────────────────────────────────────────────────
+  const trainingByDepartment = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(d.name,'Unassigned') AS name,
+             COALESCE(SUM(tr.hours) FILTER (WHERE tr.status='completed'),0)::int AS actual_hours,
+             count(*) FILTER (WHERE tr.status='completed')::int   AS completed,
+             count(*) FILTER (WHERE tr.status='planned')::int     AS planned,
+             count(*) FILTER (WHERE tr.status='in_progress')::int AS in_progress
+      FROM hrms_training_records tr
+      JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL
+      LEFT JOIN hrms_departments d ON d.id = e.department_id
+      GROUP BY d.name ORDER BY actual_hours DESC
+    `),
+  );
+  const trainingByCategory = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(c.category,'Uncategorised') AS name,
+             count(*) FILTER (WHERE tr.status='completed')::int AS completed,
+             COALESCE(SUM(tr.hours) FILTER (WHERE tr.status='completed'),0)::int AS hours
+      FROM hrms_training_records tr
+      LEFT JOIN hrms_courses c ON c.id = tr.course_id
+      GROUP BY c.category ORDER BY hours DESC
+    `),
+  );
+  const trainingBudget = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(c.category,'Uncategorised') AS name,
+             COALESCE(SUM(s.cost),0)::numeric   AS spent,
+             COALESCE(SUM(s.budget),0)::numeric AS budget
+      FROM hrms_training_sessions s
+      LEFT JOIN hrms_courses c ON c.id = s.course_id
+      GROUP BY c.category
+    `),
+  );
+
+  // Actual hours vs the department's target for the current year. Targets are
+  // per employee, so the department target scales with its headcount.
+  const trainingTargets = rowsOf(
+    await db.execute(sql`
+      SELECT d.name                                            AS name,
+             COALESCE(t.target_hours,0)::int                   AS target_per_head,
+             (COALESCE(t.target_hours,0) * COALESCE(hc.headcount,0))::int AS target_hours,
+             COALESCE(act.actual_hours,0)::int                 AS actual_hours
+      FROM hrms_departments d
+      LEFT JOIN hrms_training_targets t
+             ON t.department_id = d.id
+            AND t.year = EXTRACT(YEAR FROM CURRENT_DATE)::int
+      LEFT JOIN (
+        SELECT department_id, count(*)::int AS headcount
+        FROM employees WHERE exit_date IS NULL GROUP BY department_id
+      ) hc ON hc.department_id = d.id
+      LEFT JOIN (
+        SELECT e.department_id,
+               COALESCE(SUM(tr.hours),0)::int AS actual_hours
+        FROM hrms_training_records tr
+        JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL
+        WHERE tr.status = 'completed'
+        GROUP BY e.department_id
+      ) act ON act.department_id = d.id
+      ORDER BY d.sort_order
+    `),
+  );
+
+  // Grade mix per department, grouped by grade LEVEL rather than the 11
+  // individual grade codes — 11 categorical series is well past the point a
+  // reader can hold them apart, and level is the comparison that carries
+  // meaning across departments.
+  const gradeByDepartment = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(d.name,'Unassigned') AS department,
+             COALESCE(g.level,'Unassigned') AS level,
+             count(*)::int AS value
+      FROM employees e
+      LEFT JOIN hrms_departments d ON d.id = e.department_id
+      LEFT JOIN hrms_grades g      ON g.id = e.grade_id
+      WHERE e.exit_date IS NULL
+      GROUP BY d.name, g.level, d.id
+      ORDER BY MIN(d.sort_order) NULLS LAST
+    `),
+  );
+
+  /**
+   * Monthly payroll over the last 24 months, reconstructed from join/exit
+   * dates against grade bands. The prototype's equivalent chart was labelled
+   * "(Mock)" and was a hardcoded array; this is derived, so it moves when
+   * headcount does.
+   */
+  const payrollTrend = !withComp ? [] : rowsOf(
+    await db.execute(sql`
+      WITH months AS (
+        SELECT generate_series(
+          date_trunc('month', CURRENT_DATE) - interval '23 months',
+          date_trunc('month', CURRENT_DATE),
+          interval '1 month'
+        )::date AS m
+      )
+      SELECT to_char(months.m, 'Mon YY')                       AS month,
+             months.m                                          AS sort_key,
+             count(e.id)::int                                  AS headcount,
+             COALESCE(SUM(g.monthly_band),0)::numeric          AS monthly_cost
+      FROM months
+      LEFT JOIN employees e
+        ON e.join_date IS NOT NULL
+       AND e.join_date <= (months.m + interval '1 month' - interval '1 day')
+       AND (e.exit_date IS NULL OR e.exit_date >= months.m)
+      LEFT JOIN hrms_grades g ON g.id = e.grade_id
+      GROUP BY months.m ORDER BY months.m
+    `),
+  );
+
+  // Latest survey round, broken down by department, with the same
+  // small-group suppression the survey API enforces.
+  const satisfactionByDepartment = rowsOf(
+    await db.execute(sql`
+      WITH latest AS (
+        SELECT id FROM hrms_survey_rounds ORDER BY end_date DESC NULLS LAST LIMIT 1
+      )
+      SELECT d.name                                          AS department,
+             count(*)::int                                   AS responses,
+             count(r.nps_score)::int                         AS nps_responses,
+             count(*) FILTER (WHERE r.nps_score >= 9)::int    AS promoters,
+             count(*) FILTER (WHERE r.nps_score <= 6)::int    AS detractors,
+             AVG(r.esi_score)                                 AS avg_esi
+      FROM hrms_survey_responses r
+      JOIN latest l ON l.id = r.round_id
+      LEFT JOIN hrms_departments d ON d.id = r.department_id
+      GROUP BY d.name ORDER BY d.name
+    `),
+  ).map((r: any) => {
+    const reportable = r.responses >= 4;
+    return {
+      department: r.department,
+      responses: r.responses,
+      reportable,
+      nps:
+        reportable && r.nps_responses > 0
+          ? Math.round(((r.promoters - r.detractors) / r.nps_responses) * 100)
+          : null,
+      esi:
+        reportable && r.avg_esi != null
+          ? Number(Number(r.avg_esi).toFixed(2))
+          : null,
+    };
+  });
+
+  /**
+   * Whole-company training totals, for the headline tiles.
+   *
+   * Deliberately not summed from `trainingByDepartment` on the client: that
+   * set is grouped by department, so an employee with no department would be
+   * counted under "Unassigned" but a *distinct participant* count cannot be
+   * recovered from it at all. Exited staff are excluded throughout, so the
+   * tiles agree with the headcount they are divided by.
+   */
+  const [trainingSummary] = rowsOf(
+    await db.execute(sql`
+      SELECT
+        (SELECT count(*)::int
+           FROM hrms_training_sessions
+          WHERE status = 'completed'
+            AND session_date IS NOT NULL
+            AND EXTRACT(YEAR FROM session_date) = EXTRACT(YEAR FROM CURRENT_DATE)
+        ) AS sessions_this_year,
+        (SELECT count(DISTINCT tr.employee_id)::int
+           FROM hrms_training_records tr
+           JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL
+          WHERE tr.status = 'completed'
+        ) AS employees_trained,
+        (SELECT COALESCE(SUM(tr.hours), 0)::numeric
+           FROM hrms_training_records tr
+           JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL
+          WHERE tr.status = 'completed'
+        ) AS total_hours,
+        -- "not_required" is an explicit exemption on the matrix, not an
+        -- outstanding course, so it is not part of the completion denominator.
+        (SELECT count(*)::int
+           FROM hrms_training_records tr
+           JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL
+          WHERE tr.status <> 'not_required'
+        ) AS assigned_records,
+        (SELECT count(*)::int
+           FROM hrms_training_records tr
+           JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL
+          WHERE tr.status = 'completed'
+        ) AS completed_records
+    `),
+  );
+
+  // Upcoming and recently-held training sessions for the dashboard lists.
+  const plannedSessions = rowsOf(
+    await db.execute(sql`
+      SELECT s.title, s.session_date, s.trainer, s.hours, s.budget,
+             s.department_scope, c.name AS course_name
+      FROM hrms_training_sessions s
+      LEFT JOIN hrms_courses c ON c.id = s.course_id
+      WHERE s.status = 'planned'
+      ORDER BY s.session_date NULLS LAST LIMIT 10
+    `),
+  );
+  const recentSessions = rowsOf(
+    await db.execute(sql`
+      SELECT s.title, s.session_date, s.trainer, s.hours, s.cost,
+             c.category, c.name AS course_name,
+             (SELECT count(*)::int FROM hrms_training_records tr WHERE tr.session_id = s.id) AS attendees
+      FROM hrms_training_sessions s
+      LEFT JOIN hrms_courses c ON c.id = s.course_id
+      WHERE s.status = 'completed'
+      ORDER BY s.session_date DESC NULLS LAST LIMIT 10
+    `),
+  );
+
+  // ── Satisfaction trend ───────────────────────────────────────────────
+  const satisfactionTrend = rowsOf(
+    await db.execute(sql`
+      SELECT r.period_label AS period,
+             COALESCE(
+               CASE WHEN count(resp.nps_score) > 0
+                    THEN ROUND(((count(*) FILTER (WHERE resp.nps_score >= 9)
+                               - count(*) FILTER (WHERE resp.nps_score <= 6))::numeric
+                               / NULLIF(count(resp.nps_score),0)) * 100)
+               END,
+               r.recorded_nps
+             )::int AS nps,
+             COALESCE(ROUND(AVG(resp.esi_score),2), r.recorded_esi)::numeric AS esi,
+             CASE WHEN count(resp.id) > 0 THEN 'computed' ELSE 'recorded' END AS source
+      FROM hrms_survey_rounds r
+      LEFT JOIN hrms_survey_responses resp ON resp.round_id = r.id
+      GROUP BY r.id, r.period_label, r.recorded_nps, r.recorded_esi, r.end_date
+      ORDER BY r.end_date
+    `),
+  );
+
+  /**
+   * The latest survey round as a single company-wide row.
+   *
+   * Promoter and detractor counts are reported at company level only. The
+   * per-department breakdown above suppresses groups under 4 responses
+   * precisely so a team score cannot identify the people who gave it —
+   * publishing "1 detractor in a 3-person department" would undo that.
+   *
+   * Falls back to the round's recorded aggregates when no individual
+   * responses were captured, which is the case for rounds carried over from
+   * the previous system.
+   */
+  const [satisfactionLatestRow] = rowsOf(
+    await db.execute(sql`
+      WITH latest AS (
+        SELECT id, period_label, recorded_nps, recorded_esi, recorded_respondents
+        FROM hrms_survey_rounds ORDER BY end_date DESC NULLS LAST LIMIT 1
+      )
+      SELECT l.period_label                                       AS period,
+             count(r.id)::int                                     AS responses,
+             count(r.nps_score)::int                              AS nps_responses,
+             count(*) FILTER (WHERE r.nps_score >= 9)::int        AS promoters,
+             count(*) FILTER (WHERE r.nps_score <= 6)::int        AS detractors,
+             AVG(r.esi_score)                                     AS avg_esi,
+             l.recorded_nps, l.recorded_esi, l.recorded_respondents
+      FROM latest l
+      LEFT JOIN hrms_survey_responses r ON r.round_id = l.id
+      GROUP BY l.period_label, l.recorded_nps, l.recorded_esi, l.recorded_respondents
+    `),
+  );
+
+  const satisfactionLatest = satisfactionLatestRow
+    ? {
+        period: satisfactionLatestRow.period as string,
+        // A round with no individual responses still has its recorded
+        // respondent count, so the tile is not blank for historical rounds.
+        responses:
+          satisfactionLatestRow.responses > 0
+            ? satisfactionLatestRow.responses
+            : (satisfactionLatestRow.recorded_respondents ?? 0),
+        computed: satisfactionLatestRow.responses > 0,
+        nps:
+          satisfactionLatestRow.nps_responses > 0
+            ? Math.round(
+                ((satisfactionLatestRow.promoters -
+                  satisfactionLatestRow.detractors) /
+                  satisfactionLatestRow.nps_responses) *
+                  100,
+              )
+            : (satisfactionLatestRow.recorded_nps ?? null),
+        esi:
+          satisfactionLatestRow.avg_esi != null
+            ? Number(Number(satisfactionLatestRow.avg_esi).toFixed(2))
+            : satisfactionLatestRow.recorded_esi != null
+              ? Number(satisfactionLatestRow.recorded_esi)
+              : null,
+        // Null rather than 0 when the breakdown is unavailable, so the client
+        // can show "—" instead of claiming there were no promoters.
+        promoters: satisfactionLatestRow.nps_responses > 0
+          ? satisfactionLatestRow.promoters
+          : null,
+        detractors: satisfactionLatestRow.nps_responses > 0
+          ? satisfactionLatestRow.detractors
+          : null,
+      }
+    : null;
+
+  res.json({
+    headline,
+    demographics: {
+      byDepartment,
+      byGender,
+      byLocation,
+      byEducation,
+      byGrade,
+      byAgeBand,
+      gradeByDepartment,
+    },
+    headcount: { headcountByYear, hiresByYear, exitsByYear, onboardingByDeptYear },
+    // Absent, not empty, when the reader may not see salary bands — the
+    // client keys the Payroll tab off its presence.
+    ...(withComp
+      ? {
+          payroll: {
+            byDepartment: payrollByDepartment,
+            byType: payrollByType,
+            trend: payrollTrend,
+          },
+        }
+      : {}),
+    hiring: { byStatus: recruitmentByStatus, byDepartment: recruitmentByDepartment },
+    training: {
+      byDepartment: trainingByDepartment,
+      byCategory: trainingByCategory,
+      budget: trainingBudget,
+      targets: trainingTargets,
+      summary: trainingSummary,
+      plannedSessions,
+      recentSessions,
+    },
+    satisfaction: {
+      trend: satisfactionTrend,
+      byDepartment: satisfactionByDepartment,
+      latest: satisfactionLatest,
+    },
+  });
+});
+
+// ─── Training targets (per department, per year) ───────────────────────
+
+router.get("/hrms/dashboard/targets", async (req, res): Promise<void> => {
+  const year = Number(req.query["year"] ?? new Date().getFullYear());
+  const rows = await db.execute(sql`
+    SELECT d.id            AS department_id,
+           d.name          AS department,
+           ${year}::int    AS year,
+           COALESCE(t.target_hours, 0)::int AS target_hours
+    FROM hrms_departments d
+    LEFT JOIN hrms_training_targets t
+           ON t.department_id = d.id AND t.year = ${year}
+    ORDER BY d.sort_order, d.name
+  `);
+  res.json(rowsOf(rows));
+});
+
+/** Upsert — a department/year pair has exactly one target. */
+router.put("/hrms/dashboard/targets", async (req, res): Promise<void> => {
+  const departmentId = Number(req.body?.departmentId);
+  const year = Number(req.body?.year);
+  const targetHours = Number(req.body?.targetHours);
+  if (!Number.isInteger(departmentId) || !Number.isInteger(year)) {
+    res.status(400).json({ error: "departmentId and year must be integers" });
+    return;
+  }
+  if (!Number.isInteger(targetHours) || targetHours < 0 || targetHours > 10000) {
+    res.status(400).json({ error: "targetHours must be between 0 and 10000" });
+    return;
+  }
+  await db.execute(sql`
+    INSERT INTO hrms_training_targets (department_id, year, target_hours)
+    VALUES (${departmentId}, ${year}, ${targetHours})
+    ON CONFLICT (department_id, year)
+    DO UPDATE SET target_hours = EXCLUDED.target_hours, updated_at = now()
+  `);
+  res.json({ ok: true, departmentId, year, targetHours });
+});
+
+export default router;

@@ -5,13 +5,16 @@ export type Department =
   | "Project"
   | "Sales"
   | "Technical";
-export type UserRole = "super_admin" | "user";
+// Mirrors USER_ROLES in the API. "hr_super_admin" confers HRMS access and
+// salary-band visibility only — it is not a scoped-down super admin.
+export type UserRole = "super_admin" | "hr_super_admin" | "user";
 export type UserStatus = "pending" | "approved" | "rejected";
 export type ModuleKey =
   | "contract_management"
   | "hse"
   | "system"
-  | "hr_administration";
+  | "hr_administration"
+  | "hrms";
 
 export interface SubDepartment {
   id: number;

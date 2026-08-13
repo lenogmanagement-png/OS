@@ -7,9 +7,20 @@ import {
   numeric,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
+import { employeesTable } from "./employees";
 import { z } from "zod/v4";
 
 export const manpowerTable = pgTable("manpower", {
+  /**
+   * Link to the canonical `employees` record. Nullable and additive: the
+   * name/nric columns beside it keep working untouched, so unlinked rows
+   * behave exactly as before. Reads should prefer the joined employee where
+   * this is set and fall back to the local columns where it is not.
+   */
+  employeeId: integer("employee_id").references(() => employeesTable.id, {
+    onDelete: "set null",
+  }),
+
   id: serial("id").primaryKey(),
   contractId: integer("contract_id").notNull(),
 

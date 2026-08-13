@@ -1,0 +1,120 @@
+import {
+  pgTable,
+  serial,
+  text,
+  integer,
+  date,
+  timestamp,
+  index,
+} from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod/v4";
+import { employeesTable } from "./employees";
+import { hrmsDepartmentsTable } from "./hrmsReference";
+
+/**
+ * Recruitment Request Form (RRF) register.
+ *
+ * `rrfNo` is deliberately NOT unique. In the source data HR-RRF-001 appears
+ * twice — the same requisition number reused when the position was raised
+ * again a few months later. Forcing uniqueness would have meant discarding
+ * or renumbering one of them, so the number is indexed for lookup while the
+ * row identity stays on `id`.
+ */
+export const hrmsRecruitmentRequestsTable = pgTable(
+  "hrms_recruitment_requests",
+  {
+    id: serial("id").primaryKey(),
+    rrfNo: text("rrf_no").notNull(),
+    position: text("position").notNull(),
+    departmentId: integer("department_id").references(() => hrmsDepartmentsTable.id),
+    // Executive | Non Executive | Top Management — mirrors hrms_grades.level
+    // so a request can be compared against the grade eventually filled.
+    level: text("level"),
+    // How many people this request covers. The prototype implied one per
+    // row; making it explicit avoids duplicating a request to hire two.
+    headcount: integer("headcount").notNull().default(1),
+
+    requestedDate: date("requested_date"),
+    status: text("status").notNull().default("open"),
+    closedDate: date("closed_date"),
+
+    /**
+     * The employee eventually hired against this request. This is the link
+     * that stops a new joiner being typed twice — once in recruitment and
+     * again in the employee directory. Nullable: still-open requests have
+     * nobody, and historical rows may never be reconciled.
+     */
+    filledEmployeeId: integer("filled_employee_id").references(
+      () => employeesTable.id,
+      { onDelete: "set null" },
+    ),
+
+    requestedBy: text("requested_by"),
+    remark: text("remark"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => ({
+    rrfNoIdx: index("hrms_rrf_no_idx").on(t.rrfNo),
+    statusIdx: index("hrms_rrf_status_idx").on(t.status),
+  }),
+);
+
+/**
+ * Stored lowercase/underscored; the prototype's display labels
+ * ("Not Completed", "Hold") are presentation and live in the frontend.
+ */
+export const RECRUITMENT_STATUSES = [
+  "open",
+  "completed",
+  "on_hold",
+  "not_completed",
+  "cancelled",
+] as const;
+export type RecruitmentStatus = (typeof RECRUITMENT_STATUSES)[number];
+
+export const RECRUITMENT_LEVELS = [
+  "Top Management",
+  "Executive",
+  "Non Executive",
+] as const;
+
+export const insertHrmsRecruitmentRequestSchema = createInsertSchema(
+  hrmsRecruitmentRequestsTable,
+  {
+    rrfNo: z.string().min(1, "RRF number is required"),
+    position: z.string().min(1, "Position is required"),
+    status: z.enum(RECRUITMENT_STATUSES),
+    headcount: z.number().int().min(1).max(999),
+  },
+)
+  .omit({ id: true, createdAt: true, updatedAt: true })
+  .partial({
+    departmentId: true,
+    level: true,
+    headcount: true,
+    requestedDate: true,
+    closedDate: true,
+    filledEmployeeId: true,
+    requestedBy: true,
+    remark: true,
+  });
+
+export type HrmsRecruitmentRequest =
+  typeof hrmsRecruitmentRequestsTable.$inferSelect;
+export type InsertHrmsRecruitmentRequest = z.infer<
+  typeof insertHrmsRecruitmentRequestSchema
+>;
+
+/** Whole days between request and close; null while still open. */
+export function daysToFill(
+  requestedDate: string | null,
+  closedDate: string | null,
+): number | null {
+  if (!requestedDate || !closedDate) return null;
+  const a = new Date(requestedDate + "T00:00:00");
+  const b = new Date(closedDate + "T00:00:00");
+  if (isNaN(a.getTime()) || isNaN(b.getTime())) return null;
+  return Math.round((b.getTime() - a.getTime()) / 86400000);
+}
