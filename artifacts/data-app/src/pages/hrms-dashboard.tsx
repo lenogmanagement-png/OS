@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import {
   LayoutDashboard,
   Users,
@@ -36,8 +36,11 @@ import {
   axisTick,
   type AccentKey,
 } from "@/lib/chart-palette";
+import { listDepartments, listGrades } from "@/lib/hrms-api";
 import {
   SectionHeader,
+  FilterBar,
+  FilterSelect,
   KpiTile,
   KpiRow,
   StatTile,
@@ -61,6 +64,14 @@ const CH = 200;
 const CH_LG = 255;
 
 interface DashboardData {
+  /** What the server actually applied, plus the panels that could not honour it. */
+  filters: {
+    departmentId: number | null;
+    employmentType: string | null;
+    gradeId: number | null;
+    active: boolean;
+    unfiltered: string[];
+  };
   headline: {
     total: number;
     fte: number;
@@ -208,13 +219,46 @@ function EmptyPlot({ children }: { children: React.ReactNode }) {
 
 export default function HrmsDashboardPage() {
   const palette = useChartPalette();
-  const { data, isLoading } = useQuery<DashboardData>({
-    queryKey: ["hrms-dashboard"],
+
+  // "all" is the cleared state for each filter rather than a value, so the
+  // query string only ever carries filters that are actually set.
+  const [departmentId, setDepartmentId] = useState("all");
+  const [employmentType, setEmploymentType] = useState("all");
+  const [gradeId, setGradeId] = useState("all");
+  const filtersActive =
+    departmentId !== "all" || employmentType !== "all" || gradeId !== "all";
+
+  const resetFilters = () => {
+    setDepartmentId("all");
+    setEmploymentType("all");
+    setGradeId("all");
+  };
+
+  const { data: departments = [] } = useQuery({
+    queryKey: ["hrms-departments"],
+    queryFn: listDepartments,
+  });
+  const { data: grades = [] } = useQuery({
+    queryKey: ["hrms-grades"],
+    queryFn: listGrades,
+  });
+
+  const { data, isLoading, isFetching } = useQuery<DashboardData>({
+    queryKey: ["hrms-dashboard", departmentId, employmentType, gradeId],
     queryFn: async () => {
-      const res = await fetch("/api/hrms/dashboard", { credentials: "include" });
+      const qs = new URLSearchParams();
+      if (departmentId !== "all") qs.set("departmentId", departmentId);
+      if (employmentType !== "all") qs.set("employmentType", employmentType);
+      if (gradeId !== "all") qs.set("gradeId", gradeId);
+      const res = await fetch(`/api/hrms/dashboard?${qs}`, {
+        credentials: "include",
+      });
       if (!res.ok) throw new Error("Failed to load dashboard");
       return res.json();
     },
+    // Keep the previous result on screen while a filter change is in flight —
+    // otherwise every filter tap blanks the whole page back to "Loading…".
+    placeholderData: keepPreviousData,
   });
 
   // Hires and exits share a year axis; merged so the two series line up.
@@ -333,6 +377,9 @@ export default function HrmsDashboardPage() {
         <Badge variant="outline" className="text-[10px]">
           Live data
         </Badge>
+        {isFetching && (
+          <span className="text-[10px] text-muted-foreground">Updating…</span>
+        )}
         <span className="ml-auto text-[11px] font-semibold text-primary bg-primary/10 border border-primary/20 rounded-md px-3 py-1.5">
           {new Date().toLocaleDateString("en-MY", {
             day: "numeric",
@@ -341,6 +388,55 @@ export default function HrmsDashboardPage() {
           })}
         </span>
       </div>
+
+      {/* ── Filters ── */}
+      <FilterBar active={filtersActive} onReset={resetFilters}>
+        <FilterSelect
+          label="Department"
+          value={departmentId}
+          onChange={setDepartmentId}
+          allLabel="All Departments"
+          options={departments.map((d) => ({
+            value: String(d.id),
+            label: d.name,
+          }))}
+        />
+        <FilterSelect
+          label="Employment Type"
+          value={employmentType}
+          onChange={setEmploymentType}
+          allLabel="All Types"
+          options={[
+            { value: "FTE", label: "FTE" },
+            { value: "ICS", label: "ICS" },
+            { value: "Intern", label: "Intern" },
+          ]}
+        />
+        <FilterSelect
+          label="Position Grade"
+          value={gradeId}
+          onChange={setGradeId}
+          allLabel="All Grades"
+          options={grades.map((g) => ({
+            value: String(g.id),
+            label: g.code,
+          }))}
+        />
+      </FilterBar>
+
+      {/*
+        Named explicitly rather than left to be discovered: a filtered KPI row
+        sitting above an unfiltered panel, with nothing saying so, is how a
+        dashboard gets quietly misread.
+      */}
+      {data.filters?.active && data.filters.unfiltered.length > 0 && (
+        <p className="text-[11px] text-muted-foreground -mt-2">
+          Not affected by the current filter:{" "}
+          {data.filters.unfiltered.join(", ")} — a training session is
+          scheduled rather than staffed, and recruitment and survey records
+          carry a department but no employment type or grade.
+        </p>
+      )}
 
       <Tabs defaultValue="summary">
         <ReportTabsList>

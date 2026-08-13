@@ -28,6 +28,64 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
    * monthly cost divided by its headcount is one person's band.
    */
   const withComp = canReadCompensation(req.user!);
+
+  /**
+   * Optional filters, mirroring the source report's sidebar: department,
+   * employment type, position grade. Any combination, all optional.
+   *
+   * Only `department` exists on non-employee records, so the three do not
+   * apply uniformly:
+   *
+   *  - Everything derived from `employees` honours all three.
+   *  - Recruitment requests and survey responses carry a department but have
+   *    no employment type or grade, so they honour department only.
+   *  - Training sessions and their budgets belong to no one in particular —
+   *    a session is scheduled, not staffed — so they honour nothing.
+   *
+   * `filtersApplied` is echoed back so the client can say which panels are
+   * ignoring the filter rather than silently showing unfiltered numbers next
+   * to filtered ones.
+   */
+  const asId = (v: unknown) => {
+    const n = Number(v);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  };
+  const departmentId = asId(req.query["departmentId"]);
+  const gradeId = asId(req.query["gradeId"]);
+  const employmentTypeRaw = req.query["employmentType"];
+  // Whitelisted rather than passed through: it reaches a WHERE clause, and
+  // an unbounded string here is a filter on a column with a known domain.
+  const employmentType =
+    employmentTypeRaw === "FTE" ||
+    employmentTypeRaw === "ICS" ||
+    employmentTypeRaw === "Intern"
+      ? employmentTypeRaw
+      : null;
+
+  const hasFilter =
+    departmentId != null || gradeId != null || employmentType != null;
+
+  /**
+   * Filter predicate for a query's `employees` row, as trailing `AND ...`
+   * clauses. `alias` is the table alias used by the calling query — passed
+   * through `sql.raw` because an identifier cannot be a bound parameter. It
+   * is never user input; every call site passes a literal.
+   */
+  function empFilter(alias: string) {
+    const a = sql.raw(alias);
+    const parts = [];
+    if (departmentId != null) parts.push(sql` AND ${a}.department_id = ${departmentId}`);
+    if (employmentType != null) parts.push(sql` AND ${a}.employment_type = ${employmentType}`);
+    if (gradeId != null) parts.push(sql` AND ${a}.grade_id = ${gradeId}`);
+    return parts.length ? sql.join(parts, sql``) : sql``;
+  }
+
+  /** Department-only predicate, for tables that have no employment type or grade. */
+  function deptFilter(alias: string, column = "department_id") {
+    if (departmentId == null) return sql``;
+    return sql` AND ${sql.raw(alias)}.${sql.raw(column)} = ${departmentId}`;
+  }
+
   // ── Headline counts ──────────────────────────────────────────────────
   const [headline] = rowsOf(
     await db.execute(sql`
@@ -49,7 +107,8 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
              END                                                                          AS attrition_rate,
              ROUND(AVG(EXTRACT(YEAR FROM age(CURRENT_DATE, date_of_birth)))
                    FILTER (WHERE exit_date IS NULL AND date_of_birth IS NOT NULL), 1)    AS avg_age
-      FROM employees
+      FROM employees e
+      WHERE true ${empFilter("e")}
     `),
   );
 
@@ -58,32 +117,36 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
     await db.execute(sql`
       SELECT COALESCE(d.name,'Unassigned') AS name, count(*)::int AS value
       FROM employees e LEFT JOIN hrms_departments d ON d.id = e.department_id
-      WHERE e.exit_date IS NULL GROUP BY d.name ORDER BY count(*) DESC
+      WHERE e.exit_date IS NULL ${empFilter("e")}
+      GROUP BY d.name ORDER BY count(*) DESC
     `),
   );
   const byGender = rowsOf(
     await db.execute(sql`
       SELECT COALESCE(gender,'Unspecified') AS name, count(*)::int AS value
-      FROM employees WHERE exit_date IS NULL GROUP BY gender ORDER BY count(*) DESC
+      FROM employees e WHERE e.exit_date IS NULL ${empFilter("e")}
+      GROUP BY gender ORDER BY count(*) DESC
     `),
   );
   const byLocation = rowsOf(
     await db.execute(sql`
       SELECT COALESCE(location,'Unspecified') AS name, count(*)::int AS value
-      FROM employees WHERE exit_date IS NULL GROUP BY location ORDER BY count(*) DESC
+      FROM employees e WHERE e.exit_date IS NULL ${empFilter("e")}
+      GROUP BY location ORDER BY count(*) DESC
     `),
   );
   const byEducation = rowsOf(
     await db.execute(sql`
       SELECT COALESCE(education,'Unspecified') AS name, count(*)::int AS value
-      FROM employees WHERE exit_date IS NULL GROUP BY education ORDER BY count(*) DESC
+      FROM employees e WHERE e.exit_date IS NULL ${empFilter("e")}
+      GROUP BY education ORDER BY count(*) DESC
     `),
   );
   const byGrade = rowsOf(
     await db.execute(sql`
       SELECT COALESCE(g.code,'Unassigned') AS name, count(*)::int AS value
       FROM employees e LEFT JOIN hrms_grades g ON g.id = e.grade_id
-      WHERE e.exit_date IS NULL
+      WHERE e.exit_date IS NULL ${empFilter("e")}
       GROUP BY g.code, g.sort_order ORDER BY MIN(g.sort_order) NULLS LAST
     `),
   );
@@ -99,8 +162,8 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
                  WHEN EXTRACT(YEAR FROM age(CURRENT_DATE, date_of_birth)) < 40 THEN '35-39'
                  ELSE '40+'
                END AS band
-        FROM employees
-        WHERE exit_date IS NULL AND date_of_birth IS NOT NULL
+        FROM employees e
+        WHERE e.exit_date IS NULL AND e.date_of_birth IS NOT NULL ${empFilter("e")}
       ) t GROUP BY band, employment_type ORDER BY band
     `),
   );
@@ -122,20 +185,21 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
         ON e.join_date IS NOT NULL
        AND EXTRACT(YEAR FROM e.join_date) <= y.yr
        AND (e.exit_date IS NULL OR EXTRACT(YEAR FROM e.exit_date) > y.yr)
+       ${empFilter("e")}
       GROUP BY y.yr ORDER BY y.yr
     `),
   );
   const hiresByYear = rowsOf(
     await db.execute(sql`
-      SELECT EXTRACT(YEAR FROM join_date)::int AS year, count(*)::int AS hires
-      FROM employees WHERE join_date IS NOT NULL
+      SELECT EXTRACT(YEAR FROM e.join_date)::int AS year, count(*)::int AS hires
+      FROM employees e WHERE e.join_date IS NOT NULL ${empFilter("e")}
       GROUP BY 1 ORDER BY 1
     `),
   );
   const exitsByYear = rowsOf(
     await db.execute(sql`
-      SELECT EXTRACT(YEAR FROM exit_date)::int AS year, count(*)::int AS exits
-      FROM employees WHERE exit_date IS NOT NULL
+      SELECT EXTRACT(YEAR FROM e.exit_date)::int AS year, count(*)::int AS exits
+      FROM employees e WHERE e.exit_date IS NOT NULL ${empFilter("e")}
       GROUP BY 1 ORDER BY 1
     `),
   );
@@ -145,7 +209,7 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
              COALESCE(d.name,'Unassigned') AS department,
              count(*)::int AS value
       FROM employees e LEFT JOIN hrms_departments d ON d.id = e.department_id
-      WHERE e.join_date IS NOT NULL
+      WHERE e.join_date IS NOT NULL ${empFilter("e")}
       GROUP BY 1,2 ORDER BY 1,2
     `),
   );
@@ -162,7 +226,7 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
       FROM employees e
       LEFT JOIN hrms_departments d ON d.id = e.department_id
       LEFT JOIN hrms_grades g      ON g.id = e.grade_id
-      WHERE e.exit_date IS NULL
+      WHERE e.exit_date IS NULL ${empFilter("e")}
       GROUP BY d.name ORDER BY monthly_cost DESC
     `),
   );
@@ -172,7 +236,7 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
              count(*)::int AS headcount,
              COALESCE(SUM(g.monthly_band),0)::numeric AS monthly_cost
       FROM employees e LEFT JOIN hrms_grades g ON g.id = e.grade_id
-      WHERE e.exit_date IS NULL
+      WHERE e.exit_date IS NULL ${empFilter("e")}
       GROUP BY e.employment_type ORDER BY monthly_cost DESC
     `),
   );
@@ -181,7 +245,9 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
   const recruitmentByStatus = rowsOf(
     await db.execute(sql`
       SELECT status AS name, count(*)::int AS value
-      FROM hrms_recruitment_requests GROUP BY status
+      FROM hrms_recruitment_requests r
+      WHERE true ${deptFilter("r")}
+      GROUP BY status
     `),
   );
   const recruitmentByDepartment = rowsOf(
@@ -189,6 +255,7 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
       SELECT COALESCE(d.name,'Unassigned') AS name, count(*)::int AS value
       FROM hrms_recruitment_requests r
       LEFT JOIN hrms_departments d ON d.id = r.department_id
+      WHERE true ${deptFilter("r")}
       GROUP BY d.name ORDER BY count(*) DESC
     `),
   );
@@ -202,7 +269,7 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
              count(*) FILTER (WHERE tr.status='planned')::int     AS planned,
              count(*) FILTER (WHERE tr.status='in_progress')::int AS in_progress
       FROM hrms_training_records tr
-      JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL
+      JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL ${empFilter("e")}
       LEFT JOIN hrms_departments d ON d.id = e.department_id
       GROUP BY d.name ORDER BY actual_hours DESC
     `),
@@ -213,6 +280,7 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
              count(*) FILTER (WHERE tr.status='completed')::int AS completed,
              COALESCE(SUM(tr.hours) FILTER (WHERE tr.status='completed'),0)::int AS hours
       FROM hrms_training_records tr
+      JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL ${empFilter("e")}
       LEFT JOIN hrms_courses c ON c.id = tr.course_id
       GROUP BY c.category ORDER BY hours DESC
     `),
@@ -241,17 +309,19 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
              ON t.department_id = d.id
             AND t.year = EXTRACT(YEAR FROM CURRENT_DATE)::int
       LEFT JOIN (
-        SELECT department_id, count(*)::int AS headcount
-        FROM employees WHERE exit_date IS NULL GROUP BY department_id
+        SELECT e.department_id, count(*)::int AS headcount
+        FROM employees e WHERE e.exit_date IS NULL ${empFilter("e")}
+        GROUP BY e.department_id
       ) hc ON hc.department_id = d.id
       LEFT JOIN (
         SELECT e.department_id,
                COALESCE(SUM(tr.hours),0)::int AS actual_hours
         FROM hrms_training_records tr
-        JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL
+        JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL ${empFilter("e")}
         WHERE tr.status = 'completed'
         GROUP BY e.department_id
       ) act ON act.department_id = d.id
+      WHERE true ${deptFilter("d", "id")}
       ORDER BY d.sort_order
     `),
   );
@@ -268,7 +338,7 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
       FROM employees e
       LEFT JOIN hrms_departments d ON d.id = e.department_id
       LEFT JOIN hrms_grades g      ON g.id = e.grade_id
-      WHERE e.exit_date IS NULL
+      WHERE e.exit_date IS NULL ${empFilter("e")}
       GROUP BY d.name, g.level, d.id
       ORDER BY MIN(d.sort_order) NULLS LAST
     `),
@@ -298,6 +368,7 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
         ON e.join_date IS NOT NULL
        AND e.join_date <= (months.m + interval '1 month' - interval '1 day')
        AND (e.exit_date IS NULL OR e.exit_date >= months.m)
+       ${empFilter("e")}
       LEFT JOIN hrms_grades g ON g.id = e.grade_id
       GROUP BY months.m ORDER BY months.m
     `),
@@ -319,6 +390,7 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
       FROM hrms_survey_responses r
       JOIN latest l ON l.id = r.round_id
       LEFT JOIN hrms_departments d ON d.id = r.department_id
+      WHERE true ${deptFilter("r")}
       GROUP BY d.name ORDER BY d.name
     `),
   ).map((r: any) => {
@@ -358,24 +430,24 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
         ) AS sessions_this_year,
         (SELECT count(DISTINCT tr.employee_id)::int
            FROM hrms_training_records tr
-           JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL
+           JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL ${empFilter("e")}
           WHERE tr.status = 'completed'
         ) AS employees_trained,
         (SELECT COALESCE(SUM(tr.hours), 0)::numeric
            FROM hrms_training_records tr
-           JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL
+           JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL ${empFilter("e")}
           WHERE tr.status = 'completed'
         ) AS total_hours,
         -- "not_required" is an explicit exemption on the matrix, not an
         -- outstanding course, so it is not part of the completion denominator.
         (SELECT count(*)::int
            FROM hrms_training_records tr
-           JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL
+           JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL ${empFilter("e")}
           WHERE tr.status <> 'not_required'
         ) AS assigned_records,
         (SELECT count(*)::int
            FROM hrms_training_records tr
-           JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL
+           JOIN employees e ON e.id = tr.employee_id AND e.exit_date IS NULL ${empFilter("e")}
           WHERE tr.status = 'completed'
         ) AS completed_records
     `),
@@ -419,7 +491,8 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
              COALESCE(ROUND(AVG(resp.esi_score),2), r.recorded_esi)::numeric AS esi,
              CASE WHEN count(resp.id) > 0 THEN 'computed' ELSE 'recorded' END AS source
       FROM hrms_survey_rounds r
-      LEFT JOIN hrms_survey_responses resp ON resp.round_id = r.id
+      LEFT JOIN hrms_survey_responses resp
+             ON resp.round_id = r.id ${deptFilter("resp")}
       GROUP BY r.id, r.period_label, r.recorded_nps, r.recorded_esi, r.end_date
       ORDER BY r.end_date
     `),
@@ -451,7 +524,7 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
              AVG(r.esi_score)                                     AS avg_esi,
              l.recorded_nps, l.recorded_esi, l.recorded_respondents
       FROM latest l
-      LEFT JOIN hrms_survey_responses r ON r.round_id = l.id
+      LEFT JOIN hrms_survey_responses r ON r.round_id = l.id ${deptFilter("r")}
       GROUP BY l.period_label, l.recorded_nps, l.recorded_esi, l.recorded_respondents
     `),
   );
@@ -493,6 +566,26 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
     : null;
 
   res.json({
+    /**
+     * What the server actually applied. `unfiltered` names the panels that
+     * could not honour the filter, so the client can label them instead of
+     * showing unfiltered numbers beside filtered ones with no explanation.
+     */
+    filters: {
+      departmentId,
+      employmentType,
+      gradeId,
+      active: hasFilter,
+      unfiltered: hasFilter
+        ? [
+            "Training budget by category",
+            "Planned and recent training sessions",
+            ...(employmentType != null || gradeId != null
+              ? ["Hiring pipeline", "Satisfaction"]
+              : []),
+          ]
+        : [],
+    },
     headline,
     demographics: {
       byDepartment,

@@ -15,7 +15,14 @@
 import { useState, type ReactNode } from "react";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { Table2, BarChart3 } from "lucide-react";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+import { Table2, BarChart3, SlidersHorizontal, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAccents, type AccentKey } from "@/lib/chart-palette";
 
@@ -353,6 +360,80 @@ export function DataTable({
         ))}
       </tbody>
     </table>
+  );
+}
+
+/* ── Filter bar ───────────────────────────────────────────────────────── */
+
+/**
+ * One labelled filter control. Renders as a compact select with an "All"
+ * option, which is the cleared state rather than a value of its own.
+ */
+export function FilterSelect({
+  label,
+  value,
+  onChange,
+  allLabel,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  allLabel: string;
+  options: { value: string; label: string }[];
+}) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        {label}
+      </span>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger className="h-8 w-[172px] text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">{allLabel}</SelectItem>
+          {options.map((o) => (
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </label>
+  );
+}
+
+/** The bar the filter controls sit in, with the reset affordance. */
+export function FilterBar({
+  children,
+  active,
+  onReset,
+}: {
+  children: ReactNode;
+  active: boolean;
+  onReset: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-end gap-3 bg-card border rounded-lg px-4 py-3 shadow-sm">
+      <div className="flex items-center gap-1.5 self-center mr-1">
+        <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
+        <span className="font-display text-[12px] font-bold uppercase tracking-[0.12em]">
+          Filters
+        </span>
+      </div>
+      {children}
+      <Button
+        variant={active ? "default" : "outline"}
+        size="sm"
+        className="h-8 text-xs gap-1.5"
+        onClick={onReset}
+        disabled={!active}
+      >
+        <RotateCcw className="w-3 h-3" />
+        Reset
+      </Button>
+    </div>
   );
 }
 
