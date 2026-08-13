@@ -62,6 +62,10 @@ import HrmsRecruitment from "@/pages/hrms-recruitment";
 import HrmsSatisfaction from "@/pages/hrms-satisfaction";
 import HrmsDashboard from "@/pages/hrms-dashboard";
 import HrmsLinking from "@/pages/hrms-linking";
+import HseDashboard from "@/pages/hse-dashboard";
+import HseRiskRegister from "@/pages/hse-risk-register";
+import HsePpe from "@/pages/hse-ppe";
+import HseCompetency from "@/pages/hse-competency";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -314,6 +318,18 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/hrms/dashboard">
           <ModuleRoute moduleKey="hrms" component={HrmsDashboard} />
+        </Route>
+        <Route path="/hse/dashboard">
+          <OperationRoute component={HseDashboard} />
+        </Route>
+        <Route path="/hse/risks">
+          <OperationRoute component={HseRiskRegister} />
+        </Route>
+        <Route path="/hse/ppe">
+          <OperationRoute component={HsePpe} />
+        </Route>
+        <Route path="/hse/competency">
+          <OperationRoute component={HseCompetency} />
         </Route>
         <Route path="/hrms/linking">
           <ModuleRoute moduleKey="hrms" component={HrmsLinking} />

@@ -1,13 +1,14 @@
 /**
- * Presentation primitives for the HRMS reporting pages.
+ * Presentation primitives for the reporting pages (HRMS and HSE MS).
  *
  * These reproduce the house style of the HR analytics report the module was
  * specified from: condensed uppercase headings with a rule, KPI tiles carrying
  * a coloured top edge, uppercase small-caps card titles, tinted table headers.
  *
- * They are kept here rather than inline in the dashboard so the other HRMS
- * pages can adopt the same language without each re-deriving it, and so the
- * one place that defines "what a KPI tile looks like" is a single file.
+ * They are kept here rather than inline in one dashboard so every reporting
+ * page can adopt the same language without re-deriving it, and so the one
+ * place that defines "what a KPI tile looks like" is a single file. Named
+ * for the job rather than the module, because HSE MS uses them too.
  *
  * Everything is expressed in theme tokens, not the report's literal hex — the
  * source report was light-only and this app has a dark mode.

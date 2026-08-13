@@ -2,12 +2,14 @@ import {
   pgTable,
   text,
   serial,
+  integer,
   boolean,
   date,
   timestamp,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+import { hseLocationsTable } from "./hseReference";
 
 // This is a documentation record, transcribed from a physical UAUC form
 // into the system by whichever HSE user has it in hand. No submitter
@@ -41,6 +43,25 @@ export const uaucReportsTable = pgTable("uauc_reports", {
 
   status: text("status").notNull().default("open"), // "open" | "closed"
   dateReportClosed: date("date_report_closed"),
+
+  /**
+
+   * Site this record belongs to. Nullable and additive: the free-text
+
+   * location column beside it (where there is one) keeps working untouched,
+
+   * so existing rows behave exactly as before and can be matched to a site
+
+   * over time. Reads should prefer the joined location where this is set.
+
+   */
+
+  locationId: integer("location_id").references(() => hseLocationsTable.id, {
+
+    onDelete: "set null",
+
+  }),
+
 
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()

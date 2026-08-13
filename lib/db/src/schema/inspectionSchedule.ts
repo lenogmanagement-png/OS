@@ -1,6 +1,7 @@
 import { pgTable, serial, integer, text, date, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+import { hseLocationsTable } from "./hseReference";
 
 // Planned inspections of work activity on an actual ongoing contract —
 // distinct from UAUC, which logs unplanned, random events. contractId
@@ -20,7 +21,14 @@ import { z } from "zod/v4";
 // never set directly from the Inspection Schedule form.
 export const inspectionScheduleTable = pgTable("inspection_schedule", {
   id: serial("id").primaryKey(),
-  contractId: integer("contract_id").notNull(),
+  /**
+   * Made nullable when HSE MS added the location dimension, for the same
+   * reason as `safe_manhours.contract_id`: an inspection happens at a site,
+   * and HQ, workshop and shared-facility inspections belong to no contract.
+   * Widening to nullable only permits more, so existing contract-scoped rows
+   * are unaffected.
+   */
+  contractId: integer("contract_id"),
 
   inspectionDate: date("inspection_date").notNull(),
   type: text("type").notNull().default("routine"), // "audit" | "routine"
@@ -38,6 +46,25 @@ export const inspectionScheduleTable = pgTable("inspection_schedule", {
 
   caseStatus: text("case_status"), // null when result is "pass" — no case exists; "open" | "closed" when "fail"
   caseClosedAt: timestamp("case_closed_at", { withTimezone: true }),
+
+  /**
+
+   * Site this record belongs to. Nullable and additive: the free-text
+
+   * location column beside it (where there is one) keeps working untouched,
+
+   * so existing rows behave exactly as before and can be matched to a site
+
+   * over time. Reads should prefer the joined location where this is set.
+
+   */
+
+  locationId: integer("location_id").references(() => hseLocationsTable.id, {
+
+    onDelete: "set null",
+
+  }),
+
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),

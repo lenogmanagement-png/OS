@@ -9,6 +9,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+import { hseLocationsTable } from "./hseReference";
 
 // One row per contract, month, and workforce type. Re-saving the same
 // contract/year/month/workforceType updates that figure in place
@@ -26,11 +27,37 @@ export const safeManhoursTable = pgTable(
   "safe_manhours",
   {
     id: serial("id").primaryKey(),
-    contractId: integer("contract_id").notNull(),
+    /**
+     * Made nullable when HSE MS added the location dimension. Manhours are
+     * reported per site, and a site's hours are not always attributable to one
+     * contract — HQ and shared facilities have none at all. Widening to
+     * nullable only permits more than before, so every existing row and every
+     * contract-scoped entry keeps working unchanged.
+     */
+    contractId: integer("contract_id"),
     year: integer("year").notNull(),
     month: integer("month").notNull(), // 1–12
     workforceType: text("workforce_type").notNull().default("contract"),
     manhours: numeric("manhours", { precision: 14, scale: 2 }).notNull(),
+
+    /**
+
+     * Site this record belongs to. Nullable and additive: the free-text
+
+     * location column beside it (where there is one) keeps working untouched,
+
+     * so existing rows behave exactly as before and can be matched to a site
+
+     * over time. Reads should prefer the joined location where this is set.
+
+     */
+
+    locationId: integer("location_id").references(() => hseLocationsTable.id, {
+
+      onDelete: "set null",
+
+    }),
+
 
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

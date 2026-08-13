@@ -1,0 +1,339 @@
+/**
+ * Fetch client for the HSE MS additions — locations, risk register, PPE,
+ * competency matrix and the dashboard.
+ *
+ * Separate from `hse-api.ts`, which is the existing per-record HSE client, so
+ * neither file becomes the place everything lands. Same shape as the other
+ * hand-written clients in this directory: a local `request` helper,
+ * `credentials: "include"`, and interfaces mirroring the server.
+ */
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    ...init,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? `Request failed (${res.status})`);
+  }
+  return res.json() as Promise<T>;
+}
+
+/* ── Reference ─────────────────────────────────────────────────────────── */
+
+export interface HseLocation {
+  id: number;
+  name: string;
+  code: string | null;
+  sortOrder: number;
+  active: number;
+}
+
+export interface HseProject {
+  id: number;
+  locationId: number;
+  name: string;
+  active: number;
+}
+
+export const listHseLocations = () =>
+  request<HseLocation[]>("/api/hse/locations");
+
+export const listHseProjects = (locationId?: number) =>
+  request<HseProject[]>(
+    `/api/hse/projects${locationId ? `?locationId=${locationId}` : ""}`,
+  );
+
+/* ── Risk register ─────────────────────────────────────────────────────── */
+
+export type RiskBand = "Low" | "Medium" | "High" | "Critical";
+
+export interface HseRisk {
+  id: number;
+  ref: string;
+  locationId: number | null;
+  locationName: string | null;
+  activity: string;
+  hazard: string;
+  affects: string | null;
+  likelihood: number;
+  severity: number;
+  existingControls: string | null;
+  additionalControls: string | null;
+  residualLikelihood: number | null;
+  residualSeverity: number | null;
+  owner: string | null;
+  reviewDate: string | null;
+  status: string;
+  /** Derived server-side from likelihood x severity; never stored. */
+  riskScore: number;
+  riskLevel: RiskBand;
+  residualScore: number | null;
+  residualLevel: RiskBand | null;
+}
+
+export const listRisks = () => request<HseRisk[]>("/api/hse/risks");
+
+export const createRisk = (input: Partial<HseRisk>) =>
+  request<HseRisk>("/api/hse/risks", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+
+export const updateRisk = (id: number, input: Partial<HseRisk>) =>
+  request<HseRisk>(`/api/hse/risks/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+
+export const closeRisk = (id: number) =>
+  request<{ ok: boolean }>(`/api/hse/risks/${id}`, { method: "DELETE" });
+
+/** Mirrors `riskBand` in the schema so the form can preview before saving. */
+export function riskBandOf(likelihood: number, severity: number): {
+  score: number;
+  band: RiskBand;
+} {
+  const score = likelihood * severity;
+  return {
+    score,
+    band:
+      score >= 20 ? "Critical" : score >= 10 ? "High" : score >= 5 ? "Medium" : "Low",
+  };
+}
+
+/* ── PPE ───────────────────────────────────────────────────────────────── */
+
+export interface PpeStockRow {
+  id: number;
+  name: string;
+  unit: string;
+  min_stock: number;
+  reorder_level: number;
+  unit_cost: string | null;
+  received: number;
+  issued: number;
+  /** Derived as received minus issued — never a stored total. */
+  on_hand: number;
+  total_cost: string;
+  status: "ok" | "reorder" | "critical";
+}
+
+export interface PpeIssuanceRow {
+  id: number;
+  itemId: number;
+  itemName: string | null;
+  unit: string | null;
+  locationId: number | null;
+  locationName: string | null;
+  holderName: string;
+  role: string | null;
+  brand: string | null;
+  size: string | null;
+  issuedDate: string | null;
+  quantity: number;
+  condition: string | null;
+  remark: string | null;
+  /** Derived from the issue date on every read. */
+  monthsHeld: number | null;
+}
+
+export interface PpeItem {
+  id: number;
+  name: string;
+  unit: string;
+  minStock: number;
+  reorderLevel: number;
+  unitCost: string | null;
+  sortOrder: number;
+  active: number;
+}
+
+export const listPpeStock = (locationId?: number) =>
+  request<PpeStockRow[]>(
+    `/api/hse/ppe/stock${locationId ? `?locationId=${locationId}` : ""}`,
+  );
+
+export const listPpeSpend = (locationId?: number) =>
+  request<{ month: string; cost: string; quantity: number }[]>(
+    `/api/hse/ppe/spend${locationId ? `?locationId=${locationId}` : ""}`,
+  );
+
+export const listPpeItems = () => request<PpeItem[]>("/api/hse/ppe/items");
+
+export const listPpeIssuance = (locationId?: number) =>
+  request<PpeIssuanceRow[]>(
+    `/api/hse/ppe/issuance${locationId ? `?locationId=${locationId}` : ""}`,
+  );
+
+export const createPpeItem = (input: Partial<PpeItem>) =>
+  request<PpeItem>("/api/hse/ppe/items", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+
+export const createPpeReceipt = (input: {
+  itemId: number;
+  locationId?: number | null;
+  receivedDate?: string | null;
+  quantity: number;
+  totalCost?: string | null;
+  supplier?: string | null;
+}) =>
+  request<unknown>("/api/hse/ppe/receipts", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+
+export const createPpeIssuance = (input: Partial<PpeIssuanceRow>) =>
+  request<unknown>("/api/hse/ppe/issuance", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+
+/* ── Competency ────────────────────────────────────────────────────────── */
+
+export type CompetencyStatus =
+  | "valid"
+  | "expiring"
+  | "expired"
+  | "pending"
+  | "missing"
+  | "unlinked";
+
+export interface CompetencyModule {
+  id: number;
+  name: string;
+  short_name: string | null;
+  group_name: string | null;
+  course_id: number | null;
+  sort_order: number;
+}
+
+export interface CompetencyPerson {
+  employeeId: number;
+  empCode: string | null;
+  fullName: string;
+  role: string | null;
+  cells: Record<number, { status: CompetencyStatus; requirement: string | null }>;
+}
+
+export interface CompetencyMatrix {
+  modules: CompetencyModule[];
+  people: CompetencyPerson[];
+  summary: {
+    people: number;
+    compulsoryCells: number;
+    compliantCells: number;
+    complianceRate: number | null;
+    unlinkedModules: number;
+    horizonDays: number;
+  };
+}
+
+export const getCompetencyMatrix = () =>
+  request<CompetencyMatrix>("/api/hse/competency/matrix");
+
+export interface CompetencyRequirement {
+  id: number;
+  role: string;
+  module_id: number;
+  requirement: "C" | "O";
+  module_name: string;
+  short_name: string | null;
+  group_name: string | null;
+}
+
+export const listCompetencyRequirements = () =>
+  request<CompetencyRequirement[]>("/api/hse/competency/requirements");
+
+export const setCompetencyRequirement = (input: {
+  role: string;
+  moduleId: number;
+  requirement: "C" | "O" | null;
+}) =>
+  request<unknown>("/api/hse/competency/requirements", {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+
+/* ── Dashboard ─────────────────────────────────────────────────────────── */
+
+export interface HseDashboard {
+  filters: {
+    year: number | null;
+    locationId: number | null;
+    projectId: number | null;
+    active: boolean;
+    unfiltered: string[];
+  };
+  headline: {
+    manhours: number;
+    manhourEntries: number;
+    recordableCases: number;
+    /** Null when there are no manhours to divide by — not zero. */
+    trcf: number | null;
+    totalIncidents: number;
+    openIncidents: number;
+    uauc: number;
+    inspections: number;
+    auditClosure: number | null;
+    healthScore: number | null;
+    healthLabel: string | null;
+  };
+  manhours: {
+    byMonth: { year: number; month: number; manhours: string }[];
+    byLocation: { name: string; manhours: string }[];
+    byWorkforce: { name: string; manhours: string }[];
+    byYear: { year: number; manhours: string }[];
+  };
+  incidents: {
+    categories: { key: string; label: string; value: number; recordable: boolean }[];
+    byLocation: { name: string; value: number }[];
+    bySeverity: { name: string; value: number }[];
+    byYear: { year: number; value: number }[];
+  };
+  uauc: {
+    byClassification: { name: string; value: number }[];
+    byLocation: { name: string; value: number }[];
+    byMonth: { month: string; value: number }[];
+    totals: { total: number; closed: number; stop_work: number };
+  };
+  audit: {
+    totals: {
+      total: number; passed: number; failed: number;
+      open_cases: number; closed_cases: number; findings: number;
+    };
+    byType: { name: string; value: number }[];
+    byMonth: { month: string; value: number; failed: number }[];
+  };
+  actions: { total: number; open: number; overdue: number };
+  boc: { total: number; undesired: number };
+  toolbox: { total: number };
+  entry: {
+    total: number; incomplete: number; expired: number;
+    expiring: number; valid: number;
+  };
+  risk: { byBand: { name: string; value: number }[] };
+  ppe: { stock: (Omit<PpeStockRow, "id" | "received" | "issued" | "total_cost" | "unit_cost"> & { on_hand: number })[] };
+  kpi: {
+    leading: { name: string; value: number }[];
+    lagging: { name: string; value: number }[];
+  };
+}
+
+export const getHseDashboard = (params: {
+  year?: string;
+  locationId?: string;
+  projectId?: string;
+}) => {
+  const qs = new URLSearchParams();
+  if (params.year && params.year !== "all") qs.set("year", params.year);
+  if (params.locationId && params.locationId !== "all")
+    qs.set("locationId", params.locationId);
+  if (params.projectId && params.projectId !== "all")
+    qs.set("projectId", params.projectId);
+  return request<HseDashboard>(`/api/hse/dashboard?${qs}`);
+};

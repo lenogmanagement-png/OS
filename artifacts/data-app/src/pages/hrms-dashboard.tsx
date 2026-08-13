@@ -51,7 +51,7 @@ import {
   DataTable,
   ReportTabsList,
   ReportTab,
-} from "@/components/hrms-ui";
+} from "@/components/report-ui";
 
 const MYR = (n: number) => `RM ${Math.round(n).toLocaleString("en-MY")}`;
 

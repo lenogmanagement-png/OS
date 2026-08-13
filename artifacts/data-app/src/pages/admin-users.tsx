@@ -77,7 +77,7 @@ const ROLE_CONFIRM: Record<UserRole, (name: string) => string> = {
 
 const MODULES: { key: ModuleKey; label: string }[] = [
   { key: "contract_management", label: "Contract Management" },
-  { key: "hse", label: "HSE Management System" },
+  { key: "hse", label: "HSE MS" },
   { key: "system", label: "System" },
   { key: "hr_administration", label: "HR Administration" },
   { key: "hrms", label: "HRMS" },

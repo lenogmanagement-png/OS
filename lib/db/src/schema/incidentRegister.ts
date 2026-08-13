@@ -1,6 +1,7 @@
-import { pgTable, serial, text, date, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, date, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+import { hseLocationsTable } from "./hseReference";
 
 // General-purpose HSE case register. Feeds two dashboards (HSE General
 // Indicator and Incident Reporting) from one table, filtered differently —
@@ -35,6 +36,25 @@ export const incidentRegisterTable = pgTable("incident_register", {
 
   status: text("status").notNull().default("open"), // "open" | "closed"
   closedAt: timestamp("closed_at", { withTimezone: true }),
+
+  /**
+
+   * Site this record belongs to. Nullable and additive: the free-text
+
+   * location column beside it (where there is one) keeps working untouched,
+
+   * so existing rows behave exactly as before and can be matched to a site
+
+   * over time. Reads should prefer the joined location where this is set.
+
+   */
+
+  locationId: integer("location_id").references(() => hseLocationsTable.id, {
+
+    onDelete: "set null",
+
+  }),
+
 
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()

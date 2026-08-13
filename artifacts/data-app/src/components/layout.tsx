@@ -95,6 +95,10 @@ const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
 ];
 
 const HSE_ITEMS: NavItem[] = [
+  { href: "/hse/dashboard", label: "HSE Dashboard", icon: ShieldAlert },
+  { href: "/hse/risks", label: "Risk Register / HIRARC", icon: ShieldAlert },
+  { href: "/hse/ppe", label: "PPE Management", icon: ShieldAlert },
+  { href: "/hse/competency", label: "Training & Competency", icon: ShieldAlert },
   {
     href: "/hse/manpower",
     label: "Manpower Entry Monitoring",
@@ -469,7 +473,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             )}
             {canSeeHse && (
               <NavGroupSection
-                label="HSE Management System"
+                label="HSE MS"
                 icon={ShieldAlert}
                 items={HSE_ITEMS}
                 isActive={isActive}

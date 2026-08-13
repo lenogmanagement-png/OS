@@ -1,6 +1,7 @@
-import { pgTable, serial, text, date, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, date, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+import { hseLocationsTable } from "./hseReference";
 
 // Client issued CAPA for HSE non-compliance caught on site — intake
 // fields only, exactly as specified. No points/merit-demerit scale is
@@ -26,6 +27,25 @@ export const bocReportsTable = pgTable("boc_reports", {
 
   caseStatus: text("case_status"),
   caseClosedAt: timestamp("case_closed_at", { withTimezone: true }),
+
+  /**
+
+   * Site this record belongs to. Nullable and additive: the free-text
+
+   * location column beside it (where there is one) keeps working untouched,
+
+   * so existing rows behave exactly as before and can be matched to a site
+
+   * over time. Reads should prefer the joined location where this is set.
+
+   */
+
+  locationId: integer("location_id").references(() => hseLocationsTable.id, {
+
+    onDelete: "set null",
+
+  }),
+
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),

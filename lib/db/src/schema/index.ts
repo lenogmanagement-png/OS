@@ -47,3 +47,7 @@ export * from "./hrmsTraining";
 export * from "./hrmsRecruitment";
 export * from "./hrmsSurvey";
 export * from "./hrmsTrainingTargets";
+export * from "./hseReference";
+export * from "./hseRiskRegister";
+export * from "./hsePpe";
+export * from "./hseTrainingMatrix";
