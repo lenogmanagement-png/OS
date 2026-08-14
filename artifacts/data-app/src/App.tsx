@@ -28,6 +28,8 @@ import Login from "@/pages/login";
 import Register from "@/pages/register";
 import AccountStatus from "@/pages/account-status";
 import AdminUsers from "@/pages/admin-users";
+import AdminAccountProfiles from "@/pages/admin-account-profiles";
+import AccountProfilePage from "@/pages/account-profile";
 import AdminManpowerUsers from "@/pages/admin-manpower-users";
 import AdminLeaveCancellations from "@/pages/admin-leave-cancellations";
 import AdminOvertimeCancellations from "@/pages/admin-overtime-cancellations";
@@ -283,8 +285,13 @@ function AuthenticatedRouter() {
           path="/initial-quotation/:id"
           component={InitialQuotationEditor}
         />
+        {/* Your own profile — every signed-in user has one, no gate. */}
+        <Route path="/account/profile" component={AccountProfilePage} />
         <Route path="/admin/users">
           <SuperAdminRoute component={AdminUsers} />
+        </Route>
+        <Route path="/admin/account-profiles">
+          <SuperAdminRoute component={AdminAccountProfiles} />
         </Route>
         <Route path="/admin/manpower-users">
           <SuperAdminRoute component={AdminManpowerUsers} />

@@ -33,7 +33,9 @@ export interface PublicUser {
   companyName: string | null;
   position: string | null;
   email: string;
+  alternativeEmail: string | null;
   phone: string;
+  reportingManagerId: number | null;
   role: UserRole;
   status: UserStatus;
   // null = not yet managed by a super admin, treated as full access to every module.
@@ -41,7 +43,11 @@ export interface PublicUser {
   approvedBy: number | null;
   approvedAt: string | null;
   createdAt: string;
+  // null = the account was self-registered, which is how every account is
+  // made today; the profile page renders that rather than a blank.
+  createdBy: number | null;
   updatedAt: string;
+  updatedBy: number | null;
 }
 
 export interface RegisterInput {

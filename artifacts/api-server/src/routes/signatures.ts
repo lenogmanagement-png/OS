@@ -1,15 +1,15 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type RequestHandler } from "express";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
 import { eq } from "drizzle-orm";
 import { db, signaturesTable, usersTable } from "@workspace/db";
 import { requireAuth, requireSuperAdmin } from "../middlewares/auth";
+import { uploadDir } from "../lib/paths";
 
 const router: IRouter = Router();
 
-const UPLOAD_DIR = path.join(process.cwd(), "uploads", "signatures");
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const UPLOAD_DIR = uploadDir("uploads", "signatures");
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
@@ -29,6 +29,124 @@ const upload = multer({
     }
     cb(null, true);
   },
+});
+
+/**
+ * Self-service upload, used by the account profile page.
+ *
+ * Two things differ from the admin upload above. The target user is taken
+ * from the session rather than the request body, so this endpoint can only
+ * ever write your own signature; and the file must be a real PNG. The admin
+ * route stays deliberately permissive about format — it is used to load
+ * whatever scan an admin was sent — but a signature someone uploads for
+ * themselves is placed onto generated documents, where a JPEG's white box
+ * would sit over the page instead of the transparency a PNG carries.
+ */
+const uploadOwnPng = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+    filename: (req, _file, cb) =>
+      cb(null, `user-${req.user!.id}-${Date.now()}.png`),
+  }),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    // Extension and MIME type both have to agree. The extension alone is
+    // trivially renamed, and the browser-supplied MIME type alone is not
+    // something to trust either.
+    const isPng =
+      file.mimetype === "image/png" &&
+      path.extname(file.originalname).toLowerCase() === ".png";
+    if (!isPng) {
+      cb(new Error("Your signature must be a PNG image (.png)"));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+/**
+ * Multer reports a rejected file by calling back with an Error, which the
+ * app-wide handler would turn into a 500. A wrong file format or an oversized
+ * file is the caller's mistake, not the server's, so it is answered as a 400
+ * with multer's own message — which is already the thing the client's toast
+ * should say.
+ */
+function acceptUpload(uploader: multer.Multer): RequestHandler {
+  return (req, res, next) => {
+    uploader.single("signature")(req, res, (err: unknown) => {
+      if (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Upload rejected",
+        });
+        return;
+      }
+      next();
+    });
+  };
+}
+
+router.post(
+  "/signatures/me",
+  requireAuth,
+  acceptUpload(uploadOwnPng),
+  async (req, res): Promise<void> => {
+    if (!req.file) {
+      res.status(400).json({ error: "No signature file uploaded" });
+      return;
+    }
+    const userId = req.user!.id;
+
+    const [existing] = await db
+      .select()
+      .from(signaturesTable)
+      .where(eq(signaturesTable.userId, userId));
+
+    if (existing) {
+      fs.unlink(path.join(UPLOAD_DIR, existing.fileName), () => {});
+      const [updated] = await db
+        .update(signaturesTable)
+        .set({
+          fileName: req.file.filename,
+          originalName: req.file.originalname,
+          mimeType: req.file.mimetype,
+          // Replacing an admin-uploaded signature with your own transfers
+          // authorship — the profile page shows who the current image is from.
+          uploadedBy: userId,
+        })
+        .where(eq(signaturesTable.userId, userId))
+        .returning();
+      res.json(updated);
+      return;
+    }
+
+    const [created] = await db
+      .insert(signaturesTable)
+      .values({
+        userId,
+        fileName: req.file.filename,
+        originalName: req.file.originalname,
+        mimeType: req.file.mimetype,
+        uploadedBy: userId,
+      })
+      .returning();
+    res.status(201).json(created);
+  },
+);
+
+// Remove your own signature. Separate from the admin delete because that one
+// is addressed by signature id and gated on super admin.
+router.delete("/signatures/me", requireAuth, async (req, res): Promise<void> => {
+  const [row] = await db
+    .select()
+    .from(signaturesTable)
+    .where(eq(signaturesTable.userId, req.user!.id));
+  if (!row) {
+    res.status(404).json({ error: "No signature on file" });
+    return;
+  }
+  fs.unlink(path.join(UPLOAD_DIR, row.fileName), () => {});
+  await db.delete(signaturesTable).where(eq(signaturesTable.id, row.id));
+  res.sendStatus(204);
 });
 
 // List every signature on file, joined with the user it belongs to — the
@@ -61,7 +179,7 @@ router.post(
   "/admin/signatures",
   requireAuth,
   requireSuperAdmin,
-  upload.single("signature"),
+  acceptUpload(upload),
   async (req, res): Promise<void> => {
     const userId = parseInt(req.body?.userId, 10);
     if (isNaN(userId)) {

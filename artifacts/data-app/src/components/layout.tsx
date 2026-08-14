@@ -29,6 +29,9 @@ import {
   GraduationCap,
   Star,
   Link2,
+  UserCircle,
+  IdCard,
+  ChevronRight,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
@@ -41,12 +44,26 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { GlobalSearch } from "@/components/global-search";
 import { useTheme } from "@/components/theme-provider";
 import logoUrl from "@assets/logo_lenog_1783142058982.jpeg";
@@ -129,6 +146,7 @@ const SYSTEM_ITEMS: NavItem[] = [
 const ADMIN_ITEMS: NavItem[] = [
   { href: "/admin/ai-assistant", label: "AI Assistant", icon: Sparkles },
   { href: "/admin/users", label: "Users", icon: ShieldCheck },
+  { href: "/admin/account-profiles", label: "Account Profiles", icon: IdCard },
   { href: "/admin/login-monitoring", label: "Login Monitoring", icon: Clock },
   { href: "/admin/signatures", label: "Signature Depository", icon: PenTool },
 ];
@@ -193,7 +211,127 @@ const HR_ITEMS: NavItem[] = [
 
 /* ─── Collapsible nav group (dropdown) ─────────────────────────────────────── */
 
+/**
+ * A whole module reduced to its icon, for the shrunken sidebar.
+ *
+ * The items don't disappear — they move into a dropdown anchored to the
+ * icon, so every page stays two clicks away at any width. Flattens one level
+ * of nesting (sub-groups like "Contract Manpower Management" become a
+ * labelled section) because a submenu inside a 3rem-wide rail is more
+ * fiddly than it is useful.
+ */
+function CollapsedNavGroup({
+  label,
+  icon: HeaderIcon,
+  items,
+  isActive,
+}: {
+  label: string;
+  icon: typeof LayoutDashboard;
+  items: NavItem[];
+  isActive: (href: string) => boolean;
+}) {
+  const active = items.some((item) => containsActive(item, isActive));
+
+  return (
+    <SidebarGroup className="py-0.5 px-1.5">
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={label}
+                className={`w-full flex items-center justify-center h-9 rounded-lg transition-colors ${
+                  active
+                    ? "bg-sidebar-foreground/15 text-sidebar-foreground"
+                    : "text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10"
+                }`}
+              >
+                <HeaderIcon className="w-4.5 h-4.5" />
+              </button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="right">{label}</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent side="right" align="start" className="w-60">
+          <DropdownMenuLabel className="text-[11px] uppercase tracking-widest text-muted-foreground">
+            {label}
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          {items.map((item) =>
+            item.items && item.items.length > 0 ? (
+              <div key={item.label}>
+                <DropdownMenuLabel className="text-[10px] font-normal text-muted-foreground pt-2">
+                  {item.label}
+                </DropdownMenuLabel>
+                {item.items.map((child) => (
+                  <DropdownMenuItem key={child.href} asChild>
+                    <Link href={child.href} className="gap-2 cursor-pointer">
+                      <child.icon className="w-3.5 h-3.5" />
+                      <span className="flex-1 truncate">{child.label}</span>
+                    </Link>
+                  </DropdownMenuItem>
+                ))}
+              </div>
+            ) : (
+              <DropdownMenuItem key={item.href} asChild>
+                <Link href={item.href} className="gap-2 cursor-pointer">
+                  <item.icon className="w-3.5 h-3.5" />
+                  <span className="flex-1 truncate">{item.label}</span>
+                  {!!item.badge && (
+                    <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                      {item.badge > 99 ? "99+" : item.badge}
+                    </span>
+                  )}
+                </Link>
+              </DropdownMenuItem>
+            ),
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </SidebarGroup>
+  );
+}
+
 function NavGroupSection({
+  label,
+  icon: HeaderIcon,
+  items,
+  isActive,
+  variant = "plain",
+}: {
+  label: string;
+  icon: typeof LayoutDashboard;
+  items: NavItem[];
+  isActive: (href: string) => boolean;
+  variant?: "card" | "plain";
+}) {
+  const { state, isMobile } = useSidebar();
+  // On mobile the sidebar opens as a full-width sheet, so it is never in the
+  // icon rail state however `state` reads.
+  if (state === "collapsed" && !isMobile) {
+    return (
+      <CollapsedNavGroup
+        label={label}
+        icon={HeaderIcon}
+        items={items}
+        isActive={isActive}
+      />
+    );
+  }
+  return (
+    <ExpandedNavGroup
+      label={label}
+      icon={HeaderIcon}
+      items={items}
+      isActive={isActive}
+      variant={variant}
+    />
+  );
+}
+
+function ExpandedNavGroup({
   label,
   icon: HeaderIcon,
   items,
@@ -345,6 +483,20 @@ function NestedNavGroup({
 
 /* ─── Layout ─────────────────────────────────────────────────────────────────── */
 
+/**
+ * Whether the sidebar should start expanded.
+ *
+ * SidebarProvider writes `sidebar_state` on every toggle but only reads it
+ * server-side in the framework it ships for; this app is a plain SPA, so
+ * without this the sidebar would silently spring back open on every reload
+ * and the shrunken state would never survive a page load.
+ */
+function readSidebarPreference(): boolean {
+  if (typeof document === "undefined") return true;
+  const match = document.cookie.match(/(?:^|;\s*)sidebar_state=(true|false)/);
+  return match ? match[1] === "true" : true;
+}
+
 export function AppLayout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const { theme, toggleTheme } = useTheme();
@@ -421,18 +573,35 @@ export function AppLayout({ children }: { children: ReactNode }) {
   );
 
   return (
-    <SidebarProvider>
+    <SidebarProvider
+      defaultOpen={readSidebarPreference()}
+      // The sidebar keeps its original 220px expanded width; the icon rail
+      // width is what the collapsed state shrinks to.
+      style={
+        {
+          "--sidebar-width": "220px",
+          "--sidebar-width-icon": "3.25rem",
+        } as React.CSSProperties
+      }
+    >
       <div className="flex h-screen w-full bg-background overflow-hidden">
-        {/* Slim Sidebar */}
-        <Sidebar className="border-r border-sidebar-border w-[220px] shrink-0">
-          <div className="px-3 py-3 border-b border-sidebar-border">
-            <div className="flex items-center gap-2">
+        <Sidebar
+          collapsible="icon"
+          className="border-r border-sidebar-border shrink-0"
+        >
+          {/* Company logo, always at the very top. Collapsed, the mark alone
+              stays and the wordmark drops away with the rest of the labels. */}
+          <div className="px-3 py-3 border-b border-sidebar-border group-data-[collapsible=icon]:px-1.5">
+            <Link
+              href="/"
+              className="flex items-center gap-2 group-data-[collapsible=icon]:justify-center"
+            >
               <img
                 src={logoUrl}
                 alt="Lenog"
-                className="h-7 object-contain rounded"
+                className="h-7 w-7 object-contain rounded shrink-0"
               />
-              <div>
+              <div className="min-w-0 group-data-[collapsible=icon]:hidden">
                 <div className="font-bold text-[13px] text-sidebar-foreground leading-tight">
                   Lenog
                 </div>
@@ -440,7 +609,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                   Operation Department Operating System
                 </div>
               </div>
-            </div>
+            </Link>
           </div>
 
           <SidebarContent className="pt-2">
@@ -498,9 +667,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
             )}
           </SidebarContent>
 
-          <div className="mt-auto px-3 py-3 border-t border-sidebar-border">
-            <div className="flex items-center justify-between">
-              <p className="text-[9px] text-sidebar-foreground/40">
+          <div className="mt-auto px-3 py-3 border-t border-sidebar-border group-data-[collapsible=icon]:px-1.5">
+            <div className="flex items-center justify-between group-data-[collapsible=icon]:justify-center">
+              <p className="text-[9px] text-sidebar-foreground/40 group-data-[collapsible=icon]:hidden">
                 Operation Dept OS · Lenog
               </p>
               <button
@@ -520,23 +689,19 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Top header bar */}
-          <header className="h-12 border-b border-border bg-card flex items-center px-4 gap-3 shrink-0">
-            <div className="lg:hidden">
-              <SidebarTrigger />
-            </div>
-            <img
-              src={logoUrl}
-              alt="Lenog"
-              className="h-5 object-contain rounded hidden lg:block"
-            />
-            <div className="h-4 w-px bg-border hidden lg:block" />
-            <span className="text-xs font-semibold text-muted-foreground hidden lg:block">
-              Lenog
-            </span>
-            <div className="flex-1" />
-            <div className="w-48">
+          <header className="h-14 border-b border-border bg-card flex items-center px-4 gap-3 shrink-0">
+            {/* Shrink/expand. Available at every width now, not just mobile —
+                it is the control for the icon rail, not just the drawer. */}
+            <SidebarTrigger className="shrink-0" />
+
+            {/* Search sits in the middle of the bar: the two side groups are
+                equal-basis flex children, so the centre stays centred
+                regardless of how wide the right-hand controls get. */}
+            <div className="flex-1 basis-0 min-w-0" />
+            <div className="w-full max-w-xl shrink">
               <GlobalSearch />
             </div>
+            <div className="flex-1 basis-0 min-w-0 flex items-center justify-end gap-1">
             <button
               onClick={handleRefreshAll}
               disabled={refreshing}
@@ -547,31 +712,73 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
               />
             </button>
-            <button
-              onClick={toggleTheme}
-              className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-              title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
-            >
-              {theme === "light" ? (
-                <Moon className="h-3.5 w-3.5" />
-              ) : (
-                <Sun className="h-3.5 w-3.5" />
-              )}
-            </button>
+            {/* The theme toggle moved into the user menu below — it was one
+                of three identical toggles once the menu gained one. */}
             {user && (
-              <div className="flex items-center gap-2 pl-2 ml-1 border-l border-border">
-                <span className="text-xs text-muted-foreground hidden sm:block">
-                  {user.firstName} {user.lastName}
-                </span>
-                <button
-                  onClick={() => logout()}
-                  className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                  title="Sign out"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
+              <div className="pl-2 ml-1 border-l border-border">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button className="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors max-w-[220px]">
+                      <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                        <UserCircle className="h-4 w-4 text-primary" />
+                      </div>
+                      <span className="text-xs truncate hidden sm:block">
+                        {user.firstName} {user.lastName}
+                      </span>
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-60">
+                    <DropdownMenuLabel className="pb-1">
+                      <div className="text-sm font-semibold truncate">
+                        {user.firstName} {user.lastName}
+                      </div>
+                      <div className="text-[11px] font-normal text-muted-foreground truncate">
+                        {user.email}
+                      </div>
+                      {user.position && (
+                        <div className="text-[11px] font-normal text-muted-foreground truncate">
+                          {user.position}
+                        </div>
+                      )}
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem asChild>
+                      <Link
+                        href="/account/profile"
+                        className="gap-2 cursor-pointer"
+                      >
+                        <IdCard className="h-3.5 w-3.5" />
+                        <span className="flex-1">Account Profile</span>
+                        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={toggleTheme}
+                      className="gap-2 cursor-pointer"
+                    >
+                      {theme === "light" ? (
+                        <Moon className="h-3.5 w-3.5" />
+                      ) : (
+                        <Sun className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        Switch to {theme === "light" ? "dark" : "light"} mode
+                      </span>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => logout()}
+                      className="gap-2 cursor-pointer text-destructive focus:text-destructive"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Sign out</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             )}
+            </div>
           </header>
 
           <main className="flex-1 overflow-y-auto bg-background dot-grid-bg">

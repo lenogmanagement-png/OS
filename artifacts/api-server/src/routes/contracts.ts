@@ -3,7 +3,6 @@ import {
   eq,
   ilike,
   and,
-  or,
   sql,
   desc,
   isNotNull,
@@ -267,47 +266,8 @@ router.get("/contracts/srfs", async (_req, res): Promise<void> => {
   res.json(rows.map(computeFields));
 });
 
-// Global search across contracts + SRFs
-router.get("/search", async (req, res): Promise<void> => {
-  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
-  if (!q) {
-    res.json([]);
-    return;
-  }
-  const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-  const rows = await db
-    .select()
-    .from(contractsTable)
-    .where(
-      or(
-        ilike(contractsTable.ctrNumber, like),
-        ilike(contractsTable.quotationNo, like),
-        ilike(contractsTable.description, like),
-        ilike(contractsTable.section, like),
-        ilike(contractsTable.srfReference, like),
-        ilike(contractsTable.poNo, like),
-        ilike(contractsTable.requester, like),
-        ilike(contractsTable.client, like),
-      ),
-    )
-    .orderBy(desc(contractsTable.updatedAt))
-    .limit(40);
-
-  res.json(
-    rows.map((r) => ({
-      id: r.id,
-      kind: r.parentContractId ? "srf" : "contract",
-      parentContractId: r.parentContractId,
-      label: r.parentContractId
-        ? r.quotationNo || `#${r.id}`
-        : r.ctrNumber || `#${r.id}`,
-      description: r.description,
-      section: r.section,
-      srfReference: r.srfReference,
-      paymentStatus: r.paymentStatus,
-    })),
-  );
-});
+// Global search used to live here, contracts-only. It now spans every
+// module the caller has access to and lives in routes/search.ts.
 
 router.get("/contracts/:id/children", async (req, res): Promise<void> => {
   const params = GetContractParams.safeParse(req.params);

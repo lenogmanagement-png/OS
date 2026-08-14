@@ -62,6 +62,7 @@ router.patch("/admin/users/:id/approve", async (req, res): Promise<void> => {
       status: "approved",
       approvedBy: req.user!.id,
       approvedAt: new Date(),
+      updatedBy: req.user!.id,
     })
     .where(eq(usersTable.id, id))
     .returning();
@@ -95,6 +96,7 @@ router.patch("/admin/users/:id/reject", async (req, res): Promise<void> => {
       status: "rejected",
       approvedBy: req.user!.id,
       approvedAt: new Date(),
+      updatedBy: req.user!.id,
     })
     .where(eq(usersTable.id, id))
     .returning();
@@ -183,7 +185,7 @@ router.patch(
 
     const [updated] = await db
       .update(usersTable)
-      .set({ moduleAccess })
+      .set({ moduleAccess, updatedBy: req.user!.id })
       .where(eq(usersTable.id, id))
       .returning();
 
@@ -233,6 +235,7 @@ router.patch("/admin/users/:id/role", async (req, res): Promise<void> => {
     .set({
       role,
       moduleAccess: role === "super_admin" ? null : existing.moduleAccess,
+      updatedBy: req.user!.id,
     })
     .where(eq(usersTable.id, id))
     .returning();
@@ -262,7 +265,7 @@ router.patch("/admin/users/:id/position", async (req, res): Promise<void> => {
 
   const [updated] = await db
     .update(usersTable)
-    .set({ position: position || null })
+    .set({ position: position || null, updatedBy: req.user!.id })
     .where(eq(usersTable.id, id))
     .returning();
 

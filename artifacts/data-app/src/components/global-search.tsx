@@ -1,27 +1,81 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useLocation } from "wouter";
-import { Search, FileText, ClipboardList } from "lucide-react";
+import {
+  Search,
+  FileText,
+  ClipboardList,
+  Contact,
+  Users,
+  HardHat,
+  ShieldAlert,
+  AlertTriangle,
+  UserCircle,
+} from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
-  Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem,
+  Command,
+  CommandInput,
+  CommandList,
+  CommandEmpty,
+  CommandGroup,
+  CommandItem,
 } from "@/components/ui/command";
 import { Badge } from "@/components/ui/badge";
 
-type SearchResult = {
+/**
+ * System-wide search.
+ *
+ * The server decides what this can find: `/api/search` only queries the
+ * modules the signed-in user has access to, so there is no filtering to do
+ * here and nothing to hide — whatever comes back is something they can open.
+ * This component's job is to render the groups and route each kind to the
+ * page that owns it.
+ */
+
+type Hit = {
+  kind: string;
   id: number;
-  kind: "contract" | "srf";
-  parentContractId: number | null;
   label: string;
   description: string | null;
-  section: string | null;
-  srfReference: string | null;
-  paymentStatus: string | null;
+  badge: string | null;
+};
+
+type Group = { key: string; label: string; hits: Hit[] };
+
+// Where each kind opens, and the icon that identifies it in the list. The
+// server sends kinds, not URLs, so routing stays entirely on this side.
+const KIND_META: Record<
+  string,
+  { icon: typeof FileText; color: string; href: (id: number) => string }
+> = {
+  contract: {
+    icon: FileText,
+    color: "text-primary",
+    href: (id) => `/contracts/${id}`,
+  },
+  srf: {
+    icon: ClipboardList,
+    color: "text-amber-500",
+    href: (id) => `/contracts/${id}/edit`,
+  },
+  // These pages are lists without per-record routes, so the search takes you
+  // to the list and the record is found there.
+  contact: { icon: Contact, color: "text-sky-500", href: () => `/contact-depository` },
+  employee: { icon: Users, color: "text-violet-500", href: () => `/hrms/employees` },
+  hse_manpower: { icon: HardHat, color: "text-orange-500", href: () => `/hse/manpower` },
+  risk: { icon: ShieldAlert, color: "text-red-500", href: () => `/hse/risks` },
+  incident: {
+    icon: AlertTriangle,
+    color: "text-red-500",
+    href: () => `/hse/incidents`,
+  },
+  user: { icon: UserCircle, color: "text-emerald-500", href: () => `/admin/users` },
 };
 
 export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(false);
   const [, setLocation] = useLocation();
   const reqId = useRef(0);
@@ -40,100 +94,136 @@ export function GlobalSearch() {
   useEffect(() => {
     if (!open) return;
     const q = query.trim();
-    if (!q) { setResults([]); setLoading(false); return; }
+    if (!q) {
+      setGroups([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     const myId = ++reqId.current;
     const controller = new AbortController();
     const t = setTimeout(async () => {
       try {
-        const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: controller.signal });
+        const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, {
+          signal: controller.signal,
+        });
         const data = await r.json();
-        if (r.ok && myId === reqId.current) setResults(data);
+        // Only the newest request may write — a slow earlier response must
+        // not overwrite results for what is now a different query.
+        if (r.ok && myId === reqId.current) setGroups(data.groups ?? []);
       } catch {
         /* aborted or network error — ignore */
       } finally {
         if (myId === reqId.current) setLoading(false);
       }
     }, 200);
-    return () => { clearTimeout(t); controller.abort(); };
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
   }, [query, open]);
 
   const handleOpenChange = useCallback((next: boolean) => {
     setOpen(next);
-    if (!next) { setQuery(""); setResults([]); }
+    if (!next) {
+      setQuery("");
+      setGroups([]);
+    }
   }, []);
 
-  const go = useCallback((res: SearchResult) => {
-    setOpen(false);
-    setQuery("");
-    if (res.kind === "srf") setLocation(`/contracts/${res.id}/edit`);
-    else setLocation(`/contracts/${res.id}`);
-  }, [setLocation]);
+  const go = useCallback(
+    (hit: Hit) => {
+      const meta = KIND_META[hit.kind];
+      if (!meta) return;
+      setOpen(false);
+      setQuery("");
+      setLocation(meta.href(hit.id));
+    },
+    [setLocation],
+  );
 
-  const contracts = results.filter((r) => r.kind === "contract");
-  const srfs = results.filter((r) => r.kind === "srf");
+  const total = groups.reduce((n, g) => n + g.hits.length, 0);
 
   return (
     <>
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex items-center gap-2 w-full rounded-md bg-muted hover:bg-muted/80 transition-colors text-muted-foreground hover:text-foreground px-3 py-1.5 text-xs border border-border"
+        className="flex items-center gap-2.5 w-full rounded-lg bg-muted/60 hover:bg-muted transition-colors text-muted-foreground hover:text-foreground px-4 h-9 text-sm border border-border"
       >
-        <Search className="w-3.5 h-3.5" />
-        <span>Search…</span>
-        <kbd className="ml-auto text-[10px] font-mono bg-background rounded px-1.5 py-0.5 text-muted-foreground border border-border">⌘K</kbd>
+        <Search className="w-4 h-4 shrink-0" />
+        <span className="truncate">Search anything…</span>
+        <kbd className="ml-auto shrink-0 text-[10px] font-mono bg-background rounded px-1.5 py-0.5 text-muted-foreground border border-border">
+          ⌘K
+        </kbd>
       </button>
 
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogContent className="overflow-hidden p-0 max-w-xl">
-          <DialogTitle className="sr-only">Search contracts and SRF records</DialogTitle>
-          <Command shouldFilter={false} className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-widest [&_[cmdk-group-heading]]:font-semibold">
+        <DialogContent className="overflow-hidden p-0 max-w-2xl">
+          <DialogTitle className="sr-only">Search the system</DialogTitle>
+          <Command
+            shouldFilter={false}
+            className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-widest [&_[cmdk-group-heading]]:font-semibold"
+          >
             <CommandInput
-              placeholder="Search contracts, SRFs, sections, PO…"
+              placeholder="Search contracts, SRFs, people, records…"
               value={query}
               onValueChange={setQuery}
             />
-            <CommandList className="max-h-[360px]">
+            <CommandList className="max-h-[420px]">
               {loading && (
-                <div className="py-8 text-center text-xs text-muted-foreground">Searching…</div>
+                <div className="py-8 text-center text-xs text-muted-foreground">
+                  Searching…
+                </div>
               )}
-              {!loading && query.trim() !== "" && results.length === 0 && (
+              {!loading && query.trim() !== "" && total === 0 && (
                 <CommandEmpty>No matching records found.</CommandEmpty>
               )}
               {!loading && query.trim() === "" && (
-                <div className="py-8 text-center text-xs text-muted-foreground">
-                  Type to search across all contracts and SRF records.
+                <div className="py-8 px-6 text-center text-xs text-muted-foreground">
+                  Search across every module you have access to — contracts,
+                  SRFs, contacts, employees, HSE records and more.
                 </div>
               )}
-              {contracts.length > 0 && (
-                <CommandGroup heading="Contracts">
-                  {contracts.map((r) => (
-                    <CommandItem key={`c-${r.id}`} value={`c-${r.id}`} onSelect={() => go(r)} className="gap-2.5 py-2.5">
-                      <FileText className="w-4 h-4 text-primary shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="font-medium text-sm truncate">{r.label}</div>
-                        <div className="text-xs text-muted-foreground truncate">{r.description || "No description"}</div>
-                      </div>
-                      {r.section && <Badge variant="outline" className="text-[10px] shrink-0">{r.section}</Badge>}
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-              {srfs.length > 0 && (
-                <CommandGroup heading="SRF Records">
-                  {srfs.map((r) => (
-                    <CommandItem key={`s-${r.id}`} value={`s-${r.id}`} onSelect={() => go(r)} className="gap-2.5 py-2.5">
-                      <ClipboardList className="w-4 h-4 text-amber-500 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="font-medium text-sm truncate">{r.label}</div>
-                        <div className="text-xs text-muted-foreground truncate">{r.description || "No description"}</div>
-                      </div>
-                      {r.paymentStatus && <Badge variant="outline" className="text-[10px] shrink-0">{r.paymentStatus}</Badge>}
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
+              {!loading &&
+                groups.map((group) => (
+                  <CommandGroup key={group.key} heading={group.label}>
+                    {group.hits.map((hit) => {
+                      const meta = KIND_META[hit.kind];
+                      const Icon = meta?.icon ?? FileText;
+                      return (
+                        <CommandItem
+                          key={`${hit.kind}-${hit.id}`}
+                          value={`${hit.kind}-${hit.id}`}
+                          onSelect={() => go(hit)}
+                          className="gap-2.5 py-2.5"
+                        >
+                          <Icon
+                            className={`w-4 h-4 shrink-0 ${meta?.color ?? "text-muted-foreground"}`}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-medium text-sm truncate">
+                              {hit.label}
+                            </div>
+                            {hit.description && (
+                              <div className="text-xs text-muted-foreground truncate">
+                                {hit.description}
+                              </div>
+                            )}
+                          </div>
+                          {hit.badge && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] shrink-0 capitalize"
+                            >
+                              {hit.badge}
+                            </Badge>
+                          )}
+                        </CommandItem>
+                      );
+                    })}
+                  </CommandGroup>
+                ))}
             </CommandList>
           </Command>
         </DialogContent>

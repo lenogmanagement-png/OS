@@ -18,7 +18,16 @@ export const usersTable = pgTable("users", {
   // department/sub-department which drive access control and grouping.
   position: text("position"),
   email: text("email").notNull().unique(),
+  // Secondary contact address shown on the account profile. Never used to
+  // log in or to identify the account — `email` alone is the unique key —
+  // so this one carries no constraint and may duplicate freely.
+  alternativeEmail: text("alternative_email"),
   phone: text("phone").notNull(),
+  // users.id of this person's reporting manager. Plain integer with no
+  // foreign key, matching approvedBy below: the column records who it was
+  // at the time, and deleting that manager's account should not cascade
+  // into or block deleting anyone who reported to them.
+  reportingManagerId: integer("reporting_manager_id"),
   passwordHash: text("password_hash").notNull(), // "scrypt:<saltHex>:<hashHex>"
   role: text("role").notNull().default("user"), // "super_admin" | "hr_super_admin" | "user"
   // No DB constraint on this column — USER_ROLES in the API's middlewares/auth.ts
@@ -32,6 +41,18 @@ export const usersTable = pgTable("users", {
   moduleAccess: text("module_access").array(),
   approvedBy: integer("approved_by"), // users.id of the super admin who actioned this
   approvedAt: timestamp("approved_at", { withTimezone: true }),
+  // Account provenance, shown on the account profile page. Both are plain
+  // users.id integers for the same reason as approvedBy.
+  //
+  // createdBy is NULL for anyone who arrived through self-registration,
+  // which is currently everyone — the registration form is how accounts are
+  // made. That NULL is meaningful and renders as "Self-registered" rather
+  // than as missing data, so don't backfill it with an admin's id.
+  createdBy: integer("created_by"),
+  // Set by every super-admin write that changes this row (approve, reject,
+  // role, module access, position, profile details). Stays NULL until an
+  // admin first touches the account.
+  updatedBy: integer("updated_by"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -49,6 +70,12 @@ export const insertUserSchema = createInsertSchema(usersTable)
     moduleAccess: true,
     approvedBy: true,
     approvedAt: true,
+    // Profile detail fields are filled in by a super admin after the account
+    // exists, never supplied by the person registering.
+    alternativeEmail: true,
+    reportingManagerId: true,
+    createdBy: true,
+    updatedBy: true,
     createdAt: true,
     updatedAt: true,
   })
