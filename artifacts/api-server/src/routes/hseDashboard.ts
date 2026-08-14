@@ -345,7 +345,158 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
     `),
   );
 
+  // ── Safe days ────────────────────────────────────────────────────────
+  /**
+   * Days since the last recordable case (FAC / MTC / LTI, plus fatality).
+   *
+   * Deliberately ignores the year filter: "days since" is a to-date measure,
+   * and counting it inside a past year would produce a number that only ever
+   * grows stale. Location is still honoured, because a site's clean run is a
+   * real thing to report.
+   *
+   * With no recordable case on record the counter falls back to the first
+   * manhour ever logged, and `basis` says which of the two produced it — the
+   * page must be able to caption it honestly rather than implying an incident
+   * happened that day.
+   */
+  const allIncidentDates = rowsOf(
+    await db.execute(sql`
+      SELECT i.incident_type, i.incident_date
+      FROM incident_register i
+      WHERE i.incident_date IS NOT NULL ${loc("i")}
+    `),
+  );
+  const recordableSet = new Set([...recordableKeys, "fatality"]);
+  const lastRecordable = allIncidentDates
+    .filter((r: any) => recordableSet.has(categorise(r.incident_type)))
+    .map((r: any) => new Date(r.incident_date))
+    .sort((a: Date, b: Date) => b.getTime() - a.getTime())[0];
+
+  const [firstManhour] = rowsOf(
+    await db.execute(sql`
+      SELECT MIN(make_date(m.year, m.month, 1)) AS started
+      FROM safe_manhours m
+      WHERE true ${loc("m")}
+    `),
+  );
+
+  const dayCount = (from: Date | null | undefined) =>
+    from == null
+      ? null
+      : Math.max(0, Math.floor((Date.now() - from.getTime()) / 86400000));
+
+  const safeSince = lastRecordable ?? (firstManhour?.started ? new Date(firstManhour.started) : null);
+  const safety = {
+    safeDays: dayCount(safeSince),
+    since: safeSince ? safeSince.toISOString().slice(0, 10) : null,
+    basis: lastRecordable ? "last-recordable" : safeSince ? "first-record" : null,
+  };
+
+  // ── Cumulative manhours ──────────────────────────────────────────────
+  /**
+   * Company total, unfiltered by year or location — the source report's
+   * "Total Safe Hours" headline, which is cumulative by definition and would
+   * be meaningless if a filter could shrink it.
+   */
+  const [cumulative] = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(SUM(m.manhours), 0)::numeric AS total,
+             MIN(m.year)::int                      AS first_year
+      FROM safe_manhours m
+    `),
+  );
+
+  // ── UAUC by quarter ──────────────────────────────────────────────────
+  const uaucByQuarter = rowsOf(
+    await db.execute(sql`
+      SELECT to_char(date_trunc('quarter', u.observation_date), 'YYYY "Q"Q') AS quarter,
+             date_trunc('quarter', u.observation_date)                       AS sort_key,
+             COALESCE(NULLIF(TRIM(u.classification), ''), 'Unclassified')     AS name,
+             count(*)::int AS value
+      FROM uauc_reports u
+      WHERE u.observation_date IS NOT NULL ${yr("u", "observation_date")} ${loc("u")}
+      GROUP BY 1, 2, 3 ORDER BY 2
+    `),
+  );
+
+  // ── Incidents by month ───────────────────────────────────────────────
+  const incidentsByMonth = rowsOf(
+    await db.execute(sql`
+      SELECT to_char(date_trunc('month', i.incident_date), 'Mon YY') AS month,
+             date_trunc('month', i.incident_date)                    AS sort_key,
+             count(*)::int AS value
+      FROM incident_register i
+      WHERE i.incident_date IS NOT NULL ${yr("i", "incident_date")} ${loc("i")}
+      GROUP BY 1, 2 ORDER BY 2
+    `),
+  );
+
+  /**
+   * The register itself, most recent first. The source report showed the rows
+   * beneath the charts, and reading a count without being able to see what it
+   * counted is what makes a safety dashboard untrustworthy. Capped so one
+   * busy site cannot make the response unbounded.
+   */
+  const incidentRegister = rowsOf(
+    await db.execute(sql`
+      SELECT i.id, i.reference_no, i.incident_type, i.severity, i.status,
+             i.incident_date, i.description, i.investigator,
+             COALESCE(l.name, i.location, 'Unassigned') AS location_label
+      FROM incident_register i
+      LEFT JOIN hse_locations l ON l.id = i.location_id
+      WHERE true ${yr("i", "incident_date")} ${loc("i")}
+      ORDER BY i.incident_date DESC NULLS LAST, i.id DESC
+      LIMIT 100
+    `),
+  );
+
+  const inspectionRegister = rowsOf(
+    await db.execute(sql`
+      SELECT s.id, s.inspection_date, s.type, s.work_activity, s.result,
+             s.case_status, s.finding, s.inspected_by,
+             COALESCE(l.name, NULLIF(TRIM(s.location), ''), 'Unassigned') AS location_label
+      FROM inspection_schedule s
+      LEFT JOIN hse_locations l ON l.id = s.location_id
+      WHERE true ${yr("s", "inspection_date")} ${loc("s")}
+      ORDER BY s.inspection_date DESC NULLS LAST, s.id DESC
+      LIMIT 100
+    `),
+  );
+
+  // ── Toolbox and BOC by month (leading-indicator trend) ────────────────
+  const toolboxByMonth = rowsOf(
+    await db.execute(sql`
+      SELECT to_char(date_trunc('month', t.meeting_date), 'Mon YY') AS month,
+             date_trunc('month', t.meeting_date)                    AS sort_key,
+             count(*)::int AS value
+      FROM toolbox_meetings t
+      WHERE t.meeting_date IS NOT NULL ${yr("t", "meeting_date")}
+      GROUP BY 1, 2 ORDER BY 2
+    `),
+  );
+
+  const bocByMonth = rowsOf(
+    await db.execute(sql`
+      SELECT to_char(date_trunc('month', b.boc_date), 'Mon YY') AS month,
+             date_trunc('month', b.boc_date)                    AS sort_key,
+             count(*)::int AS value
+      FROM boc_reports b
+      WHERE b.boc_date IS NOT NULL ${yr("b", "boc_date")} ${loc("b")}
+      GROUP BY 1, 2 ORDER BY 2
+    `),
+  );
+
   // ── Risk register ────────────────────────────────────────────────────
+  /** Occupied cells of the 5×5 matrix, for the grid the report leads with. */
+  const riskMatrix = rowsOf(
+    await db.execute(sql`
+      SELECT likelihood, severity, count(*)::int AS count
+      FROM hse_risk_register
+      WHERE status = 'active' ${loc("hse_risk_register")}
+      GROUP BY 1, 2
+    `),
+  );
+
   const riskByBand = rowsOf(
     await db.execute(sql`
       SELECT CASE
@@ -379,6 +530,45 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       ) iss ON iss.item_id = it.id
       WHERE it.active = 1
       ORDER BY it.sort_order, it.name
+    `),
+  );
+
+  /**
+   * PPE movement by month: issued out against received in, plus what the
+   * receipts cost. Spend comes from the receipt's own `total_cost` where it
+   * was recorded and falls back to the catalogue unit cost × quantity — the
+   * schema keeps both because the paid price and the list price diverge.
+   *
+   * There is no forecast here. The source report projected three months
+   * forward from a hardcoded burn rate; nothing in these tables supports that
+   * without inventing a trend, so the panel is left out rather than faked.
+   */
+  const ppeByMonth = rowsOf(
+    await db.execute(sql`
+      WITH issued AS (
+        SELECT date_trunc('month', i.issued_date) AS sort_key,
+               SUM(i.quantity)::int               AS issued
+        FROM hse_ppe_issuance i
+        WHERE i.issued_date IS NOT NULL ${yr("i", "issued_date")} ${loc("i")}
+        GROUP BY 1
+      ),
+      received AS (
+        SELECT date_trunc('month', r.received_date) AS sort_key,
+               SUM(r.quantity)::int                 AS received,
+               SUM(COALESCE(r.total_cost, r.quantity * COALESCE(it.unit_cost, 0)))::numeric AS spend
+        FROM hse_ppe_receipts r
+        LEFT JOIN hse_ppe_items it ON it.id = r.item_id
+        WHERE r.received_date IS NOT NULL ${yr("r", "received_date")} ${loc("r")}
+        GROUP BY 1
+      )
+      SELECT to_char(COALESCE(issued.sort_key, received.sort_key), 'Mon YY') AS month,
+             COALESCE(issued.sort_key, received.sort_key)                    AS sort_key,
+             COALESCE(issued.issued, 0)                                      AS issued,
+             COALESCE(received.received, 0)                                  AS received,
+             COALESCE(received.spend, 0)                                     AS spend
+      FROM issued
+      FULL OUTER JOIN received ON received.sort_key = issued.sort_key
+      ORDER BY 2
     `),
   );
 
@@ -440,7 +630,12 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       auditClosure,
       healthScore,
       healthLabel,
+      /** Company-wide and never narrowed by a filter — see the query. */
+      cumulativeManhours: Number(cumulative?.total ?? 0),
+      cumulativeSince: cumulative?.first_year ?? null,
+      activeLocations: manhoursByLocation.length,
     },
+    safety,
     manhours: {
       byMonth: manhoursByMonth,
       byLocation: manhoursByLocation,
@@ -459,24 +654,29 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       byLocation: incidentsByLocation,
       bySeverity: incidentsBySeverity,
       byYear: incidentsByYear,
+      byMonth: incidentsByMonth,
+      register: incidentRegister,
     },
     uauc: {
       byClassification: uaucByClassification,
       byLocation: uaucByLocation,
       byMonth: uaucByMonth,
+      byQuarter: uaucByQuarter,
       totals: uaucTotals,
     },
     audit: {
       totals: inspectionTotals,
       byType: inspectionsByType,
       byMonth: inspectionsByMonth,
+      register: inspectionRegister,
     },
     actions: actionTotals,
-    boc: bocTotals,
-    toolbox: toolboxTotals,
+    boc: { ...bocTotals, byMonth: bocByMonth },
+    toolbox: { ...toolboxTotals, byMonth: toolboxByMonth },
     entry: entryTotals,
-    risk: { byBand: riskByBand },
+    risk: { byBand: riskByBand, matrix: riskMatrix },
     ppe: {
+      byMonth: ppeByMonth,
       stock: ppeStock.map((r: any) => ({
         ...r,
         status:

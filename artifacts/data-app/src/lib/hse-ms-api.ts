@@ -282,6 +282,20 @@ export interface HseDashboard {
     auditClosure: number | null;
     healthScore: number | null;
     healthLabel: string | null;
+    /** Every manhour ever logged — never narrowed by the filters. */
+    cumulativeManhours: number;
+    cumulativeSince: number | null;
+    activeLocations: number;
+  };
+  /**
+   * Days since the last recordable case. `basis` distinguishes a genuine clean
+   * run from a system that simply has no incident on record — the caption must
+   * not claim the former when it is the latter.
+   */
+  safety: {
+    safeDays: number | null;
+    since: string | null;
+    basis: "last-recordable" | "first-record" | null;
   };
   manhours: {
     byMonth: { year: number; month: number; manhours: string }[];
@@ -294,11 +308,26 @@ export interface HseDashboard {
     byLocation: { name: string; value: number }[];
     bySeverity: { name: string; value: number }[];
     byYear: { year: number; value: number }[];
+    byMonth: { month: string; value: number }[];
+    /** Most recent 100, so a count can always be traced to its rows. */
+    register: {
+      id: number;
+      reference_no: string | null;
+      incident_type: string;
+      severity: string;
+      status: string;
+      incident_date: string;
+      description: string;
+      investigator: string | null;
+      location_label: string;
+    }[];
   };
   uauc: {
     byClassification: { name: string; value: number }[];
     byLocation: { name: string; value: number }[];
     byMonth: { month: string; value: number }[];
+    /** One row per quarter × classification; the page pivots it. */
+    byQuarter: { quarter: string; name: string; value: number }[];
     totals: { total: number; closed: number; stop_work: number };
   };
   audit: {
@@ -308,16 +337,33 @@ export interface HseDashboard {
     };
     byType: { name: string; value: number }[];
     byMonth: { month: string; value: number; failed: number }[];
+    register: {
+      id: number;
+      inspection_date: string;
+      type: string;
+      work_activity: string;
+      result: string;
+      case_status: string | null;
+      finding: string;
+      inspected_by: string | null;
+      location_label: string;
+    }[];
   };
   actions: { total: number; open: number; overdue: number };
-  boc: { total: number; undesired: number };
-  toolbox: { total: number };
+  boc: { total: number; undesired: number; byMonth: { month: string; value: number }[] };
+  toolbox: { total: number; byMonth: { month: string; value: number }[] };
   entry: {
     total: number; incomplete: number; expired: number;
     expiring: number; valid: number;
   };
-  risk: { byBand: { name: string; value: number }[] };
-  ppe: { stock: (Omit<PpeStockRow, "id" | "received" | "issued" | "total_cost" | "unit_cost"> & { on_hand: number })[] };
+  risk: {
+    byBand: { name: string; value: number }[];
+    matrix: { likelihood: number; severity: number; count: number }[];
+  };
+  ppe: {
+    byMonth: { month: string; issued: number; received: number; spend: string }[];
+    stock: (Omit<PpeStockRow, "id" | "received" | "issued" | "total_cost" | "unit_cost"> & { on_hand: number })[];
+  };
   kpi: {
     leading: { name: string; value: number }[];
     lagging: { name: string; value: number }[];

@@ -1,16 +1,37 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen } from "lucide-react";
+import {
+  BookOpen,
+  Users,
+  BadgeCheck,
+  AlertCircle,
+  XCircle,
+  Layers,
+  Link2Off,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RTooltip,
+  ResponsiveContainer,
+  Cell as RCell,
+  LabelList,
+} from "recharts";
+import {
   SectionHeader,
   ReportCard,
+  ChartCard,
   KpiRow,
   KpiTile,
   CardTitle,
+  StatusBadge,
 } from "@/components/report-ui";
-import { useAccents } from "@/lib/chart-palette";
+import { useAccents, tooltipStyle, gridStyle, axisTick } from "@/lib/chart-palette";
 import {
   getCompetencyMatrix,
   type CompetencyStatus,
@@ -63,6 +84,53 @@ export default function HseCompetencyPage() {
     return data.modules.filter((m) => used.has(m.id));
   }, [data]);
 
+  /** Cell counts per status, for the distribution bar. */
+  const statusCounts = useMemo(() => {
+    if (!data) return [];
+    const counts: Record<string, number> = {};
+    for (const p of data.people) {
+      for (const c of Object.values(p.cells)) {
+        counts[c.status] = (counts[c.status] ?? 0) + 1;
+      }
+    }
+    return (Object.keys(CELL) as CompetencyStatus[])
+      .map((k) => ({ name: CELL[k].label, status: k, value: counts[k] ?? 0 }))
+      .filter((r) => r.value > 0);
+  }, [data]);
+
+  /**
+   * Everything that needs a renewal, compulsory first — the matrix shows the
+   * whole picture but buries the handful of cells anyone can act on today.
+   */
+  const actionRequired = useMemo(() => {
+    if (!data) return [];
+    const moduleName = new Map(data.modules.map((m) => [m.id, m.short_name ?? m.name]));
+    const out: {
+      person: string;
+      role: string | null;
+      module: string;
+      status: CompetencyStatus;
+      compulsory: boolean;
+    }[] = [];
+    for (const p of data.people) {
+      for (const [id, c] of Object.entries(p.cells)) {
+        if (c.status !== "expired" && c.status !== "expiring") continue;
+        out.push({
+          person: p.fullName,
+          role: p.role,
+          module: moduleName.get(Number(id)) ?? `Module ${id}`,
+          status: c.status,
+          compulsory: c.requirement === "C",
+        });
+      }
+    }
+    return out.sort((a, b) => {
+      if (a.compulsory !== b.compulsory) return a.compulsory ? -1 : 1;
+      if (a.status !== b.status) return a.status === "expired" ? -1 : 1;
+      return a.person.localeCompare(b.person);
+    });
+  }, [data]);
+
   if (isLoading || !data) {
     return (
       <div className="p-6 max-w-[1700px] mx-auto">
@@ -72,6 +140,8 @@ export default function HseCompetencyPage() {
   }
 
   const s = data.summary;
+  const expiredCount = actionRequired.filter((a) => a.status === "expired").length;
+  const expiringCount = actionRequired.filter((a) => a.status === "expiring").length;
 
   return (
     <div className="p-6 space-y-5 max-w-[1700px] mx-auto">
@@ -88,7 +158,13 @@ export default function HseCompetencyPage() {
       <SectionHeader>Competency Overview</SectionHeader>
 
       <KpiRow>
-        <KpiTile label="Personnel" value={s.people} accent="teal" />
+        <KpiTile
+          label="Personnel"
+          value={s.people}
+          sub={`Across ${data.modules.length} modules`}
+          accent="teal"
+          icon={<Users className="w-3.5 h-3.5" />}
+        />
         <KpiTile
           label="Compliance"
           value={s.complianceRate != null ? `${s.complianceRate}%` : "—"}
@@ -102,17 +178,113 @@ export default function HseCompetencyPage() {
                   ? "amber"
                   : "red"
           }
+          icon={<BadgeCheck className="w-3.5 h-3.5" />}
         />
-        <KpiTile label="Compulsory Cells" value={s.compulsoryCells} accent="blue" />
-        <KpiTile label="Compliant" value={s.compliantCells} accent="green" />
-        <KpiTile label="Modules" value={data.modules.length} accent="purple" />
+        <KpiTile
+          label="Expiring Soon"
+          value={expiringCount}
+          sub={`Renewal within ${s.horizonDays} days`}
+          accent={expiringCount > 0 ? "amber" : "green"}
+          icon={<AlertCircle className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Expired"
+          value={expiredCount}
+          sub="Immediate renewal needed"
+          accent={expiredCount > 0 ? "red" : "green"}
+          icon={<XCircle className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Compulsory Cells"
+          value={s.compulsoryCells}
+          sub={`${s.compliantCells} compliant`}
+          accent="blue"
+          icon={<Layers className="w-3.5 h-3.5" />}
+        />
         <KpiTile
           label="Unlinked Modules"
           value={s.unlinkedModules}
           sub="No HRMS course yet"
           accent={s.unlinkedModules > 0 ? "orange" : "green"}
+          icon={<Link2Off className="w-3.5 h-3.5" />}
         />
       </KpiRow>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+        <ChartCard
+          title="Competency Cells by Status"
+          height={230}
+          table={
+            <table className="w-full text-xs">
+              <tbody>
+                {statusCounts.map((r) => (
+                  <tr key={r.status}>
+                    <td className="px-2.5 py-2 border-b">{r.name}</td>
+                    <td className="px-2.5 py-2 border-b text-right tabular-nums">
+                      {r.value}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          }
+        >
+          {statusCounts.length === 0 ? (
+            <div className="h-full grid place-items-center px-6">
+              <p className="text-xs text-muted-foreground text-center">
+                No competency cells resolved yet.
+              </p>
+            </div>
+          ) : (
+            <ResponsiveContainer>
+              <BarChart data={statusCounts} layout="vertical" margin={{ top: 4, right: 32, left: 92, bottom: 4 }}>
+                <CartesianGrid {...gridStyle} horizontal={false} />
+                <XAxis type="number" tick={axisTick} allowDecimals={false} />
+                <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 9 }} width={90} />
+                <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+                <Bar dataKey="value" name="Cells" radius={[0, 4, 4, 0]} maxBarSize={18}>
+                  {statusCounts.map((r) => (
+                    <RCell
+                      key={r.status}
+                      fill={accents[CELL[r.status].accent as keyof typeof accents]}
+                    />
+                  ))}
+                  <LabelList dataKey="value" position="right" style={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </ChartCard>
+
+        <ReportCard
+          title={`Action Required — ${actionRequired.length} ${actionRequired.length === 1 ? "entry" : "entries"}`}
+          bodyClassName="max-h-[230px] overflow-y-auto"
+        >
+          {actionRequired.length === 0 ? (
+            <p className="text-xs text-muted-foreground text-center py-14">
+              Nothing expired or expiring — every resolved cell is current.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {actionRequired.map((a, i) => (
+                <div
+                  key={i}
+                  className="border rounded-lg px-3 py-2 bg-muted/40 flex items-start justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium truncate">{a.person}</p>
+                    <p className="text-[10px] text-muted-foreground truncate">
+                      {a.module}
+                      {a.compulsory ? " · compulsory" : ""}
+                    </p>
+                  </div>
+                  <StatusBadge status={a.status === "expired" ? "Expired" : "Expiring"} />
+                </div>
+              ))}
+            </div>
+          )}
+        </ReportCard>
+      </div>
 
       {s.unlinkedModules > 0 && (
         <p className="text-[11px] text-muted-foreground">

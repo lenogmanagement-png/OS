@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Shield, Plus } from "lucide-react";
+import { Shield, Plus, AlertTriangle, AlertCircle, CheckCircle, Archive } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,7 +22,15 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { SectionHeader, ReportCard, DataTable, KpiRow, KpiTile } from "@/components/report-ui";
+import {
+  SectionHeader,
+  ReportCard,
+  DataTable,
+  KpiRow,
+  KpiTile,
+  RiskMatrix,
+  StatusBadge,
+} from "@/components/report-ui";
 import { useAccents, type AccentKey } from "@/lib/chart-palette";
 import {
   listRisks,
@@ -133,6 +141,19 @@ export default function HseRiskRegisterPage() {
   const countOf = (band: RiskBand) =>
     active.filter((r) => r.riskLevel === band).length;
 
+  /** Occupied matrix cells — active entries only, so closed ones don't linger. */
+  const matrixCells = Object.values(
+    active.reduce(
+      (acc, r) => {
+        const key = `${r.likelihood}-${r.severity}`;
+        acc[key] ??= { likelihood: r.likelihood, severity: r.severity, count: 0 };
+        acc[key].count++;
+        return acc;
+      },
+      {} as Record<string, { likelihood: number; severity: number; count: number }>,
+    ),
+  );
+
   function startEdit(r: HseRisk) {
     setEditing(r);
     setForm({
@@ -174,18 +195,45 @@ export default function HseRiskRegisterPage() {
 
       <KpiRow>
         {(["Critical", "High", "Medium", "Low"] as RiskBand[]).map((b) => (
-          <KpiTile key={b} label={`${b} Risk`} value={countOf(b)} accent={BAND_ACCENT[b]} />
+          <KpiTile
+            key={b}
+            label={`${b} Risk`}
+            value={countOf(b)}
+            sub="Active assessments"
+            accent={BAND_ACCENT[b]}
+            icon={
+              b === "Critical" || b === "High" ? (
+                <AlertTriangle className="w-3.5 h-3.5" />
+              ) : b === "Medium" ? (
+                <AlertCircle className="w-3.5 h-3.5" />
+              ) : (
+                <CheckCircle className="w-3.5 h-3.5" />
+              )
+            }
+          />
         ))}
-        <KpiTile label="Active Total" value={active.length} accent="teal" />
+        <KpiTile
+          label="Active Total"
+          value={active.length}
+          sub="Open HIRARC entries"
+          accent="teal"
+          icon={<Shield className="w-3.5 h-3.5" />}
+        />
         <KpiTile
           label="Closed"
           value={risks.length - active.length}
           sub="Retained for audit"
           accent="blue"
+          icon={<Archive className="w-3.5 h-3.5" />}
         />
       </KpiRow>
 
-      <ReportCard title="Register" bodyClassName="overflow-x-auto -mx-4 px-4">
+      <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr] gap-3.5">
+        <ReportCard title="Risk Matrix 5 × 5">
+          <RiskMatrix cells={matrixCells} />
+        </ReportCard>
+
+        <ReportCard title="Register" bodyClassName="overflow-x-auto -mx-4 px-4">
         {isLoading ? (
           <p className="text-xs text-muted-foreground py-6 text-center">Loading…</p>
         ) : (
@@ -199,15 +247,9 @@ export default function HseRiskRegisterPage() {
               r.likelihood,
               r.severity,
               r.riskScore,
-              <Badge
-                key="b"
-                variant="outline"
-                style={{ color: accents[BAND_ACCENT[r.riskLevel]], borderColor: accents[BAND_ACCENT[r.riskLevel]] }}
-              >
-                {r.riskLevel}
-              </Badge>,
+              <StatusBadge key="b" status={r.riskLevel} />,
               r.locationName ?? "—",
-              r.status,
+              <StatusBadge key="s" status={r.status === "active" ? "Open" : "Closed"} />,
               <div key="a" className="flex gap-1 justify-end">
                 <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={() => startEdit(r)}>
                   Edit
@@ -229,12 +271,16 @@ export default function HseRiskRegisterPage() {
             ])}
           />
         )}
-      </ReportCard>
+        </ReportCard>
+      </div>
 
       <p className="text-[10px] text-muted-foreground">
         The band is derived from likelihood × severity on every read, never
         stored — it cannot drift out of step with the two numbers it summarises.
         Risks are closed rather than deleted, so the assessment history survives.
+        The matrix bands at 15 and 8 (the HIRARC convention) while the tiles
+        above use the register's own thresholds, so a hazard can sit one band
+        apart between the two.
       </p>
 
       <Dialog open={open} onOpenChange={setOpen}>

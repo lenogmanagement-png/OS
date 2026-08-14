@@ -1,11 +1,31 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Package, Plus } from "lucide-react";
+import {
+  Package,
+  Plus,
+  AlertTriangle,
+  AlertCircle,
+  Boxes,
+  Users,
+  Wallet,
+  ClipboardList,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
+import {
+  ComposedChart,
+  Bar,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RTooltip,
+  Legend,
+  ResponsiveContainer,
+  Cell,
+} from "recharts";
 import {
   Select,
   SelectTrigger,
@@ -25,6 +45,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   SectionHeader,
   ReportCard,
+  ChartCard,
   DataTable,
   KpiRow,
   KpiTile,
@@ -32,8 +53,15 @@ import {
   FilterSelect,
   ReportTabsList,
   ReportTab,
+  StatusBadge,
 } from "@/components/report-ui";
-import { useAccents } from "@/lib/chart-palette";
+import {
+  useAccents,
+  useChartPalette,
+  tooltipStyle,
+  gridStyle,
+  axisTick,
+} from "@/lib/chart-palette";
 import {
   listPpeStock,
   listPpeItems,
@@ -49,6 +77,7 @@ export default function HsePpePage() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const accents = useAccents();
+  const palette = useChartPalette();
   const [locationId, setLocationId] = useState("all");
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [receipt, setReceipt] = useState({
@@ -100,22 +129,11 @@ export default function HsePpePage() {
       }),
   });
 
-  const statusBadge = (s: string) => {
-    const map: Record<string, { label: string; accent: keyof ReturnType<typeof useAccents> }> = {
-      critical: { label: "Critical", accent: "red" },
-      reorder: { label: "Reorder", accent: "amber" },
-      ok: { label: "OK", accent: "green" },
-    };
-    const v = map[s] ?? map.ok!;
-    return (
-      <Badge
-        variant="outline"
-        style={{ color: accents[v.accent], borderColor: accents[v.accent] }}
-      >
-        {v.label}
-      </Badge>
-    );
-  };
+  const statusBadge = (s: string) => (
+    <StatusBadge
+      status={s === "critical" ? "Critical" : s === "reorder" ? "Reorder" : "OK"}
+    />
+  );
 
   return (
     <div className="p-6 space-y-5 max-w-[1700px] mx-auto">
@@ -140,24 +158,41 @@ export default function HsePpePage() {
       </FilterBar>
 
       <KpiRow>
-        <KpiTile label="Item Types" value={stock.length} accent="teal" />
+        <KpiTile
+          label="Item Types"
+          value={stock.length}
+          sub="Tracked in the catalogue"
+          accent="teal"
+          icon={<Package className="w-3.5 h-3.5" />}
+        />
         <KpiTile
           label="Critical"
           value={stock.filter((s) => s.status === "critical").length}
           sub="At or below minimum"
           accent="red"
+          icon={<AlertTriangle className="w-3.5 h-3.5" />}
         />
         <KpiTile
           label="Reorder"
           value={stock.filter((s) => s.status === "reorder").length}
+          sub="At reorder level"
           accent="amber"
+          icon={<AlertCircle className="w-3.5 h-3.5" />}
         />
         <KpiTile
           label="Total On Hand"
           value={NUM(stock.reduce((s, r) => s + r.on_hand, 0))}
+          sub="Received minus issued"
           accent="blue"
+          icon={<Boxes className="w-3.5 h-3.5" />}
         />
-        <KpiTile label="Holdings Issued" value={NUM(issuance.length)} accent="purple" />
+        <KpiTile
+          label="Holdings Issued"
+          value={NUM(issuance.length)}
+          sub="Issuance records"
+          accent="purple"
+          icon={<Users className="w-3.5 h-3.5" />}
+        />
         <KpiTile
           label="Stock Value"
           value={`RM ${NUM(
@@ -165,17 +200,72 @@ export default function HsePpePage() {
           )}`}
           sub="On hand × unit cost"
           accent="green"
+          icon={<Wallet className="w-3.5 h-3.5" />}
         />
       </KpiRow>
 
       <Tabs defaultValue="stock">
         <ReportTabsList>
-          <ReportTab value="stock">Stock</ReportTab>
-          <ReportTab value="issuance">Issuance Register</ReportTab>
+          <ReportTab value="stock" icon={<Package className="w-3.5 h-3.5" />}>
+            Stock
+          </ReportTab>
+          <ReportTab value="issuance" icon={<ClipboardList className="w-3.5 h-3.5" />}>
+            Issuance Register
+          </ReportTab>
         </ReportTabsList>
 
         <TabsContent value="stock" className="mt-5">
           <SectionHeader>Stock on Hand</SectionHeader>
+
+          <div className="mb-3.5">
+            <ChartCard
+              title="Stock Level Overview — Current vs Thresholds"
+              height={255}
+              table={
+                <DataTable
+                  cols={["Item", "On hand", "Minimum", "Reorder at"]}
+                  rows={stock.map((s) => [
+                    s.name, NUM(s.on_hand), NUM(s.min_stock), NUM(s.reorder_level),
+                  ])}
+                />
+              }
+            >
+              {stock.length === 0 ? (
+                <div className="h-full grid place-items-center px-6">
+                  <p className="text-xs text-muted-foreground text-center">
+                    No PPE items registered yet.
+                  </p>
+                </div>
+              ) : (
+                <ResponsiveContainer>
+                  <ComposedChart data={stock} margin={{ top: 14, right: 8, left: -14, bottom: 4 }}>
+                    <CartesianGrid {...gridStyle} vertical={false} />
+                    <XAxis dataKey="name" tick={{ ...axisTick, fontSize: 9 }} interval={0} angle={-20} textAnchor="end" height={62} />
+                    <YAxis tick={axisTick} allowDecimals={false} />
+                    <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Bar dataKey="on_hand" name="On hand" radius={[4, 4, 0, 0]} maxBarSize={30}>
+                      {stock.map((s, i) => (
+                        <Cell
+                          key={i}
+                          fill={
+                            s.status === "critical"
+                              ? accents.red
+                              : s.status === "reorder"
+                                ? accents.amber
+                                : palette[0]
+                          }
+                        />
+                      ))}
+                    </Bar>
+                    <Line type="monotone" dataKey="reorder_level" name="Reorder level" stroke={accents.amber} strokeWidth={2} strokeDasharray="4 3" dot={false} />
+                    <Line type="monotone" dataKey="min_stock" name="Minimum" stroke={accents.red} strokeWidth={2} dot={false} />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              )}
+            </ChartCard>
+          </div>
+
           <ReportCard title="Inventory" bodyClassName="overflow-x-auto -mx-4 px-4">
             {isLoading ? (
               <p className="text-xs text-muted-foreground py-6 text-center">Loading…</p>

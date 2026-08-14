@@ -1,10 +1,16 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Activity, Building2, MapPin, Clock } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import {
+  SectionHeader,
+  ReportCard,
+  KpiRow,
+  KpiTile,
+} from "@/components/report-ui";
 import {
   listSafeManhoursContracts,
   listSafeManhoursEntries,
@@ -103,63 +109,87 @@ export default function SafeManhoursPage() {
   const yearOptions = Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - 3 + i);
 
   return (
-    <div className="p-6 space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold flex items-center gap-2"><Activity className="h-5 w-5" /> Safe Manhours</h1>
-        <p className="text-muted-foreground">Monthly manhours per contract, entered by HR admin.</p>
+    <div className="p-6 space-y-5 max-w-[1700px] mx-auto">
+      <div className="flex items-center gap-2.5 flex-wrap">
+        <Activity className="w-5 h-5 text-primary" />
+        <h1 className="font-display text-[22px] font-bold uppercase tracking-[0.16em] leading-none">
+          Safe Manhours
+        </h1>
+        <Badge variant="outline" className="text-[10px]">
+          Editable
+        </Badge>
+        <span className="text-[11px] text-muted-foreground">
+          Monthly manhours per contract, entered by HR admin.
+        </span>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2"><Clock className="h-4 w-4" /> Total manhour</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <p className="text-2xl font-semibold">{rangeTotal.toLocaleString()}</p>
-            <div className="flex items-center gap-1 text-xs text-muted-foreground">
-              <Select value={String(rangeFrom.month)} onValueChange={(v) => setRangeFrom((r) => ({ ...r, month: Number(v) }))}>
-                <SelectTrigger className="h-7 w-16 text-xs"><SelectValue /></SelectTrigger>
-                <SelectContent>{MONTH_LABELS.map((m, i) => <SelectItem key={i} value={String(i + 1)}>{m}</SelectItem>)}</SelectContent>
-              </Select>
-              <Input type="number" className="h-7 w-16 text-xs px-1.5" value={rangeFrom.year} onChange={(e) => setRangeFrom((r) => ({ ...r, year: Number(e.target.value) }))} />
-              <span>to</span>
-              <Select value={String(rangeTo.month)} onValueChange={(v) => setRangeTo((r) => ({ ...r, month: Number(v) }))}>
-                <SelectTrigger className="h-7 w-16 text-xs"><SelectValue /></SelectTrigger>
-                <SelectContent>{MONTH_LABELS.map((m, i) => <SelectItem key={i} value={String(i + 1)}>{m}</SelectItem>)}</SelectContent>
-              </Select>
-              <Input type="number" className="h-7 w-16 text-xs px-1.5" value={rangeTo.year} onChange={(e) => setRangeTo((r) => ({ ...r, year: Number(e.target.value) }))} />
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2"><Building2 className="h-4 w-4" /> Total active contract/project</CardTitle>
-          </CardHeader>
-          <CardContent><p className="text-2xl font-semibold">{activeContracts.length}</p></CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2"><MapPin className="h-4 w-4" /> Total active site/location</CardTitle>
-          </CardHeader>
-          <CardContent><p className="text-2xl font-semibold">{activeSites}</p></CardContent>
-        </Card>
+      <SectionHeader>Manhour Entry</SectionHeader>
+
+      <KpiRow cols={3}>
+        <KpiTile
+          label="Total Manhours"
+          value={rangeTotal.toLocaleString()}
+          sub="Across the selected range"
+          accent="teal"
+          icon={<Clock className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Active Contracts"
+          value={activeContracts.length}
+          sub="Currently within their term"
+          accent="blue"
+          icon={<Building2 className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Active Sites"
+          value={activeSites}
+          sub="Distinct plants on active contracts"
+          accent="purple"
+          icon={<MapPin className="w-3.5 h-3.5" />}
+        />
+      </KpiRow>
+
+      <div className="flex flex-wrap items-end gap-3 bg-card border rounded-lg px-4 py-3 shadow-sm">
+        <label className="flex flex-col gap-1">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Total range
+          </span>
+          <div className="flex items-center gap-1">
+            <Select value={String(rangeFrom.month)} onValueChange={(v) => setRangeFrom((r) => ({ ...r, month: Number(v) }))}>
+              <SelectTrigger className="h-8 w-16 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>{MONTH_LABELS.map((m, i) => <SelectItem key={i} value={String(i + 1)}>{m}</SelectItem>)}</SelectContent>
+            </Select>
+            <Input type="number" className="h-8 w-[72px] text-xs px-1.5" value={rangeFrom.year} onChange={(e) => setRangeFrom((r) => ({ ...r, year: Number(e.target.value) }))} />
+            <span className="text-xs text-muted-foreground px-1">to</span>
+            <Select value={String(rangeTo.month)} onValueChange={(v) => setRangeTo((r) => ({ ...r, month: Number(v) }))}>
+              <SelectTrigger className="h-8 w-16 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>{MONTH_LABELS.map((m, i) => <SelectItem key={i} value={String(i + 1)}>{m}</SelectItem>)}</SelectContent>
+            </Select>
+            <Input type="number" className="h-8 w-[72px] text-xs px-1.5" value={rangeTo.year} onChange={(e) => setRangeTo((r) => ({ ...r, year: Number(e.target.value) }))} />
+          </div>
+        </label>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Grid year
+          </span>
+          <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
+            <SelectTrigger className="h-8 w-28 text-xs"><SelectValue /></SelectTrigger>
+            <SelectContent>{yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
+          </Select>
+        </label>
       </div>
 
-      <div className="flex items-center gap-2">
-        <span className="text-sm text-muted-foreground">Grid year</span>
-        <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
-          <SelectTrigger className="h-8 w-28"><SelectValue /></SelectTrigger>
-          <SelectContent>{yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
-        </Select>
-      </div>
-
-      <div className="border rounded-lg overflow-x-auto">
+      <ReportCard
+        title={`Monthly Grid — ${year}`}
+        bodyClassName="overflow-x-auto -mx-4 px-4"
+      >
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b bg-muted/40">
-              <th className="text-left p-2 sticky left-0 bg-muted/40 min-w-[200px]">Contract</th>
-              {MONTH_LABELS.map((m) => <th key={m} className="p-2 text-center min-w-[90px]">{m}</th>)}
-              <th className="p-2 text-center min-w-[90px] font-semibold">Total</th>
+            <tr className="font-display text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+              <th className="text-left p-2 sticky left-0 z-10 bg-muted border-b-2 min-w-[200px]">Contract</th>
+              {MONTH_LABELS.map((m) => <th key={m} className="p-2 text-center min-w-[90px] bg-muted border-b-2">{m}</th>)}
+              <th className="p-2 text-center min-w-[90px] bg-muted border-b-2">Total</th>
             </tr>
           </thead>
           <tbody>
@@ -199,14 +229,20 @@ export default function SafeManhoursPage() {
             })}
           </tbody>
           <tfoot>
-            <tr className="border-t-2 bg-muted/40 font-semibold">
-              <td className="p-2 sticky left-0 bg-muted/40">Monthly total</td>
+            <tr className="border-t-2 bg-muted font-semibold tabular-nums">
+              <td className="p-2 sticky left-0 bg-muted">Monthly total</td>
               {monthTotals.map((t, i) => <td key={i} className="p-2 text-center">{t.toLocaleString()}</td>)}
               <td className="p-2 text-center">{grandTotal.toLocaleString()}</td>
             </tr>
           </tfoot>
         </table>
-      </div>
+      </ReportCard>
+
+      <p className="text-[10px] text-muted-foreground">
+        Cells outside a contract's term, and every cell on an expired contract,
+        are read-only — the grid will not accept manhours for a month the
+        contract did not run.
+      </p>
     </div>
   );
 }

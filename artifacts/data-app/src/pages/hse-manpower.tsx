@@ -3,12 +3,18 @@ import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Pencil, Trash2, ShieldAlert } from "lucide-react";
+import { Plus, Pencil, Trash2, ShieldAlert, Users, UserCheck, Timer, AlertTriangle, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import {
+  SectionHeader,
+  ReportCard,
+  KpiRow,
+  KpiTile,
+  StatusBadge,
+} from "@/components/report-ui";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
@@ -18,7 +24,6 @@ import {
   updateHseManpower,
   deleteHseManpower,
   getExpiryStatus,
-  EXPIRY_STATUS_LABEL,
   SPECIFICATION_LABEL,
   type HseManpower,
   type HseSpecification,
@@ -68,13 +73,27 @@ const EMPTY_FORM: FormValues = {
   workLeaderValidity: "", receivingAuthorityValidity: "", confinedSpaceValidity: "", wahValidity: "", shocValidity: "",
 };
 
-function StatusBadge({ date }: { date: string | null }) {
+/**
+ * Validity date with its own state beneath it. The date alone doesn't say
+ * whether it still counts, and "no PIMS validity at all" is a third state that
+ * must not read as valid.
+ */
+function ValidityCell({ date }: { date: string | null }) {
   const status: ExpiryStatus = getExpiryStatus(date);
-  const variant = status === "expired" ? "destructive" : status === "expiring_soon" ? "secondary" : status === "valid" ? "default" : "outline";
   return (
-    <div className="flex flex-col gap-0.5">
-      <span className="text-xs">{date ?? "—"}</span>
-      {date && <Badge variant={variant} className="w-fit text-[10px]">{EXPIRY_STATUS_LABEL[status]}</Badge>}
+    <div className="flex flex-col gap-1 items-start">
+      <span className="text-xs tabular-nums">{date ?? "—"}</span>
+      <StatusBadge
+        status={
+          date == null
+            ? "Incomplete"
+            : status === "expired"
+              ? "Expired"
+              : status === "expiring_soon"
+                ? "Expiring"
+                : "Valid"
+        }
+      />
     </div>
   );
 }
@@ -194,13 +213,27 @@ export default function HseManpowerPage() {
     else createMutation.mutate(values);
   }
 
+  /** Roster readiness, counted from the PIMS validity the server computes. */
+  const counts = (records ?? []).reduce(
+    (acc, r) => {
+      const s = r.pimsValidity == null ? "incomplete" : getExpiryStatus(r.pimsValidity);
+      acc[s === "not_applicable" ? "incomplete" : s]++;
+      return acc;
+    },
+    { valid: 0, expiring_soon: 0, expired: 0, incomplete: 0 } as Record<string, number>,
+  );
+
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold flex items-center gap-2"><ShieldAlert className="h-5 w-5" /> Manpower Plant Entry Monitoring</h1>
-          <p className="text-muted-foreground">HSE registry of manpower certification and access validity.</p>
-        </div>
+    <div className="p-6 space-y-5 max-w-[1700px] mx-auto">
+      <div className="flex items-center gap-2.5 flex-wrap">
+        <ShieldAlert className="w-5 h-5 text-primary" />
+        <h1 className="font-display text-[22px] font-bold uppercase tracking-[0.16em] leading-none">
+          Manpower Plant Entry Monitoring
+        </h1>
+        <span className="text-[11px] text-muted-foreground">
+          HSE registry of manpower certification and access validity.
+        </span>
+        <div className="ml-auto">
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
             <Button onClick={openCreate}><Plus className="h-4 w-4 mr-1" /> Register manpower</Button>
@@ -219,9 +252,50 @@ export default function HseManpowerPage() {
             </form>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
-      <div className="border rounded-lg overflow-x-auto">
+      <SectionHeader>Roster Readiness</SectionHeader>
+
+      <KpiRow cols={5}>
+        <KpiTile
+          label="Total Personnel"
+          value={records?.length ?? 0}
+          sub="On the HSE roster"
+          accent="teal"
+          icon={<Users className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Valid"
+          value={counts.valid}
+          sub="Beyond 30 days"
+          accent="green"
+          icon={<UserCheck className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Expiring Soon"
+          value={counts.expiring_soon}
+          sub="Within 30 days"
+          accent="amber"
+          icon={<Timer className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Expired"
+          value={counts.expired}
+          sub="Immediate renewal"
+          accent="red"
+          icon={<AlertTriangle className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Incomplete"
+          value={counts.incomplete}
+          sub="Missing a certificate"
+          accent="orange"
+          icon={<FileText className="w-3.5 h-3.5" />}
+        />
+      </KpiRow>
+
+      <ReportCard title="Manpower Register" bodyClassName="overflow-x-auto -mx-4 px-4">
         <Table>
           <TableHeader>
             <TableRow>
@@ -246,7 +320,7 @@ export default function HseManpowerPage() {
                 <TableCell>{r.position}</TableCell>
                 <TableCell>{r.contractAttachedTo || "—"}</TableCell>
                 <TableCell>{SPECIFICATION_LABEL[r.specification]}</TableCell>
-                <TableCell><StatusBadge date={r.pimsValidity} /></TableCell>
+                <TableCell><ValidityCell date={r.pimsValidity} /></TableCell>
                 <TableCell>
                   <div className="flex gap-1">
                     <Button size="icon" variant="ghost" onClick={() => openEdit(r)}><Pencil className="h-3.5 w-3.5" /></Button>
@@ -257,7 +331,13 @@ export default function HseManpowerPage() {
             ))}
           </TableBody>
         </Table>
-      </div>
+      </ReportCard>
+
+      <p className="text-[10px] text-muted-foreground">
+        PIMS validity is the earliest of the five base certificates and is never
+        stored — it is recomputed on every read. Anyone missing any of the five
+        has no PIMS validity at all, shown as "Incomplete" rather than as a date.
+      </p>
     </div>
   );
 }

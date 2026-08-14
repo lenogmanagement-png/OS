@@ -13,7 +13,7 @@
  * Everything is expressed in theme tokens, not the report's literal hex — the
  * source report was light-only and this app has a dark mode.
  */
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import {
@@ -62,11 +62,14 @@ export function KpiTile({
   value,
   sub,
   accent = "teal",
+  icon,
 }: {
   label: string;
   value: ReactNode;
   sub?: string;
   accent?: AccentKey;
+  /** Optional glyph, shown in a tinted square beside the label. */
+  icon?: ReactNode;
 }) {
   const accents = useAccents();
   const color = accents[accent];
@@ -77,9 +80,20 @@ export function KpiTile({
         style={{ background: color }}
         aria-hidden
       />
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-        {label}
-      </p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          {label}
+        </p>
+        {icon && (
+          <span
+            className="shrink-0 w-7 h-7 rounded-lg grid place-items-center"
+            style={{ background: `${color}1f`, color }}
+            aria-hidden
+          >
+            {icon}
+          </span>
+        )}
+      </div>
       <p
         className="font-display text-[30px] font-extrabold leading-none mt-1.5 tabular-nums"
         style={{ color }}
@@ -91,10 +105,25 @@ export function KpiTile({
   );
 }
 
-/** Six-up KPI row, collapsing to three then two. */
-export function KpiRow({ children }: { children: ReactNode }) {
+/**
+ * KPI row. Six-up by default, collapsing to three then two; `cols` picks a
+ * narrower run for the pages that lead with three or four figures.
+ */
+export function KpiRow({
+  children,
+  cols = 6,
+}: {
+  children: ReactNode;
+  cols?: 3 | 4 | 5 | 6;
+}) {
+  const wide = {
+    3: "xl:grid-cols-3",
+    4: "xl:grid-cols-4",
+    5: "xl:grid-cols-5",
+    6: "xl:grid-cols-6",
+  }[cols];
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+    <div className={cn("grid grid-cols-2 md:grid-cols-3 gap-3", wide)}>
       {children}
     </div>
   );
@@ -206,6 +235,317 @@ export function ProgressRow({
           Over budget by {format(value - limit)}
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * Compact inline meter: label, track, and the figure that made it.
+ *
+ * Distinct from ProgressRow, which stacks the numbers above a wider track for
+ * budget-style comparisons. This one is for dense lists — activity counts,
+ * checklist categories — where a dozen rows share one card.
+ */
+export function MeterRow({
+  label,
+  done,
+  total,
+  accent = "teal",
+  /** Fill turns green once done meets total, matching the source report. */
+  completeAccent = "green",
+}: {
+  label: string;
+  done: number;
+  total: number;
+  accent?: AccentKey;
+  completeAccent?: AccentKey;
+}) {
+  const accents = useAccents();
+  const pct = total > 0 ? Math.min(100, (done / total) * 100) : 0;
+  const color = total > 0 && done >= total ? accents[completeAccent] : accents[accent];
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className="text-[10px] text-muted-foreground w-[112px] shrink-0 truncate">
+        {label}
+      </span>
+      <span className="flex-1 h-1.5 rounded bg-muted overflow-hidden">
+        <span
+          className="block h-full rounded transition-[width] duration-700"
+          style={{ width: `${pct}%`, background: color }}
+        />
+      </span>
+      <span className="text-[10px] text-muted-foreground tabular-nums shrink-0 text-right min-w-[42px]">
+        {done}/{total}
+      </span>
+    </div>
+  );
+}
+
+/* ── Status badge ─────────────────────────────────────────────────────── */
+
+/**
+ * Accent per status word. Keyed lowercase so "Open"/"open" both resolve, and
+ * anything unrecognised falls back to a neutral outline rather than picking a
+ * colour that would imply a severity the caller never stated.
+ */
+const STATUS_ACCENT: Record<string, AccentKey> = {
+  // Lifecycle
+  completed: "green",
+  closed: "green",
+  ongoing: "blue",
+  "in progress": "blue",
+  investigating: "purple",
+  pending: "amber",
+  open: "red",
+  overdue: "red",
+  // Severity / rating
+  low: "green",
+  medium: "amber",
+  high: "orange",
+  critical: "red",
+  excellent: "green",
+  good: "teal",
+  fair: "amber",
+  poor: "red",
+  // Validity
+  valid: "green",
+  ok: "green",
+  clear: "green",
+  expiring: "amber",
+  reorder: "amber",
+  expired: "red",
+  // A record missing a certificate entirely — a different state from expired,
+  // and it needs a different action.
+  incomplete: "orange",
+  active: "red",
+};
+
+/** Pill carrying a state word, tinted from the accent set. */
+export function StatusBadge({ status }: { status: string }) {
+  const accents = useAccents();
+  const accent = STATUS_ACCENT[status.trim().toLowerCase()];
+  const color = accent ? accents[accent] : "hsl(var(--muted-foreground))";
+  return (
+    <span
+      className="inline-block text-[10px] font-semibold rounded-full px-2 py-0.5 whitespace-nowrap border"
+      style={{
+        color,
+        background: accent ? `${color}1a` : "hsl(var(--muted))",
+        borderColor: accent ? `${color}59` : "hsl(var(--border))",
+      }}
+    >
+      {status}
+    </span>
+  );
+}
+
+/* ── Indicator tile ───────────────────────────────────────────────────── */
+
+/**
+ * A single HSE indicator with an explicit Active/Clear state.
+ *
+ * Zero is the good outcome for every measure this renders, so the tile flips
+ * to the alert accent the moment `trigger` goes above zero. `value` is what
+ * gets displayed and `trigger` is what decides — they differ where the display
+ * is formatted ("0.00", "Recorded") but the decision is numeric.
+ */
+export function IndicatorTile({
+  label,
+  value,
+  trigger,
+  icon,
+  alertAccent = "red",
+}: {
+  label: string;
+  value: ReactNode;
+  trigger?: number | null;
+  icon: ReactNode;
+  alertAccent?: AccentKey;
+}) {
+  const accents = useAccents();
+  const raw = trigger !== undefined ? trigger : Number(value);
+  const active = Number(raw) > 0;
+  const color = active ? accents[alertAccent] : accents.green;
+  return (
+    <div
+      className="bg-card border rounded-lg p-3.5 shadow-sm flex flex-col gap-2 transition-colors"
+      style={active ? { borderColor: `${color}59` } : undefined}
+    >
+      <span
+        className="w-9 h-9 rounded-[10px] grid place-items-center"
+        style={{ background: `${color}1f`, color }}
+        aria-hidden
+      >
+        {icon}
+      </span>
+      <p className="text-[9px] uppercase tracking-[0.07em] leading-snug text-muted-foreground">
+        {label}
+      </p>
+      <p
+        className="font-display text-[26px] font-extrabold leading-none tabular-nums"
+        style={{ color }}
+      >
+        {value}
+      </p>
+      <span>
+        <StatusBadge status={active ? "Active" : "Clear"} />
+      </span>
+    </div>
+  );
+}
+
+/* ── Mini stat grid ───────────────────────────────────────────────────── */
+
+/**
+ * The safety-index strip: many small figures inside one card, where a full
+ * KPI tile each would drown the page. Any non-zero figure turns red, because
+ * every measure shown here counts something that should not have happened.
+ */
+export function MiniStat({
+  label,
+  value,
+  accent = "green",
+}: {
+  label: string;
+  value: ReactNode;
+  accent?: AccentKey;
+}) {
+  const accents = useAccents();
+  const bad = Number(value) > 0;
+  return (
+    <div className="bg-muted/50 border rounded-lg px-3 py-2.5 flex flex-col gap-1.5">
+      <span className="text-[9px] text-muted-foreground leading-snug">{label}</span>
+      <span
+        className="font-display text-[18px] font-extrabold leading-none tabular-nums"
+        style={{ color: bad ? accents.red : accents[accent] }}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
+/* ── Target vs actual ─────────────────────────────────────────────────── */
+
+/** Achievement against a stated target, with the target named in text. */
+export function TargetTile({
+  label,
+  actual,
+  target,
+  suffix = "%",
+}: {
+  label: string;
+  actual: number;
+  target: number;
+  suffix?: string;
+}) {
+  const accents = useAccents();
+  const color = actual >= target ? accents.green : actual >= target * 0.8 ? accents.amber : accents.red;
+  return (
+    <div className="bg-muted/50 border rounded-lg px-3.5 py-3">
+      <p className="text-[10px] text-muted-foreground mb-2">{label}</p>
+      <div className="flex items-baseline justify-between mb-1.5 gap-2">
+        <span
+          className="font-display text-[20px] font-extrabold leading-none tabular-nums"
+          style={{ color }}
+        >
+          {actual}
+          {suffix}
+        </span>
+        <span className="text-[9px] text-muted-foreground shrink-0">
+          Target: {target}
+          {suffix}
+        </span>
+      </div>
+      <div className="h-[5px] rounded bg-muted overflow-hidden">
+        <div
+          className="h-full rounded transition-[width] duration-700"
+          style={{ width: `${Math.min(100, actual)}%`, background: color }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/* ── Risk matrix ──────────────────────────────────────────────────────── */
+
+/**
+ * 5×5 likelihood × severity grid. Cells carrying registered hazards are
+ * filled and show the count; empty cells stay recessive so the occupied part
+ * of the register is what the eye lands on. Banding follows the HIRARC
+ * convention already used by the risk register page: 15+ high, 8–14 medium.
+ */
+export function RiskMatrix({
+  cells,
+}: {
+  cells: { likelihood: number; severity: number; count: number }[];
+}) {
+  const accents = useAccents();
+  const bandColor = (score: number) =>
+    score >= 15 ? accents.red : score >= 8 ? accents.amber : accents.green;
+  const at = (l: number, s: number) =>
+    cells.find((c) => c.likelihood === l && c.severity === s)?.count ?? 0;
+
+  return (
+    <div>
+      <p className="text-[9px] text-muted-foreground text-center mb-1.5">Likelihood</p>
+      <div className="grid gap-[3px] justify-center" style={{ gridTemplateColumns: "auto repeat(5, 38px)" }}>
+        <div />
+        {[1, 2, 3, 4, 5].map((n) => (
+          <div key={n} className="text-center text-[9px] text-muted-foreground py-0.5">
+            {n}
+          </div>
+        ))}
+        {[5, 4, 3, 2, 1].map((s) => (
+          <Fragment key={s}>
+            <div className="flex items-center justify-end pr-2 text-[9px] text-muted-foreground">
+              {s}
+            </div>
+            {[1, 2, 3, 4, 5].map((l) => {
+              const score = l * s;
+              const count = at(l, s);
+              const color = bandColor(score);
+              return (
+                <div
+                  key={l}
+                  title={`Likelihood ${l} × Severity ${s} = ${score}${count ? ` — ${count} hazard${count > 1 ? "s" : ""}` : ""}`}
+                  className="w-[38px] h-[38px] rounded-md grid place-items-center text-[10px] font-bold tabular-nums border transition-colors"
+                  style={
+                    count
+                      ? { background: `${color}1f`, color, borderColor: `${color}59` }
+                      : {
+                          background: "hsl(var(--muted))",
+                          color: "hsl(var(--muted-foreground))",
+                          opacity: 0.55,
+                        }
+                  }
+                >
+                  {count ? count : score}
+                </div>
+              );
+            })}
+          </Fragment>
+        ))}
+      </div>
+      <p className="text-[9px] text-muted-foreground text-center mt-1">Severity</p>
+      <div className="flex flex-col gap-1 mt-2.5">
+        {(
+          [
+            [accents.red, "15 and above — High"],
+            [accents.amber, "8 to 14 — Medium"],
+            [accents.green, "Below 8 — Low"],
+          ] as const
+        ).map(([c, lbl]) => (
+          <div key={lbl} className="flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-sm" style={{ background: c }} aria-hidden />
+            <span className="text-[9px] text-muted-foreground">{lbl}</span>
+          </div>
+        ))}
+      </div>
+      <p className="text-[9px] text-muted-foreground mt-2">
+        Filled cells show the number of registered hazards; empty cells show the
+        band score.
+      </p>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import {
   HardHat,
@@ -7,18 +7,38 @@ import {
   Eye,
   ClipboardCheck,
   AlertTriangle,
+  AlertCircle,
   Shield,
   TrendingUp,
   Package,
   UserCheck,
+  MapPin,
+  Users,
+  Heart,
+  Timer,
+  BarChart2,
+  Flame,
+  Droplets,
+  Zap,
+  Ban,
+  FileText,
+  Thermometer,
+  Lock,
+  CheckCircle,
+  Target,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import {
+  AreaChart,
+  Area,
   BarChart,
   Bar,
   LineChart,
   Line,
+  ComposedChart,
+  PieChart,
+  Pie,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -30,6 +50,7 @@ import {
 } from "recharts";
 import {
   useChartPalette,
+  useAccents,
   tooltipStyle,
   gridStyle,
   axisTick,
@@ -47,6 +68,12 @@ import {
   DataTable,
   ReportTabsList,
   ReportTab,
+  IndicatorTile,
+  MiniStat,
+  MeterRow,
+  StatusBadge,
+  RiskMatrix,
+  TargetTile,
 } from "@/components/report-ui";
 import {
   getHseDashboard,
@@ -54,9 +81,12 @@ import {
   listHseProjects,
 } from "@/lib/hse-ms-api";
 
-const NUM = (n: number | string | null) =>
+const NUM = (n: number | string | null | undefined) =>
   n == null ? "—" : Math.round(Number(n)).toLocaleString("en-MY");
 
+const MYR = (n: number) => `RM ${Math.round(n).toLocaleString("en-MY")}`;
+
+/** The two chart heights the source report uses. */
 const CH = 200;
 const CH_LG = 255;
 
@@ -73,7 +103,23 @@ const RISK_ACCENT: Record<string, AccentKey> = {
   Critical: "red",
 };
 
-function EmptyPlot({ children }: { children: React.ReactNode }) {
+/** Icons for the indicator grid, keyed to the server's category keys. */
+const CATEGORY_ICON: Record<string, ReactNode> = {
+  fac: <Heart className="w-4 h-4" />,
+  mtc: <Activity className="w-4 h-4" />,
+  lti: <Timer className="w-4 h-4" />,
+  fatality: <AlertCircle className="w-4 h-4" />,
+  nearMiss: <Eye className="w-4 h-4" />,
+  fire: <Flame className="w-4 h-4" />,
+  spill: <Droplets className="w-4 h-4" />,
+  assetDamage: <Zap className="w-4 h-4" />,
+  zeto: <Ban className="w-4 h-4" />,
+  nonConformance: <FileText className="w-4 h-4" />,
+  occupational: <Thermometer className="w-4 h-4" />,
+  infringement: <Lock className="w-4 h-4" />,
+};
+
+function EmptyPlot({ children }: { children: ReactNode }) {
   return (
     <div className="h-full flex items-center justify-center text-center px-6">
       <p className="text-xs text-muted-foreground">{children}</p>
@@ -81,8 +127,103 @@ function EmptyPlot({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * Donut, as the source report draws it: a hole wide enough that the ring reads
+ * as a proportion rather than a pie, and a legend below — the slices carry
+ * colour only, so the legend is what names them.
+ */
+function Donut({
+  data,
+  colors,
+  format,
+}: {
+  data: { name: string; value: number }[];
+  colors: readonly string[];
+  format?: (v: number) => string;
+}) {
+  return (
+    <ResponsiveContainer>
+      <PieChart>
+        <Pie
+          data={data}
+          cx="50%"
+          cy="44%"
+          innerRadius="52%"
+          outerRadius="78%"
+          dataKey="value"
+          paddingAngle={3}
+        >
+          {data.map((_, i) => (
+            <Cell key={i} fill={colors[i % colors.length]} />
+          ))}
+        </Pie>
+        <RTooltip
+          contentStyle={tooltipStyle}
+          formatter={(v: number) => (format ? format(v) : v)}
+        />
+        <Legend
+          iconSize={8}
+          iconType="circle"
+          wrapperStyle={{ fontSize: 10 }}
+        />
+      </PieChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** Filled trend, matching the report's soft-gradient areas. */
+function GradientArea({
+  data,
+  xKey,
+  yKey,
+  name,
+  color,
+  id,
+  format,
+}: {
+  data: any[];
+  xKey: string;
+  yKey: string;
+  name: string;
+  color: string;
+  id: string;
+  format?: (v: number) => string;
+}) {
+  return (
+    <ResponsiveContainer>
+      <AreaChart data={data} margin={{ top: 8, right: 10, left: -12, bottom: 4 }}>
+        <defs>
+          <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor={color} stopOpacity={0.28} />
+            <stop offset="95%" stopColor={color} stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid {...gridStyle} vertical={false} />
+        <XAxis dataKey={xKey} tick={{ ...axisTick, fontSize: 9 }} />
+        <YAxis
+          tick={axisTick}
+          tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))}
+        />
+        <RTooltip
+          contentStyle={tooltipStyle}
+          formatter={(v: number) => [format ? format(v) : v, name]}
+        />
+        <Area
+          type="monotone"
+          dataKey={yKey}
+          name={name}
+          stroke={color}
+          fill={`url(#${id})`}
+          strokeWidth={2}
+        />
+      </AreaChart>
+    </ResponsiveContainer>
+  );
+}
+
 export default function HseDashboardPage() {
   const palette = useChartPalette();
+  const accents = useAccents();
 
   const [year, setYear] = useState("all");
   const [locationId, setLocationId] = useState("all");
@@ -124,6 +265,46 @@ export default function HseDashboardPage() {
     }));
   }, [data]);
 
+  /** Running total across the same months, for the build-up curve. */
+  const manhourCumulative = useMemo(() => {
+    let running = 0;
+    return manhourMonths.map((r) => {
+      running += r.manhours;
+      return { label: r.label, manhours: running };
+    });
+  }, [manhourMonths]);
+
+  /** UAUC quarters pivoted into one row per quarter, one key per class. */
+  const uaucQuarters = useMemo(() => {
+    if (!data) return { rows: [] as any[], classes: [] as string[] };
+    const classes = [...new Set(data.uauc.byQuarter.map((r) => r.name))];
+    const byQuarter = new Map<string, any>();
+    for (const r of data.uauc.byQuarter) {
+      const row = byQuarter.get(r.quarter) ?? { quarter: r.quarter };
+      row[r.name] = r.value;
+      byQuarter.set(r.quarter, row);
+    }
+    return { rows: [...byQuarter.values()], classes };
+  }, [data]);
+
+  /** Leading activity by month, three real series on one stack. */
+  const leadingMonths = useMemo(() => {
+    if (!data) return [];
+    const rows = new Map<string, any>();
+    const put = (list: { month: string; value: number }[], key: string) => {
+      for (const r of list) {
+        const row = rows.get(r.month) ?? { month: r.month, uauc: 0, toolbox: 0, boc: 0, inspections: 0 };
+        row[key] = r.value;
+        rows.set(r.month, row);
+      }
+    };
+    put(data.uauc.byMonth, "uauc");
+    put(data.toolbox.byMonth ?? [], "toolbox");
+    put(data.boc.byMonth ?? [], "boc");
+    put(data.audit.byMonth, "inspections");
+    return [...rows.values()];
+  }, [data]);
+
   /** Years present in the data, so the filter never offers an empty year. */
   const years = useMemo(() => {
     const set = new Set<number>();
@@ -141,6 +322,29 @@ export default function HseDashboardPage() {
   }
 
   const h = data.headline;
+  const cat = (key: string) =>
+    data.incidents.categories.find((c) => c.key === key)?.value ?? 0;
+  const catLabel = (key: string) =>
+    data.incidents.categories.find((c) => c.key === key)?.label ?? key;
+
+  /**
+   * Activity completion, all from real closure counts. The source report
+   * showed six planned-versus-done bars against targets nothing stores; these
+   * are the four ratios the tables actually support.
+   */
+  const activityMeters = [
+    { label: "Inspections closed", done: data.audit.totals?.closed_cases ?? 0, total: data.audit.totals?.total ?? 0 },
+    { label: "UAUC closed", done: data.uauc.totals?.closed ?? 0, total: data.uauc.totals?.total ?? 0 },
+    { label: "Action items closed", done: (data.actions?.total ?? 0) - (data.actions?.open ?? 0), total: data.actions?.total ?? 0 },
+    { label: "Incidents closed", done: h.totalIncidents - h.openIncidents, total: h.totalIncidents },
+  ];
+
+  const safeDaysCaption =
+    data.safety.basis === "last-recordable"
+      ? `Since ${data.safety.since}`
+      : data.safety.basis === "first-record"
+        ? "No recordable case on record"
+        : "No records yet";
 
   return (
     <div className="p-6 space-y-5 max-w-[1700px] mx-auto">
@@ -209,6 +413,9 @@ export default function HseDashboardPage() {
           <ReportTab value="overview" icon={<Activity className="w-3.5 h-3.5" />}>
             Overview
           </ReportTab>
+          <ReportTab value="indicators" icon={<Shield className="w-3.5 h-3.5" />}>
+            General Indicator
+          </ReportTab>
           <ReportTab value="manhour" icon={<Clock className="w-3.5 h-3.5" />}>
             Safe Manhour
           </ReportTab>
@@ -224,7 +431,7 @@ export default function HseDashboardPage() {
           <ReportTab value="kpi" icon={<TrendingUp className="w-3.5 h-3.5" />}>
             Leading &amp; Lagging
           </ReportTab>
-          <ReportTab value="risk" icon={<Shield className="w-3.5 h-3.5" />}>
+          <ReportTab value="risk" icon={<Target className="w-3.5 h-3.5" />}>
             Risk
           </ReportTab>
           <ReportTab value="ppe" icon={<Package className="w-3.5 h-3.5" />}>
@@ -237,13 +444,47 @@ export default function HseDashboardPage() {
 
         {/* ── Overview ────────────────────────────────────────────────── */}
         <TabsContent value="overview" className="mt-5">
-          <SectionHeader>HSE General Indicator</SectionHeader>
+          <SectionHeader>Dashboard Overview</SectionHeader>
 
-          <KpiRow>
+          <KpiRow cols={4}>
             <KpiTile
-              label="Health Score"
-              value={h.healthScore ?? "—"}
-              sub={h.healthLabel ?? "No records to score"}
+              label="Safe Days"
+              value={data.safety.safeDays ?? "—"}
+              sub={safeDaysCaption}
+              accent="green"
+              icon={<Shield className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Total Safe Hours"
+              value={NUM(h.cumulativeManhours)}
+              sub={
+                h.cumulativeSince
+                  ? `Cumulative since ${h.cumulativeSince}`
+                  : "Cumulative, all sites"
+              }
+              accent="teal"
+              icon={<Clock className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Active Locations"
+              value={h.activeLocations}
+              sub="Sites with manhours logged"
+              accent="blue"
+              icon={<MapPin className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="UAUC Submissions"
+              value={NUM(h.uauc)}
+              sub="Observations logged"
+              accent="purple"
+              icon={<ClipboardCheck className="w-3.5 h-3.5" />}
+            />
+          </KpiRow>
+
+          <div className="flex gap-2.5 flex-wrap mt-4">
+            <Chip
+              label="Health score"
+              value={h.healthScore != null ? `${h.healthScore}/100` : "—"}
               accent={
                 h.healthScore == null
                   ? "blue"
@@ -256,39 +497,6 @@ export default function HseDashboardPage() {
                         : "red"
               }
             />
-            <KpiTile
-              label="Safe Manhours"
-              value={NUM(h.manhours)}
-              sub={`${h.manhourEntries} entries`}
-              accent="teal"
-            />
-            <KpiTile
-              label="TRCF"
-              value={h.trcf ?? "—"}
-              sub={h.trcf == null ? "No manhours recorded" : "Per 200,000 hours"}
-              accent={h.trcf ? "red" : "green"}
-            />
-            <KpiTile
-              label="Recordable Cases"
-              value={h.recordableCases}
-              sub="FAC + MTC + LTI"
-              accent={h.recordableCases > 0 ? "red" : "green"}
-            />
-            <KpiTile
-              label="UAUC Observations"
-              value={NUM(h.uauc)}
-              sub="Reported this period"
-              accent="blue"
-            />
-            <KpiTile
-              label="Audit Closure"
-              value={h.auditClosure != null ? `${h.auditClosure}%` : "—"}
-              sub={`${h.inspections} inspections`}
-              accent="purple"
-            />
-          </KpiRow>
-
-          <div className="flex gap-2.5 flex-wrap mt-4">
             <Chip label="Open incidents" value={h.openIncidents} accent="orange" />
             <Chip label="Open action items" value={data.actions?.open ?? 0} accent="amber" />
             <Chip label="Overdue actions" value={data.actions?.overdue ?? 0} accent="red" />
@@ -298,73 +506,47 @@ export default function HseDashboardPage() {
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 mt-3.5">
             <ChartCard
-              title="Safe Manhours by Location"
+              title="Manhour Trend"
               height={CH}
               table={
                 <DataTable
-                  cols={["Location", "Manhours"]}
-                  rows={data.manhours.byLocation.map((r) => [r.name, NUM(r.manhours)])}
+                  cols={["Month", "Manhours"]}
+                  rows={manhourMonths.map((r) => [r.label, NUM(r.manhours)])}
                 />
               }
             >
-              {data.manhours.byLocation.length === 0 ? (
+              {manhourMonths.length === 0 ? (
                 <EmptyPlot>
                   No manhours recorded yet — this fills in from the Safe Manhours
                   page.
                 </EmptyPlot>
               ) : (
-                <ResponsiveContainer>
-                  <BarChart
-                    data={data.manhours.byLocation.map((r) => ({
-                      name: r.name,
-                      value: Number(r.manhours),
-                    }))}
-                    margin={{ top: 14, right: 8, left: 4, bottom: 4 }}
-                  >
-                    <CartesianGrid {...gridStyle} vertical={false} />
-                    <XAxis dataKey="name" tick={{ ...axisTick, fontSize: 9 }} interval={0} angle={-20} textAnchor="end" height={58} />
-                    <YAxis tick={axisTick} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
-                    <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => NUM(v)} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Bar dataKey="value" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={34} />
-                  </BarChart>
-                </ResponsiveContainer>
+                <GradientArea
+                  id="ov-mh"
+                  data={manhourMonths}
+                  xKey="label"
+                  yKey="manhours"
+                  name="Manhours"
+                  color={palette[0]}
+                  format={(v) => `${NUM(v)} hrs`}
+                />
               )}
             </ChartCard>
 
-            <ChartCard
-              title="Incident Categories"
-              height={CH}
-              table={
-                <DataTable
-                  cols={["Category", "Count"]}
-                  rows={data.incidents.categories.map((c) => [c.label, c.value])}
-                />
-              }
-            >
-              <ResponsiveContainer>
-                <BarChart
-                  data={data.incidents.categories.filter((c) => c.value > 0)}
-                  layout="vertical"
-                  margin={{ top: 4, right: 24, left: 88, bottom: 4 }}
-                >
-                  <CartesianGrid {...gridStyle} horizontal={false} />
-                  <XAxis type="number" tick={axisTick} allowDecimals={false} />
-                  <YAxis type="category" dataKey="label" tick={{ ...axisTick, fontSize: 9 }} width={86} />
-                  <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Bar dataKey="value" radius={[0, 4, 4, 0]} maxBarSize={16}>
-                    {data.incidents.categories
-                      .filter((c) => c.value > 0)
-                      .map((c, i) => (
-                        <Cell key={i} fill={c.recordable ? palette[5] : palette[2]} />
-                      ))}
-                    <LabelList dataKey="value" position="right" style={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </ChartCard>
+            <ReportCard title="HSE Activity Closure">
+              <div className="flex flex-col gap-3 py-1">
+                {activityMeters.map((m) => (
+                  <MeterRow key={m.label} label={m.label} done={m.done} total={m.total} />
+                ))}
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-3">
+                Closed against raised, from the records themselves — no planned
+                target is stored for these activities.
+              </p>
+            </ReportCard>
 
             <ChartCard
-              title="UAUC by Classification"
+              title="UAUC Classification"
               height={CH}
               table={
                 <DataTable
@@ -376,32 +558,161 @@ export default function HseDashboardPage() {
               {data.uauc.byClassification.length === 0 ? (
                 <EmptyPlot>No UAUC observations recorded yet.</EmptyPlot>
               ) : (
-                <ResponsiveContainer>
-                  <BarChart data={data.uauc.byClassification} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}>
-                    <CartesianGrid {...gridStyle} vertical={false} />
-                    <XAxis dataKey="name" tick={{ ...axisTick, fontSize: 9 }} interval={0} angle={-15} textAnchor="end" height={50} />
-                    <YAxis tick={axisTick} allowDecimals={false} />
-                    <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={40}>
-                      {data.uauc.byClassification.map((_, i) => (
-                        <Cell key={i} fill={palette[i % palette.length]} />
-                      ))}
-                      <LabelList dataKey="value" position="top" style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+                <Donut data={data.uauc.byClassification} colors={palette} />
               )}
             </ChartCard>
+          </div>
+
+          <div className="mt-3.5">
+            <ReportCard title="HSE Safety Index Indicator">
+              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5">
+                <MiniStat label="First Aid Case" value={cat("fac")} />
+                <MiniStat label="Lost Time Injury" value={cat("lti")} />
+                <MiniStat label="Fatality" value={cat("fatality")} />
+                <MiniStat label="Near Miss" value={cat("nearMiss")} />
+                <MiniStat label="TRCF" value={h.trcf ?? "—"} />
+                <MiniStat label="Fire / Explosion" value={cat("fire")} />
+                <MiniStat label="Spill / Release" value={cat("spill")} />
+                <MiniStat label="Asset Damage" value={cat("assetDamage")} />
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-3">
+                TRCF is recordable cases per 200,000 manhours, and shows a dash
+                rather than 0.00 when there are no manhours to divide by.
+              </p>
+            </ReportCard>
+          </div>
+        </TabsContent>
+
+        {/* ── HSE General Indicator ───────────────────────────────────── */}
+        <TabsContent value="indicators" className="mt-5">
+          <SectionHeader>HSE General Indicator</SectionHeader>
+
+          <p className="font-display text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground mb-2.5">
+            Safety and Incident Cases
+          </p>
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+            {["fac", "mtc", "lti", "fatality"].map((key) => (
+              <IndicatorTile
+                key={key}
+                label={catLabel(key)}
+                value={cat(key)}
+                icon={CATEGORY_ICON[key]}
+                alertAccent={key === "fac" || key === "mtc" ? "amber" : "red"}
+              />
+            ))}
+            <IndicatorTile
+              label="Total Recordable Case Freq."
+              value={h.trcf ?? "—"}
+              trigger={h.trcf ?? 0}
+              icon={<BarChart2 className="w-4 h-4" />}
+            />
+            <IndicatorTile
+              label="Recordable Cases"
+              value={h.recordableCases}
+              icon={<AlertTriangle className="w-4 h-4" />}
+            />
+          </div>
+
+          <p className="font-display text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground mt-5 mb-2.5">
+            Process and Asset Incidents
+          </p>
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
+            {["fire", "spill", "assetDamage"].map((key) => (
+              <IndicatorTile
+                key={key}
+                label={catLabel(key)}
+                value={cat(key)}
+                icon={CATEGORY_ICON[key]}
+                alertAccent={key === "assetDamage" ? "amber" : "red"}
+              />
+            ))}
+            <IndicatorTile
+              label="Stop Work Exercised"
+              value={data.uauc.totals?.stop_work ?? 0}
+              icon={<Ban className="w-4 h-4" />}
+              alertAccent="amber"
+            />
+          </div>
+
+          <p className="font-display text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground mt-5 mb-2.5">
+            Compliance and Behavioural
+          </p>
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+            {["zeto", "nonConformance", "occupational", "infringement", "nearMiss"].map(
+              (key) => (
+                <IndicatorTile
+                  key={key}
+                  label={catLabel(key)}
+                  value={cat(key)}
+                  icon={CATEGORY_ICON[key]}
+                  alertAccent={key === "nearMiss" || key === "infringement" ? "amber" : "red"}
+                />
+              ),
+            )}
+          </div>
+
+          <div className="mt-5">
+            <ReportCard
+              title={`Recorded Cases${year !== "all" ? ` — ${year}` : ""}`}
+              bodyClassName="overflow-auto max-h-[460px] -mx-4 px-4"
+            >
+              <DataTable
+                cols={["Reference", "Date", "Location", "Type", "Severity", "Status", "Investigator"]}
+                rows={data.incidents.register.map((r) => [
+                  r.reference_no ?? `#${r.id}`,
+                  r.incident_date,
+                  r.location_label,
+                  r.incident_type,
+                  <StatusBadge key="sev" status={r.severity} />,
+                  <StatusBadge key="st" status={r.status} />,
+                  r.investigator ?? "—",
+                ])}
+                empty="No incidents recorded for this selection."
+              />
+            </ReportCard>
           </div>
         </TabsContent>
 
         {/* ── Safe Manhour ────────────────────────────────────────────── */}
         <TabsContent value="manhour" className="mt-5">
           <SectionHeader>Safe Manhour</SectionHeader>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+
+          <KpiRow cols={4}>
+            <KpiTile
+              label="Period Manhours"
+              value={NUM(h.manhours)}
+              sub={`${h.manhourEntries} entries`}
+              accent="teal"
+              icon={<Clock className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Cumulative Manhours"
+              value={NUM(h.cumulativeManhours)}
+              sub="All sites, all years"
+              accent="green"
+              icon={<TrendingUp className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Active Locations"
+              value={h.activeLocations}
+              sub="With manhours in period"
+              accent="blue"
+              icon={<MapPin className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Workforce Types"
+              value={data.manhours.byWorkforce.length}
+              sub="Contributing to the total"
+              accent="purple"
+              icon={<Users className="w-3.5 h-3.5" />}
+            />
+          </KpiRow>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 mt-3.5">
             <ChartCard
-              title="Manhours by Month"
+              title="Monthly Manhour Distribution"
               height={CH_LG}
+              className="lg:col-span-2"
               table={
                 <DataTable
                   cols={["Month", "Manhours"]}
@@ -413,49 +724,20 @@ export default function HseDashboardPage() {
                 <EmptyPlot>No manhours recorded for this selection.</EmptyPlot>
               ) : (
                 <ResponsiveContainer>
-                  <LineChart data={manhourMonths} margin={{ top: 14, right: 16, left: 4, bottom: 4 }}>
+                  <BarChart data={manhourMonths} margin={{ top: 14, right: 8, left: -8, bottom: 4 }}>
                     <CartesianGrid {...gridStyle} vertical={false} />
                     <XAxis dataKey="label" tick={{ ...axisTick, fontSize: 9 }} interval={Math.max(0, Math.floor(manhourMonths.length / 12))} />
                     <YAxis tick={axisTick} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
-                    <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => NUM(v)} />
-                    <Line type="monotone" dataKey="manhours" name="Manhours" stroke={palette[0]} strokeWidth={2} dot={false} />
-                  </LineChart>
+                    <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => `${NUM(v)} hrs`} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+                    <Bar dataKey="manhours" name="Manhours" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={34} />
+                  </BarChart>
                 </ResponsiveContainer>
               )}
             </ChartCard>
 
             <ChartCard
-              title="Manhours by Year"
-              height={CH_LG}
-              table={
-                <DataTable
-                  cols={["Year", "Manhours"]}
-                  rows={data.manhours.byYear.map((r) => [r.year, NUM(r.manhours)])}
-                />
-              }
-            >
-              <ResponsiveContainer>
-                <BarChart
-                  data={data.manhours.byYear.map((r) => ({
-                    year: String(r.year),
-                    value: Number(r.manhours),
-                  }))}
-                  margin={{ top: 14, right: 8, left: 4, bottom: 4 }}
-                >
-                  <CartesianGrid {...gridStyle} vertical={false} />
-                  <XAxis dataKey="year" tick={axisTick} />
-                  <YAxis tick={axisTick} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
-                  <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => NUM(v)} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Bar dataKey="value" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={44} />
-                </BarChart>
-              </ResponsiveContainer>
-            </ChartCard>
-          </div>
-
-          <div className="mt-3.5">
-            <ChartCard
               title="Manhours by Workforce Type"
-              height={CH}
+              height={CH_LG}
               table={
                 <DataTable
                   cols={["Workforce", "Manhours"]}
@@ -463,25 +745,77 @@ export default function HseDashboardPage() {
                 />
               }
             >
-              <ResponsiveContainer>
-                <BarChart
+              {data.manhours.byWorkforce.length === 0 ? (
+                <EmptyPlot>No manhours recorded for this selection.</EmptyPlot>
+              ) : (
+                <Donut
                   data={data.manhours.byWorkforce.map((r) => ({
                     name: r.name,
                     value: Number(r.manhours),
                   }))}
-                  margin={{ top: 14, right: 8, left: 4, bottom: 4 }}
-                >
-                  <CartesianGrid {...gridStyle} vertical={false} />
-                  <XAxis dataKey="name" tick={axisTick} />
-                  <YAxis tick={axisTick} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
-                  <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => NUM(v)} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={44}>
-                    {data.manhours.byWorkforce.map((_, i) => (
-                      <Cell key={i} fill={palette[i % palette.length]} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+                  colors={palette}
+                  format={(v) => `${NUM(v)} hrs`}
+                />
+              )}
+            </ChartCard>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+            <ChartCard
+              title="Cumulative Manhour Build-up"
+              height={CH}
+              table={
+                <DataTable
+                  cols={["Month", "Cumulative"]}
+                  rows={manhourCumulative.map((r) => [r.label, NUM(r.manhours)])}
+                />
+              }
+            >
+              {manhourCumulative.length === 0 ? (
+                <EmptyPlot>No manhours recorded for this selection.</EmptyPlot>
+              ) : (
+                <GradientArea
+                  id="mh-cumul"
+                  data={manhourCumulative}
+                  xKey="label"
+                  yKey="manhours"
+                  name="Cumulative"
+                  color={accents.green}
+                  format={(v) => `${NUM(v)} hrs`}
+                />
+              )}
+            </ChartCard>
+
+            <ChartCard
+              title="Manhours by Location"
+              height={CH}
+              table={
+                <DataTable
+                  cols={["Location", "Manhours"]}
+                  rows={data.manhours.byLocation.map((r) => [r.name, NUM(r.manhours)])}
+                />
+              }
+            >
+              {data.manhours.byLocation.length === 0 ? (
+                <EmptyPlot>No manhours recorded for this selection.</EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <BarChart
+                    data={data.manhours.byLocation.map((r) => ({
+                      name: r.name,
+                      value: Number(r.manhours),
+                    }))}
+                    layout="vertical"
+                    margin={{ top: 4, right: 34, left: 92, bottom: 4 }}
+                  >
+                    <CartesianGrid {...gridStyle} horizontal={false} />
+                    <XAxis type="number" tick={axisTick} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
+                    <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 9 }} width={90} />
+                    <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => `${NUM(v)} hrs`} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+                    <Bar dataKey="value" name="Manhours" fill={palette[0]} radius={[0, 4, 4, 0]} maxBarSize={18} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </ChartCard>
           </div>
         </TabsContent>
@@ -489,20 +823,63 @@ export default function HseDashboardPage() {
         {/* ── UAUC ────────────────────────────────────────────────────── */}
         <TabsContent value="uauc" className="mt-5">
           <SectionHeader>UAUC Summary</SectionHeader>
-          <KpiRow>
-            <KpiTile label="Total Observations" value={NUM(data.uauc.totals?.total)} accent="teal" />
-            <KpiTile label="Closed" value={NUM(data.uauc.totals?.closed)} accent="green" />
+
+          <KpiRow cols={4}>
+            <KpiTile
+              label="Total Submissions"
+              value={NUM(data.uauc.totals?.total)}
+              sub="All observations logged"
+              accent="teal"
+              icon={<ClipboardCheck className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Closed"
+              value={NUM(data.uauc.totals?.closed)}
+              sub={
+                data.uauc.totals?.total
+                  ? `${Math.round((data.uauc.totals.closed / data.uauc.totals.total) * 100)}% of total`
+                  : "None raised"
+              }
+              accent="green"
+              icon={<CheckCircle className="w-3.5 h-3.5" />}
+            />
             <KpiTile
               label="Stop Work"
               value={NUM(data.uauc.totals?.stop_work)}
               sub="Authority exercised"
               accent="red"
+              icon={<Ban className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Classifications"
+              value={data.uauc.byClassification.length}
+              sub="Distinct categories used"
+              accent="purple"
+              icon={<Eye className="w-3.5 h-3.5" />}
             />
           </KpiRow>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 mt-3.5">
             <ChartCard
-              title="UAUC by Location"
-              height={CH_LG}
+              title="Classification Breakdown"
+              height={CH}
+              table={
+                <DataTable
+                  cols={["Classification", "Count"]}
+                  rows={data.uauc.byClassification.map((r) => [r.name, r.value])}
+                />
+              }
+            >
+              {data.uauc.byClassification.length === 0 ? (
+                <EmptyPlot>No UAUC observations recorded yet.</EmptyPlot>
+              ) : (
+                <Donut data={data.uauc.byClassification} colors={palette} />
+              )}
+            </ChartCard>
+
+            <ChartCard
+              title="Volume by Location"
+              height={CH}
               table={
                 <DataTable
                   cols={["Location", "Count"]}
@@ -510,36 +887,93 @@ export default function HseDashboardPage() {
                 />
               }
             >
-              <ResponsiveContainer>
-                <BarChart data={data.uauc.byLocation} margin={{ top: 14, right: 8, left: -10, bottom: 4 }}>
-                  <CartesianGrid {...gridStyle} vertical={false} />
-                  <XAxis dataKey="name" tick={{ ...axisTick, fontSize: 9 }} interval={0} angle={-20} textAnchor="end" height={58} />
-                  <YAxis tick={axisTick} allowDecimals={false} />
-                  <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Bar dataKey="value" fill={palette[2]} radius={[4, 4, 0, 0]} maxBarSize={34} />
-                </BarChart>
-              </ResponsiveContainer>
+              {data.uauc.byLocation.length === 0 ? (
+                <EmptyPlot>No UAUC observations recorded yet.</EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <BarChart data={data.uauc.byLocation} layout="vertical" margin={{ top: 4, right: 30, left: 92, bottom: 4 }}>
+                    <CartesianGrid {...gridStyle} horizontal={false} />
+                    <XAxis type="number" tick={axisTick} allowDecimals={false} />
+                    <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 9 }} width={90} />
+                    <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+                    <Bar dataKey="value" name="Observations" fill={palette[2]} radius={[0, 4, 4, 0]} maxBarSize={16}>
+                      <LabelList dataKey="value" position="right" style={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} />
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </ChartCard>
 
+            <ReportCard title="Top Classifications">
+              <div className="flex flex-col gap-2.5 py-1 max-h-[200px] overflow-y-auto">
+                {data.uauc.byClassification.length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-8 text-center">
+                    No UAUC observations recorded yet.
+                  </p>
+                ) : (
+                  data.uauc.byClassification.slice(0, 10).map((c) => (
+                    <MeterRow
+                      key={c.name}
+                      label={c.name}
+                      done={c.value}
+                      total={data.uauc.byClassification[0]?.value ?? 1}
+                      completeAccent="teal"
+                    />
+                  ))
+                )}
+              </div>
+            </ReportCard>
+          </div>
+
+          <div className="mt-3.5">
             <ChartCard
-              title="UAUC Trend"
-              height={CH_LG}
+              title="Observation Trend — Quarterly"
+              height={CH}
               table={
                 <DataTable
-                  cols={["Month", "Count"]}
-                  rows={data.uauc.byMonth.map((r) => [r.month, r.value])}
+                  cols={["Quarter", ...uaucQuarters.classes]}
+                  rows={uaucQuarters.rows.map((r) => [
+                    r.quarter,
+                    ...uaucQuarters.classes.map((c) => r[c] ?? 0),
+                  ])}
                 />
               }
             >
-              <ResponsiveContainer>
-                <LineChart data={data.uauc.byMonth} margin={{ top: 14, right: 16, left: -18, bottom: 4 }}>
-                  <CartesianGrid {...gridStyle} vertical={false} />
-                  <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} interval={Math.max(0, Math.floor(data.uauc.byMonth.length / 12))} />
-                  <YAxis tick={axisTick} allowDecimals={false} />
-                  <RTooltip contentStyle={tooltipStyle} />
-                  <Line type="monotone" dataKey="value" name="Observations" stroke={palette[2]} strokeWidth={2} dot={false} />
-                </LineChart>
-              </ResponsiveContainer>
+              {uaucQuarters.rows.length === 0 ? (
+                <EmptyPlot>
+                  No dated UAUC observations yet — the trend needs an observation
+                  date on each record.
+                </EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <AreaChart data={uaucQuarters.rows} margin={{ top: 8, right: 10, left: -18, bottom: 4 }}>
+                    <defs>
+                      {uaucQuarters.classes.map((c, i) => (
+                        <linearGradient key={c} id={`uq-${i}`} x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor={palette[i % palette.length]} stopOpacity={0.22} />
+                          <stop offset="95%" stopColor={palette[i % palette.length]} stopOpacity={0} />
+                        </linearGradient>
+                      ))}
+                    </defs>
+                    <CartesianGrid {...gridStyle} vertical={false} />
+                    <XAxis dataKey="quarter" tick={{ ...axisTick, fontSize: 9 }} />
+                    <YAxis tick={axisTick} allowDecimals={false} />
+                    <RTooltip contentStyle={tooltipStyle} />
+                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    {uaucQuarters.classes.map((c, i) => (
+                      <Area
+                        key={c}
+                        type="monotone"
+                        dataKey={c}
+                        name={c}
+                        stroke={palette[i % palette.length]}
+                        fill={`url(#uq-${i})`}
+                        strokeWidth={2}
+                      />
+                    ))}
+                  </AreaChart>
+                </ResponsiveContainer>
+              )}
             </ChartCard>
           </div>
         </TabsContent>
@@ -547,22 +981,49 @@ export default function HseDashboardPage() {
         {/* ── Audit ───────────────────────────────────────────────────── */}
         <TabsContent value="audit" className="mt-5">
           <SectionHeader>Audit and Inspection</SectionHeader>
-          <KpiRow>
-            <KpiTile label="Inspections" value={NUM(data.audit.totals?.total)} accent="teal" />
-            <KpiTile label="Passed" value={NUM(data.audit.totals?.passed)} accent="green" />
-            <KpiTile label="Failed" value={NUM(data.audit.totals?.failed)} accent="red" />
-            <KpiTile label="Findings" value={NUM(data.audit.totals?.findings)} accent="amber" />
-            <KpiTile label="Open Cases" value={NUM(data.audit.totals?.open_cases)} accent="orange" />
+
+          <KpiRow cols={5}>
             <KpiTile
-              label="Closure Rate"
-              value={h.auditClosure != null ? `${h.auditClosure}%` : "—"}
-              accent="purple"
+              label="Total Inspections"
+              value={NUM(data.audit.totals?.total)}
+              sub="Period total"
+              accent="teal"
+              icon={<ClipboardCheck className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Cases Closed"
+              value={NUM(data.audit.totals?.closed_cases)}
+              sub={h.auditClosure != null ? `${h.auditClosure}% closure rate` : "Nothing to close"}
+              accent="green"
+              icon={<CheckCircle className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Findings"
+              value={NUM(data.audit.totals?.findings)}
+              sub="Recorded on inspections"
+              accent="amber"
+              icon={<AlertCircle className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Open Cases"
+              value={NUM(data.audit.totals?.open_cases)}
+              sub="Awaiting closure"
+              accent="orange"
+              icon={<Timer className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Failed"
+              value={NUM(data.audit.totals?.failed)}
+              sub={`${NUM(data.audit.totals?.passed)} passed`}
+              accent="red"
+              icon={<BarChart2 className="w-3.5 h-3.5" />}
             />
           </KpiRow>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 mt-3.5">
             <ChartCard
               title="Inspections by Type"
-              height={CH_LG}
+              height={CH}
               table={
                 <DataTable
                   cols={["Type", "Count"]}
@@ -570,25 +1031,80 @@ export default function HseDashboardPage() {
                 />
               }
             >
-              <ResponsiveContainer>
-                <BarChart data={data.audit.byType} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}>
-                  <CartesianGrid {...gridStyle} vertical={false} />
-                  <XAxis dataKey="name" tick={axisTick} />
-                  <YAxis tick={axisTick} allowDecimals={false} />
-                  <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={44}>
-                    {data.audit.byType.map((_, i) => (
-                      <Cell key={i} fill={palette[i % palette.length]} />
-                    ))}
-                    <LabelList dataKey="value" position="top" style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              {data.audit.byType.length === 0 ? (
+                <EmptyPlot>No inspections recorded for this selection.</EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <BarChart data={data.audit.byType} layout="vertical" margin={{ top: 4, right: 30, left: 84, bottom: 4 }}>
+                    <CartesianGrid {...gridStyle} horizontal={false} />
+                    <XAxis type="number" tick={axisTick} allowDecimals={false} />
+                    <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 9 }} width={82} />
+                    <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+                    <Bar dataKey="value" name="Inspections" radius={[0, 4, 4, 0]} maxBarSize={18}>
+                      {data.audit.byType.map((_, i) => (
+                        <Cell key={i} fill={palette[i % palette.length]} />
+                      ))}
+                      <LabelList dataKey="value" position="right" style={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} />
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </ChartCard>
 
             <ChartCard
+              title="Case Status"
+              height={CH}
+              table={
+                <DataTable
+                  cols={["Status", "Count"]}
+                  rows={[
+                    ["Open", data.audit.totals?.open_cases ?? 0],
+                    ["Closed", data.audit.totals?.closed_cases ?? 0],
+                  ]}
+                />
+              }
+            >
+              {(data.audit.totals?.open_cases ?? 0) + (data.audit.totals?.closed_cases ?? 0) === 0 ? (
+                <EmptyPlot>
+                  No cases raised — a case exists only where an inspection
+                  failed.
+                </EmptyPlot>
+              ) : (
+                <Donut
+                  data={[
+                    { name: "Open", value: data.audit.totals?.open_cases ?? 0 },
+                    { name: "Closed", value: data.audit.totals?.closed_cases ?? 0 },
+                  ]}
+                  colors={[accents.red, accents.green]}
+                />
+              )}
+            </ChartCard>
+
+            <ReportCard title="Closure Progress">
+              <div className="flex flex-col gap-3 py-1">
+                <MeterRow
+                  label="Cases closed"
+                  done={data.audit.totals?.closed_cases ?? 0}
+                  total={(data.audit.totals?.open_cases ?? 0) + (data.audit.totals?.closed_cases ?? 0)}
+                />
+                <MeterRow
+                  label="Inspections passed"
+                  done={data.audit.totals?.passed ?? 0}
+                  total={data.audit.totals?.total ?? 0}
+                />
+                <MeterRow
+                  label="Action items closed"
+                  done={(data.actions?.total ?? 0) - (data.actions?.open ?? 0)}
+                  total={data.actions?.total ?? 0}
+                />
+              </div>
+            </ReportCard>
+          </div>
+
+          <div className="mt-3.5">
+            <ChartCard
               title="Inspections by Month"
-              height={CH_LG}
+              height={CH}
               table={
                 <DataTable
                   cols={["Month", "Total", "Failed"]}
@@ -596,39 +1112,155 @@ export default function HseDashboardPage() {
                 />
               }
             >
-              <ResponsiveContainer>
-                <BarChart data={data.audit.byMonth} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}>
-                  <CartesianGrid {...gridStyle} vertical={false} />
-                  <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
-                  <YAxis tick={axisTick} allowDecimals={false} />
-                  <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="value" name="Inspections" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={24} />
-                  <Bar dataKey="failed" name="Failed" fill={palette[5]} radius={[4, 4, 0, 0]} maxBarSize={24} />
-                </BarChart>
-              </ResponsiveContainer>
+              {data.audit.byMonth.length === 0 ? (
+                <EmptyPlot>No inspections recorded for this selection.</EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <BarChart data={data.audit.byMonth} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}>
+                    <CartesianGrid {...gridStyle} vertical={false} />
+                    <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
+                    <YAxis tick={axisTick} allowDecimals={false} />
+                    <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Bar dataKey="value" name="Inspections" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={24} />
+                    <Bar dataKey="failed" name="Failed" fill={palette[5]} radius={[4, 4, 0, 0]} maxBarSize={24} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </ChartCard>
+          </div>
+
+          <div className="mt-3.5">
+            <ReportCard
+              title="Audit Report Details"
+              bodyClassName="overflow-auto max-h-[420px] -mx-4 px-4"
+            >
+              <DataTable
+                cols={["Date", "Location", "Type", "Activity", "Result", "Case", "Inspected by"]}
+                rows={data.audit.register.map((r) => [
+                  r.inspection_date,
+                  r.location_label,
+                  r.type,
+                  r.work_activity,
+                  <StatusBadge key="res" status={r.result === "pass" ? "Pass" : "Fail"} />,
+                  r.case_status ? <StatusBadge key="cs" status={r.case_status} /> : "—",
+                  r.inspected_by ?? "—",
+                ])}
+                empty="No inspections recorded for this selection."
+              />
+            </ReportCard>
           </div>
         </TabsContent>
 
         {/* ── Incidents ───────────────────────────────────────────────── */}
         <TabsContent value="incidents" className="mt-5">
           <SectionHeader>Incident Reporting</SectionHeader>
-          <KpiRow>
-            <KpiTile label="Total Incidents" value={h.totalIncidents} accent="teal" />
-            <KpiTile label="Open" value={h.openIncidents} accent="orange" />
-            <KpiTile label="Recordable" value={h.recordableCases} accent="red" />
+
+          <KpiRow cols={4}>
             <KpiTile
-              label="TRCF"
-              value={h.trcf ?? "—"}
-              sub="Per 200,000 hours"
-              accent={h.trcf ? "red" : "green"}
+              label="Total Incidents"
+              value={h.totalIncidents}
+              sub="Recorded in period"
+              accent="amber"
+              icon={<AlertTriangle className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Open"
+              value={h.openIncidents}
+              sub="Not yet closed"
+              accent="orange"
+              icon={<Timer className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Recordable"
+              value={h.recordableCases}
+              sub="FAC + MTC + LTI"
+              accent={h.recordableCases > 0 ? "red" : "green"}
+              icon={<Heart className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Safe Days"
+              value={data.safety.safeDays ?? "—"}
+              sub={safeDaysCaption}
+              accent="green"
+              icon={<Shield className="w-3.5 h-3.5" />}
             />
           </KpiRow>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+            <ChartCard
+              title="Incident Type Breakdown"
+              height={CH_LG}
+              table={
+                <DataTable
+                  cols={["Category", "Count"]}
+                  rows={data.incidents.categories.map((c) => [c.label, c.value])}
+                />
+              }
+            >
+              {data.incidents.categories.every((c) => c.value === 0) ? (
+                <EmptyPlot>No incidents recorded for this selection.</EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <BarChart
+                    data={data.incidents.categories.filter((c) => c.value > 0)}
+                    layout="vertical"
+                    margin={{ top: 4, right: 30, left: 96, bottom: 4 }}
+                  >
+                    <CartesianGrid {...gridStyle} horizontal={false} />
+                    <XAxis type="number" tick={axisTick} allowDecimals={false} />
+                    <YAxis type="category" dataKey="label" tick={{ ...axisTick, fontSize: 9 }} width={94} />
+                    <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+                    <Bar dataKey="value" name="Incidents" radius={[0, 4, 4, 0]} maxBarSize={16}>
+                      {data.incidents.categories
+                        .filter((c) => c.value > 0)
+                        .map((c, i) => (
+                          <Cell key={i} fill={c.recordable ? palette[5] : palette[2]} />
+                        ))}
+                      <LabelList dataKey="value" position="right" style={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} />
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </ChartCard>
+
+            <ChartCard
+              title="Incident Timeline — Monthly"
+              height={CH_LG}
+              table={
+                <DataTable
+                  cols={["Month", "Incidents"]}
+                  rows={data.incidents.byMonth.map((r) => [r.month, r.value])}
+                />
+              }
+            >
+              {data.incidents.byMonth.length === 0 ? (
+                <EmptyPlot>No incidents recorded for this selection.</EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <LineChart data={data.incidents.byMonth} margin={{ top: 14, right: 16, left: -18, bottom: 4 }}>
+                    <CartesianGrid {...gridStyle} vertical={false} />
+                    <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
+                    <YAxis tick={axisTick} allowDecimals={false} />
+                    <RTooltip contentStyle={tooltipStyle} />
+                    <Line
+                      type="monotone"
+                      dataKey="value"
+                      name="Incidents"
+                      stroke={palette[1]}
+                      strokeWidth={2}
+                      dot={{ r: 3, fill: palette[1] }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+            </ChartCard>
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
             <ChartCard
               title="Incidents by Location"
-              height={CH_LG}
+              height={CH}
               table={
                 <DataTable
                   cols={["Location", "Count"]}
@@ -652,30 +1284,42 @@ export default function HseDashboardPage() {
             </ChartCard>
 
             <ChartCard
-              title="Incidents by Year"
-              height={CH_LG}
+              title="Incidents by Severity"
+              height={CH}
               table={
                 <DataTable
-                  cols={["Year", "Count"]}
-                  rows={data.incidents.byYear.map((r) => [r.year, r.value])}
+                  cols={["Severity", "Count"]}
+                  rows={data.incidents.bySeverity.map((r) => [r.name, r.value])}
                 />
               }
             >
-              <ResponsiveContainer>
-                <BarChart
-                  data={data.incidents.byYear.map((r) => ({ year: String(r.year), value: r.value }))}
-                  margin={{ top: 14, right: 8, left: -18, bottom: 4 }}
-                >
-                  <CartesianGrid {...gridStyle} vertical={false} />
-                  <XAxis dataKey="year" tick={axisTick} />
-                  <YAxis tick={axisTick} allowDecimals={false} />
-                  <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Bar dataKey="value" fill={palette[3]} radius={[4, 4, 0, 0]} maxBarSize={44}>
-                    <LabelList dataKey="value" position="top" style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              {data.incidents.bySeverity.length === 0 ? (
+                <EmptyPlot>No incidents recorded for this selection.</EmptyPlot>
+              ) : (
+                <Donut data={data.incidents.bySeverity} colors={palette} />
+              )}
             </ChartCard>
+          </div>
+
+          <div className="mt-3.5">
+            <ReportCard
+              title="Incident Register"
+              bodyClassName="overflow-auto max-h-[420px] -mx-4 px-4"
+            >
+              <DataTable
+                cols={["Reference", "Date", "Location", "Type", "Severity", "Status", "Investigator"]}
+                rows={data.incidents.register.map((r) => [
+                  r.reference_no ?? `#${r.id}`,
+                  r.incident_date,
+                  r.location_label,
+                  r.incident_type,
+                  <StatusBadge key="sev" status={r.severity} />,
+                  <StatusBadge key="st" status={r.status} />,
+                  r.investigator ?? "—",
+                ])}
+                empty="No incidents recorded for this selection."
+              />
+            </ReportCard>
           </div>
 
           <p className="text-[10px] text-muted-foreground mt-3">
@@ -689,10 +1333,115 @@ export default function HseDashboardPage() {
         {/* ── Leading & lagging ───────────────────────────────────────── */}
         <TabsContent value="kpi" className="mt-5">
           <SectionHeader>Leading and Lagging Indicators</SectionHeader>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+
+          <KpiRow cols={4}>
+            <KpiTile
+              label="Toolbox Meetings"
+              value={NUM(data.toolbox?.total)}
+              sub="Across all worksites"
+              accent="teal"
+              icon={<HardHat className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Inspections"
+              value={NUM(data.audit.totals?.total)}
+              sub="Completed in period"
+              accent="blue"
+              icon={<ClipboardCheck className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="UAUC Submissions"
+              value={NUM(h.uauc)}
+              sub="Total observations"
+              accent="purple"
+              icon={<Eye className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Safe Days"
+              value={data.safety.safeDays ?? "—"}
+              sub={safeDaysCaption}
+              accent="green"
+              icon={<Shield className="w-3.5 h-3.5" />}
+            />
+          </KpiRow>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+            <ChartCard
+              title="Leading KPI Trend"
+              height={CH_LG}
+              table={
+                <DataTable
+                  cols={["Month", "UAUC", "Toolbox", "BOC", "Inspections"]}
+                  rows={leadingMonths.map((r) => [
+                    r.month, r.uauc ?? 0, r.toolbox ?? 0, r.boc ?? 0, r.inspections ?? 0,
+                  ])}
+                />
+              }
+            >
+              {leadingMonths.length === 0 ? (
+                <EmptyPlot>
+                  No dated leading-indicator activity yet.
+                </EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <BarChart data={leadingMonths} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}>
+                    <CartesianGrid {...gridStyle} vertical={false} />
+                    <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
+                    <YAxis tick={axisTick} allowDecimals={false} />
+                    <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Bar dataKey="uauc" name="UAUC" stackId="a" fill={palette[0]} maxBarSize={28} />
+                    <Bar dataKey="toolbox" name="Toolbox" stackId="a" fill={palette[2]} maxBarSize={28} />
+                    <Bar dataKey="boc" name="BOC" stackId="a" fill={palette[4]} maxBarSize={28} />
+                    <Bar dataKey="inspections" name="Inspections" stackId="a" fill={palette[3]} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </ChartCard>
+
+            <ChartCard
+              title="Lagging KPI — Incidents by Month"
+              height={CH_LG}
+              table={
+                <DataTable
+                  cols={["Month", "Incidents"]}
+                  rows={data.incidents.byMonth.map((r) => [r.month, r.value])}
+                />
+              }
+            >
+              {data.incidents.byMonth.length === 0 ? (
+                <EmptyPlot>
+                  No incidents recorded — nothing to plot is the good outcome
+                  here.
+                </EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <ComposedChart data={data.incidents.byMonth} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}>
+                    <CartesianGrid {...gridStyle} vertical={false} />
+                    <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
+                    <YAxis tick={axisTick} allowDecimals={false} />
+                    <RTooltip contentStyle={tooltipStyle} />
+                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Bar dataKey="value" name="Incidents" fill={palette[1]} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                    <Line
+                      type="monotone"
+                      dataKey="value"
+                      name="Trend"
+                      stroke={palette[5]}
+                      strokeWidth={2}
+                      strokeDasharray="4 3"
+                      dot={false}
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              )}
+            </ChartCard>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
             <ChartCard
               title="Leading — proactive activity"
-              height={CH_LG}
+              height={CH}
               table={
                 <DataTable
                   cols={["Indicator", "Count"]}
@@ -701,12 +1450,12 @@ export default function HseDashboardPage() {
               }
             >
               <ResponsiveContainer>
-                <BarChart data={data.kpi.leading} layout="vertical" margin={{ top: 4, right: 28, left: 110, bottom: 4 }}>
+                <BarChart data={data.kpi.leading} layout="vertical" margin={{ top: 4, right: 30, left: 110, bottom: 4 }}>
                   <CartesianGrid {...gridStyle} horizontal={false} />
                   <XAxis type="number" tick={axisTick} allowDecimals={false} />
                   <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 10 }} width={108} />
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Bar dataKey="value" fill={palette[0]} radius={[0, 4, 4, 0]} maxBarSize={22}>
+                  <Bar dataKey="value" fill={palette[0]} radius={[0, 4, 4, 0]} maxBarSize={20}>
                     <LabelList dataKey="value" position="right" style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
                   </Bar>
                 </BarChart>
@@ -715,7 +1464,7 @@ export default function HseDashboardPage() {
 
             <ChartCard
               title="Lagging — outcomes"
-              height={CH_LG}
+              height={CH}
               table={
                 <DataTable
                   cols={["Indicator", "Count"]}
@@ -724,18 +1473,54 @@ export default function HseDashboardPage() {
               }
             >
               <ResponsiveContainer>
-                <BarChart data={data.kpi.lagging} layout="vertical" margin={{ top: 4, right: 28, left: 110, bottom: 4 }}>
+                <BarChart data={data.kpi.lagging} layout="vertical" margin={{ top: 4, right: 30, left: 110, bottom: 4 }}>
                   <CartesianGrid {...gridStyle} horizontal={false} />
                   <XAxis type="number" tick={axisTick} allowDecimals={false} />
                   <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 10 }} width={108} />
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Bar dataKey="value" fill={palette[5]} radius={[0, 4, 4, 0]} maxBarSize={22}>
+                  <Bar dataKey="value" fill={palette[5]} radius={[0, 4, 4, 0]} maxBarSize={20}>
                     <LabelList dataKey="value" position="right" style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </ChartCard>
           </div>
+
+          <div className="mt-3.5">
+            <ReportCard title="Closure Rates">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                <TargetTile
+                  label="Audit case closure"
+                  actual={h.auditClosure ?? 0}
+                  target={70}
+                />
+                <TargetTile
+                  label="UAUC closure"
+                  actual={
+                    data.uauc.totals?.total
+                      ? Math.round((data.uauc.totals.closed / data.uauc.totals.total) * 100)
+                      : 0
+                  }
+                  target={70}
+                />
+                <TargetTile
+                  label="Incident closure"
+                  actual={
+                    h.totalIncidents
+                      ? Math.round(((h.totalIncidents - h.openIncidents) / h.totalIncidents) * 100)
+                      : 0
+                  }
+                  target={70}
+                />
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-3">
+                70% is the audit-closure threshold the health score already uses;
+                no per-KPI target is stored, so the same bar is applied to each
+                rather than inventing one.
+              </p>
+            </ReportCard>
+          </div>
+
           <p className="text-[10px] text-muted-foreground mt-3">
             Leading indicators count what was done to prevent harm; lagging
             indicators count what happened. They are kept as two separate lists
@@ -746,7 +1531,8 @@ export default function HseDashboardPage() {
         {/* ── Risk ────────────────────────────────────────────────────── */}
         <TabsContent value="risk" className="mt-5">
           <SectionHeader>Risk Register / HIRARC</SectionHeader>
-          <KpiRow>
+
+          <KpiRow cols={4}>
             {["Critical", "High", "Medium", "Low"].map((band) => (
               <KpiTile
                 key={band}
@@ -754,10 +1540,16 @@ export default function HseDashboardPage() {
                 value={data.risk.byBand.find((b) => b.name === band)?.value ?? 0}
                 sub="Active assessments"
                 accent={RISK_ACCENT[band] ?? "teal"}
+                icon={<Shield className="w-3.5 h-3.5" />}
               />
             ))}
           </KpiRow>
-          <div className="mt-3.5">
+
+          <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr] gap-3.5 mt-3.5">
+            <ReportCard title="Risk Matrix 5 × 5">
+              <RiskMatrix cells={data.risk.matrix} />
+            </ReportCard>
+
             <ChartCard
               title="Active Risks by Band"
               height={CH_LG}
@@ -781,8 +1573,8 @@ export default function HseDashboardPage() {
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
                     <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={48}>
-                      {data.risk.byBand.map((_, i) => (
-                        <Cell key={i} fill={palette[i % palette.length]} />
+                      {data.risk.byBand.map((b, i) => (
+                        <Cell key={i} fill={accents[RISK_ACCENT[b.name] ?? "teal"]} />
                       ))}
                       <LabelList dataKey="value" position="top" style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
                     </Bar>
@@ -791,35 +1583,170 @@ export default function HseDashboardPage() {
               )}
             </ChartCard>
           </div>
+
+          <p className="text-[10px] text-muted-foreground mt-3">
+            The matrix bands at 15 and 8, the HIRARC convention. The band tiles
+            above use the register's own thresholds (20 / 10 / 5), which is why a
+            hazard can sit in a matrix cell one band away from its tile.
+          </p>
         </TabsContent>
 
         {/* ── PPE ─────────────────────────────────────────────────────── */}
         <TabsContent value="ppe" className="mt-5">
           <SectionHeader>PPE Management</SectionHeader>
-          <KpiRow>
-            <KpiTile label="Item Types" value={data.ppe.stock.length} accent="teal" />
+
+          <KpiRow cols={4}>
             <KpiTile
-              label="Critical"
+              label="Item Types"
+              value={data.ppe.stock.length}
+              sub="Tracked in the catalogue"
+              accent="teal"
+              icon={<Package className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Critical Stock"
               value={data.ppe.stock.filter((s) => s.status === "critical").length}
               sub="At or below minimum"
               accent="red"
+              icon={<AlertTriangle className="w-3.5 h-3.5" />}
             />
             <KpiTile
               label="Reorder"
               value={data.ppe.stock.filter((s) => s.status === "reorder").length}
               sub="At reorder level"
               accent="amber"
+              icon={<AlertCircle className="w-3.5 h-3.5" />}
             />
             <KpiTile
               label="Healthy"
               value={data.ppe.stock.filter((s) => s.status === "ok").length}
+              sub="Above reorder level"
               accent="green"
+              icon={<CheckCircle className="w-3.5 h-3.5" />}
             />
           </KpiRow>
+
+          <div className="mt-3.5">
+            <ChartCard
+              title="Stock Level Overview — Current vs Thresholds"
+              height={CH_LG}
+              table={
+                <DataTable
+                  cols={["Item", "On hand", "Minimum", "Reorder at"]}
+                  rows={data.ppe.stock.map((s) => [
+                    s.name, NUM(s.on_hand), NUM(s.min_stock), NUM(s.reorder_level),
+                  ])}
+                />
+              }
+            >
+              {data.ppe.stock.length === 0 ? (
+                <EmptyPlot>No PPE items registered yet.</EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <ComposedChart data={data.ppe.stock} margin={{ top: 14, right: 8, left: -14, bottom: 4 }}>
+                    <CartesianGrid {...gridStyle} vertical={false} />
+                    <XAxis dataKey="name" tick={{ ...axisTick, fontSize: 9 }} interval={0} angle={-20} textAnchor="end" height={62} />
+                    <YAxis tick={axisTick} allowDecimals={false} />
+                    <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Bar dataKey="on_hand" name="On hand" radius={[4, 4, 0, 0]} maxBarSize={30}>
+                      {data.ppe.stock.map((s, i) => (
+                        <Cell
+                          key={i}
+                          fill={
+                            s.status === "critical"
+                              ? accents.red
+                              : s.status === "reorder"
+                                ? accents.amber
+                                : palette[0]
+                          }
+                        />
+                      ))}
+                    </Bar>
+                    <Line type="monotone" dataKey="reorder_level" name="Reorder level" stroke={accents.amber} strokeWidth={2} strokeDasharray="4 3" dot={false} />
+                    <Line type="monotone" dataKey="min_stock" name="Minimum" stroke={accents.red} strokeWidth={2} dot={false} />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              )}
+            </ChartCard>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+            <ChartCard
+              title="Monthly Movement — Issued vs Received"
+              height={CH}
+              table={
+                <DataTable
+                  cols={["Month", "Issued", "Received"]}
+                  rows={data.ppe.byMonth.map((r) => [r.month, r.issued, r.received])}
+                />
+              }
+            >
+              {data.ppe.byMonth.length === 0 ? (
+                <EmptyPlot>
+                  No dated PPE receipts or issuances yet.
+                </EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <AreaChart data={data.ppe.byMonth} margin={{ top: 8, right: 10, left: -18, bottom: 4 }}>
+                    <defs>
+                      <linearGradient id="ppe-iss" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor={palette[1]} stopOpacity={0.26} />
+                        <stop offset="95%" stopColor={palette[1]} stopOpacity={0} />
+                      </linearGradient>
+                      <linearGradient id="ppe-rec" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor={palette[0]} stopOpacity={0.26} />
+                        <stop offset="95%" stopColor={palette[0]} stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid {...gridStyle} vertical={false} />
+                    <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
+                    <YAxis tick={axisTick} allowDecimals={false} />
+                    <RTooltip contentStyle={tooltipStyle} />
+                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Area type="monotone" dataKey="received" name="Received" stroke={palette[0]} fill="url(#ppe-rec)" strokeWidth={2} />
+                    <Area type="monotone" dataKey="issued" name="Issued" stroke={palette[1]} fill="url(#ppe-iss)" strokeWidth={2} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              )}
+            </ChartCard>
+
+            <ChartCard
+              title="Monthly PPE Expenditure"
+              height={CH}
+              table={
+                <DataTable
+                  cols={["Month", "Spend"]}
+                  rows={data.ppe.byMonth.map((r) => [r.month, MYR(Number(r.spend))])}
+                />
+              }
+            >
+              {data.ppe.byMonth.length === 0 ? (
+                <EmptyPlot>
+                  No PPE receipts recorded — spend is taken from the receipt's
+                  cost, falling back to the catalogue unit price.
+                </EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <BarChart
+                    data={data.ppe.byMonth.map((r) => ({ month: r.month, spend: Number(r.spend) }))}
+                    margin={{ top: 14, right: 8, left: 4, bottom: 4 }}
+                  >
+                    <CartesianGrid {...gridStyle} vertical={false} />
+                    <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
+                    <YAxis tick={axisTick} tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} />
+                    <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => MYR(v)} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+                    <Bar dataKey="spend" name="Spend" fill={palette[3]} radius={[4, 4, 0, 0]} maxBarSize={30} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </ChartCard>
+          </div>
+
           <div className="mt-3.5">
             <ReportCard
-              title="Stock on Hand"
-              bodyClassName="overflow-y-auto max-h-[420px] -mx-4 px-4"
+              title="PPE Stock Register"
+              bodyClassName="overflow-auto max-h-[420px] -mx-4 px-4"
             >
               <DataTable
                 cols={["Item", "On hand", "Minimum", "Reorder at", "Status"]}
@@ -828,44 +1755,127 @@ export default function HseDashboardPage() {
                   `${NUM(s.on_hand)} ${s.unit}`,
                   NUM(s.min_stock),
                   NUM(s.reorder_level),
-                  s.status === "critical"
-                    ? "Critical"
-                    : s.status === "reorder"
-                      ? "Reorder"
-                      : "OK",
+                  <StatusBadge
+                    key="st"
+                    status={
+                      s.status === "critical" ? "Critical" : s.status === "reorder" ? "Reorder" : "OK"
+                    }
+                  />,
                 ])}
                 empty="No PPE items registered yet."
               />
             </ReportCard>
           </div>
+
           <p className="text-[10px] text-muted-foreground mt-3">
             On-hand is derived as received minus issued, never stored — every
             figure here traces back to the receipts and issuances that produced
-            it.
+            it. There is no stock forecast: nothing in these tables supports
+            projecting a burn rate without inventing one.
           </p>
         </TabsContent>
 
         {/* ── Plant entry ─────────────────────────────────────────────── */}
         <TabsContent value="entry" className="mt-5">
           <SectionHeader>Plant Entry Validity</SectionHeader>
-          <KpiRow>
-            <KpiTile label="Personnel" value={NUM(data.entry?.total)} accent="teal" />
-            <KpiTile label="Valid" value={NUM(data.entry?.valid)} sub="Beyond 60 days" accent="green" />
-            <KpiTile label="Expiring" value={NUM(data.entry?.expiring)} sub="Within 60 days" accent="amber" />
-            <KpiTile label="Expired" value={NUM(data.entry?.expired)} accent="red" />
+
+          <KpiRow cols={5}>
+            <KpiTile
+              label="Total Personnel"
+              value={NUM(data.entry?.total)}
+              sub="On the HSE roster"
+              accent="teal"
+              icon={<Users className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="All Documents Clear"
+              value={NUM(data.entry?.valid)}
+              sub="Beyond 60 days"
+              accent="green"
+              icon={<UserCheck className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Expiring Soon"
+              value={NUM(data.entry?.expiring)}
+              sub="Within 60 days"
+              accent="amber"
+              icon={<Timer className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Expired"
+              value={NUM(data.entry?.expired)}
+              sub="Immediate renewal"
+              accent="red"
+              icon={<AlertTriangle className="w-3.5 h-3.5" />}
+            />
             <KpiTile
               label="Incomplete"
               value={NUM(data.entry?.incomplete)}
               sub="Missing a certificate"
               accent="orange"
+              icon={<FileText className="w-3.5 h-3.5" />}
             />
           </KpiRow>
-          <p className="text-[10px] text-muted-foreground mt-3">
-            PIMS validity is the earliest of the five base certificates and is
-            never stored. Anyone missing any of the five has no PIMS validity at
-            all — counted as "Incomplete", which is a different state from
-            expired and needs a different action.
-          </p>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+            <ChartCard
+              title="PIMS Validity Status"
+              height={CH_LG}
+              table={
+                <DataTable
+                  cols={["Status", "Personnel"]}
+                  rows={[
+                    ["Valid", data.entry?.valid ?? 0],
+                    ["Expiring", data.entry?.expiring ?? 0],
+                    ["Expired", data.entry?.expired ?? 0],
+                    ["Incomplete", data.entry?.incomplete ?? 0],
+                  ]}
+                />
+              }
+            >
+              {(data.entry?.total ?? 0) === 0 ? (
+                <EmptyPlot>
+                  No personnel on the HSE roster yet.
+                </EmptyPlot>
+              ) : (
+                <Donut
+                  data={[
+                    { name: "Valid", value: data.entry?.valid ?? 0 },
+                    { name: "Expiring", value: data.entry?.expiring ?? 0 },
+                    { name: "Expired", value: data.entry?.expired ?? 0 },
+                    { name: "Incomplete", value: data.entry?.incomplete ?? 0 },
+                  ]}
+                  colors={[accents.green, accents.amber, accents.red, accents.orange]}
+                />
+              )}
+            </ChartCard>
+
+            <ReportCard title="Roster Readiness">
+              <div className="flex flex-col gap-3 py-1">
+                <MeterRow
+                  label="Documents clear"
+                  done={data.entry?.valid ?? 0}
+                  total={data.entry?.total ?? 0}
+                />
+                <MeterRow
+                  label="Complete records"
+                  done={(data.entry?.total ?? 0) - (data.entry?.incomplete ?? 0)}
+                  total={data.entry?.total ?? 0}
+                />
+                <MeterRow
+                  label="Not expired"
+                  done={(data.entry?.total ?? 0) - (data.entry?.expired ?? 0)}
+                  total={data.entry?.total ?? 0}
+                />
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-3">
+                PIMS validity is the earliest of the five base certificates and
+                is never stored. Anyone missing any of the five has no PIMS
+                validity at all — counted as "Incomplete", which is a different
+                state from expired and needs a different action.
+              </p>
+            </ReportCard>
+          </div>
         </TabsContent>
       </Tabs>
     </div>

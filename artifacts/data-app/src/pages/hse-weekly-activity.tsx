@@ -7,10 +7,18 @@ import { Plus, Pencil, Trash2, ChevronLeft, ChevronRight, CalendarDays } from "l
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
+import {
+  SectionHeader,
+  ReportCard,
+  KpiRow,
+  KpiTile,
+  ReportTabsList,
+  ReportTab,
+} from "@/components/report-ui";
 import {
   listWeeklyActivities,
   createWeeklyActivity,
@@ -99,13 +107,23 @@ export default function HseWeeklyActivityPage() {
   const cells = buildCalendarCells(cursor.year, cursor.month);
   const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleString("default", { month: "long", year: "numeric" });
 
+  /** Counts for the summary row, all from the loaded schedule. */
+  const todayKey = toDateKey(new Date());
+  const monthPrefix = `${cursor.year}-${String(cursor.month + 1).padStart(2, "0")}`;
+  const inMonth = activities?.filter((a) => a.activityDate.startsWith(monthPrefix)).length ?? 0;
+  const upcoming = activities?.filter((a) => a.activityDate >= todayKey).length ?? 0;
+
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold flex items-center gap-2"><CalendarDays className="h-5 w-5" /> HSE Weekly Activity Schedule</h1>
-          <p className="text-muted-foreground">Company wide planning of HSE activities by date.</p>
-        </div>
+    <div className="p-6 space-y-5 max-w-[1700px] mx-auto">
+      <div className="flex items-center gap-2.5 flex-wrap">
+        <CalendarDays className="w-5 h-5 text-primary" />
+        <h1 className="font-display text-[22px] font-bold uppercase tracking-[0.16em] leading-none">
+          HSE Weekly Activity Schedule
+        </h1>
+        <span className="text-[11px] text-muted-foreground">
+          Company-wide planning of HSE activities by date.
+        </span>
+        <div className="ml-auto">
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
             <Button onClick={() => openCreate()}><Plus className="h-4 w-4 mr-1" /> Add activity</Button>
@@ -131,45 +149,91 @@ export default function HseWeeklyActivityPage() {
             </form>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
-      <Tabs defaultValue="grid">
-        <TabsList>
-          <TabsTrigger value="grid">Grid</TabsTrigger>
-          <TabsTrigger value="list">List</TabsTrigger>
-        </TabsList>
+      <SectionHeader>Activity Schedule</SectionHeader>
 
-        <TabsContent value="grid" className="space-y-3">
-          <div className="flex items-center justify-between">
-            <Button variant="outline" size="icon" onClick={() => setCursor((c) => { const m = c.month - 1; return m < 0 ? { year: c.year - 1, month: 11 } : { year: c.year, month: m }; })}>
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <p className="font-medium">{monthLabel}</p>
-            <Button variant="outline" size="icon" onClick={() => setCursor((c) => { const m = c.month + 1; return m > 11 ? { year: c.year + 1, month: 0 } : { year: c.year, month: m }; })}>
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-          <div className="grid grid-cols-7 gap-1 text-xs">
-            {WEEKDAYS.map((d) => <div key={d} className="text-center font-medium text-muted-foreground py-1">{d}</div>)}
-            {cells.map((date, i) => {
-              if (!date) return <div key={i} className="min-h-[90px]" />;
-              const key = toDateKey(date);
-              const dayActivities = activitiesByDate.get(key) ?? [];
-              return (
-                <div key={i} className="min-h-[90px] border rounded-md p-1.5 space-y-1">
-                  <p className="text-[11px] text-muted-foreground">{date.getDate()}</p>
-                  {dayActivities.map((a) => (
-                    <p key={a.id} className="text-[11px] bg-primary/10 text-primary rounded px-1 py-0.5 truncate" title={a.activity}>{a.activity}</p>
-                  ))}
+      <KpiRow cols={3}>
+        <KpiTile
+          label="Scheduled Total"
+          value={activities?.length ?? 0}
+          sub="All activities on record"
+          accent="teal"
+          icon={<CalendarDays className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="This Month"
+          value={inMonth}
+          sub={monthLabel}
+          accent="blue"
+          icon={<CalendarDays className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Upcoming"
+          value={upcoming}
+          sub="Today onwards"
+          accent="purple"
+          icon={<CalendarDays className="w-3.5 h-3.5" />}
+        />
+      </KpiRow>
+
+      <Tabs defaultValue="grid">
+        <ReportTabsList>
+          <ReportTab value="grid" icon={<CalendarDays className="w-3.5 h-3.5" />}>
+            Calendar
+          </ReportTab>
+          <ReportTab value="list" icon={<Pencil className="w-3.5 h-3.5" />}>
+            List
+          </ReportTab>
+        </ReportTabsList>
+
+        <TabsContent value="grid" className="mt-5">
+          <ReportCard title="Planning Calendar">
+            <div className="flex items-center justify-between mb-3">
+              <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setCursor((c) => { const m = c.month - 1; return m < 0 ? { year: c.year - 1, month: 11 } : { year: c.year, month: m }; })}>
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <p className="font-display text-[12px] font-bold uppercase tracking-[0.12em]">{monthLabel}</p>
+              <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setCursor((c) => { const m = c.month + 1; return m > 11 ? { year: c.year + 1, month: 0 } : { year: c.year, month: m }; })}>
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+            <div className="grid grid-cols-7 gap-1 text-xs">
+              {WEEKDAYS.map((d) => (
+                <div key={d} className="text-center font-display text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground py-1">
+                  {d}
                 </div>
-              );
-            })}
-          </div>
-          <p className="text-xs text-muted-foreground">Grid is read only for planning. Add or edit activities from the List tab or the Add activity button.</p>
+              ))}
+              {cells.map((date, i) => {
+                if (!date) return <div key={i} className="min-h-[90px]" />;
+                const key = toDateKey(date);
+                const dayActivities = activitiesByDate.get(key) ?? [];
+                const isToday = key === todayKey;
+                return (
+                  <div
+                    key={i}
+                    className={`min-h-[90px] border rounded-md p-1.5 space-y-1 ${
+                      isToday ? "border-primary bg-primary/[0.06]" : "bg-muted/30"
+                    }`}
+                  >
+                    <p className="text-[11px] text-muted-foreground tabular-nums">{date.getDate()}</p>
+                    {dayActivities.map((a) => (
+                      <p key={a.id} className="text-[11px] bg-primary/10 text-primary rounded px-1 py-0.5 truncate" title={a.activity}>{a.activity}</p>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-3">
+              The calendar is read-only for planning. Add or edit activities from
+              the List tab or the Add activity button.
+            </p>
+          </ReportCard>
         </TabsContent>
 
-        <TabsContent value="list">
-          <div className="border rounded-lg overflow-x-auto">
+        <TabsContent value="list" className="mt-5">
+          <ReportCard title="Scheduled Activities" bodyClassName="overflow-x-auto -mx-4 px-4">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -197,7 +261,7 @@ export default function HseWeeklyActivityPage() {
                 ))}
               </TableBody>
             </Table>
-          </div>
+          </ReportCard>
         </TabsContent>
       </Tabs>
     </div>
