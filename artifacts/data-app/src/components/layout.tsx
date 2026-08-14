@@ -90,6 +90,16 @@ function containsActive(
   return item.items?.some((child) => containsActive(child, isActive)) ?? false;
 }
 
+// Height animation for the nav dropdowns. The collapsible-down/up keyframes
+// come from tw-animate-css and interpolate to Radix's own measured content
+// height, so nothing here has to know how tall a module's list is.
+// `overflow-hidden` is what keeps the items clipped while that height is
+// mid-flight; without it they spill past the closing panel.
+const NAV_COLLAPSE_ANIM =
+  "overflow-hidden motion-reduce:animate-none " +
+  "data-[state=open]:animate-collapsible-down " +
+  "data-[state=closed]:animate-collapsible-up";
+
 // The four top-level sidebar sections, in the exact order they should render.
 // Each one is a dropdown: clicking the header expands/collapses its module list.
 const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
@@ -300,12 +310,16 @@ function NavGroupSection({
   items,
   isActive,
   variant = "plain",
+  open,
+  onOpenChange,
 }: {
   label: string;
   icon: typeof LayoutDashboard;
   items: NavItem[];
   isActive: (href: string) => boolean;
   variant?: "card" | "plain";
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
   const { state, isMobile } = useSidebar();
   // On mobile the sidebar opens as a full-width sheet, so it is never in the
@@ -327,6 +341,8 @@ function NavGroupSection({
       items={items}
       isActive={isActive}
       variant={variant}
+      open={open}
+      onOpenChange={onOpenChange}
     />
   );
 }
@@ -337,18 +353,30 @@ function ExpandedNavGroup({
   items,
   isActive,
   variant = "plain",
+  open,
+  onOpenChange,
 }: {
   label: string;
   icon: typeof LayoutDashboard;
   items: NavItem[];
   isActive: (href: string) => boolean;
   variant?: "card" | "plain";
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  // Open by default if the group already contains the page you're on, so
-  // landing directly on a URL inside a group doesn't hide it behind a closed
-  // dropdown. Otherwise it starts collapsed.
-  const [open, setOpen] = useState(() =>
-    items.some((item) => containsActive(item, isActive)),
+  // Open/closed is owned by AppLayout so that opening one module can close
+  // the others — see the accordion note there. Which module starts open is
+  // decided there too, from the page being loaded.
+  //
+  // The same rule applies one level down, and this is the shared owner for
+  // it: opening a sub-module closes its siblings within this module. Seeded
+  // with whichever sub-module holds the page being loaded, and `null` once
+  // the user shuts the open one.
+  const [openNested, setOpenNested] = useState<string | null>(
+    () =>
+      items.find(
+        (item) => item.items?.length && containsActive(item, isActive),
+      )?.label ?? null,
   );
   const isCard = variant === "card";
 
@@ -356,7 +384,7 @@ function ExpandedNavGroup({
     <SidebarGroup className={isCard ? "py-1 px-2" : "py-0.5"}>
       <Collapsible
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={onOpenChange}
         className={
           isCard
             ? "rounded-xl border border-sidebar-border/70 bg-sidebar-accent/[0.06] overflow-hidden"
@@ -385,11 +413,13 @@ function ExpandedNavGroup({
               {label}
             </span>
             <ChevronDown
-              className={`w-3.5 h-3.5 shrink-0 transition-transform ${open ? "" : "-rotate-90"}`}
+              // Matches the panel's 200ms ease-out so the chevron and the
+              // list it controls settle together.
+              className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ease-out ${open ? "" : "-rotate-90"}`}
             />
           </button>
         </CollapsibleTrigger>
-        <CollapsibleContent>
+        <CollapsibleContent className={NAV_COLLAPSE_ANIM}>
           <SidebarMenu className={isCard ? "px-1 pb-1.5" : ""}>
             {items.map((item) =>
               item.items && item.items.length > 0 ? (
@@ -397,6 +427,10 @@ function ExpandedNavGroup({
                   key={item.label}
                   item={item}
                   isActive={isActive}
+                  open={openNested === item.label}
+                  onOpenChange={(next) =>
+                    setOpenNested(next ? item.label : null)
+                  }
                 />
               ) : (
                 <NavLeafItem
@@ -443,15 +477,20 @@ function NavLeafItem({ item, isActive }: { item: NavItem; isActive: boolean }) {
 function NestedNavGroup({
   item,
   isActive,
+  open,
+  onOpenChange,
 }: {
   item: NavItem;
   isActive: (href: string) => boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(() => containsActive(item, isActive));
+  // Owned by the enclosing ExpandedNavGroup so opening this one can close
+  // its siblings — same reason the module level is owned by AppLayout.
   const Icon = item.icon;
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
+    <Collapsible open={open} onOpenChange={onOpenChange}>
       <CollapsibleTrigger asChild>
         <button
           type="button"
@@ -462,11 +501,11 @@ function NestedNavGroup({
             {item.label}
           </span>
           <ChevronDown
-            className={`w-3 h-3 shrink-0 transition-transform ${open ? "" : "-rotate-90"}`}
+            className={`w-3 h-3 shrink-0 transition-transform duration-200 ease-out ${open ? "" : "-rotate-90"}`}
           />
         </button>
       </CollapsibleTrigger>
-      <CollapsibleContent>
+      <CollapsibleContent className={NAV_COLLAPSE_ANIM}>
         <SidebarMenu className="pl-3">
           {item.items!.map((child) => (
             <NavLeafItem
@@ -572,6 +611,63 @@ export function AppLayout({ children }: { children: ReactNode }) {
     item.href === "/" ? { ...item, badge: dueTaskCount } : item,
   );
 
+  // Declared as data rather than inline JSX so the accordion below can find
+  // which module holds the current page without duplicating the list.
+  const navGroups: {
+    label: string;
+    icon: typeof LayoutDashboard;
+    items: NavItem[];
+    variant?: "card" | "plain";
+    visible: boolean;
+  }[] = [
+    {
+      label: "Contract Management",
+      icon: Briefcase,
+      items: contractManagementItems,
+      variant: "card",
+      visible: canSeeContractManagement,
+    },
+    {
+      label: "HRMS",
+      icon: Users,
+      items: HRMS_ITEMS,
+      variant: "card",
+      visible: canSeeHrms,
+    },
+    {
+      label: "HR Administration",
+      icon: HardHat,
+      items: HR_ITEMS,
+      variant: "card",
+      visible: canSeeHrAdministration,
+    },
+    {
+      label: "HSE MS",
+      icon: ShieldAlert,
+      items: HSE_ITEMS,
+      variant: "card",
+      visible: canSeeHse,
+    },
+    { label: "System", icon: Settings, items: SYSTEM_ITEMS, visible: canSeeSystem },
+    { label: "Admin", icon: ShieldCheck, items: ADMIN_ITEMS, visible: canSeeAdmin },
+  ];
+  const visibleNavGroups = navGroups.filter((g) => g.visible);
+
+  // Accordion: one module open at a time, so opening a second one shuts the
+  // first instead of pushing the nav past the bottom of the viewport. Held
+  // here rather than inside each group because only a shared owner can close
+  // a sibling. `null` means every module is shut, which is a state the user
+  // can reach by clicking the open module's own header.
+  //
+  // Seeded with whichever module contains the page being loaded, so landing
+  // straight on a deep URL doesn't hide it behind a closed dropdown.
+  const [openNavGroup, setOpenNavGroup] = useState<string | null>(
+    () =>
+      visibleNavGroups.find((g) =>
+        g.items.some((item) => containsActive(item, isActive)),
+      )?.label ?? null,
+  );
+
   return (
     <SidebarProvider
       defaultOpen={readSidebarPreference()}
@@ -613,58 +709,20 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </div>
 
           <SidebarContent className="pt-2">
-            {canSeeContractManagement && (
+            {visibleNavGroups.map((group) => (
               <NavGroupSection
-                label="Contract Management"
-                icon={Briefcase}
-                items={contractManagementItems}
+                key={group.label}
+                label={group.label}
+                icon={group.icon}
+                items={group.items}
                 isActive={isActive}
-                variant="card"
+                variant={group.variant}
+                open={openNavGroup === group.label}
+                onOpenChange={(next) =>
+                  setOpenNavGroup(next ? group.label : null)
+                }
               />
-            )}
-            {canSeeHrms && (
-              <NavGroupSection
-                label="HRMS"
-                icon={Users}
-                items={HRMS_ITEMS}
-                isActive={isActive}
-                variant="card"
-              />
-            )}
-            {canSeeHrAdministration && (
-              <NavGroupSection
-                label="HR Administration"
-                icon={HardHat}
-                items={HR_ITEMS}
-                isActive={isActive}
-                variant="card"
-              />
-            )}
-            {canSeeHse && (
-              <NavGroupSection
-                label="HSE MS"
-                icon={ShieldAlert}
-                items={HSE_ITEMS}
-                isActive={isActive}
-                variant="card"
-              />
-            )}
-            {canSeeSystem && (
-              <NavGroupSection
-                label="System"
-                icon={Settings}
-                items={SYSTEM_ITEMS}
-                isActive={isActive}
-              />
-            )}
-            {canSeeAdmin && (
-              <NavGroupSection
-                label="Admin"
-                icon={ShieldCheck}
-                items={ADMIN_ITEMS}
-                isActive={isActive}
-              />
-            )}
+            ))}
           </SidebarContent>
 
           <div className="mt-auto px-3 py-3 border-t border-sidebar-border group-data-[collapsible=icon]:px-1.5">
