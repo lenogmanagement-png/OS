@@ -348,5 +348,154 @@ for (const row of MATRIX_DATA) {
 console.log(`  hse_training_modules: ${moduleIds.length}`);
 console.log(`  hse_training_requirements: ${reqs} across ${MATRIX_ROLES.length} roles`);
 
+// ─── People: employees, courses, training records, plant entry ─────────────
+
+/**
+ * The competency matrix and Plant Entry Validity are both per-person, so
+ * without people they render empty however much site data exists. The
+ * prototype carries both: `PM_DATA` has 43 personnel with a status per module,
+ * and `MANPOWER_DATA` has their certificate expiries.
+ */
+const PM_DATA = extractArray<any>("PM_DATA");
+const MANPOWER_DATA = extractArray<any>("MANPOWER_DATA");
+
+const employeeIds = new Map<string, number>();
+for (const [i, p] of PM_DATA.entries()) {
+  const code = `HSE-${String(i + 1).padStart(3, "0")}`;
+  const [row] = rowsOf(
+    await db.execute(sql`
+      INSERT INTO employees (emp_code, full_name, position, employment_type, location, join_date)
+      VALUES (${code}, ${p.n}, ${p.r}, 'ICS', ${p.l}, '2024-01-15')
+      ON CONFLICT (emp_code) DO UPDATE SET position = EXCLUDED.position
+      RETURNING id
+    `),
+  );
+  employeeIds.set(p.n, row.id);
+}
+console.log(`  employees: ${employeeIds.size}`);
+
+/**
+ * One HRMS course per HSE module, linked back via `course_id`. This is what
+ * makes the competency matrix resolvable at all — without the link every cell
+ * reports "unlinked", which is correct but shows nothing.
+ */
+const moduleCourse = new Map<number, number>();
+for (const [i, m] of PM_MODULES.entries()) {
+  const moduleId = moduleIds[i];
+  if (moduleId == null) continue;
+  const [course] = rowsOf(
+    await db.execute(sql`
+      INSERT INTO hrms_courses (code, name, short_name, category, validity_months)
+      VALUES (${`HSE-C${String(i + 1).padStart(2, "0")}`}, ${m.k}, ${m.s}, 'Safety', 24)
+      ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name
+      RETURNING id
+    `),
+  );
+  moduleCourse.set(moduleId, course.id);
+  await db.execute(sql`
+    UPDATE hse_training_modules SET course_id = ${course.id} WHERE id = ${moduleId}
+  `);
+}
+console.log(`  hrms_courses: ${moduleCourse.size} (linked to HSE modules)`);
+
+/**
+ * Training records, one per filled cell in the prototype's matrix.
+ *
+ * The prototype encodes the *outcome* as a letter (C/O valid, E/P expiring,
+ * X/Q expired) and separately carries a date. Rather than reverse-engineer
+ * which validity period would reproduce each letter, the expiry date is set so
+ * that this system's own derivation lands on the state the prototype intended:
+ * valid well ahead, expiring inside the 90-day horizon, expired behind us. The
+ * prototype's date is kept as the completion date, which is what it reads as.
+ */
+function isoOffset(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+const EXPIRY_FOR: Record<string, string> = {
+  C: isoOffset(730), O: isoOffset(730),   // valid
+  E: isoOffset(45),  P: isoOffset(45),    // expiring, inside the 90-day horizon
+  X: isoOffset(-30), Q: isoOffset(-30),   // expired
+};
+
+/**
+ * Neither of the two tables below has a unique key to hang `ON CONFLICT` off
+ * — `(employee_id, course_id)` is a plain index and `hse_manpower.nric` is not
+ * unique — so re-running would double the rows instead of updating them. Both
+ * therefore clear what this script owns first, identified by the synthetic
+ * keys it writes: the `HSE-C__` course codes and the `DEV______` NRICs. Rows
+ * entered by hand carry neither and are left alone.
+ */
+await db.execute(sql`
+  DELETE FROM hrms_training_records
+  WHERE course_id IN (SELECT id FROM hrms_courses WHERE code LIKE 'HSE-C%')
+`);
+
+let records = 0;
+for (const p of PM_DATA) {
+  const employeeId = employeeIds.get(p.n);
+  if (employeeId == null) continue;
+  for (const [i, cell] of p.row.entries()) {
+    if (!cell || !(cell in EXPIRY_FOR)) continue;
+    const moduleId = moduleIds[i];
+    const courseId = moduleId != null ? moduleCourse.get(moduleId) : undefined;
+    if (courseId == null) continue;
+    await db.execute(sql`
+      INSERT INTO hrms_training_records
+        (employee_id, course_id, status, completed_date, expiry_date, hours)
+      VALUES (${employeeId}, ${courseId}, 'completed',
+              ${p.dates?.[i] ?? null}, ${EXPIRY_FOR[cell]}, 8)
+    `);
+    records++;
+  }
+}
+console.log(`  hrms_training_records: ${records}`);
+
+/**
+ * Plant entry validity. The prototype's six certificates map onto the five
+ * that PIMS validity is computed from, plus CIDB. `permit` has no column here
+ * and is dropped rather than forced into one that means something else.
+ */
+const MONTH_ABBR: Record<string, number> = {
+  Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6,
+  Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12,
+};
+/** Accepts both "2027-05-21" and "Jul 2027". */
+function certDate(v: string | undefined): string | null {
+  if (!v) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const m = v.match(/^([A-Za-z]{3})\s+(\d{4})$/);
+  if (m) {
+    const mo = MONTH_ABBR[m[1]!];
+    if (mo) return `${m[2]}-${String(mo).padStart(2, "0")}-01`;
+  }
+  return null;
+}
+
+await db.execute(sql`DELETE FROM hse_manpower WHERE nric LIKE 'DEV%'`);
+
+let manpower = 0;
+for (const [i, p] of MANPOWER_DATA.entries()) {
+  // The two lists describe the same people, so the registry row points at the
+  // employee record rather than standing as a second copy of them. Null where
+  // a name appears in MANPOWER_DATA but not the matrix, which reads as an
+  // unlinked row — exactly what the column is nullable for.
+  const employeeId = employeeIds.get(p.name) ?? null;
+  await db.execute(sql`
+    INSERT INTO hse_manpower
+      (employee_id, name, nric, phone, position, specification, contract_attached_to,
+       ogsp_validity, cidb_validity, medical_validity,
+       e_vetting_validity, safety_briefing_validity)
+    VALUES (${employeeId}, ${p.name}, ${`DEV${String(i + 1).padStart(6, "0")}`}, '000-0000000',
+            ${p.role}, 'plant_entry', ${p.loc},
+            ${certDate(p.pass?.exp)}, ${certDate(p.cidb?.exp)},
+            ${certDate(p.med?.exp)}, ${certDate(p.comp?.exp)},
+            ${certDate(p.ind?.exp)})
+  `);
+  manpower++;
+}
+console.log(`  hse_manpower: ${manpower}`);
+
 console.log("\nDone. This data exists only in the database you just pointed at.");
 process.exit(0);
