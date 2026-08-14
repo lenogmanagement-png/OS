@@ -9,7 +9,10 @@
   "tipsHistory": {
     "artifact-publish-plan": 1,
     "new-user-warmup": 1,
-    "plan-mode-for-complex-tasks": 2
+    "plan-mode-for-complex-tasks": 2,
+    "ultrareview-awareness": 2,
+    "default-permission-mode-config": 2,
+    "memory-command": 2
   },
   "promptQueueUseCount": 1,
   "cachedGrowthBookFeatures": {
@@ -992,9 +995,14 @@
   "tipLifetimeShownCounts": {
     "artifact-publish-plan": 1,
     "new-user-warmup": 1,
-    "plan-mode-for-complex-tasks": 1
+    "plan-mode-for-complex-tasks": 1,
+    "ultrareview-awareness": 1,
+    "default-permission-mode-config": 1,
+    "memory-command": 1
   },
   "passesUpsellSeenCount": 0,
   "hasVisitedPasses": false,
-  "passesLastSeenRemaining": 3
+  "passesLastSeenRemaining": 3,
+  "lastPlanModeUse": 1786688368685,
+  "hasSeenAutoModeEntryWarning": true
 }

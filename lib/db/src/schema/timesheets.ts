@@ -11,6 +11,24 @@ export const mcsSheets = pgTable("mcs_sheets", {
   dateFrom: text("date_from"),
   dateTo: text("date_to"),
   title: text("title"),
+
+  // "Prepared By" signature on the printed sheet. Set when someone presses
+  // Sign in the MCS editor; the image itself is never copied here — it is
+  // fetched live from /api/signatures/user/:id/file, so replacing your
+  // signature on your profile updates every sheet you have signed.
+  //
+  // Name and position ARE snapshotted, deliberately: they are what the
+  // person held when they signed, and a later job-title change must not
+  // silently rewrite an already-signed document. Plain integer with no
+  // foreign key, matching users.approvedBy — deleting an account should not
+  // cascade into signed sheets.
+  preparedByUserId: integer("prepared_by_user_id"),
+  preparedByName: text("prepared_by_name"),
+  preparedByPosition: text("prepared_by_position"),
+  preparedBySignedAt: timestamp("prepared_by_signed_at", {
+    withTimezone: true,
+  }),
+
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

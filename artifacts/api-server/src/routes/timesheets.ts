@@ -10,13 +10,16 @@ import {
   manpowerTimesheetPeriodsTable,
   manpowerTimesheetEntriesTable,
   manpowerTimesheetAttachmentsTable,
+  signaturesTable,
 } from "@workspace/db/schema";
 import { eq, and, or, inArray } from "drizzle-orm";
 import OpenAI from "openai";
 
 const router = Router();
 
-// Maximum number of workers a single Manpower Control Sheet supports.
+// Maximum number of workers OCR will read out of a single uploaded image.
+// This is a limit on one image, not on the sheet — the editor adds pages on
+// demand, so a sheet can hold any number of workers across several uploads.
 const MAX_WORKERS = 12;
 
 const upload = multer({
@@ -567,6 +570,92 @@ router.delete("/mcs/:sheetId", async (req, res) => {
         .where(eq(contractsTable.id, contractId));
     }
     return res.json({ success: true });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    return res.status(500).json({ error: msg });
+  }
+});
+
+// Sign the sheet as "Prepared By". The signer is always the session user —
+// there is no userId in the body — so this can only ever apply your own
+// signature, and the audit trail it writes is trustworthy.
+router.post("/mcs/:sheetId/sign", async (req, res) => {
+  try {
+    const sheetId = Number(req.params["sheetId"]);
+    const user = req.user!;
+
+    const [sheet] = await db
+      .select()
+      .from(mcsSheets)
+      .where(eq(mcsSheets.id, sheetId));
+    if (!sheet) return res.status(404).json({ error: "Sheet not found" });
+
+    // Refuse rather than sign with nothing to show: the whole point is
+    // placing a real signature image on the printed document.
+    const [signature] = await db
+      .select()
+      .from(signaturesTable)
+      .where(eq(signaturesTable.userId, user.id));
+    if (!signature) {
+      return res.status(400).json({
+        error:
+          "You don't have a signature on file — upload one on your Account Profile first.",
+      });
+    }
+
+    // Re-signing replaces the previous signer outright. The sheet carries one
+    // "Prepared By" box, so there is only ever one holder of it.
+    const [updated] = await db
+      .update(mcsSheets)
+      .set({
+        preparedByUserId: user.id,
+        preparedByName: `${user.firstName} ${user.lastName}`.trim(),
+        preparedByPosition: user.position ?? null,
+        preparedBySignedAt: new Date(),
+      })
+      .where(eq(mcsSheets.id, sheetId))
+      .returning();
+
+    return res.json(updated);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    return res.status(500).json({ error: msg });
+  }
+});
+
+// Remove the "Prepared By" signature. Restricted to whoever signed it and to
+// super admins — nobody else gets to strip someone's signature off a
+// document, but the signer must be able to undo an accidental press.
+router.delete("/mcs/:sheetId/sign", async (req, res) => {
+  try {
+    const sheetId = Number(req.params["sheetId"]);
+    const user = req.user!;
+
+    const [sheet] = await db
+      .select()
+      .from(mcsSheets)
+      .where(eq(mcsSheets.id, sheetId));
+    if (!sheet) return res.status(404).json({ error: "Sheet not found" });
+    if (!sheet.preparedByUserId) return res.json(sheet);
+
+    if (sheet.preparedByUserId !== user.id && user.role !== "super_admin") {
+      return res.status(403).json({
+        error: "Only the person who signed this sheet can remove it.",
+      });
+    }
+
+    const [updated] = await db
+      .update(mcsSheets)
+      .set({
+        preparedByUserId: null,
+        preparedByName: null,
+        preparedByPosition: null,
+        preparedBySignedAt: null,
+      })
+      .where(eq(mcsSheets.id, sheetId))
+      .returning();
+
+    return res.json(updated);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });

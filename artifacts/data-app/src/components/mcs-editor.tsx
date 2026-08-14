@@ -18,7 +18,9 @@ import {
   AlertCircle,
   Calculator,
   FileCheck,
+  PenLine,
 } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
 import { printArea } from "@/lib/print-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -143,6 +145,30 @@ interface OcrDraft {
       confidence: OcrConfidence | null;
     }
   >;
+}
+
+// Who signed the sheet's "Prepared By" box. Name and position are the
+// snapshot the server took at signing time, not the signer's current profile.
+type PreparedBy = {
+  userId: number;
+  name: string;
+  position: string | null;
+  signedAt: string;
+};
+
+function preparedByFrom(
+  sheet: Record<string, unknown> | null | undefined,
+): PreparedBy | null {
+  const userId = sheet?.["preparedByUserId"];
+  if (userId == null) return null;
+  return {
+    userId: Number(userId),
+    name: String(sheet?.["preparedByName"] ?? ""),
+    position: sheet?.["preparedByPosition"]
+      ? String(sheet["preparedByPosition"])
+      : null,
+    signedAt: String(sheet?.["preparedBySignedAt"] ?? ""),
+  };
 }
 
 // Minimal Schedule-of-Rates shape used for claim computation and matching.
@@ -395,6 +421,7 @@ export default function MCSEditor({
   defaultTab?: "upload" | "mcs";
 }) {
   const { toast } = useToast();
+  const { user: currentUser } = useAuth();
   const qc = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -425,6 +452,8 @@ export default function MCSEditor({
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
   const [sheetId, setSheetId] = useState<number | null>(null);
+  const [signedBy, setSignedBy] = useState<PreparedBy | null>(null);
+  const [signing, setSigning] = useState(false);
   const [workers, setWorkers] = useState<WorkerRow[]>(emptyWorkers());
   // Verified-timesheet picker — the second path into an MCS alongside
   // OCR, for workers who have a Manpower login and a real digital
@@ -728,6 +757,7 @@ export default function MCSEditor({
   useEffect(() => {
     if (!skipAutoLoadRef.current) {
       setSheetId(null);
+      setSignedBy(null);
       setWorkers(emptyWorkers());
       if (contractId && activeTab === "mcs") {
         autoLoadSheet(contractId, month, year);
@@ -747,6 +777,90 @@ export default function MCSEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
+  // A signed sheet's Prepared By name/position come from the signature
+  // snapshot rather than from free typing, so they are mirrored into the
+  // letterhead fields, which go read-only for as long as the signature holds.
+  const applyPreparedBy = (sheet: Record<string, unknown> | null) => {
+    const pb = preparedByFrom(sheet);
+    setSignedBy(pb);
+    if (pb) {
+      setMeta((m) => ({
+        ...m,
+        preparedName: pb.name,
+        preparedPos: pb.position ?? "",
+      }));
+    }
+  };
+
+  // Both Save and Sign write to a sheet row, so a sheet that has never been
+  // saved has to be created first. `created` lets callers skip a redundant
+  // PATCH — a fresh sheet already carries the current date range.
+  const ensureSheet = async (): Promise<{ id: number; created: boolean }> => {
+    if (sheetId) return { id: sheetId, created: false };
+    const res = await fetch("/api/mcs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        month,
+        year,
+        ...(contractId ? { contractId } : {}),
+        ...(hasCustomRange ? { dateFrom, dateTo } : {}),
+      }),
+    });
+    const sh = await res.json();
+    setSheetId(sh.id);
+    return { id: sh.id, created: true };
+  };
+
+  // Applies the signed-in user's own signature — the server takes the signer
+  // from the session, so there is nothing here that could sign as anyone else.
+  const signSheet = async () => {
+    setSigning(true);
+    try {
+      const { id: sid } = await ensureSheet();
+      const res = await fetch(`/api/mcs/${sid}/sign`, { method: "POST" });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error || "Failed to sign the sheet");
+      applyPreparedBy(body);
+      toast({
+        title: "Signed",
+        description: "Your signature now appears in the Prepared By box.",
+      });
+    } catch (err) {
+      toast({
+        title: "Couldn't sign",
+        description: err instanceof Error ? err.message : "Failed to sign",
+        variant: "destructive",
+      });
+    } finally {
+      setSigning(false);
+    }
+  };
+
+  const unsignSheet = async () => {
+    if (!sheetId) return;
+    setSigning(true);
+    try {
+      const res = await fetch(`/api/mcs/${sheetId}/sign`, { method: "DELETE" });
+      const body = await res.json().catch(() => null);
+      if (!res.ok)
+        throw new Error(body?.error || "Failed to remove the signature");
+      setSignedBy(null);
+      toast({
+        title: "Signature removed",
+        description: "The Prepared By box is editable again.",
+      });
+    } catch (err) {
+      toast({
+        title: "Couldn't remove signature",
+        description: err instanceof Error ? err.message : "Failed to remove",
+        variant: "destructive",
+      });
+    } finally {
+      setSigning(false);
+    }
+  };
+
   const autoLoadSheet = async (cid: number, m: number, y: number) => {
     const requestId = ++loadRequestIdRef.current;
     setLoadingSheet(true);
@@ -764,7 +878,9 @@ export default function MCSEditor({
         sheetDateFrom = sheets[0].dateFrom ?? null;
         if (sheets[0].dateFrom) setDateFrom(sheets[0].dateFrom);
         if (sheets[0].dateTo) setDateTo(sheets[0].dateTo);
+        applyPreparedBy(sheets[0]);
       } else {
+        setSignedBy(null);
         const cr = await fetch("/api/mcs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1006,7 +1122,9 @@ export default function MCSEditor({
         sheetDateFrom = sheets[0].dateFrom ?? null;
         if (sheets[0].dateFrom) setDateFrom(sheets[0].dateFrom);
         if (sheets[0].dateTo) setDateTo(sheets[0].dateTo);
+        applyPreparedBy(sheets[0]);
       } else {
+        setSignedBy(null);
         const cr = await fetch("/api/mcs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1040,22 +1158,8 @@ export default function MCSEditor({
   const saveSheet = async () => {
     setSaving(true);
     try {
-      let sid = sheetId;
-      if (!sid) {
-        const res = await fetch("/api/mcs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            month,
-            year,
-            ...(contractId ? { contractId } : {}),
-            ...(hasCustomRange ? { dateFrom, dateTo } : {}),
-          }),
-        });
-        const sh = await res.json();
-        sid = sh.id;
-        setSheetId(sid);
-      } else if (hasCustomRange) {
+      const { id: sid, created } = await ensureSheet();
+      if (!created && hasCustomRange) {
         // Persist date range changes on existing sheet
         await fetch(`/api/mcs/${sid}`, {
           method: "PATCH",
@@ -1339,6 +1443,7 @@ export default function MCSEditor({
     try {
       await fetch(`/api/mcs/${sheetId}`, { method: "DELETE" });
       setSheetId(null);
+      setSignedBy(null);
       setWorkers(emptyWorkers());
       setClaimOverrides({});
       if (contractId)
@@ -2058,6 +2163,52 @@ export default function MCSEditor({
               <Button variant="outline" onClick={addPage} className="gap-2">
                 <Plus className="w-4 h-4" /> Add Page
               </Button>
+              {signedBy ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    Signed by{" "}
+                    <span className="font-medium text-foreground">
+                      {signedBy.name}
+                    </span>
+                    {signedBy.signedAt
+                      ? ` on ${new Date(signedBy.signedAt).toLocaleDateString("en-GB")}`
+                      : ""}
+                  </span>
+                  {/* The server enforces this too — showing the button only to
+                      the signer and super admins just avoids offering an
+                      action that would come back 403. */}
+                  {(currentUser?.id === signedBy.userId ||
+                    currentUser?.role === "super_admin") && (
+                    <Button
+                      variant="ghost"
+                      onClick={unsignSheet}
+                      disabled={signing}
+                      className="gap-2 text-muted-foreground"
+                    >
+                      {signing ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <X className="w-4 h-4" />
+                      )}{" "}
+                      Remove Signature
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <Button
+                  variant="outline"
+                  onClick={signSheet}
+                  disabled={signing}
+                  className="gap-2"
+                >
+                  {signing ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <PenLine className="w-4 h-4" />
+                  )}{" "}
+                  Sign as Prepared By
+                </Button>
+              )}
               {pageCount > 1 && lastPageIsEmpty && (
                 <Button
                   variant="ghost"
@@ -2546,12 +2697,23 @@ export default function MCSEditor({
                             <div className="border-b border-black bg-gray-100 text-center font-bold py-0.5">
                               Prepared By:
                             </div>
-                            <div className="h-[72px] print:h-[65px] flex items-center justify-center">
+                            <div className="relative h-[72px] print:h-[65px] flex items-center justify-center">
                               <img
                                 src={lenogStamp}
                                 alt="Company stamp"
                                 className="h-16 print:h-9 object-contain"
                               />
+                              {signedBy && (
+                                <img
+                                  // Sits over the company stamp the way a wet
+                                  // signature does on the paper original —
+                                  // the uploaded PNG's transparency keeps the
+                                  // stamp readable underneath.
+                                  src={`/api/signatures/user/${signedBy.userId}/file`}
+                                  alt={`Signature of ${signedBy.name}`}
+                                  className="absolute inset-0 m-auto h-14 print:h-8 object-contain pointer-events-none"
+                                />
+                              )}
                             </div>
                             <div className="px-1 pb-1 space-y-1">
                               <div className="flex items-baseline gap-1">
@@ -2561,6 +2723,11 @@ export default function MCSEditor({
                                   onChange={(e) =>
                                     setMetaField("preparedName", e.target.value)
                                   }
+                                  // While signed, the name is the snapshot the
+                                  // server took at signing time — typing over
+                                  // it would make the document disagree with
+                                  // the signature it carries.
+                                  readOnly={!!signedBy}
                                   className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
                                 />
                               </div>
@@ -2571,6 +2738,12 @@ export default function MCSEditor({
                                   onChange={(e) =>
                                     setMetaField("preparedPos", e.target.value)
                                   }
+                                  // Locked only when signing actually supplied
+                                  // a position. An account with no job title
+                                  // on file would otherwise leave this blank
+                                  // and uneditable, with nothing to disagree
+                                  // with.
+                                  readOnly={!!signedBy?.position}
                                   className="flex-1 min-w-0 border-b border-black bg-transparent outline-none px-1 focus:bg-yellow-50"
                                 />
                               </div>
