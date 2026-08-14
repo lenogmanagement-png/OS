@@ -1,4 +1,11 @@
-import { pgTable, serial, integer, text, timestamp } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  serial,
+  integer,
+  text,
+  timestamp,
+  foreignKey,
+} from "drizzle-orm/pg-core";
 import { manpowerOvertimeRequestsTable } from "./manpowerOvertimeRequests";
 
 // The signed OT form a Manpower user uploads against their own OT
@@ -7,11 +14,7 @@ export const manpowerOvertimeAttachmentsTable = pgTable(
   "manpower_overtime_attachments",
   {
     id: serial("id").primaryKey(),
-    overtimeRequestId: integer("overtime_request_id")
-      .references(() => manpowerOvertimeRequestsTable.id, {
-        onDelete: "cascade",
-      })
-      .notNull(),
+    overtimeRequestId: integer("overtime_request_id").notNull(),
     filename: text("filename").notNull(),
     originalName: text("original_name").notNull(),
     mimeType: text("mime_type"),
@@ -20,6 +23,15 @@ export const manpowerOvertimeAttachmentsTable = pgTable(
       .notNull()
       .defaultNow(),
   },
+  // Explicitly named for the same reason as the leave equivalent — see the
+  // comment there.
+  (t) => ({
+    overtimeRequestFk: foreignKey({
+      columns: [t.overtimeRequestId],
+      foreignColumns: [manpowerOvertimeRequestsTable.id],
+      name: "manpower_overtime_attachments_request_fk",
+    }).onDelete("cascade"),
+  }),
 );
 
 export type ManpowerOvertimeAttachment =

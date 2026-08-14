@@ -1,4 +1,11 @@
-import { pgTable, serial, integer, text, timestamp } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  serial,
+  integer,
+  text,
+  timestamp,
+  foreignKey,
+} from "drizzle-orm/pg-core";
 import { manpowerTimesheetPeriodsTable } from "./manpowerTimesheetPeriods";
 
 // The signed timesheet a Manpower user uploads against their own
@@ -9,11 +16,7 @@ export const manpowerTimesheetAttachmentsTable = pgTable(
   "manpower_timesheet_attachments",
   {
     id: serial("id").primaryKey(),
-    periodId: integer("period_id")
-      .references(() => manpowerTimesheetPeriodsTable.id, {
-        onDelete: "cascade",
-      })
-      .notNull(),
+    periodId: integer("period_id").notNull(),
     filename: text("filename").notNull(),
     originalName: text("original_name").notNull(),
     mimeType: text("mime_type"),
@@ -22,6 +25,16 @@ export const manpowerTimesheetAttachmentsTable = pgTable(
       .notNull()
       .defaultNow(),
   },
+  // Explicitly named for the same reason as the leave equivalent — see the
+  // comment there; the auto-generated name overran Postgres's identifier
+  // limit and made every push propose the same drop-and-re-add.
+  (t) => ({
+    periodFk: foreignKey({
+      columns: [t.periodId],
+      foreignColumns: [manpowerTimesheetPeriodsTable.id],
+      name: "manpower_timesheet_attachments_period_fk",
+    }).onDelete("cascade"),
+  }),
 );
 
 export type ManpowerTimesheetAttachment =
