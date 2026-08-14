@@ -166,7 +166,16 @@ export const contractsTable = pgTable("contracts", {
   // Documentation Status
   mcsDocStatus: text("mcs_doc_status"), // Signed | Pending Approval | Approved | [Blank]
   cwcApproval: text("cwc_approval"), // Yes | No
-  srfSubmission: text("srf_submission"), // Completed | Pending Invoice | Pending Finance's Creation | [Blank]
+  // "Pending Invoice" | "Invoiced" | "Signed" | "Complete" | null — the
+  // options offered by SRF_STATUSES in the contract form. "Complete" is the
+  // authoritative "this SRF is done" signal used across the dashboards.
+  //
+  // This comment previously read "Completed | Pending Invoice | Pending
+  // Finance's Creation" — note "Completed" with a trailing d, which is NOT
+  // the value written, plus two values nothing has ever written. Same trap
+  // that `paymentStatus` below documented for years; compare against the
+  // real values only.
+  srfSubmission: text("srf_submission"),
 
   // Invoice / Claim
   invoiceNo: text("invoice_no"),
@@ -186,7 +195,16 @@ export const contractsTable = pgTable("contracts", {
 
   // Payment
   erpDate: text("erp_date"),
-  paymentStatus: text("payment_status"), // Paid | Processing | Payment | Pending
+  // Exactly two values are ever written: "Sent for Payment" (set
+  // automatically once the ERP / sent-for-payment date is entered) and
+  // "Received Payment" (never automatic — only a person marks this). May
+  // also be null on records that haven't reached payment yet.
+  //
+  // This comment previously read "Paid | Processing | Payment | Pending",
+  // none of which this app has ever written. Several counters across the
+  // dashboards were built against those values and silently read zero
+  // forever. Do not compare against them; see also `scStatus` below.
+  paymentStatus: text("payment_status"),
   expectedPayment: text("expected_payment"),
 
   // Parent contract payment term (days) — drives Stage 9 expected payment date
@@ -212,8 +230,14 @@ export const contractsTable = pgTable("contracts", {
   subOtForm: boolean("sub_ot_form").notNull().default(false),
   subTransmittal: boolean("sub_transmittal").notNull().default(false),
 
-  // Stage 9 service confirmation status (SC date reuses scSubmissionDate above)
-  scStatus: text("sc_status"), // Yet to Submit | Submitted | Pending Documents
+  // Stage 9 service confirmation status (SC date reuses scSubmissionDate above).
+  //
+  // "Yet to Submit" | "Submitted" — derived from scSubmissionDate, but only
+  // when an SRF is saved through the form. Imported and older rows can hold
+  // a real SC date alongside a null or stale scStatus, so this field is NOT
+  // a reliable "has the SC been submitted?" signal. Always branch on
+  // scSubmissionDate instead; scStatus is for display only.
+  scStatus: text("sc_status"),
 
   remark: text("remark"),
   // Stage 10 remark priority (optional stage)

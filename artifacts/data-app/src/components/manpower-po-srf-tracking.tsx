@@ -14,9 +14,12 @@ type SrfLite = {
   quotationNo?: string | null;
   cancelled?: boolean | null;
 };
+// `name` is optional to match the generated Manpower type, where it is
+// `name?: string | null`. Declaring it required here made every real
+// Manpower[] fail to assign.
 type ManpowerLite = {
   id: number;
-  name: string | null;
+  name?: string | null;
   position: string;
   status?: string | null;
 };

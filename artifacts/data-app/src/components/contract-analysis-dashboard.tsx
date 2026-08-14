@@ -456,7 +456,7 @@ export function ContractAnalysisDashboardForecast({
                     borderRadius: 6,
                     fontSize: 11,
                   }}
-                  formatter={(v: number | null) => (v == null ? "—" : MYR(v))}
+                  formatter={(v: number) => (v == null ? "—" : MYR(v))}
                 />
                 <Legend
                   wrapperStyle={{
@@ -692,8 +692,15 @@ export function ContractAnalysisDashboardOverview({
     const poReceived = records.filter((r) => !!r.poNo).length;
     const completedJob = records.filter((r) => r.jobCompleted === "Yes").length;
     const ongoingJob = srfReceived - completedJob;
-    const pendingToSc = records.filter(
-      (r) => r.jobCompleted === "Yes" && !r.scSubmissionDate,
+    // Pending to SC / Pending Payment split on the SC date, matching the
+    // contract Overview rollup and the global dashboard: no SC date means
+    // still waiting on SC, an SC date with no payment received means
+    // waiting on payment. Previously this also required
+    // jobCompleted === "Yes", which under-counted every SRF that had been
+    // invoiced but not yet flagged as a completed job.
+    const pendingToSc = records.filter((r) => !r.scSubmissionDate).length;
+    const pendingPayment = records.filter(
+      (r) => r.scSubmissionDate && r.paymentStatus !== "Received Payment",
     ).length;
     const paid = records.filter(
       (r) => r.paymentStatus === "Received Payment",
@@ -710,6 +717,7 @@ export function ContractAnalysisDashboardOverview({
       ongoingJob,
       completedJob,
       pendingToSc,
+      pendingPayment,
       processingPayment,
       sentForPayment,
       paid,
@@ -776,12 +784,13 @@ export function ContractAnalysisDashboardOverview({
 
   return (
     <div className="bg-muted/20 rounded-xl p-4 space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2">
         <KpiTile label="SRF Received" value={kpis.srfReceived} />
         <KpiTile label="PO Received" value={kpis.poReceived} />
         <KpiTile label="On-Going Job" value={kpis.ongoingJob} />
         <KpiTile label="Completed Job" value={kpis.completedJob} />
         <KpiTile label="Pending To SC" value={kpis.pendingToSc} />
+        <KpiTile label="Pending Payment" value={kpis.pendingPayment} />
         <KpiTile label="Processing Payment" value={kpis.processingPayment} />
         <KpiTile label="Sent for Payment" value={kpis.sentForPayment} />
         <KpiTile label="Paid" value={kpis.paid} />

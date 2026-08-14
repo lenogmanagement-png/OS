@@ -250,11 +250,28 @@ export default function ContractWorkspace() {
       active.reduce((s, r) => s + (fn(r) ?? 0), 0);
     const totalPo = sum((r) => r.poValue);
     const totalInvoiced = sum((r) => r.invoiceAmount);
+    // "Pending SC" keys off the SC date itself, not scStatus. scStatus is
+    // only auto-derived from scSubmissionDate when the SRF is saved through
+    // the form, so imported and older rows can carry a real SC date with a
+    // null/stale scStatus — those were being counted as pending SC even
+    // though the SC was already submitted. The date is the authoritative
+    // signal, same reasoning as Stage 6 in lib/srf-stages.ts.
     const pendingSc = active
-      .filter((r) => r.scStatus !== "Submitted")
+      .filter((r) => !r.scSubmissionDate)
       .reduce((s, r) => s + (r.invoiceAmount ?? 0), 0);
+    // Once the SC date is in, the money is no longer waiting on SC — it's
+    // waiting on payment. These two buckets are mutually exclusive and
+    // together cover everything not yet received.
+    const pendingPayment = active
+      .filter(
+        (r) => r.scSubmissionDate && r.paymentStatus !== "Received Payment",
+      )
+      .reduce((s, r) => s + (r.invoiceAmount ?? 0), 0);
+    // "Paid" is never an actual value — this app only ever sets
+    // paymentStatus to "Sent for Payment" or "Received Payment", so this
+    // card silently read RM 0 for every contract.
     const paymentReceived = active
-      .filter((r) => r.paymentStatus === "Paid")
+      .filter((r) => r.paymentStatus === "Received Payment")
       .reduce((s, r) => s + (r.invoiceAmount ?? 0), 0);
     const totalCost = sum((r) => r.totalCost);
     const margin =
@@ -272,6 +289,7 @@ export default function ContractWorkspace() {
       totalPo,
       totalInvoiced,
       pendingSc,
+      pendingPayment,
       paymentReceived,
       totalCost,
       margin,
@@ -356,9 +374,9 @@ export default function ContractWorkspace() {
             {c.paymentStatus && (
               <Badge
                 className={`text-[10px] ${
-                  c.paymentStatus === "Paid"
+                  c.paymentStatus === "Received Payment"
                     ? "bg-emerald-100 text-emerald-800"
-                    : c.paymentStatus === "Processing"
+                    : c.paymentStatus === "Sent for Payment"
                       ? "bg-blue-100 text-blue-800"
                       : "bg-amber-100 text-amber-800"
                 }`}
@@ -465,6 +483,12 @@ export default function ContractWorkspace() {
               value={MYR(rollup.pendingSc)}
               icon={FileClock}
               tone="amber"
+            />
+            <MetricCard
+              label="Total Pending Payment"
+              value={MYR(rollup.pendingPayment)}
+              icon={Clock}
+              tone="blue"
             />
             <MetricCard
               label="Total Payment Received"
@@ -635,7 +659,12 @@ export default function ContractWorkspace() {
                     return;
                   setLocation(`/contracts/${id}`);
                 }}
-                sections={c.sections ?? undefined}
+                // `sections` is the old text[] column, superseded by
+                // sectionsV2 ({ name, ctrCode }[]) and left unused — reading
+                // it here meant the SRF list never received the contract's
+                // registered sections and silently fell back to deriving
+                // them from whatever the child rows happened to contain.
+                sections={c.sectionsV2?.map((s) => s.name) ?? undefined}
                 onUnsavedChange={setHasUnsavedSrfEdits}
                 onSaved={() => children.refetch()}
               />

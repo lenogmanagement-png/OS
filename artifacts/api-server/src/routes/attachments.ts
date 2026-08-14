@@ -4,9 +4,9 @@ import path from "path";
 import fs from "fs";
 import { db, attachmentsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
+import { uploadDir } from "../lib/paths";
 
-const UPLOADS_DIR = path.join(process.cwd(), "artifacts", "api-server", "uploads");
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+const UPLOADS_DIR = uploadDir("uploads");
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),

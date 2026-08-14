@@ -533,7 +533,8 @@ export default function InitialQuotationEditor() {
               variant="outline"
               className="gap-1.5"
               onClick={() =>
-                addMutation.mutate({ description: "", qty: "1", unitPrice: 0 })
+                // unitPrice is a Postgres numeric, carried as a string
+                addMutation.mutate({ description: "", qty: "1", unitPrice: "0" })
               }
             >
               <Plus className="w-3.5 h-3.5" /> Add Line
@@ -616,7 +617,12 @@ export default function InitialQuotationEditor() {
           contractId={data.referenceContractId}
           open={sorDialogOpen}
           onOpenChange={setSorDialogOpen}
-          onAdd={(line) => addMutation.mutate(line)}
+          // The dialog works in numbers (SoR rates are numeric); the API
+          // carries unitPrice as a Postgres numeric string, so convert at
+          // the boundary rather than making the dialog stringly-typed.
+          onAdd={(line) =>
+            addMutation.mutate({ ...line, unitPrice: String(line.unitPrice) })
+          }
         />
       )}
     </div>

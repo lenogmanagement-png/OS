@@ -158,8 +158,12 @@ router.get("/workspace/tasks", async (req, res): Promise<void> => {
       items: invoicePending.map(toItem),
     });
 
+    // "Paid" is never an actual value — this app only ever writes
+    // "Sent for Payment" or "Received Payment". Comparing against it made
+    // this condition always true, so every invoiced SRF showed up as
+    // Payment Pending even after the payment had been received.
     const paymentPending = allSrfs.filter(
-      (r) => r.invoiceNo && r.paymentStatus !== "Paid",
+      (r) => r.invoiceNo && r.paymentStatus !== "Received Payment",
     );
     categories.push({
       key: "payment_pending",

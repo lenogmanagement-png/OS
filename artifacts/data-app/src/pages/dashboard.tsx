@@ -154,6 +154,7 @@ type ContractOption = {
   ctrNumber: string | null;
   description: string | null;
   parentContractId: number | null;
+  sectionsV2: { name: string; ctrCode: string }[] | null;
 };
 
 type CommercialSummary = {
@@ -163,12 +164,14 @@ type CommercialSummary = {
     onGoingJob: number;
     completedJob: number;
     pendingToSc: number;
+    pendingPayment: number;
     processingPayment: number;
     sentForPayment: number;
     paid: number;
     totalPoAmount: number;
     totalInvoiceAmount: number;
     pendingToScAmount: number;
+    pendingPaymentAmount: number;
   };
   srfStatusDonut: { name: string; value: number }[];
   cwcStatusDonut: { name: string; value: number }[];
@@ -551,7 +554,7 @@ function GroupedTaskList<T extends { id: number; contractTitle: string }>({
 export default function Dashboard() {
   const [, navigate] = useLocation();
   const [contractId, setContractId] = useState("__all__");
-  const [subContractId, setSubContractId] = useState("__all__");
+  const [sectionName, setSectionName] = useState("__all__");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
@@ -562,8 +565,8 @@ export default function Dashboard() {
   });
 
   const filters = useMemo(
-    () => ({ contractId, subContractId, fromDate, toDate }),
-    [contractId, subContractId, fromDate, toDate],
+    () => ({ contractId, sectionName, fromDate, toDate }),
+    [contractId, sectionName, fromDate, toDate],
   );
   const qs = useMemo(() => buildQs(filters), [filters]);
 
@@ -620,21 +623,19 @@ export default function Dashboard() {
 
   const hasFilters =
     contractId !== "__all__" ||
-    subContractId !== "__all__" ||
+    sectionName !== "__all__" ||
     !!fromDate ||
     !!toDate;
   const contractOptions = (contracts.data ?? []).filter(
     (c) => !c.parentContractId,
   );
-  const subContractOptions = (contracts.data ?? []).filter(
-    (c) => c.parentContractId === Number(contractId),
-  );
   const activeContract = contracts.data?.find(
     (c) => c.id === Number(contractId),
   );
-  const activeSubContract = contracts.data?.find(
-    (c) => c.id === Number(subContractId),
-  );
+  // Sections live on the parent contract itself, not as separate rows —
+  // an SRF just references one by name. So the picker reads straight
+  // from the selected parent's own registered list.
+  const sectionOptions = activeContract?.sectionsV2 ?? [];
   const d = summary.data;
   const today = new Date().toLocaleDateString("en-GB");
 
@@ -662,7 +663,7 @@ export default function Dashboard() {
             style={{ color: TEXT }}
           >
             {activeContract
-              ? `${activeContract.ctrNumber}${activeContract.description ? ` — ${activeContract.description}` : ""}`
+              ? activeContract.description || activeContract.ctrNumber || ""
               : "COMMERCIAL SUMMARY DASHBOARD"}
           </h1>
           <img src={logoUrl} alt="Lenog" className="h-6 object-contain" />
@@ -672,7 +673,7 @@ export default function Dashboard() {
         <div className="flex items-center gap-2 flex-wrap justify-between">
           <p className="text-[11px]" style={{ color: MUTED }}>
             {hasFilters
-              ? `Filtered by${contractId !== "__all__" ? ` Contract: ${activeContract?.ctrNumber}` : ""}${subContractId !== "__all__" ? ` · Sub Contract: ${activeSubContract?.ctrNumber}` : ""}${fromDate || toDate ? ` · ${fromDate || "…"} to ${toDate || "…"}` : ""}`
+              ? `Filtered by${contractId !== "__all__" ? ` Contract: ${activeContract?.description || activeContract?.ctrNumber}` : ""}${sectionName !== "__all__" ? ` · Sub Contract: ${sectionName}` : ""}${fromDate || toDate ? ` · ${fromDate || "…"} to ${toDate || "…"}` : ""}`
               : "All contracts"}
           </p>
           <div className="flex items-end gap-2 flex-wrap">
@@ -687,9 +688,10 @@ export default function Dashboard() {
                 value={contractId}
                 onValueChange={(v) => {
                   setContractId(v);
-                  // A different Contract invalidates whatever Sub Contract
-                  // was picked before, since it belonged to the old parent.
-                  setSubContractId("__all__");
+                  // A different Contract invalidates whatever section
+                  // was picked before, since sections belong to the
+                  // specific parent they're registered under.
+                  setSectionName("__all__");
                 }}
               >
                 <SelectTrigger
@@ -706,8 +708,7 @@ export default function Dashboard() {
                   <SelectItem value="__all__">All Contracts</SelectItem>
                   {contractOptions.map((c) => (
                     <SelectItem key={c.id} value={String(c.id)}>
-                      {c.ctrNumber ?? `ID ${c.id}`}
-                      {c.description ? ` — ${c.description}` : ""}
+                      {c.description || c.ctrNumber || `ID ${c.id}`}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -721,8 +722,8 @@ export default function Dashboard() {
                 Sub Contract
               </label>
               <Select
-                value={subContractId}
-                onValueChange={setSubContractId}
+                value={sectionName}
+                onValueChange={setSectionName}
                 disabled={contractId === "__all__"}
               >
                 <SelectTrigger
@@ -737,10 +738,9 @@ export default function Dashboard() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__all__">All Sub Contracts</SelectItem>
-                  {subContractOptions.map((c) => (
-                    <SelectItem key={c.id} value={String(c.id)}>
-                      {c.ctrNumber ?? `ID ${c.id}`}
-                      {c.description ? ` — ${c.description}` : ""}
+                  {sectionOptions.map((s) => (
+                    <SelectItem key={s.name} value={s.name}>
+                      {s.name} ({s.ctrCode})
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -788,7 +788,7 @@ export default function Dashboard() {
               <button
                 onClick={() => {
                   setContractId("__all__");
-                  setSubContractId("__all__");
+                  setSectionName("__all__");
                   setFromDate("");
                   setToDate("");
                 }}
@@ -873,6 +873,13 @@ export default function Dashboard() {
                 accentValue
               />
               <KpiTile
+                label="Pending Payment"
+                value={String(d.kpis.pendingPayment)}
+                icon={Hourglass}
+                color={GOLD}
+                accentValue
+              />
+              <KpiTile
                 label="Processing Payment"
                 value={String(d.kpis.processingPayment)}
                 icon={CreditCard}
@@ -893,7 +900,7 @@ export default function Dashboard() {
             </div>
 
             {/* Amount cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <AmountCard
                 label="Total PO Amount (RM)"
                 value={MYR(d.kpis.totalPoAmount, false)}
@@ -911,6 +918,12 @@ export default function Dashboard() {
                 value={MYR(d.kpis.pendingToScAmount, false)}
                 icon={Hourglass}
                 variant="orange"
+              />
+              <AmountCard
+                label="Pending Payment (RM)"
+                value={MYR(d.kpis.pendingPaymentAmount, false)}
+                icon={CreditCard}
+                variant="blue"
               />
             </div>
 

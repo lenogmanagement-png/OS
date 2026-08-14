@@ -128,7 +128,9 @@ export default function SignatureDepository() {
                     </div>
                     <div>
                       <input
-                        ref={(el) => (fileInputs.current[u.id] = el)}
+                        ref={(el) => {
+                          fileInputs.current[u.id] = el;
+                        }}
                         type="file"
                         accept="image/*"
                         className="hidden"
@@ -192,7 +194,9 @@ export default function SignatureDepository() {
                       </div>
                       <div className="flex flex-col gap-1 shrink-0">
                         <input
-                          ref={(el) => (fileInputs.current[u.id] = el)}
+                          ref={(el) => {
+                          fileInputs.current[u.id] = el;
+                        }}
                           type="file"
                           accept="image/*"
                           className="hidden"

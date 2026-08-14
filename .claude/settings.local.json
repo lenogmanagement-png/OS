@@ -1,0 +1,35 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//home/runner/workspace/**)",
+      "Bash(pnpm --filter @workspace/api-server run typecheck)",
+      "Bash(pnpm --filter @workspace/data-app run typecheck)",
+      "Bash(pnpm run *)",
+      "Bash(git rm *)",
+      "Bash(grep -E \"\\\\.\\(tar\\\\.gz|zip|sql\\)$\")",
+      "Bash(git reset *)",
+      "Bash(git checkout *)",
+      "Bash(awk '/^    Contract:/{f=1} f&&/^    [A-Za-z]+:/&&!/^    Contract:/{exit} f' lib/api-spec/openapi.yaml)",
+      "Bash(awk '/^export interface Contract \\\\{/{f=1;next} f&&/^\\\\}/{exit} f' lib/api-client-react/src/generated/api.schemas.ts)",
+      "Bash(perl -0pi -e 's/parentManpower\\\\?: \\\\{ id: number; name: string \\\\| null; position: string \\\\}\\\\[\\\\];/parentManpower?: { id: number; name?: string | null; position: string }[];/g; s/parentManpower: \\\\{ id: number; name: string \\\\| null; position: string \\\\}\\\\[\\\\];/parentManpower: { id: number; name?: string | null; position: string }[];/g' src/pages/contract-form.tsx)",
+      "Bash(perl -0pi -e 's/\\(parentManpower\\\\?: \\\\{\\\\n    id: number;\\\\n\\)    name: string \\\\| null;/$1    name?: string | null;/' src/components/proposal-table.tsx)",
+      "Bash(awk *)",
+      "Bash(perl -0pi -e 's/ref=\\\\{\\\\\\(el\\\\\\) => \\\\\\(fileInputs\\\\.current\\\\[u\\\\.id\\\\] = el\\\\\\)\\\\}/ref={\\(el\\) => {\\\\n                          fileInputs.current[u.id] = el;\\\\n                        }}/g' src/pages/signature-depository.tsx)",
+      "Bash(PORT=8081 BASE_PATH=/__mockup timeout 900 pnpm run build)",
+      "Bash(python3 -)",
+      "Bash(PORT=8099 timeout 12 node --enable-source-maps ./dist/index.mjs)",
+      "Bash(PORT=8099 timeout 10 node --enable-source-maps ./dist/index.mjs)",
+      "Bash(xargs -I{} echo \"  error/warn lines: {}\")",
+      "Bash(git lfs *)",
+      "Bash(cp /home/runner/workspace/production_backup_20260708.sql /home/runner/backups/)",
+      "Bash(cp __TRACKED_VAR__/pre-rewrite-backup.bundle __TRACKED_VAR__/working-tree.patch /home/runner/backups/)",
+      "Bash(git stash *)",
+      "Bash(git push *)",
+      "WebFetch(domain:claude.ai)",
+      "Bash(grep -oE '<h[1-4][^>]*>[^<]{2,60}</h[1-4]>' attached_assets/lenog_hrms_dashboard.html)",
+      "Bash(grep -v '^ *$')",
+      "Bash(PORT=8081 BASE_PATH=/__mockup pnpm --filter @workspace/data-app run build)",
+      "Bash(pnpm --filter @workspace/db run push)"
+    ]
+  }
+}

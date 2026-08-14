@@ -47,3 +47,17 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# Database dumps — these carry real user rows (emails, phone numbers,
+# password hashes), live session tokens, and HSE manpower NRIC numbers.
+# Never commit one; keep backups outside the repo.
+*.sql
+production_backup_*.sql
+
+# Source/project archives — these were adding ~1.2 GB to the repo.
+*.tar.gz
+*.zip
+
+# Runtime upload artifacts (see also artifacts/api-server/.gitignore)
+uploads/
+uploads-*/

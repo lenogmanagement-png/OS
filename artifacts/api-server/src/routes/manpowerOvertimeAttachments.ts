@@ -9,14 +9,9 @@ import {
   manpowerOvertimeAttachmentsTable,
 } from "@workspace/db";
 import { requireManpowerAuth } from "../middlewares/manpowerAuth";
+import { uploadDir } from "../lib/paths";
 
-const UPLOADS_DIR = path.join(
-  process.cwd(),
-  "artifacts",
-  "api-server",
-  "uploads-overtime",
-);
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+const UPLOADS_DIR = uploadDir("uploads-overtime");
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),

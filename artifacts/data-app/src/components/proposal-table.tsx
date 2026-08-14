@@ -36,7 +36,7 @@ interface ProposalTableProps {
   sorType?: string | null;
   parentManpower?: {
     id: number;
-    name: string | null;
+    name?: string | null;
     position: string;
     salary?: number | null;
   }[];

@@ -13,6 +13,7 @@ import {
   manpowerOvertimeAttachmentsTable,
 } from "@workspace/db";
 import { requireAuth, requireModule } from "../middlewares/auth";
+import { uploadDir } from "../lib/paths";
 
 const router: IRouter = Router();
 
@@ -241,24 +242,9 @@ router.patch(
 // listing or serving anything, same ownership discipline as the rest of
 // this file.
 
-const LEAVE_UPLOADS_DIR = path.join(
-  process.cwd(),
-  "artifacts",
-  "api-server",
-  "uploads-leave",
-);
-const TIMESHEET_UPLOADS_DIR = path.join(
-  process.cwd(),
-  "artifacts",
-  "api-server",
-  "uploads-timesheet",
-);
-const OVERTIME_UPLOADS_DIR = path.join(
-  process.cwd(),
-  "artifacts",
-  "api-server",
-  "uploads-overtime",
-);
+const LEAVE_UPLOADS_DIR = uploadDir("uploads-leave");
+const TIMESHEET_UPLOADS_DIR = uploadDir("uploads-timesheet");
+const OVERTIME_UPLOADS_DIR = uploadDir("uploads-overtime");
 
 router.get(
   "/admin/manpower-users/:id/timesheet-periods/:periodId/attachments",

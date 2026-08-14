@@ -61,11 +61,14 @@ export type ParentContract = {
   contractName: string | null;
 };
 
+// Keyed on the only two values this app ever writes. The previous keys
+// ("Paid" / "Processing" / "Payment") matched nothing, so every badge fell
+// through to the muted fallback regardless of its actual payment status.
+const PAYMENT_FALLBACK_COLOR = "bg-muted/40 text-muted-foreground border-border";
 const PAYMENT_COLORS: Record<string, string> = {
-  Paid: "bg-primary/15 text-primary border-primary/30",
-  Processing: "bg-accent/20 text-accent-foreground border-accent/30",
-  Payment: "bg-secondary/20 text-secondary-foreground border-secondary/30",
-  Pending: "bg-muted/40 text-muted-foreground border-border",
+  "Received Payment": "bg-primary/15 text-primary border-primary/30",
+  "Sent for Payment":
+    "bg-secondary/20 text-secondary-foreground border-secondary/30",
 };
 
 const CARD_LIMIT = 5;
@@ -333,7 +336,7 @@ function KanbanCard({
           {r.paymentStatus && (
             <Badge
               variant="outline"
-              className={`text-[9px] px-1 py-0 shrink-0 ${PAYMENT_COLORS[r.paymentStatus] ?? PAYMENT_COLORS.Pending}`}
+              className={`text-[9px] px-1 py-0 shrink-0 ${PAYMENT_COLORS[r.paymentStatus] ?? PAYMENT_FALLBACK_COLOR}`}
             >
               {r.paymentStatus}
             </Badge>

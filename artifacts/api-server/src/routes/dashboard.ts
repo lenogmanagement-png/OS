@@ -122,17 +122,26 @@ function computeProfit(row: typeof contractsTable.$inferSelect) {
 function filterRows(
   rows: (typeof contractsTable.$inferSelect)[],
   contractId?: string,
-  subContractId?: string,
+  sectionName?: string,
   fromDate?: string,
   toDate?: string,
 ) {
   const parsedContractId = contractId ? Number(contractId) : null;
-  const parsedSubContractId = subContractId ? Number(subContractId) : null;
   return rows.filter((r) => {
     if (r.cancelled) return false; // cancelled SRFs are kept in the list but excluded from all analysis
-    if (parsedSubContractId != null) {
-      // A specific section/SRF was picked — narrow to exactly that row.
-      if (r.id !== parsedSubContractId) return false;
+    if (sectionName) {
+      // A specific section was picked — an SRF belongs to it when its own
+      // "section" field (set when the SRF picks a section off the
+      // parent's registered list) matches by name, AND it's actually
+      // part of the selected contract's family — scoping by family too
+      // stops two unrelated contracts that happen to reuse the same
+      // section name from bleeding into each other.
+      if (r.section !== sectionName) return false;
+      if (parsedContractId != null) {
+        const inFamily =
+          r.id === parsedContractId || r.parentContractId === parsedContractId;
+        if (!inFamily) return false;
+      }
     } else if (parsedContractId != null) {
       // Only the parent Contract was picked — match the whole family:
       // the parent row itself, plus every section registered under it.
@@ -155,11 +164,11 @@ function filterRows(
 
 router.get("/dashboard/summary", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
+  const { contractId, sectionName, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, sectionName, fromDate, toDate);
 
   let totalQuotationValue = 0;
   let totalPoValue = 0;
@@ -224,11 +233,11 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
 
 router.get("/dashboard/by-payment-status", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
+  const { contractId, sectionName, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, sectionName, fromDate, toDate);
   const groups: Record<
     string,
     { count: number; totalInvoiced: number; totalProfit: number }
@@ -258,11 +267,11 @@ router.get("/dashboard/by-payment-status", async (req, res): Promise<void> => {
 
 router.get("/dashboard/by-srf-status", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
+  const { contractId, sectionName, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, sectionName, fromDate, toDate);
   const groups: Record<string, { count: number; totalInvoiced: number }> = {};
 
   for (const r of rows) {
@@ -285,11 +294,11 @@ router.get("/dashboard/by-srf-status", async (req, res): Promise<void> => {
 
 router.get("/dashboard/by-section", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
+  const { contractId, sectionName, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, sectionName, fromDate, toDate);
   const groups: Record<
     string,
     {
@@ -343,11 +352,11 @@ router.get("/dashboard/by-section", async (req, res): Promise<void> => {
 
 router.get("/dashboard/monthly-trend", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
+  const { contractId, sectionName, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, sectionName, fromDate, toDate);
   const monthMap: Record<
     string,
     { quotationValue: number; invoiced: number; profit: number }
@@ -385,6 +394,7 @@ router.get("/dashboard/contracts", async (req, res): Promise<void> => {
       ctrNumber: contractsTable.ctrNumber,
       description: contractsTable.description,
       parentContractId: contractsTable.parentContractId,
+      sectionsV2: contractsTable.sectionsV2,
     })
     .from(contractsTable);
   res.json(rows);
@@ -392,11 +402,11 @@ router.get("/dashboard/contracts", async (req, res): Promise<void> => {
 
 router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
+  const { contractId, sectionName, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, sectionName, fromDate, toDate);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -478,11 +488,11 @@ router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
 // it's been since the invoice date: "30", "60", "90", "100+" days.
 router.get("/dashboard/aging-invoices", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
+  const { contractId, sectionName, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, sectionName, fromDate, toDate);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -557,11 +567,11 @@ const MTCE_SECTIONS = new Set([
 
 router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
-  const { contractId, subContractId, fromDate, toDate } = req.query as Record<
+  const { contractId, sectionName, fromDate, toDate } = req.query as Record<
     string,
     string
   >;
-  const rows = filterRows(allRows, contractId, subContractId, fromDate, toDate);
+  const rows = filterRows(allRows, contractId, sectionName, fromDate, toDate);
 
   // Latest end date among the filtered rows — drives how far forward
   // the Contract Forecast vs Actual panel projects, instead of a fixed
@@ -577,12 +587,14 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     onGoingJob = 0,
     completedJob = 0,
     pendingToSc = 0;
+  let pendingPayment = 0;
   let processingPayment = 0,
     sentForPayment = 0,
     paid = 0;
   let totalPoAmount = 0,
     totalInvoiceAmount = 0,
-    pendingToScAmount = 0;
+    pendingToScAmount = 0,
+    pendingPaymentAmount = 0;
   // ── Donuts ──
   let srfSubmitted = 0,
     srfPendingSubmission = 0,
@@ -620,15 +632,35 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     if (str(r.poNo) && truthyNum(r.poValue)) poReceived++;
     if (r.jobCompleted === "Yes") completedJob++;
     else onGoingJob++;
-    if (r.scStatus !== "Submitted") {
+    const ps = (r.paymentStatus || "").trim();
+    const hasSc = str(r.scSubmissionDate);
+
+    // Pending to SC keys off the SC date, not scStatus. scStatus is only
+    // auto-derived from scSubmissionDate when an SRF is saved through the
+    // form, so imported and older rows carry a real SC date with a null or
+    // stale scStatus — those were being reported as still pending SC even
+    // though the SC was already submitted. The date is the authoritative
+    // signal, same rule as Stage 6 in the app's srf-stages logic.
+    if (!hasSc) {
       pendingToSc++;
       pendingToScAmount += invoiceAmount;
+    } else if (ps !== "Received Payment") {
+      // Once the SC date is in, the money is no longer waiting on SC — it's
+      // waiting on payment. The two buckets are mutually exclusive and
+      // together cover everything not yet received.
+      pendingPayment++;
+      pendingPaymentAmount += invoiceAmount;
     }
 
-    const ps = (r.paymentStatus || "").trim();
-    if (ps === "Processing") processingPayment++;
-    else if (ps === "Payment") sentForPayment++;
-    else if (ps === "Paid") paid++;
+    // "Processing" / "Payment" / "Paid" were never actual values — this app
+    // only ever writes "Sent for Payment" or "Received Payment", so all
+    // three of these KPIs were permanently stuck at 0. "Processing Payment"
+    // has no status value of its own; it means the SC is in but payment
+    // hasn't been started yet, which is how the contract-level analysis
+    // dashboard already defines it.
+    if (hasSc && !ps) processingPayment++;
+    else if (ps === "Sent for Payment") sentForPayment++;
+    else if (ps === "Received Payment") paid++;
 
     // SRF Status donut: Submitted / Pending Submission / Ongoing Job
     // Same rule as the SRF Closure chart on each contract's Analysis tab —
@@ -641,8 +673,8 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     if (r.cwcApproval === "Yes") cwcYes++;
     else cwcPending++;
 
-    // SC Submission donut
-    if (r.scStatus === "Submitted") scCompleted++;
+    // SC Submission donut — same date-based rule as the KPI above.
+    if (hasSc) scCompleted++;
     else scPending++;
 
     // Monthly job-type stacked series, keyed off dateStart (falls back to createdAt)
@@ -709,12 +741,14 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
       onGoingJob,
       completedJob,
       pendingToSc,
+      pendingPayment,
       processingPayment,
       sentForPayment,
       paid,
       totalPoAmount: +totalPoAmount.toFixed(2),
       totalInvoiceAmount: +totalInvoiceAmount.toFixed(2),
       pendingToScAmount: +pendingToScAmount.toFixed(2),
+      pendingPaymentAmount: +pendingPaymentAmount.toFixed(2),
     },
     srfStatusDonut: [
       { name: "Submitted", value: srfSubmitted },

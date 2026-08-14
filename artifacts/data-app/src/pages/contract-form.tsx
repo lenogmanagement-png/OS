@@ -1194,7 +1194,7 @@ function Stage1({
   parentContractId?: number | null;
   setLocation?: (path: string) => void;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
-  parentManpower?: { id: number; name: string | null; position: string }[];
+  parentManpower?: { id: number; name?: string | null; position: string }[];
   sorPositions?: string[];
 }) {
   const { toast } = useToast();
@@ -1514,7 +1514,7 @@ function ManpowerRowsField({
   control: Control;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
   sorPositions: string[];
-  parentManpower: { id: number; name: string | null; position: string }[];
+  parentManpower: { id: number; name?: string | null; position: string }[];
 }) {
   const rows: {
     position: string;
@@ -1863,7 +1863,7 @@ function Stage2({
   description?: string | null;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
   sorPositions?: string[];
-  parentManpower?: { id: number; name: string | null; position: string }[];
+  parentManpower?: { id: number; name?: string | null; position: string }[];
   sorType?: string | null;
 }) {
   const sorContractId = parentContractId || contractId;
@@ -2541,7 +2541,7 @@ function Stage6({
       }[]
     | null;
   sorType?: string | null;
-  parentManpower?: { id: number; name: string | null; position: string }[];
+  parentManpower?: { id: number; name?: string | null; position: string }[];
 }) {
   const sorContractId = parentContractId || contractId;
   const { user } = useAuth();

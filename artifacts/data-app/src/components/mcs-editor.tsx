@@ -161,20 +161,30 @@ type SorRow = {
   otHourlySundayCode?: string | null;
 };
 
+// The printed template fits exactly six workers per page. The sheet used to
+// be a fixed two pages (12 slots), which capped registration at 12 workers —
+// and in practice at 6, because page 2 was only rendered once a worker in
+// slots 7–12 already had a name, which there was no way to type. Pages are
+// now added on demand, so `workers.length` is always a whole number of pages
+// and is the single source of truth for how many pages exist.
 const WORKERS_PER_PAGE = 6;
-const MAX_PAGES = 2;
-const WORKER_SLOTS = WORKERS_PER_PAGE * MAX_PAGES; // 12 total
-const MAX_WORKERS = WORKER_SLOTS;
+
+function pagesFor(workerCount: number): number {
+  return Math.max(1, Math.ceil(workerCount / WORKERS_PER_PAGE));
+}
 
 function emptyWorker(): WorkerRow {
   return { workerName: "", position: "", qty: "", days: {} };
 }
-function emptyWorkers(n = WORKER_SLOTS): WorkerRow[] {
-  return Array.from({ length: n }, emptyWorker);
+function emptyWorkers(pages = 1): WorkerRow[] {
+  return Array.from({ length: pages * WORKERS_PER_PAGE }, emptyWorker);
 }
-function padWorkers(list: WorkerRow[], n = WORKER_SLOTS): WorkerRow[] {
+/** Pads out to a whole number of pages, never shrinking the list. */
+function padWorkers(list: WorkerRow[], minPages = 1): WorkerRow[] {
   const out = list.slice();
-  while (out.length < n) out.push(emptyWorker());
+  const target =
+    Math.max(minPages, pagesFor(out.length)) * WORKERS_PER_PAGE;
+  while (out.length < target) out.push(emptyWorker());
   return out;
 }
 
@@ -536,6 +546,25 @@ export default function MCSEditor({
     [workers],
   );
 
+  // `workers` is always padded to a whole number of pages, so its length is
+  // the page count — no separate state to keep in sync with the grid.
+  const pageCount = pagesFor(workers.length);
+  const lastPageIsEmpty = workers
+    .slice((pageCount - 1) * WORKERS_PER_PAGE)
+    .every((w) => !w.workerName.trim());
+
+  const addPage = () => setWorkers((prev) => [...prev, ...emptyWorkers(1)]);
+
+  // Only offered while the last page has no named worker, so this can never
+  // discard entered data — and unnamed rows are skipped by saveSheet, so
+  // there is nothing on the server to delete either.
+  const removeLastPage = () =>
+    setWorkers((prev) => {
+      const pages = pagesFor(prev.length);
+      if (pages <= 1) return prev;
+      return prev.slice(0, (pages - 1) * WORKERS_PER_PAGE);
+    });
+
   const setWorkerSor = (idx: number, value: string) => {
     setWorkers((prev) =>
       prev.map((w, i) =>
@@ -849,7 +878,10 @@ export default function MCSEditor({
         });
         if (newDrafts.length === 0)
           throw new Error("No workers detected in the image");
-        setOcrDrafts((prev) => [...prev, ...newDrafts].slice(0, MAX_WORKERS));
+        // No client-side cap: the sheet grows a page at a time now, so
+        // silently dropping drafts past the twelfth would lose work. The OCR
+        // route still caps what a single image can yield.
+        setOcrDrafts((prev) => [...prev, ...newDrafts]);
         const mismatch =
           data.month &&
           data.year &&
@@ -944,7 +976,7 @@ export default function MCSEditor({
         if (idx === -1) copy.push(nw);
         else copy[idx] = nw;
       }
-      return padWorkers(copy.slice(0, MAX_WORKERS));
+      return padWorkers(copy);
     });
     const count = ocrDrafts.length;
     setOcrDrafts([]);
@@ -1169,7 +1201,9 @@ export default function MCSEditor({
         const emptyIdx = next.findIndex((w) => !w.workerName.trim());
         if (emptyIdx >= 0) next[emptyIdx] = newRow;
         else next.push(newRow);
-        return next;
+        // Re-pad so the grid stays a whole number of pages when this pushes
+        // past the last slot.
+        return padWorkers(next);
       });
 
       setVerifiedPickerOpen(false);
@@ -1533,8 +1567,7 @@ export default function MCSEditor({
                       Drop timesheet image(s) or PDF here
                     </p>
                     <p className="text-sm">
-                      or click to browse — multiple files, up to {MAX_WORKERS}{" "}
-                      workers
+                      or click to browse — multiple files, any number of workers
                     </p>
                   </div>
                 )}
@@ -1928,8 +1961,7 @@ export default function MCSEditor({
                 <p>• Ensure the timesheet is flat, well-lit and in focus</p>
                 <p>• Full sheet in frame — include header with worker name</p>
                 <p>
-                  • Upload several sheets — up to {MAX_WORKERS} workers
-                  accumulate here
+                  • Upload several sheets — every worker read accumulates here
                 </p>
                 <p>
                   • Review extracted data before adding to Manpower Control
@@ -2023,6 +2055,19 @@ export default function MCSEditor({
               >
                 <FileCheck className="w-4 h-4" /> Add from Verified Timesheet
               </Button>
+              <Button variant="outline" onClick={addPage} className="gap-2">
+                <Plus className="w-4 h-4" /> Add Page
+              </Button>
+              {pageCount > 1 && lastPageIsEmpty && (
+                <Button
+                  variant="ghost"
+                  onClick={removeLastPage}
+                  className="gap-2 text-muted-foreground"
+                  title={`Remove the empty page ${pageCount}`}
+                >
+                  <Trash2 className="w-4 h-4" /> Remove Page {pageCount}
+                </Button>
+              )}
               <div className="flex-1" />
               <Button variant="outline" onClick={exportExcel} className="gap-2">
                 <FileSpreadsheet className="w-4 h-4" /> Export Excel
@@ -2057,18 +2102,9 @@ export default function MCSEditor({
               </Button>
             </div>
 
-            {/* Page 1 always shown; page 2 only when workers 7–12 are filled */}
+            {/* One page per six workers — add more with "Add Page" above. */}
             <div className="mcs-print-area">
-              {Array.from(
-                {
-                  length: workers
-                    .slice(WORKERS_PER_PAGE)
-                    .some((w) => w.workerName.trim())
-                    ? 2
-                    : 1,
-                },
-                (_, pageIdx) => pageIdx,
-              ).map((pageIdx) => {
+              {Array.from({ length: pageCount }, (_, pageIdx) => {
                 const start = pageIdx * WORKERS_PER_PAGE;
                 const pageWorkerSlice = workers.slice(
                   start,
@@ -2096,7 +2132,7 @@ export default function MCSEditor({
                   >
                     <div className="flex items-center gap-2 mb-1.5 print:hidden">
                       <span className="text-xs font-semibold bg-muted rounded px-2 py-0.5 text-muted-foreground">
-                        Page {pageIdx + 1} of {MAX_PAGES}
+                        Page {pageIdx + 1} of {pageCount}
                       </span>
                       <span className="text-xs text-muted-foreground">
                         Workers {start + 1}–{start + WORKERS_PER_PAGE}

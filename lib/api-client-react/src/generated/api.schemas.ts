@@ -67,6 +67,7 @@ export interface Contract {
       }[]
     | null;
   quotationAttention?: string | null;
+  quotationShowNames?: boolean;
   /** @nullable */
   poNo?: string | null;
   /** @nullable */
@@ -232,6 +233,7 @@ export interface ContractBody {
       }[]
     | null;
   quotationAttention?: string | null;
+  quotationShowNames?: boolean;
   /** @nullable */
   poNo?: string | null;
   /** @nullable */
