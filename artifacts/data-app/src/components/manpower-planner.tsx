@@ -1,4 +1,10 @@
-import { useState, useMemo, useCallback } from "react";
+import {
+  useState,
+  useMemo,
+  useCallback,
+  type ComponentProps,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   format,
@@ -24,7 +30,6 @@ import {
   GripVertical,
   Maximize2,
   Minimize2,
-  Pencil,
   Filter,
   ChevronDown,
   ChevronUp,
@@ -34,6 +39,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
 import {
   Select,
   SelectContent,
@@ -73,6 +79,12 @@ export type SrfManpower = {
 };
 
 const DAY_W = 28; // pixel width per day cell
+
+/** Width of the sticky SRF / Description column. Wide enough that the
+ *  expanded worker table fits inside it with a readable Name column.
+ *  Shared by the header, every SRF row and the totals footer — they must
+ *  stay identical or the Gantt grid stops lining up. */
+const LABEL_W = "w-[480px]";
 
 /** Generate a per-SRF color based on its index in the visible list.
  *  Colours sweep from cool blues (start) to warm ambers/roses (end)
@@ -442,7 +454,9 @@ export default function ManpowerPlanner({
               {/* Header row: day labels */}
               <div className="flex sticky top-0 z-10">
                 {/* SRF label column */}
-                <div className="w-64 shrink-0 bg-muted/40 border-r border-b p-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground sticky left-0 z-20">
+                <div
+                  className={`${LABEL_W} shrink-0 bg-muted/40 border-r border-b p-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground sticky left-0 z-20`}
+                >
                   SRF / Description
                 </div>
                 {/* Day columns */}
@@ -491,7 +505,9 @@ export default function ManpowerPlanner({
                 return (
                   <div key={srf.id} className="flex border-b last:border-b-0">
                     {/* Left: SRF info + workers (collapsible) */}
-                    <div className="w-64 shrink-0 border-r p-2 sticky left-0 bg-card z-10">
+                    <div
+                      className={`${LABEL_W} shrink-0 border-r p-2 sticky left-0 bg-card z-10`}
+                    >
                       <div className="flex items-start gap-1.5">
                         <button
                           type="button"
@@ -535,21 +551,24 @@ export default function ManpowerPlanner({
                         </div>
                       </div>
 
-                      {/* Worker list – only when expanded */}
+                      {/* Worker list – only when expanded. Position, Rate and
+                          the action column are pinned to fixed widths so the
+                          Name column keeps whatever is left over — that's what
+                          `table-fixed` buys us here. */}
                       {isExpanded && (
-                        <div className="space-y-1.5 mt-1.5">
+                        <div className="space-y-1.5 mt-2">
                           {srfWorkers.length > 0 && (
-                            <table className="w-full text-[11px] border-collapse border border-border">
+                            <table className="w-full text-[10px] border-collapse border border-border table-fixed">
                               <thead>
                                 <tr className="text-muted-foreground bg-muted/40">
                                   <th className="text-left font-medium px-2 py-1 border border-border">
                                     Name
                                   </th>
-                                  <th className="text-left font-medium px-2 py-1 border border-border w-24">
+                                  <th className="text-left font-medium px-2 py-1 border border-border w-32">
                                     Position
                                   </th>
-                                  <th className="text-right font-medium px-2 py-1 border border-border w-20">
-                                    Rate
+                                  <th className="text-right font-medium px-1.5 py-1 border border-border w-16">
+                                    Rate/hr
                                   </th>
                                   <th className="w-12 border border-border"></th>
                                 </tr>
@@ -704,7 +723,9 @@ export default function ManpowerPlanner({
 
               {/* Total row — headcount active per day, across every visible SRF */}
               <div className="flex border-t-2 border-border bg-muted/30 sticky bottom-0">
-                <div className="w-64 shrink-0 border-r p-2 sticky left-0 bg-muted/30 z-10 flex items-center justify-between gap-1.5">
+                <div
+                  className={`${LABEL_W} shrink-0 border-r p-2 sticky left-0 bg-muted/30 z-10 flex items-center justify-between gap-1.5`}
+                >
                   <span className="text-xs font-semibold text-foreground">
                     Total Active
                   </span>
@@ -750,6 +771,26 @@ export default function ManpowerPlanner({
   );
 }
 
+/** A cell you can type straight into: reads as plain table text until it is
+ *  hovered or focused, so the row still scans as data rather than as a form. */
+function CellInput({ className, ...props }: ComponentProps<typeof Input>) {
+  return (
+    <Input
+      {...props}
+      className={cn(
+        "h-6 w-full rounded-sm border-0 bg-transparent px-1.5 shadow-none",
+        // Input's base sizing is `text-base md:text-sm`; the md: half survives
+        // a plain `text-xs` override, so every size here needs both halves.
+        "text-[10px] md:text-[10px]",
+        "hover:bg-muted/60 focus-visible:bg-background focus-visible:ring-1",
+        // number inputs otherwise render spinners that crowd the narrow cell
+        "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+        className,
+      )}
+    />
+  );
+}
+
 function WorkerRow({
   worker,
   editing,
@@ -765,84 +806,72 @@ function WorkerRow({
   onDelete: () => void;
   isSaving: boolean;
 }) {
-  const isEditing = !!editing;
+  // There is no edit mode any more — a row is either untouched or has unsaved
+  // changes pending, and only the latter shows a Save button.
+  const isDirty = !!editing;
+  const saveOnEnter = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.currentTarget.blur();
+      onSave();
+    }
+  };
+
   return (
     <tr className="hover:bg-muted/20">
-      {isEditing ? (
-        <>
-          <td className="px-2 py-1 border border-border">
-            <Input
-              className="h-6 text-[11px] px-1.5 w-full"
-              value={editing?.workerName ?? worker.workerName}
-              onChange={(e) => onEdit({ workerName: e.target.value })}
-              placeholder="Name"
-            />
-          </td>
-          <td className="px-2 py-1 border border-border">
-            <Input
-              className="h-6 text-[11px] px-1.5 w-full"
-              value={editing?.position ?? (worker.position || "")}
-              onChange={(e) => onEdit({ position: e.target.value })}
-              placeholder="Position"
-            />
-          </td>
-          <td className="px-2 py-1 border border-border">
-            <Input
-              className="h-6 text-[11px] px-1.5 w-full text-right"
-              type="number"
-              step="0.01"
-              value={editing?.hourlyRate ?? (worker.hourlyRate || "")}
-              onChange={(e) => onEdit({ hourlyRate: e.target.value })}
-              placeholder="Rate"
-            />
-          </td>
-          <td className="px-2 py-1 border border-border">
-            <div className="flex items-center justify-end gap-1.5">
-              <button
-                type="button"
-                onClick={onSave}
-                disabled={isSaving}
-                className="text-emerald-600 hover:text-emerald-700"
-              >
-                <Save className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                onClick={onDelete}
-                className="text-red-500 hover:text-red-600"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            </div>
-          </td>
-        </>
-      ) : (
-        <>
-          <td
-            className="px-2 py-1 border border-border font-medium truncate max-w-0"
-            title={worker.workerName}
-          >
-            {worker.workerName}
-          </td>
-          <td className="px-2 py-1 border border-border text-muted-foreground truncate">
-            {worker.position || "—"}
-          </td>
-          <td className="px-2 py-1 border border-border text-right tabular-nums text-muted-foreground">
-            {worker.hourlyRate && Number(worker.hourlyRate) > 0
-              ? `RM${Number(worker.hourlyRate).toFixed(2)}/hr`
-              : "—"}
-          </td>
-          <td className="px-2 py-1 border border-border text-right">
+      <td className="px-1 py-0.5 border border-border">
+        <CellInput
+          className="text-[11px] md:text-[11px] font-semibold"
+          value={editing?.workerName ?? worker.workerName}
+          onChange={(e) => onEdit({ workerName: e.target.value })}
+          onKeyDown={saveOnEnter}
+          placeholder="Name"
+          title={worker.workerName}
+        />
+      </td>
+      <td className="px-1 py-0.5 border border-border">
+        <CellInput
+          className="text-muted-foreground"
+          value={editing?.position ?? (worker.position || "")}
+          onChange={(e) => onEdit({ position: e.target.value })}
+          onKeyDown={saveOnEnter}
+          placeholder="Position"
+        />
+      </td>
+      <td className="px-1 py-0.5 border border-border">
+        <CellInput
+          className="text-right tabular-nums text-muted-foreground"
+          type="number"
+          step="0.01"
+          value={editing?.hourlyRate ?? (worker.hourlyRate || "")}
+          onChange={(e) => onEdit({ hourlyRate: e.target.value })}
+          onKeyDown={saveOnEnter}
+          placeholder="—"
+        />
+      </td>
+      <td className="px-1 py-0.5 border border-border">
+        <div className="flex items-center justify-end gap-2 pr-1">
+          {isDirty && (
             <button
               type="button"
-              onClick={() => onEdit({})}
-              className="text-muted-foreground hover:text-foreground"
+              onClick={onSave}
+              disabled={isSaving}
+              title="Save changes"
+              className="text-emerald-600 hover:text-emerald-700"
             >
-              <Pencil className="w-3 h-3" />
+              <Save className="w-3.5 h-3.5" />
             </button>
-          </td>
-        </>
-      )}
+          )}
+          <button
+            type="button"
+            onClick={onDelete}
+            title="Remove worker"
+            className="text-muted-foreground hover:text-red-600 transition-colors"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </td>
     </tr>
   );
 }

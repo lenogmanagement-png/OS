@@ -1,6 +1,13 @@
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, Filter, X } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 type SrfLite = {
   id: number;
@@ -46,6 +53,41 @@ function shiftMonth(key: string, delta: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
+/** Each of PO / SRF / Quotation filters independently on whether the number
+ *  exists in any visible month — "none" is as useful as "has" here, since the
+ *  point of the tracker is spotting the months nobody raised a PO for. */
+type Availability = "any" | "has" | "none";
+
+function matchesAvailability(filter: Availability, present: boolean): boolean {
+  if (filter === "any") return true;
+  return filter === "has" ? present : !present;
+}
+
+function AvailabilityFilter({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: Availability;
+  onChange: (v: Availability) => void;
+}) {
+  return (
+    <Select value={value} onValueChange={(v) => onChange(v as Availability)}>
+      <SelectTrigger
+        className={`h-8 w-[130px] text-xs gap-1 ${value !== "any" ? "border-primary/50 text-primary" : ""}`}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="any">{label}: Any</SelectItem>
+        <SelectItem value="has">Has {label}</SelectItem>
+        <SelectItem value="none">No {label}</SelectItem>
+      </SelectContent>
+    </Select>
+  );
+}
+
 function TrackedNumber({
   label,
   value,
@@ -87,6 +129,10 @@ export default function ManpowerPoSrfTracking({
 }) {
   const [, setLocation] = useLocation();
   const [expanded, setExpanded] = useState(false);
+  const [monthFilter, setMonthFilter] = useState<string>("all");
+  const [quoFilter, setQuoFilter] = useState<Availability>("any");
+  const [srfFilter, setSrfFilter] = useState<Availability>("any");
+  const [poFilter, setPoFilter] = useState<Availability>("any");
 
   const now = new Date();
   const currentKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -172,26 +218,161 @@ export default function ManpowerPoSrfTracking({
     );
   }
 
+  // Every month that has data, plus current and next so the dropdown always
+  // offers the two the table opens on.
+  const monthOptions = useMemo(() => {
+    const set = new Set<string>([currentKey, nextKey]);
+    for (const s of monthlySrfs) {
+      const mk = monthKeyOf(s);
+      if (mk) set.add(mk);
+    }
+    return Array.from(set).sort();
+  }, [monthlySrfs, currentKey, nextKey]);
+
+  // Picking a month narrows the table to that single column; otherwise the
+  // expand toggle decides the range.
+  const visibleMonthKeys = useMemo(
+    () => (monthFilter === "all" ? monthKeys : [monthFilter]),
+    [monthFilter, monthKeys],
+  );
+
+  // Availability is judged across the visible months only, so it always
+  // answers the question the columns on screen are asking.
+  const rows = useMemo(() => {
+    if (quoFilter === "any" && srfFilter === "any" && poFilter === "any") {
+      return activeManpower;
+    }
+    return activeManpower.filter((m) => {
+      const cells = visibleMonthKeys.map((mk) => cellFor(m.id, mk));
+      return (
+        matchesAvailability(
+          quoFilter,
+          cells.some((c) => !!c.quotationNo),
+        ) &&
+        matchesAvailability(
+          srfFilter,
+          cells.some((c) => !!c.srfReference),
+        ) &&
+        matchesAvailability(
+          poFilter,
+          cells.some((c) => !!c.poNo),
+        )
+      );
+    });
+    // cellFor reads `lookup`, which is what actually changes the outcome.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    activeManpower,
+    visibleMonthKeys,
+    lookup,
+    quoFilter,
+    srfFilter,
+    poFilter,
+  ]);
+
+  const filtersActive =
+    monthFilter !== "all" ||
+    quoFilter !== "any" ||
+    srfFilter !== "any" ||
+    poFilter !== "any";
+
+  function clearFilters() {
+    setMonthFilter("all");
+    setQuoFilter("any");
+    setSrfFilter("any");
+    setPoFilter("any");
+  }
+
   return (
     <div className="space-y-4">
       <div className="bg-card border rounded-lg overflow-hidden">
         <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
-          <h3 className="text-sm font-semibold">PO / SRF by Month</h3>
-          <button
-            onClick={() => setExpanded((v) => !v)}
-            className="flex items-center gap-1.5 text-[11px] border border-border rounded-md px-2 py-1.5 text-muted-foreground hover:bg-muted transition-colors"
-          >
-            {expanded ? (
-              <ChevronUp className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5" />
-            )}
-            {expanded ? "Show current + next only" : "Show previous months"}
-          </button>
+          <h3 className="text-sm font-semibold">
+            PO / SRF by Month
+            <span className="ml-2 text-xs text-muted-foreground font-normal">
+              ({rows.length}
+              {rows.length !== activeManpower.length
+                ? ` of ${activeManpower.length}`
+                : ""}{" "}
+              {activeManpower.length === 1 ? "person" : "people"})
+            </span>
+          </h3>
+          {/* The expand toggle only means anything while the month range is
+              in play — a single picked month ignores it entirely. */}
+          {monthFilter === "all" && (
+            <button
+              onClick={() => setExpanded((v) => !v)}
+              className="flex items-center gap-1.5 text-[11px] border border-border rounded-md px-2 py-1.5 text-muted-foreground hover:bg-muted transition-colors"
+            >
+              {expanded ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+              {expanded ? "Show current + next only" : "Show previous months"}
+            </button>
+          )}
         </div>
+
+        <div className="flex items-center gap-2 flex-wrap px-4 py-2 border-b bg-card">
+          <Select value={monthFilter} onValueChange={setMonthFilter}>
+            <SelectTrigger
+              className={`h-8 w-[170px] text-xs gap-1 ${monthFilter !== "all" ? "border-primary/50 text-primary" : ""}`}
+            >
+              <Filter className="w-3.5 h-3.5 opacity-60" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All months shown</SelectItem>
+              {monthOptions.map((mk) => (
+                <SelectItem key={mk} value={mk}>
+                  {monthLabel(mk)}
+                  {mk === currentKey ? " (current)" : ""}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <AvailabilityFilter
+            label="Quo"
+            value={quoFilter}
+            onChange={setQuoFilter}
+          />
+          <AvailabilityFilter
+            label="SRF"
+            value={srfFilter}
+            onChange={setSrfFilter}
+          />
+          <AvailabilityFilter
+            label="PO"
+            value={poFilter}
+            onChange={setPoFilter}
+          />
+
+          {filtersActive && (
+            <button
+              onClick={clearFilters}
+              className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors px-1.5 py-1"
+            >
+              <X className="w-3 h-3" />
+              Clear
+            </button>
+          )}
+        </div>
+
         {activeManpower.length === 0 ? (
           <div className="p-8 text-center text-muted-foreground text-sm">
             No active manpower to track yet.
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="p-8 text-center text-muted-foreground text-sm">
+            <p>No manpower matches these filters.</p>
+            <button
+              onClick={clearFilters}
+              className="text-primary underline text-xs mt-2"
+            >
+              Clear filters
+            </button>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -201,7 +382,7 @@ export default function ManpowerPoSrfTracking({
                   <th className="text-left px-3 py-2 font-semibold text-muted-foreground sticky left-0 bg-muted/50">
                     Name
                   </th>
-                  {monthKeys.map((mk) => (
+                  {visibleMonthKeys.map((mk) => (
                     <th
                       key={mk}
                       className="text-center px-3 py-2 font-semibold text-muted-foreground"
@@ -212,19 +393,20 @@ export default function ManpowerPoSrfTracking({
                 </tr>
               </thead>
               <tbody>
-                {activeManpower.map((m, idx) => (
+                {rows.map((m, idx) => (
                   <tr
                     key={m.id}
                     className={`border-t border-border ${idx % 2 === 1 ? "bg-muted/20" : ""}`}
                   >
-                    <td className="px-3 py-2 font-medium sticky left-0 bg-card">
-                      {m.name || "—"}
-                      <span className="text-muted-foreground font-normal">
-                        {" "}
-                        ({m.position})
-                      </span>
+                    <td className="px-3 py-2 align-top sticky left-0 bg-card">
+                      <div className="font-medium leading-tight">
+                        {m.name || "—"}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground font-normal leading-tight mt-0.5">
+                        {m.position || "—"}
+                      </div>
                     </td>
-                    {monthKeys.map((mk) => {
+                    {visibleMonthKeys.map((mk) => {
                       const cell = cellFor(m.id, mk);
                       return (
                         <td
