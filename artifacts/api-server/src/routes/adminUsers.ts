@@ -194,7 +194,9 @@ router.patch(
 );
 
 // Set a user's role: "user", "hr_super_admin" (HRMS control plus salary-band
-// visibility, and nothing else — see USER_ROLES) or "super_admin".
+// visibility), "hse_super_admin" (HSE control plus deleting UAUC reports) or
+// "super_admin". Neither departmental role reaches outside its own module —
+// see USER_ROLES.
 // Self-demotion is blocked so a super admin can't accidentally lock everyone
 // (including themselves) out of the Admin module.
 router.patch("/admin/users/:id/role", async (req, res): Promise<void> => {

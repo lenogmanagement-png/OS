@@ -1,7 +1,10 @@
 import { Router, type IRouter } from "express";
 import { eq, desc } from "drizzle-orm";
 import { db, uaucReportsTable, insertUaucReportSchema } from "@workspace/db";
-import { requireOperationOrSuperAdmin } from "../middlewares/auth";
+import {
+  requireOperationOrSuperAdmin,
+  requireHseSuperAdmin,
+} from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -50,7 +53,32 @@ router.patch("/hse/uauc/:id", async (req, res): Promise<void> => {
   res.json(updated);
 });
 
-// No DELETE route by design — UAUC records are a documentation trail,
-// not editable-to-nothing. Closing a report is a status update, not removal.
+// UAUC records are a documentation trail, so removal is not part of the
+// normal workflow — closing a report is a status update, and that is what
+// everyone holding the HSE module gets. Deletion exists only for genuine
+// mistakes (a duplicate, a test row) and is therefore restricted to the two
+// super admin roles by requireHseSuperAdmin, on top of the module check the
+// whole router already sits behind.
+router.delete(
+  "/hse/uauc/:id",
+  requireHseSuperAdmin,
+  async (req, res): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+
+    const [deleted] = await db
+      .delete(uaucReportsTable)
+      .where(eq(uaucReportsTable.id, id))
+      .returning();
+    if (!deleted) {
+      res.status(404).json({ error: "Record not found" });
+      return;
+    }
+    res.json({ ok: true });
+  },
+);
 
 export default router;

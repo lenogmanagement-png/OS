@@ -3,7 +3,7 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 // companyType: "lenog" | "other"
 // department (lenog only): "Operation" | "Finance" | "Project" | "Sales" | "Technical"
-// role: "super_admin" | "hr_super_admin" | "user"
+// role: "super_admin" | "hr_super_admin" | "hse_super_admin" | "user"
 // status: "pending" | "approved" | "rejected"
 export const usersTable = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -29,7 +29,7 @@ export const usersTable = pgTable("users", {
   // into or block deleting anyone who reported to them.
   reportingManagerId: integer("reporting_manager_id"),
   passwordHash: text("password_hash").notNull(), // "scrypt:<saltHex>:<hashHex>"
-  role: text("role").notNull().default("user"), // "super_admin" | "hr_super_admin" | "user"
+  role: text("role").notNull().default("user"), // "super_admin" | "hr_super_admin" | "hse_super_admin" | "user"
   // No DB constraint on this column — USER_ROLES in the API's middlewares/auth.ts
   // is the only thing that defines which values are valid.
   status: text("status").notNull().default("pending"), // "pending" | "approved" | "rejected"

@@ -34,9 +34,10 @@
     "voice-mode": 3,
     "no-flicker": 3,
     "dynamic-workflows": 3,
-    "workflow-size-prompting-ambient": 3
+    "workflow-size-prompting-ambient": 3,
+    "guest-passes": 3
   },
-  "promptQueueUseCount": 1,
+  "promptQueueUseCount": 2,
   "cachedGrowthBookFeatures": {
     "tengu_turtle_carbon": true,
     "tengu_fennel_kite_model": "",
@@ -1101,7 +1102,8 @@
     "voice-mode": 1,
     "no-flicker": 1,
     "dynamic-workflows": 1,
-    "workflow-size-prompting-ambient": 1
+    "workflow-size-prompting-ambient": 1,
+    "guest-passes": 1
   },
   "passesUpsellSeenCount": 0,
   "hasVisitedPasses": false,

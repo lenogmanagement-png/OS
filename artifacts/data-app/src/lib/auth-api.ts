@@ -5,9 +5,15 @@ export type Department =
   | "Project"
   | "Sales"
   | "Technical";
-// Mirrors USER_ROLES in the API. "hr_super_admin" confers HRMS access and
-// salary-band visibility only — it is not a scoped-down super admin.
-export type UserRole = "super_admin" | "hr_super_admin" | "user";
+// Mirrors USER_ROLES in the API. Neither departmental super admin is a
+// scoped-down super admin: "hr_super_admin" confers HRMS access and
+// salary-band visibility, "hse_super_admin" confers HSE access and the right
+// to delete UAUC reports. Nothing beyond that in either case.
+export type UserRole =
+  | "super_admin"
+  | "hr_super_admin"
+  | "hse_super_admin"
+  | "user";
 export type UserStatus = "pending" | "approved" | "rejected";
 export type ModuleKey =
   | "contract_management"

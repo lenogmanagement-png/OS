@@ -99,17 +99,29 @@ export const requireSuperAdmin: RequestHandler = (req, res, next) => {
 };
 
 /**
- * The three account roles. `role` is a plain text column with no database
+ * The account roles. `role` is a plain text column with no database
  * constraint, so this list is the only thing defining what is valid — keep
  * the check in `PATCH /admin/users/:id/role` in step with it.
  *
- * `hr_super_admin` is deliberately NOT a weaker super admin: it confers no
- * access outside HRMS. It exists for exactly one reason — compensation.
- * Salary bands are readable only by `super_admin` and `hr_super_admin`;
- * everyone else, including staff who hold the `hrms` module grant, gets them
- * redacted. NRIC is not part of this and stays visible to the whole module.
+ * Neither departmental super admin is a weaker `super_admin`: each confers
+ * its own module and one specific privilege inside it, and nothing else.
+ *
+ * `hr_super_admin` exists for exactly one reason — compensation. Salary bands
+ * are readable only by `super_admin` and `hr_super_admin`; everyone else,
+ * including staff who hold the `hrms` module grant, gets them redacted. NRIC
+ * is not part of this and stays visible to the whole module.
+ *
+ * `hse_super_admin` exists for exactly one reason — deleting UAUC reports.
+ * Everything else in HSE is open to anyone holding the module, and a UAUC
+ * report is a documentation trail: closing one is a status change, removing
+ * one destroys the record of an observation. Only these two roles may do it.
  */
-export const USER_ROLES = ["super_admin", "hr_super_admin", "user"] as const;
+export const USER_ROLES = [
+  "super_admin",
+  "hr_super_admin",
+  "hse_super_admin",
+  "user",
+] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 /**
@@ -122,6 +134,31 @@ export type UserRole = (typeof USER_ROLES)[number];
 export function canReadCompensation(user: PublicUser): boolean {
   return user.role === "super_admin" || user.role === "hr_super_admin";
 }
+
+/**
+ * May this user delete an HSE record outright, rather than close it?
+ *
+ * Deliberately narrow: holding the HSE module lets you file and close UAUC
+ * reports, but removing one erases the observation itself, so it stops at
+ * the two super admin roles.
+ */
+export function canDeleteHseRecord(user: PublicUser): boolean {
+  return user.role === "super_admin" || user.role === "hse_super_admin";
+}
+
+export const requireHseSuperAdmin: RequestHandler = (req, res, next) => {
+  if (!req.user) {
+    res.status(401).json({ error: "Not authenticated" });
+    return;
+  }
+  if (!canDeleteHseRecord(req.user)) {
+    res.status(403).json({
+      error: "Deleting a UAUC report is restricted to HSE super admins.",
+    });
+    return;
+  }
+  next();
+};
 
 export const requireCompensation: RequestHandler = (req, res, next) => {
   if (!req.user) {
@@ -162,6 +199,8 @@ export function hasModuleAccess(
   // gains nothing elsewhere, so the normal rules still decide every other
   // module for them.
   if (user.role === "hr_super_admin" && moduleKey === "hrms") return true;
+  // Same bargain for HSE: the role carries its own module and nothing more.
+  if (user.role === "hse_super_admin" && moduleKey === "hse") return true;
   if (user.moduleAccess == null) return true;
   return user.moduleAccess.includes(moduleKey);
 }

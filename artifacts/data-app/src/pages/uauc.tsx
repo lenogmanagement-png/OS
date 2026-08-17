@@ -3,7 +3,7 @@ import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Pencil, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Plus, Pencil, CheckCircle2, AlertTriangle, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,8 +12,19 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
-import { listUaucReports, createUaucReport, updateUaucReport, type UaucReport } from "@/lib/uauc-api";
+import { listUaucReports, createUaucReport, updateUaucReport, deleteUaucReport, type UaucReport } from "@/lib/uauc-api";
 
 const formSchema = z.object({
   observationDate: z.string().min(1, "Required"),
@@ -52,8 +63,10 @@ function toFormValues(r: UaucReport): FormValues {
 export default function UaucPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<UaucReport | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<UaucReport | null>(null);
 
   const { data: reports, isLoading } = useQuery({ queryKey: ["uauc-reports"], queryFn: listUaucReports });
 
@@ -62,6 +75,12 @@ export default function UaucPage() {
     defaultValues: EMPTY_FORM,
   });
   const status = watch("status");
+
+  // Mirrors requireHseSuperAdmin on the server, which is what actually
+  // enforces this — the button is hidden for everyone else so a deletion
+  // they can't perform is never offered.
+  const canDelete =
+    user?.role === "super_admin" || user?.role === "hse_super_admin";
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["uauc-reports"] });
 
@@ -75,6 +94,12 @@ export default function UaucPage() {
     mutationFn: (values: FormValues) => updateUaucReport(editing!.id, { ...values, stopWork: values.stopWork === "yes" } as any),
     onSuccess: () => { invalidate(); setDialogOpen(false); toast({ title: "Report updated" }); },
     onError: (err: unknown) => toast({ title: "Failed to update", description: String(err), variant: "destructive" }),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (r: UaucReport) => deleteUaucReport(r.id),
+    onSuccess: () => { invalidate(); setPendingDelete(null); toast({ title: "Report deleted" }); },
+    onError: (err: unknown) => toast({ title: "Failed to delete", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
   });
 
   const closeMutation = useMutation({
@@ -237,6 +262,17 @@ export default function UaucPage() {
                         <CheckCircle2 className="h-3.5 w-3.5" />
                       </Button>
                     )}
+                    {canDelete && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => setPendingDelete(r)}
+                        title="Delete report"
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
                   </div>
                 </TableCell>
               </TableRow>
@@ -244,6 +280,49 @@ export default function UaucPage() {
           </TableBody>
         </Table>
       </div>
+
+      {/* Deletion is permanent and there is no audit trail behind it, so the
+          confirmation names the exact record rather than asking in general. */}
+      <AlertDialog
+        open={pendingDelete !== null}
+        onOpenChange={(o) => {
+          if (!o) setPendingDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this UAUC report?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete && (
+                <>
+                  The report by <strong>{pendingDelete.reporter}</strong> at{" "}
+                  <strong>{pendingDelete.location}</strong> on{" "}
+                  <strong>{pendingDelete.observationDate}</strong> will be
+                  removed permanently. This can't be undone. If the observation
+                  simply no longer needs action, close the report instead.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteMutation.isPending}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                // Keep the dialog up until the request settles, so a failure
+                // surfaces against the record it belongs to.
+                e.preventDefault();
+                if (pendingDelete) deleteMutation.mutate(pendingDelete);
+              }}
+              disabled={deleteMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteMutation.isPending ? "Deleting…" : "Delete report"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -64,6 +64,7 @@ import {
 const ROLE_LABELS: Record<UserRole, string> = {
   user: "User",
   hr_super_admin: "HR Super Admin",
+  hse_super_admin: "HSE Super Admin",
   super_admin: "Super Admin",
 };
 
@@ -71,6 +72,8 @@ const ROLE_CONFIRM: Record<UserRole, (name: string) => string> = {
   user: (n) => `Make ${n} a regular user? They lose any role-based access.`,
   hr_super_admin: (n) =>
     `Make ${n} an HR super admin? They'll get the HRMS module and can see grade salary bands. No access outside HRMS.`,
+  hse_super_admin: (n) =>
+    `Make ${n} an HSE super admin? They'll get the HSE module and can delete UAUC reports. No access outside HSE.`,
   super_admin: (n) =>
     `Make ${n} a super admin? They'll get full access to every module, including this Users page.`,
 };
@@ -251,6 +254,7 @@ function ManagementPanel({ user }: { user: PublicUser }) {
             <SelectContent>
               <SelectItem value="user">User</SelectItem>
               <SelectItem value="hr_super_admin">HR Super Admin</SelectItem>
+              <SelectItem value="hse_super_admin">HSE Super Admin</SelectItem>
               <SelectItem value="super_admin">Super Admin</SelectItem>
             </SelectContent>
           </Select>

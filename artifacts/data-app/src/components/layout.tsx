@@ -19,6 +19,7 @@ import {
   PenTool,
   LogOut,
   ShieldAlert,
+  ClipboardList,
   Briefcase,
   Settings,
   Contact,
@@ -131,16 +132,29 @@ const HSE_ITEMS: NavItem[] = [
     label: "Manpower Entry Monitoring",
     icon: ShieldAlert,
   },
-  { href: "/hse/uauc", label: "UAUC Submission Record", icon: ShieldAlert },
-  { href: "/hse/incidents", label: "Incident Register", icon: ShieldAlert },
-  { href: "/hse/safe-manhours", label: "Safe Manhours", icon: ShieldAlert },
+  // Everything recorded from site activity, behind one toggle. href is
+  // unused for a sub-group — see NavItem.
   {
-    href: "/hse/weekly-activity",
-    label: "Weekly Activity Schedule",
-    icon: ShieldAlert,
+    href: "",
+    label: "Site Reporting",
+    icon: ClipboardList,
+    items: [
+      { href: "/hse/uauc", label: "UAUC Submission Record", icon: ShieldAlert },
+      { href: "/hse/incidents", label: "Incident Register", icon: ShieldAlert },
+      {
+        href: "/hse/weekly-activity",
+        label: "Weekly Activity Schedule",
+        icon: ShieldAlert,
+      },
+      {
+        href: "/hse/inspections",
+        label: "Inspection Schedule",
+        icon: ShieldAlert,
+      },
+      { href: "/hse/boc", label: "BOC Record", icon: ShieldAlert },
+    ],
   },
-  { href: "/hse/inspections", label: "Inspection Schedule", icon: ShieldAlert },
-  { href: "/hse/boc", label: "BOC Record", icon: ShieldAlert },
+  { href: "/hse/safe-manhours", label: "Safe Manhours", icon: ShieldAlert },
   {
     href: "/hse/open-action-items",
     label: "Open Action Item",
@@ -279,7 +293,9 @@ function CollapsedNavGroup({
                   <DropdownMenuItem key={child.href} asChild>
                     <Link href={child.href} className="gap-2 cursor-pointer">
                       <child.icon className="w-3.5 h-3.5" />
-                      <span className="flex-1 truncate">{child.label}</span>
+                      <span className="flex-1 whitespace-normal break-words leading-tight">
+                        {child.label}
+                      </span>
                     </Link>
                   </DropdownMenuItem>
                 ))}
@@ -288,7 +304,9 @@ function CollapsedNavGroup({
               <DropdownMenuItem key={item.href} asChild>
                 <Link href={item.href} className="gap-2 cursor-pointer">
                   <item.icon className="w-3.5 h-3.5" />
-                  <span className="flex-1 truncate">{item.label}</span>
+                  <span className="flex-1 whitespace-normal break-words leading-tight">
+                    {item.label}
+                  </span>
                   {!!item.badge && (
                     <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
                       {item.badge > 99 ? "99+" : item.badge}
@@ -408,7 +426,7 @@ function ExpandedNavGroup({
               }
             />
             <span
-              className={`flex-1 min-w-0 truncate text-left ${isCard ? "text-[12px] font-semibold" : ""}`}
+              className={`flex-1 min-w-0 text-left whitespace-normal break-words leading-tight ${isCard ? "text-[12px] font-semibold" : ""}`}
             >
               {label}
             </span>
@@ -458,7 +476,9 @@ function NavLeafItem({ item, isActive }: { item: NavItem; isActive: boolean }) {
       >
         <Link href={item.href}>
           <Icon className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate text-left flex-1">{item.label}</span>
+          <span className="text-left flex-1 whitespace-normal break-words leading-tight">
+            {item.label}
+          </span>
           {!!item.badge && (
             <span className="ml-auto shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
               {item.badge > 99 ? "99+" : item.badge}
@@ -494,10 +514,10 @@ function NestedNavGroup({
       <CollapsibleTrigger asChild>
         <button
           type="button"
-          className="w-full flex items-center gap-2 text-left rounded-md mx-1 h-8 px-2 text-[12px] text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 transition-colors"
+          className="w-full flex items-center gap-2 text-left rounded-md mx-1 min-h-8 py-1.5 px-2 text-[12px] text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 transition-colors"
         >
           <Icon className="w-3.5 h-3.5 shrink-0" />
-          <span className="flex-1 min-w-0 truncate text-left">
+          <span className="flex-1 min-w-0 text-left whitespace-normal break-words leading-tight">
             {item.label}
           </span>
           <ChevronDown
@@ -554,6 +574,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
     if (user.role === "super_admin") return true;
     // An HR super admin always holds HRMS and gains nothing else.
     if (user.role === "hr_super_admin" && key === "hrms") return true;
+    // Same for an HSE super admin: HSE, and nothing else.
+    if (user.role === "hse_super_admin" && key === "hse") return true;
     if (user.moduleAccess == null) return true;
     return user.moduleAccess.includes(key);
   };

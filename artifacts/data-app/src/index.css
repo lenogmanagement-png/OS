@@ -200,6 +200,38 @@
     );
     background-size: 22px 22px;
   }
+
+  /* Sidebar labels wrap onto a second line instead of being cut off.
+     Long module names — "Manpower Entry Monitoring", "UAUC Submission
+     Record", "Quotation Running Number" — were all losing their tail.
+
+     Written as plain CSS rather than utility classes on purpose: the
+     SidebarMenuButton base carries `[&>span:last-child]:truncate`, which
+     compiles to a higher specificity than any class set on the span
+     itself, so a utility override there would silently lose. Matching on
+     the data attributes outranks it deterministically. Rows also need
+     their fixed h-8 relaxed to a minimum, or the second line just
+     overflows the box it was given. */
+  [data-sidebar="sidebar"] [data-sidebar="menu-button"] > span:last-child,
+  [data-sidebar="sidebar"] [data-sidebar="menu-sub-button"] > span:last-child {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: break-word;
+    line-height: 1.25;
+  }
+  [data-sidebar="sidebar"] [data-sidebar="menu-button"],
+  [data-sidebar="sidebar"] [data-sidebar="menu-sub-button"] {
+    height: auto;
+    min-height: 2rem;
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
+  }
+  /* The icon-only collapsed rail keeps its exact square buttons. */
+  [data-collapsible="icon"] [data-sidebar="menu-button"] {
+    height: 2rem;
+    min-height: 2rem;
+  }
 }
 
 @media print {

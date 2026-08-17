@@ -120,6 +120,7 @@ function ModuleRoute({
   const allowed =
     user.role === "super_admin" ||
     (user.role === "hr_super_admin" && moduleKey === "hrms") ||
+    (user.role === "hse_super_admin" && moduleKey === "hse") ||
     user.moduleAccess == null ||
     user.moduleAccess.includes(moduleKey);
   if (!allowed) return <NotFound />;

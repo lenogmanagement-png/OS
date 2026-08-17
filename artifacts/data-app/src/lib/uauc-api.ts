@@ -52,4 +52,10 @@ export function updateUaucReport(id: number, input: Partial<InsertUaucReport>) {
   return request<UaucReport>(`/api/hse/uauc/${id}`, { method: "PATCH", body: JSON.stringify(input) });
 }
 
+// Server-side this sits behind requireHseSuperAdmin, so a non-super-admin
+// gets a 403 with a readable message even if the button somehow shows.
+export function deleteUaucReport(id: number) {
+  return request<{ ok: true }>(`/api/hse/uauc/${id}`, { method: "DELETE" });
+}
+
 export { UaucApiError };

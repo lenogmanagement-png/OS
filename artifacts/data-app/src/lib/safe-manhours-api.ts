@@ -1,6 +1,10 @@
+// Master contracts from Contract Management — the server filters out SRF
+// children, so this is the same set that module's contract pickers show.
 export interface SafeManhoursContract {
   id: number;
   ctrNumber: string | null;
+  description: string | null;
+  client: string | null;
   plant: string | null;
   contractStartDate: string | null;
   contractEndDate: string | null;

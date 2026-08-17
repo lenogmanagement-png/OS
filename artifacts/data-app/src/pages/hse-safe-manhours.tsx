@@ -205,8 +205,14 @@ export default function SafeManhoursPage() {
               return (
                 <tr key={c.id} className={`border-b ${!active ? "opacity-50" : ""}`}>
                   <td className="p-2 sticky left-0 bg-background">
-                    <p className="font-medium">{c.ctrNumber || `Contract #${c.id}`}</p>
-                    <p className="text-xs text-muted-foreground">{c.plant || "—"}{!active && " · expired"}</p>
+                    {/* Same label order Contract Management uses: the
+                        description names the contract, the CTR number
+                        identifies it. */}
+                    <p className="font-medium">{c.description || c.ctrNumber || `Contract #${c.id}`}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {[c.description ? c.ctrNumber : null, c.plant].filter(Boolean).join(" · ") || "—"}
+                      {!active && " · expired"}
+                    </p>
                   </td>
                   {MONTH_LABELS.map((_, i) => {
                     const month = i + 1;
