@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
-import { eq, desc } from "drizzle-orm";
-import { db, openActionItemsTable, insertOpenActionItemSchema, inspectionScheduleTable, bocReportsTable } from "@workspace/db";
+import { eq, desc, inArray } from "drizzle-orm";
+import { db, openActionItemsTable, insertOpenActionItemSchema, inspectionScheduleTable, bocReportsTable, usersTable } from "@workspace/db";
 import { requireOperationOrSuperAdmin } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -27,9 +27,27 @@ function withOverdue<T extends {
   return { ...row, overdue };
 }
 
+/**
+ * Resolves assignee names in one query rather than joining, so an item whose
+ * assignee account was deleted still lists — it simply has no name to show.
+ */
+async function withAssignees<T extends { assigneeUserId: number | null }>(rows: T[]) {
+  const ids = [...new Set(rows.map((r) => r.assigneeUserId).filter((v): v is number => v != null))];
+  if (ids.length === 0) return rows.map((r) => ({ ...r, assigneeName: null }));
+  const users = await db
+    .select({ id: usersTable.id, firstName: usersTable.firstName, lastName: usersTable.lastName })
+    .from(usersTable)
+    .where(inArray(usersTable.id, ids));
+  const byId = new Map(users.map((u) => [u.id, `${u.firstName} ${u.lastName}`.trim()]));
+  return rows.map((r) => ({
+    ...r,
+    assigneeName: r.assigneeUserId != null ? byId.get(r.assigneeUserId) ?? null : null,
+  }));
+}
+
 router.get("/hse/open-action-items", async (_req, res): Promise<void> => {
   const rows = await db.select().from(openActionItemsTable).orderBy(desc(openActionItemsTable.createdAt));
-  res.json(rows.map(withOverdue));
+  res.json(await withAssignees(rows.map(withOverdue)));
 });
 
 // Manual entries only — inspection and BOC sourced items are created
@@ -41,7 +59,8 @@ router.post("/hse/open-action-items", async (req, res): Promise<void> => {
     return;
   }
   const [created] = await db.insert(openActionItemsTable).values(parsed.data).returning();
-  res.status(201).json(withOverdue(created));
+  const [shaped] = await withAssignees([withOverdue(created)]);
+  res.status(201).json(shaped);
 });
 
 router.patch("/hse/open-action-items/:id", async (req, res): Promise<void> => {
@@ -70,13 +89,62 @@ router.patch("/hse/open-action-items/:id", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+
+  // previousStatus is derived, never accepted: it records what currentStatus
+  // held immediately before this change, so the pair can only ever describe a
+  // transition that actually happened. Unchanged status leaves it alone.
+  const statusChanged = parsed.data.currentStatus !== existing.currentStatus;
+  const values: Record<string, unknown> = { ...parsed.data };
+  if (statusChanged) {
+    values.previousStatus = existing.currentStatus;
+    // "complete" is the lifecycle reaching its end, which is the same event
+    // the open/closed flag and the inspection/BOC cascade already track —
+    // so completing an item closes it, rather than leaving two disagreeing
+    // notions of done.
+    if (parsed.data.currentStatus === "complete" && existing.status !== "closed") {
+      values.status = "closed";
+      values.closedAt = new Date();
+    }
+    if (parsed.data.currentStatus !== "complete" && existing.status === "closed") {
+      values.status = "open";
+      values.closedAt = null;
+    }
+  } else {
+    values.previousStatus = existing.previousStatus;
+  }
+
   const [updated] = await db
     .update(openActionItemsTable)
-    .set(parsed.data)
+    .set(values)
     .where(eq(openActionItemsTable.id, id))
     .returning();
-  res.json(withOverdue(updated));
+
+  if (statusChanged && updated.status === "closed") {
+    await cascadeClose(updated, updated.closedAt ?? new Date());
+  }
+
+  const [shaped] = await withAssignees([withOverdue(updated)]);
+  res.json(shaped);
 });
+
+/** Closes the source record an item came from, if any. */
+async function cascadeClose(
+  item: { sourceType: string; sourceInspectionId: number | null; sourceBocId: number | null },
+  closedAt: Date,
+) {
+  if (item.sourceType === "inspection" && item.sourceInspectionId) {
+    await db
+      .update(inspectionScheduleTable)
+      .set({ caseStatus: "closed", caseClosedAt: closedAt })
+      .where(eq(inspectionScheduleTable.id, item.sourceInspectionId));
+  }
+  if (item.sourceType === "boc" && item.sourceBocId) {
+    await db
+      .update(bocReportsTable)
+      .set({ caseStatus: "closed", caseClosedAt: closedAt })
+      .where(eq(bocReportsTable.id, item.sourceBocId));
+  }
+}
 
 // Closing is always manual, never automatic on due dates passing.
 // Cascades back to the source inspection or BOC record, if any.
@@ -95,24 +163,20 @@ router.patch("/hse/open-action-items/:id/close", async (req, res): Promise<void>
   const closedAt = new Date();
   const [updated] = await db
     .update(openActionItemsTable)
-    .set({ status: "closed", closedAt })
+    .set({
+      status: "closed",
+      closedAt,
+      // Keep the lifecycle in step: an item closed here is complete.
+      previousStatus: existing.currentStatus,
+      currentStatus: "complete",
+    })
     .where(eq(openActionItemsTable.id, id))
     .returning();
 
-  if (existing.sourceType === "inspection" && existing.sourceInspectionId) {
-    await db
-      .update(inspectionScheduleTable)
-      .set({ caseStatus: "closed", caseClosedAt: closedAt })
-      .where(eq(inspectionScheduleTable.id, existing.sourceInspectionId));
-  }
-  if (existing.sourceType === "boc" && existing.sourceBocId) {
-    await db
-      .update(bocReportsTable)
-      .set({ caseStatus: "closed", caseClosedAt: closedAt })
-      .where(eq(bocReportsTable.id, existing.sourceBocId));
-  }
+  await cascadeClose(existing, closedAt);
 
-  res.json(withOverdue(updated));
+  const [shaped] = await withAssignees([withOverdue(updated)]);
+  res.json(shaped);
 });
 
 export default router;

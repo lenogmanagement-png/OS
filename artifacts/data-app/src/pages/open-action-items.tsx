@@ -1,10 +1,6 @@
 import { useState } from "react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  Plus,
   CheckCircle2,
   ListTodo,
   AlertOctagon,
@@ -12,11 +8,12 @@ import {
   X,
   CircleDot,
   User,
+  ClipboardList,
+  ChevronDown,
+  Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { KpiRow, KpiTile } from "@/components/report-ui";
 import {
@@ -26,93 +23,135 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
+import { SearchableSelect } from "@/components/searchable-select";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  Table,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableBody,
+  TableCell,
+} from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
+import { ParkingLotWizard } from "@/components/parking-lot-wizard";
 import {
   listOpenActionItems,
-  createOpenActionItem,
-  closeOpenActionItem,
+  editOpenActionItem,
   effectiveDueDate,
+  initialsOf,
+  ACTION_ITEM_STATUSES,
+  ACTION_STATUS_LABEL,
+  ACTION_PRIORITIES,
+  PRIORITY_LABEL,
   type OpenActionItem,
 } from "@/lib/open-action-items-api";
-
-// Corrective and preventive action are no longer asked for here. An action
-// item is one thing to do, one owner, one date — items raised from an
-// inspection or a BOC still carry their source record's corrective and
-// preventive detail, and it is shown in the description rather than as its
-// own pair of fields nobody was filling in.
-const formSchema = z.object({
-  title: z.string().min(1, "Required"),
-  description: z.string().optional(),
-  itemAction: z.string().min(1, "Required"),
-  pic: z.string().optional(),
-  dueDate: z.string().min(1, "Required"),
-});
-type FormValues = z.infer<typeof formSchema>;
-
-const EMPTY_FORM: FormValues = {
-  title: "",
-  description: "",
-  itemAction: "",
-  pic: "",
-  dueDate: "",
-};
+import {
+  listMeetings,
+  listMeetingPeople,
+  ATTENDANCE_LABEL,
+} from "@/lib/hse-meetings-api";
 
 const SOURCE_LABEL: Record<OpenActionItem["sourceType"], string> = {
   inspection: "Inspection",
   boc: "BOC",
   toolbox_meeting: "Toolbox",
+  parking_lot: "Parking Lot",
   manual: "Manual",
 };
+
+const STATUS_STYLE: Record<string, string> = {
+  yet_to_start: "bg-slate-500/15 text-slate-700",
+  in_progress: "bg-blue-500/15 text-blue-700",
+  on_hold: "bg-amber-500/15 text-amber-700",
+  delayed: "bg-red-500/15 text-red-700",
+  complete: "bg-emerald-500/15 text-emerald-700",
+};
+
+const PRIORITY_STYLE: Record<string, string> = {
+  low: "bg-slate-500/15 text-slate-700",
+  medium: "bg-amber-500/15 text-amber-700",
+  high: "bg-red-500/15 text-red-700",
+};
+
+/** Assignee as a symbol: initials, with the full name on hover. */
+function AssigneeChip({ name }: { name: string | null }) {
+  if (!name?.trim()) {
+    return <span className="text-muted-foreground text-xs">—</span>;
+  }
+  return (
+    <span
+      title={name}
+      className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary"
+    >
+      {initialsOf(name)}
+    </span>
+  );
+}
 
 export default function OpenActionItemsPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [attendanceOpen, setAttendanceOpen] = useState(false);
 
-  const { data: items, isLoading } = useQuery({ queryKey: ["open-action-items"], queryFn: listOpenActionItems });
-
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<FormValues>({
-    resolver: zodResolver(formSchema),
-    defaultValues: EMPTY_FORM,
+  const { data: items, isLoading } = useQuery({
+    queryKey: ["open-action-items"],
+    queryFn: listOpenActionItems,
+  });
+  const { data: meetings } = useQuery({
+    queryKey: ["hse-meetings"],
+    queryFn: listMeetings,
+  });
+  const { data: people } = useQuery({
+    queryKey: ["meeting-people"],
+    queryFn: listMeetingPeople,
   });
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["open-action-items"] });
-
-  const createMutation = useMutation({
-    mutationFn: (values: FormValues) => createOpenActionItem(values),
-    onSuccess: () => { invalidate(); setDialogOpen(false); reset(EMPTY_FORM); toast({ title: "Action item created" }); },
-    onError: (err: unknown) => toast({ title: "Failed to save", description: String(err), variant: "destructive" }),
-  });
-  const closeMutation = useMutation({
-    mutationFn: (id: number) => closeOpenActionItem(id),
-    onSuccess: () => { invalidate(); toast({ title: "Action item closed" }); },
-    onError: (err: unknown) => toast({ title: "Failed to close", description: String(err), variant: "destructive" }),
+  /**
+   * Every cell edit goes through the one endpoint, which derives Previous
+   * Status from what Current Status was before the change — so the table is
+   * editable without the two ever being able to disagree.
+   */
+  const edit = useMutation({
+    mutationFn: ({ id, patch }: { id: number; patch: Record<string, unknown> }) =>
+      editOpenActionItem(id, patch),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["open-action-items"] }),
+    onError: (err: unknown) =>
+      toast({
+        title: "Failed to save",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      }),
   });
 
   // ── Filters ──────────────────────────────────────────────────────────
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("__all__");
   const [statusFilter, setStatusFilter] = useState("__all__");
-  const [picFilter, setPicFilter] = useState("__all__");
+  const [priorityFilter, setPriorityFilter] = useState("__all__");
+  const [assigneeFilter, setAssigneeFilter] = useState("__all__");
   const [dueFilter, setDueFilter] = useState("__all__");
 
   const all = items ?? [];
-  const pics = Array.from(
-    new Set(all.map((i) => i.pic).filter((p): p is string => !!p?.trim())),
+  const assignees = Array.from(
+    new Set(all.map((i) => i.assigneeName).filter((n): n is string => !!n?.trim())),
   ).sort();
 
   const needle = search.trim().toLowerCase();
   const filtered = all.filter((i) => {
     if (sourceFilter !== "__all__" && i.sourceType !== sourceFilter) return false;
-    if (statusFilter !== "__all__" && i.status !== statusFilter) return false;
-    if (picFilter !== "__all__" && i.pic !== picFilter) return false;
-    // Overdue is computed server-side per read; "due" here just reads it back.
+    if (statusFilter !== "__all__" && i.currentStatus !== statusFilter) return false;
+    if (priorityFilter !== "__all__" && i.priority !== priorityFilter) return false;
+    if (assigneeFilter !== "__all__" && i.assigneeName !== assigneeFilter) return false;
     if (dueFilter === "overdue" && !i.overdue) return false;
-    if (dueFilter === "on_track" && (i.overdue || i.status !== "open")) return false;
+    if (dueFilter === "on_track" && (i.overdue || i.currentStatus === "complete")) return false;
     if (!needle) return true;
-    return [i.title, i.description, i.itemAction, i.pic, i.correctiveAction]
+    return [i.description, i.title, i.itemAction, i.assigneeName, i.remark]
       .filter(Boolean)
       .some((v) => String(v).toLowerCase().includes(needle));
   });
@@ -121,77 +160,58 @@ export default function OpenActionItemsPage() {
     needle !== "" ||
     sourceFilter !== "__all__" ||
     statusFilter !== "__all__" ||
-    picFilter !== "__all__" ||
+    priorityFilter !== "__all__" ||
+    assigneeFilter !== "__all__" ||
     dueFilter !== "__all__";
 
   function clearFilters() {
     setSearch("");
     setSourceFilter("__all__");
     setStatusFilter("__all__");
-    setPicFilter("__all__");
+    setPriorityFilter("__all__");
+    setAssigneeFilter("__all__");
     setDueFilter("__all__");
   }
 
   const counts = {
     total: filtered.length,
-    open: filtered.filter((i) => i.status === "open").length,
-    closed: filtered.filter((i) => i.status === "closed").length,
+    open: filtered.filter((i) => i.currentStatus !== "complete").length,
+    complete: filtered.filter((i) => i.currentStatus === "complete").length,
     overdue: filtered.filter((i) => i.overdue).length,
-    unassigned: filtered.filter((i) => i.status === "open" && !i.pic?.trim()).length,
+    unassigned: filtered.filter(
+      (i) => i.currentStatus !== "complete" && !i.assigneeName?.trim(),
+    ).length,
   };
+
+  const personOptions = (people ?? []).map((p) => ({
+    value: String(p.id),
+    label: p.department ? `${p.name} — ${p.department}` : p.name,
+  }));
+
+  const closedMeetings = (meetings ?? []).filter((m) => m.attendance.length > 0);
 
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold flex items-center gap-2"><ListTodo className="h-5 w-5" /> Open Action Item</h1>
+          <h1 className="text-2xl font-semibold flex items-center gap-2">
+            <ListTodo className="h-5 w-5" /> Open Action Item
+          </h1>
           <p className="text-muted-foreground">
-            One thing to do, one owner, one date — raised here or from an inspection, BOC or toolbox meeting.
+            The master list. Items arrive from a meeting's parking lot, or from
+            an inspection, BOC or toolbox meeting.
           </p>
         </div>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button onClick={() => reset(EMPTY_FORM)}><Plus className="h-4 w-4 mr-1" /> New action item</Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader><DialogTitle>New Open Action Item</DialogTitle></DialogHeader>
-            <form onSubmit={handleSubmit((v) => createMutation.mutate(v))} className="space-y-4 py-2">
-              <div className="space-y-1.5">
-                <Label>Title</Label>
-                <Input {...register("title")} />
-                {errors.title && <p className="text-xs text-destructive">{errors.title.message}</p>}
-              </div>
-              <div className="space-y-1.5">
-                <Label>Description</Label>
-                <Textarea rows={2} {...register("description")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Item action</Label>
-                <Textarea rows={2} placeholder="What has to be done" {...register("itemAction")} />
-                {errors.itemAction && <p className="text-xs text-destructive">{errors.itemAction.message}</p>}
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label>PIC</Label>
-                  <Input placeholder="Person in charge" {...register("pic")} />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Due date</Label>
-                  <Input type="date" {...register("dueDate")} />
-                  {errors.dueDate && <p className="text-xs text-destructive">{errors.dueDate.message}</p>}
-                </div>
-              </div>
-              <DialogFooter><Button type="submit" disabled={createMutation.isPending}>Create</Button></DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+        <Button onClick={() => setWizardOpen(true)} className="gap-1.5">
+          <ClipboardList className="h-4 w-4" /> Start New Meeting
+        </Button>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <Input
-            placeholder="Search title, action, PIC…"
+            placeholder="Search description, assignee, remark…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="h-9 w-[260px] pl-8"
@@ -206,11 +226,29 @@ export default function OpenActionItemsPage() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={picFilter} onValueChange={setPicFilter}>
-          <SelectTrigger className="h-9 w-[160px]"><SelectValue placeholder="PIC" /></SelectTrigger>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="h-9 w-[150px]"><SelectValue placeholder="Status" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="__all__">All PICs</SelectItem>
-            {pics.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+            <SelectItem value="__all__">All statuses</SelectItem>
+            {ACTION_ITEM_STATUSES.map((s) => (
+              <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={priorityFilter} onValueChange={setPriorityFilter}>
+          <SelectTrigger className="h-9 w-[130px]"><SelectValue placeholder="Priority" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All priorities</SelectItem>
+            {ACTION_PRIORITIES.map((p) => (
+              <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={assigneeFilter} onValueChange={setAssigneeFilter}>
+          <SelectTrigger className="h-9 w-[160px]"><SelectValue placeholder="Assignee" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All assignees</SelectItem>
+            {assignees.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={dueFilter} onValueChange={setDueFilter}>
@@ -219,14 +257,6 @@ export default function OpenActionItemsPage() {
             <SelectItem value="__all__">Any due date</SelectItem>
             <SelectItem value="overdue">Overdue</SelectItem>
             <SelectItem value="on_track">Open, on track</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="h-9 w-[130px]"><SelectValue placeholder="Status" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All statuses</SelectItem>
-            <SelectItem value="open">Open</SelectItem>
-            <SelectItem value="closed">Closed</SelectItem>
           </SelectContent>
         </Select>
         {filtersActive && (
@@ -248,9 +278,9 @@ export default function OpenActionItemsPage() {
           icon={<ListTodo className="w-3.5 h-3.5" />}
         />
         <KpiTile
-          label="Open"
+          label="Outstanding"
           value={counts.open}
-          sub="Action item status"
+          sub="Not yet complete"
           accent="amber"
           icon={<CircleDot className="w-3.5 h-3.5" />}
         />
@@ -262,75 +292,249 @@ export default function OpenActionItemsPage() {
           icon={<AlertOctagon className="w-3.5 h-3.5" />}
         />
         <KpiTile
-          label="No PIC"
+          label="No Assignee"
           value={counts.unassigned}
-          sub="Open with no owner"
+          sub="Outstanding with no owner"
           accent="orange"
           icon={<User className="w-3.5 h-3.5" />}
         />
         <KpiTile
-          label="Closed"
-          value={counts.closed}
+          label="Complete"
+          value={counts.complete}
           sub="Action item status"
           accent="green"
           icon={<CheckCircle2 className="w-3.5 h-3.5" />}
         />
       </KpiRow>
 
-      <div className="border rounded-lg overflow-x-auto">
+      {/* Every cell here is the control that edits it — no edit mode, and no
+          separate save. The attendance panel below shrinks this when open. */}
+      <div
+        className={`border rounded-lg overflow-auto text-xs transition-[max-height] duration-200 ${
+          attendanceOpen ? "max-h-[42vh]" : "max-h-none"
+        }`}
+      >
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Source</TableHead>
-              <TableHead>Title</TableHead>
-              <TableHead>Item action</TableHead>
-              <TableHead>PIC</TableHead>
-              <TableHead>Due date</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="w-16"></TableHead>
+              <TableHead className="w-[140px]">Time Stamp</TableHead>
+              <TableHead className="min-w-[260px]">Description</TableHead>
+              <TableHead className="w-[150px]">Assignee</TableHead>
+              <TableHead className="w-[110px]">Priority</TableHead>
+              <TableHead className="w-[130px]">Previous Status</TableHead>
+              <TableHead className="w-[140px]">Current Status</TableHead>
+              <TableHead className="w-[140px]">Due Date</TableHead>
+              <TableHead className="min-w-[180px]">Remark</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
+            {isLoading && (
+              <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>
+            )}
             {!isLoading && all.length === 0 && (
-              <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">No open action items yet.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">No action items yet.</TableCell></TableRow>
             )}
             {!isLoading && all.length > 0 && filtered.length === 0 && (
-              <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">No action items match these filters.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">No action items match these filters.</TableCell></TableRow>
             )}
             {filtered.map((i) => (
               <TableRow key={i.id}>
-                <TableCell><Badge variant="outline">{SOURCE_LABEL[i.sourceType]}</Badge></TableCell>
-                <TableCell className="max-w-xs truncate" title={i.title}>{i.title}</TableCell>
-                <TableCell className="max-w-[280px]">
-                  {/* Items raised before this field existed still hold their
-                      corrective action — show that rather than a dash. */}
-                  {(() => {
-                    const action = i.itemAction ?? i.correctiveAction;
-                    return action
-                      ? <span className="line-clamp-2" title={action}>{action}</span>
-                      : "—";
-                  })()}
-                </TableCell>
-                <TableCell className="whitespace-nowrap">{i.pic || "—"}</TableCell>
-                <TableCell>
-                  <span className={i.overdue ? "text-destructive font-medium flex items-center gap-1" : "whitespace-nowrap"}>
-                    {i.overdue && <AlertOctagon className="h-3.5 w-3.5" />} {effectiveDueDate(i) ?? "—"}
+                <TableCell className="whitespace-nowrap text-muted-foreground">
+                  <span title={`${SOURCE_LABEL[i.sourceType]} · ${new Date(i.createdAt).toLocaleString()}`}>
+                    {new Date(i.createdAt).toLocaleDateString("en-MY")}
+                    <span className="block text-[10px]">
+                      {new Date(i.createdAt).toLocaleTimeString("en-MY", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: false,
+                      })}
+                    </span>
                   </span>
                 </TableCell>
-                <TableCell><Badge variant={i.status === "open" ? "secondary" : "default"} className="capitalize">{i.status}</Badge></TableCell>
                 <TableCell>
-                  {i.status === "open" && (
-                    <Button size="icon" variant="ghost" title="Close" onClick={() => closeMutation.mutate(i.id)}>
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                    </Button>
+                  <InlineText
+                    value={i.description ?? i.itemAction ?? i.title}
+                    onSave={(v) => edit.mutate({ id: i.id, patch: { description: v } })}
+                  />
+                </TableCell>
+                <TableCell>
+                  <div className="flex items-center gap-1.5">
+                    <AssigneeChip name={i.assigneeName} />
+                    <SearchableSelect
+                      value={i.assigneeUserId != null ? String(i.assigneeUserId) : ""}
+                      onChange={(v) =>
+                        edit.mutate({
+                          id: i.id,
+                          patch: { assigneeUserId: v ? Number(v) : null },
+                        })
+                      }
+                      options={personOptions}
+                      placeholder="Assign"
+                      searchPlaceholder="Search names…"
+                      className="h-7 flex-1"
+                    />
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <Select
+                    value={i.priority}
+                    onValueChange={(v) => edit.mutate({ id: i.id, patch: { priority: v } })}
+                  >
+                    <SelectTrigger className={`h-7 text-[11px] border-0 ${PRIORITY_STYLE[i.priority] ?? ""}`}>
+                      <SelectValue>{PRIORITY_LABEL[i.priority] ?? i.priority}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ACTION_PRIORITIES.map((p) => (
+                        <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </TableCell>
+                <TableCell>
+                  {/* Read-only: filled by the server from whatever Current
+                      Status held before the last change. */}
+                  {i.previousStatus ? (
+                    <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] ${STATUS_STYLE[i.previousStatus] ?? ""}`}>
+                      {ACTION_STATUS_LABEL[i.previousStatus] ?? i.previousStatus}
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
                   )}
+                </TableCell>
+                <TableCell>
+                  <Select
+                    value={i.currentStatus}
+                    onValueChange={(v) => edit.mutate({ id: i.id, patch: { currentStatus: v } })}
+                  >
+                    <SelectTrigger className={`h-7 text-[11px] border-0 ${STATUS_STYLE[i.currentStatus] ?? ""}`}>
+                      <SelectValue>{ACTION_STATUS_LABEL[i.currentStatus] ?? i.currentStatus}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ACTION_ITEM_STATUSES.map((s) => (
+                        <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </TableCell>
+                <TableCell>
+                  <div className="flex items-center gap-1">
+                    {i.overdue && <AlertOctagon className="h-3 w-3 text-destructive shrink-0" />}
+                    <Input
+                      type="date"
+                      className={`h-7 text-[11px] px-1.5 ${i.overdue ? "text-destructive" : ""}`}
+                      defaultValue={effectiveDueDate(i) ?? ""}
+                      onBlur={(e) => {
+                        const next = e.target.value || null;
+                        if (next !== effectiveDueDate(i)) {
+                          edit.mutate({ id: i.id, patch: { dueDate: next } });
+                        }
+                      }}
+                    />
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <InlineText
+                    value={i.remark}
+                    placeholder="Remark"
+                    onSave={(v) => edit.mutate({ id: i.id, patch: { remark: v } })}
+                  />
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
+
+      {/* Attendance history, collapsed by default — it is a reference record,
+          not something the page is read for. */}
+      <Collapsible open={attendanceOpen} onOpenChange={setAttendanceOpen}>
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-xs hover:bg-muted/40 transition-colors"
+          >
+            <Users className="h-3.5 w-3.5 text-muted-foreground" />
+            <span className="font-medium">Meeting attendance</span>
+            <span className="text-muted-foreground">
+              {closedMeetings.length} meeting{closedMeetings.length === 1 ? "" : "s"} on record
+            </span>
+            <ChevronDown
+              className={`ml-auto h-3.5 w-3.5 text-muted-foreground transition-transform ${attendanceOpen ? "" : "-rotate-90"}`}
+            />
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="overflow-hidden">
+          <div className="border border-t-0 rounded-b-lg max-h-[32vh] overflow-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[120px]">Meeting</TableHead>
+                  <TableHead>Name</TableHead>
+                  <TableHead className="w-[220px]">Position</TableHead>
+                  <TableHead className="w-[110px]">Attendance</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {closedMeetings.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={4} className="text-center text-muted-foreground py-6 text-xs">
+                      No attendance recorded yet.
+                    </TableCell>
+                  </TableRow>
+                )}
+                {closedMeetings.flatMap((m) =>
+                  m.attendance.map((a) => (
+                    <TableRow key={a.id}>
+                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                        {m.meetingDate}
+                        {m.status === "open" && (
+                          <Badge variant="secondary" className="ml-1.5 text-[9px]">open</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs">{a.name}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {a.position || "—"}
+                      </TableCell>
+                      <TableCell className="text-xs capitalize">
+                        {ATTENDANCE_LABEL[a.attendanceStatus] ?? a.attendanceStatus}
+                      </TableCell>
+                    </TableRow>
+                  )),
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+
+      <ParkingLotWizard open={wizardOpen} onOpenChange={setWizardOpen} />
     </div>
+  );
+}
+
+/**
+ * A text cell that saves on blur. Uncontrolled on purpose — a controlled input
+ * fed by the query would fight the user's typing on every refetch.
+ */
+function InlineText({
+  value,
+  placeholder,
+  onSave,
+}: {
+  value: string | null;
+  placeholder?: string;
+  onSave: (value: string | null) => void;
+}) {
+  return (
+    <Input
+      key={value ?? ""}
+      defaultValue={value ?? ""}
+      placeholder={placeholder}
+      className="h-7 text-[11px] px-1.5 border-0 bg-transparent hover:bg-muted/60 focus-visible:bg-background focus-visible:ring-1"
+      onBlur={(e) => {
+        const next = e.target.value.trim() || null;
+        if (next !== value) onSave(next);
+      }}
+    />
   );
 }

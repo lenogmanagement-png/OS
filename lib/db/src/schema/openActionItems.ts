@@ -31,7 +31,7 @@ import { z } from "zod/v4";
 export const openActionItemsTable = pgTable("open_action_items", {
   id: serial("id").primaryKey(),
 
-  sourceType: text("source_type").notNull(), // "inspection" | "boc" | "toolbox_meeting" | "manual"
+  sourceType: text("source_type").notNull(), // "inspection" | "boc" | "toolbox_meeting" | "parking_lot" | "manual"
   sourceInspectionId: integer("source_inspection_id"),
   sourceBocId: integer("source_boc_id"),
   sourceToolboxMeetingId: integer("source_toolbox_meeting_id"),
@@ -54,6 +54,29 @@ export const openActionItemsTable = pgTable("open_action_items", {
   pic: text("pic"),
   dueDate: date("due_date"),
 
+  /**
+   * The master list's own columns. `createdAt` below is the "Time Stamp"
+   * shown — the moment the item entered the list — so there is no separate
+   * column for it.
+   *
+   * assigneeUserId points at users.id without a foreign key, matching how the
+   * meeting tables hold it: deleting an account must not delete the action
+   * items assigned to them.
+   *
+   * previousStatus is never set by hand. It is filled with whatever
+   * currentStatus held immediately before a change, so the pair can only ever
+   * describe a transition that actually happened.
+   */
+  assigneeUserId: integer("assignee_user_id"),
+  priority: text("priority").notNull().default("medium"),
+  previousStatus: text("previous_status"),
+  currentStatus: text("current_status").notNull().default("yet_to_start"),
+  remark: text("remark"),
+
+  /** Where a promoted item came from, so the meeting stays traceable. */
+  sourceMeetingId: integer("source_meeting_id"),
+  sourceParkingLotItemId: integer("source_parking_lot_item_id"),
+
   correctiveAction: text("corrective_action"),
   correctiveActionDueDate: date("corrective_action_due_date"),
   preventiveAction: text("preventive_action"),
@@ -71,6 +94,15 @@ export const openActionItemsTable = pgTable("open_action_items", {
     .$onUpdate(() => new Date()),
 });
 
+/** The lifecycle the master list tracks, distinct from open/closed below. */
+export const ACTION_ITEM_STATUSES = [
+  "yet_to_start",
+  "in_progress",
+  "on_hold",
+  "delayed",
+  "complete",
+] as const;
+
 export const insertOpenActionItemSchema = createInsertSchema(
   openActionItemsTable,
 )
@@ -78,11 +110,22 @@ export const insertOpenActionItemSchema = createInsertSchema(
     id: true,
     status: true,
     closedAt: true,
+    // Server-derived from the previous currentStatus, never accepted from a
+    // client — see the note on the column.
+    previousStatus: true,
     createdAt: true,
     updatedAt: true,
   })
   .extend({
-    sourceType: z.enum(["inspection", "boc", "toolbox_meeting", "manual"]),
+    sourceType: z.enum([
+      "inspection",
+      "boc",
+      "toolbox_meeting",
+      "parking_lot",
+      "manual",
+    ]),
+    priority: z.enum(["low", "medium", "high"]).optional(),
+    currentStatus: z.enum(ACTION_ITEM_STATUSES).optional(),
   })
   .superRefine((val, ctx) => {
     if (val.sourceType === "inspection" && !val.sourceInspectionId) {

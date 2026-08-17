@@ -1,5 +1,31 @@
-export type OaiSourceType = "inspection" | "boc" | "toolbox_meeting" | "manual";
+export type OaiSourceType =
+  | "inspection"
+  | "boc"
+  | "toolbox_meeting"
+  | "parking_lot"
+  | "manual";
 export type OaiStatus = "open" | "closed";
+
+/** The lifecycle the master list tracks, distinct from open/closed. */
+export const ACTION_ITEM_STATUSES = [
+  { value: "yet_to_start", label: "Yet to Start" },
+  { value: "in_progress", label: "In Progress" },
+  { value: "on_hold", label: "On Hold" },
+  { value: "delayed", label: "Delayed" },
+  { value: "complete", label: "Complete" },
+];
+export const ACTION_STATUS_LABEL: Record<string, string> = Object.fromEntries(
+  ACTION_ITEM_STATUSES.map((s) => [s.value, s.label]),
+);
+
+export const ACTION_PRIORITIES = [
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+];
+export const PRIORITY_LABEL: Record<string, string> = Object.fromEntries(
+  ACTION_PRIORITIES.map((p) => [p.value, p.label]),
+);
 
 export interface OpenActionItem {
   id: number;
@@ -12,6 +38,16 @@ export interface OpenActionItem {
   itemAction: string | null;
   pic: string | null;
   dueDate: string | null;
+
+  assigneeUserId: number | null;
+  /** Resolved server-side; null if the account no longer exists. */
+  assigneeName: string | null;
+  priority: string;
+  /** Derived from the last status change — never sent by the client. */
+  previousStatus: string | null;
+  currentStatus: string;
+  remark: string | null;
+  sourceMeetingId: number | null;
   /**
    * Still written by the inspection and BOC creation paths, since those
    * records carry corrective and preventive actions of their own, but no
@@ -35,6 +71,30 @@ export type InsertManualOpenActionItem = {
   pic?: string | null;
   dueDate: string;
 };
+
+/** The fields the master list lets you edit in place. */
+export type EditableActionItem = {
+  description?: string | null;
+  assigneeUserId?: number | null;
+  priority?: string;
+  currentStatus?: string;
+  dueDate?: string | null;
+  remark?: string | null;
+};
+
+export function editOpenActionItem(id: number, input: EditableActionItem) {
+  return request<OpenActionItem>(`/api/hse/open-action-items/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+/** Initials for the assignee chip — two letters at most. */
+export function initialsOf(name: string | null): string {
+  if (!name?.trim()) return "?";
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
+}
 
 /** The date an item is actually judged against — see withOverdue on the server. */
 export function effectiveDueDate(i: OpenActionItem): string | null {

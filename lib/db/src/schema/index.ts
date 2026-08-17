@@ -20,6 +20,7 @@ export * from "./ppeInspections";
 export * from "./siteInspections";
 export * from "./bocReports";
 export * from "./openActionItems";
+export * from "./hseMeetings";
 export * from "./contacts";
 export * from "./subDepartments";
 export * from "./loginLogs";
