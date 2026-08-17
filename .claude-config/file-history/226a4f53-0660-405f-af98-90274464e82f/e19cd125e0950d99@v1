@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { sql } from "drizzle-orm";
+import { sql, isNull } from "drizzle-orm";
 import { db, safeManhoursTable, insertSafeManhoursSchema, contractsTable } from "@workspace/db";
 import { requireOperationOrSuperAdmin } from "../middlewares/auth";
 
@@ -8,17 +8,27 @@ const router: IRouter = Router();
 router.use("/hse/safe-manhours", requireOperationOrSuperAdmin);
 
 // Only the fields the grid actually needs — not the full contract record.
+// The contract list here is the Contract Management list, not a copy of it —
+// same `contracts` table, and restricted the same way that module restricts
+// it: master contracts only. `contracts` is self-referencing, so an
+// unfiltered select also returns every SRF child (the overwhelming majority
+// of the table), which is not what "a contract" means to anyone entering
+// manhours. Description comes along so rows read the way they do in Contract
+// Management, where it is the primary label and the CTR number the fallback.
 router.get("/hse/safe-manhours/contracts", async (_req, res): Promise<void> => {
   const rows = await db
     .select({
       id: contractsTable.id,
       ctrNumber: contractsTable.ctrNumber,
+      description: contractsTable.description,
+      client: contractsTable.client,
       plant: contractsTable.plant,
       contractStartDate: contractsTable.contractStartDate,
       contractEndDate: contractsTable.contractEndDate,
       cancelled: contractsTable.cancelled,
     })
-    .from(contractsTable);
+    .from(contractsTable)
+    .where(isNull(contractsTable.parentContractId));
   res.json(rows);
 });
 

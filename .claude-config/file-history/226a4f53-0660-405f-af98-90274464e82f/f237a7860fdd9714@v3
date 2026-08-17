@@ -1,0 +1,267 @@
+import {
+  parseDate,
+  parseYesNo,
+  type ImportColumn,
+} from "@/components/hse-import-dialog";
+import type { UserRole } from "@/lib/auth-api";
+
+/**
+ * Column specs for the five HSE record modules' spreadsheet imports.
+ *
+ * Kept together rather than beside each page so the templates stay
+ * consistent with one another — same date handling, same required-field
+ * marking, same ordering convention (identifying fields first, since the
+ * dialog previews the first four columns and labels failures by the first).
+ */
+
+/**
+ * Who may import. Deliberately narrower than who may create records by hand:
+ * a bad import writes hundreds of rows in one click, so it stops at the two
+ * super admin roles — the same pair that may delete a UAUC report.
+ */
+export function canImportHse(role: UserRole | undefined): boolean {
+  return role === "super_admin" || role === "hse_super_admin";
+}
+
+export const UAUC_IMPORT_COLUMNS: readonly ImportColumn[] = [
+  {
+    key: "observationDate",
+    label: "Observation Date*",
+    example: "2026-08-01",
+    required: true,
+    parse: parseDate,
+  },
+  { key: "company", label: "Company*", example: "Lenog", required: true },
+  { key: "reporter", label: "Reporter*", example: "Ahmad", required: true },
+  {
+    key: "location",
+    label: "Location*",
+    example: "PCMSB Plant 1",
+    required: true,
+  },
+  {
+    key: "activityDuringObservation",
+    label: "Activity During Observation*",
+    example: "Scaffolding erection",
+    required: true,
+  },
+  {
+    key: "observation",
+    label: "Observation*",
+    example: "Worker not wearing full body harness",
+    required: true,
+  },
+  {
+    key: "stopWork",
+    label: "Stop Work (Yes/No)",
+    example: "No",
+    parse: parseYesNo,
+  },
+  {
+    key: "correctiveActionImmediate",
+    label: "Corrective Action",
+    example: "Briefed and harness issued",
+  },
+  { key: "status", label: "Status (open/closed)", example: "open" },
+  {
+    key: "dateReportClosed",
+    label: "Date Report Closed",
+    example: "",
+    parse: parseDate,
+  },
+];
+
+export const INCIDENT_IMPORT_COLUMNS: readonly ImportColumn[] = [
+  {
+    key: "incidentDate",
+    label: "Incident Date*",
+    example: "2026-08-01",
+    required: true,
+    parse: parseDate,
+  },
+  {
+    key: "incidentType",
+    label: "Incident Type*",
+    example: "Near Miss",
+    required: true,
+  },
+  {
+    key: "location",
+    label: "Location*",
+    example: "PCMSB Plant 1",
+    required: true,
+  },
+  {
+    key: "description",
+    label: "Description*",
+    example: "Dropped object from height",
+    required: true,
+  },
+  { key: "severity", label: "Severity (low/medium/high)", example: "low" },
+  { key: "referenceNo", label: "Reference No", example: "INC-2026-001" },
+  { key: "investigator", label: "Investigator", example: "Suriati" },
+  {
+    key: "correctiveAction",
+    label: "Corrective Action",
+    example: "Barricade extended",
+  },
+  { key: "status", label: "Status (open/closed)", example: "open" },
+];
+
+export const WEEKLY_ACTIVITY_IMPORT_COLUMNS: readonly ImportColumn[] = [
+  {
+    key: "activityDate",
+    label: "Activity Date*",
+    example: "2026-08-01",
+    required: true,
+    parse: parseDate,
+  },
+  {
+    key: "activity",
+    label: "Activity*",
+    example: "Weekly HSE walkabout",
+    required: true,
+  },
+];
+
+export const INSPECTION_IMPORT_COLUMNS: readonly ImportColumn[] = [
+  {
+    key: "inspectionDate",
+    label: "Inspection Date*",
+    example: "2026-08-01",
+    required: true,
+    parse: parseDate,
+  },
+  {
+    key: "workActivity",
+    label: "Work Activity*",
+    example: "Hot work at Unit 3",
+    required: true,
+  },
+  {
+    key: "finding",
+    label: "Finding*",
+    example: "Fire extinguisher not inspected",
+    required: true,
+  },
+  {
+    key: "result",
+    label: "Result*",
+    example: "Non-compliance",
+    required: true,
+  },
+  { key: "type", label: "Type (routine/adhoc)", example: "routine" },
+  { key: "location", label: "Location", example: "PCMSB Plant 1" },
+  { key: "inspectedBy", label: "Inspected By", example: "Ahmad" },
+  {
+    key: "correctiveActionImmediate",
+    label: "Corrective Action",
+    example: "Extinguisher replaced",
+  },
+  {
+    key: "correctiveActionDueDate",
+    label: "Corrective Action Due",
+    example: "",
+    parse: parseDate,
+  },
+  {
+    key: "preventiveAction",
+    label: "Preventive Action",
+    example: "Added to monthly check",
+  },
+  {
+    key: "preventiveActionDueDate",
+    label: "Preventive Action Due",
+    example: "",
+    parse: parseDate,
+  },
+];
+
+/**
+ * Accepts the labels people actually type — "Working at Height", "WAH",
+ * "Confined Space" — and falls back to plant entry, the specification that
+ * demands no specialty certificate and so can never fail validation on a
+ * field the importer never asked about.
+ */
+const parseSpecification = (v: string): string => {
+  const s = v.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (s.startsWith("w") && s.includes("h")) return "wah";
+  if (s.includes("confined")) return "confined_space";
+  if (s === "all") return "all";
+  return "plant_entry";
+};
+
+export const HSE_MANPOWER_IMPORT_COLUMNS: readonly ImportColumn[] = [
+  { key: "name", label: "Full Name*", example: "Ahmad bin Ali", required: true },
+  { key: "nric", label: "NRIC*", example: "880101-12-5501", required: true },
+  { key: "phone", label: "Phone*", example: "012-3456789", required: true },
+  { key: "position", label: "Position*", example: "Scaffolder", required: true },
+  {
+    key: "specification",
+    label: "Specification*",
+    example: "Plant Entry",
+    required: true,
+    parse: parseSpecification,
+  },
+  {
+    key: "contractAttachedTo",
+    label: "Contract Attached To",
+    example: "PCMSB Maintenance",
+  },
+  // The five PIMS inputs. Blank is allowed at import — the record simply
+  // reads as Incomplete until the certificate is filled in — but the
+  // specialty dates below are enforced by the server for their spec.
+  { key: "ogspValidity", label: "OGSP Validity", example: "2027-01-31", parse: parseDate },
+  { key: "cidbValidity", label: "CIDB Validity", example: "2027-01-31", parse: parseDate },
+  { key: "medicalValidity", label: "Medical Validity", example: "2027-01-31", parse: parseDate },
+  { key: "eVettingValidity", label: "E-Vetting Validity", example: "2027-01-31", parse: parseDate },
+  { key: "safetyBriefingValidity", label: "Safety Briefing Validity", example: "2027-01-31", parse: parseDate },
+  { key: "wahValidity", label: "WAH Validity", example: "", parse: parseDate },
+  { key: "confinedSpaceValidity", label: "Confined Space Validity", example: "", parse: parseDate },
+  { key: "shocValidity", label: "SHOC Validity", example: "", parse: parseDate },
+  { key: "workLeaderValidity", label: "Work Leader Validity", example: "", parse: parseDate },
+  { key: "receivingAuthorityValidity", label: "Receiving Authority Validity", example: "", parse: parseDate },
+];
+
+export const BOC_IMPORT_COLUMNS: readonly ImportColumn[] = [
+  {
+    key: "bocDate",
+    label: "BOC Date*",
+    example: "2026-08-01",
+    required: true,
+    parse: parseDate,
+  },
+  {
+    key: "workerName",
+    label: "Worker Name*",
+    example: "Ahmad bin Ali",
+    required: true,
+  },
+  {
+    key: "workerIc",
+    label: "Worker IC*",
+    example: "880101-12-5501",
+    required: true,
+  },
+  { key: "area", label: "Area*", example: "Plant 1", required: true },
+  { key: "unit", label: "Unit*", example: "Unit 3", required: true },
+  {
+    key: "location",
+    label: "Location*",
+    example: "Compressor deck",
+    required: true,
+  },
+  { key: "bocTime", label: "BOC Time*", example: "0900", required: true },
+  {
+    key: "behaviour",
+    label: "Behaviour*",
+    example: "Safe — correct PPE worn",
+    required: true,
+  },
+  {
+    key: "category",
+    label: "Category*",
+    example: "PPE",
+    required: true,
+  },
+];

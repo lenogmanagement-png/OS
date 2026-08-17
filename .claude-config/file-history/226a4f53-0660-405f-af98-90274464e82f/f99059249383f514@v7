@@ -1,0 +1,396 @@
+import { Fragment } from "react";
+import { toolboxPhotoUrl, type ToolboxMeeting } from "@/lib/toolbox-api";
+import { TOOLBOX_CHECKLIST, checklistKey } from "@/lib/toolbox-checklist";
+import lenogLogo from "@/assets/lenog-logo.png";
+
+/**
+ * LENOG-ISO-HSE-F02 (rev.1), reproduced from the controlled document.
+ *
+ * Two deliberate departures, both requested: page 2 (the freelance
+ * continuation list) is dropped and its distinction carried by a Type column
+ * instead, which also replaces the team-designation bands that broke up page
+ * 1's table. Everything else — the wording, the column order, the three
+ * numbered topic rows, the section pairings on page 3 — is as printed, so the
+ * output is recognisable to anyone who has signed the paper version.
+ */
+
+const INK = "#000000";
+const HEAD_BG = "#f2f2f2";
+const LINE = "#000000";
+
+/** Blank rows so a printed sheet always has room to add a name by hand. */
+const MIN_PRINTED_ROWS = 22;
+/** The form numbers three topic lines whether or not they are used. */
+const MIN_TOPIC_ROWS = 3;
+/** Body row height, matching the original's ruling. */
+const ROW_H = 19;
+
+function longDate(iso: string): string {
+  const d = new Date(iso + "T00:00:00");
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-MY", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function dayName(iso: string): string {
+  const d = new Date(iso + "T00:00:00");
+  return isNaN(d.getTime())
+    ? ""
+    : d.toLocaleDateString("en-MY", { weekday: "long" });
+}
+
+const table: React.CSSProperties = {
+  width: "100%",
+  borderCollapse: "collapse",
+  tableLayout: "fixed",
+};
+const cell: React.CSSProperties = {
+  border: `1px solid ${LINE}`,
+  padding: "2px 5px",
+  fontSize: 9.5,
+  height: ROW_H,
+  verticalAlign: "middle",
+};
+/** Bold label cell, white ground — the form only greys its table headers. */
+const label: React.CSSProperties = { ...cell, fontWeight: 700 };
+/** Grey column heading. */
+const head: React.CSSProperties = {
+  ...cell,
+  fontWeight: 700,
+  background: HEAD_BG,
+  textAlign: "center",
+};
+/** Grey band spanning a section, left aligned — page 3's section titles. */
+const band: React.CSSProperties = {
+  ...cell,
+  fontWeight: 700,
+  background: HEAD_BG,
+};
+const tick: React.CSSProperties = { ...cell, textAlign: "center", width: "6%" };
+
+/**
+ * Compact variants for the checklist sheet. It carries 45 tick lines across
+ * nine sections plus the Other Topics block, which at the attendance sheet's
+ * metrics runs onto a second page — and a checklist split across sheets is
+ * awkward to work through while standing at a briefing. Shorter rows and a
+ * slightly smaller face bring the whole thing onto one page.
+ */
+const CHK_ROW_H = 15;
+const cellC: React.CSSProperties = { ...cell, height: CHK_ROW_H, fontSize: 8.5 };
+const labelC: React.CSSProperties = { ...cellC, fontWeight: 700 };
+const bandC: React.CSSProperties = {
+  ...cellC,
+  fontWeight: 700,
+  background: HEAD_BG,
+};
+const tickC: React.CSSProperties = { ...cellC, textAlign: "center" };
+
+function FormHeader() {
+  return (
+    <table style={table}>
+      <tbody>
+        <tr>
+          <td
+            style={{
+              ...cell,
+              width: "23%",
+              height: 74,
+              textAlign: "center",
+              padding: 8,
+            }}
+          >
+            <img
+              src={lenogLogo}
+              alt="Lenog"
+              style={{ width: "92%", objectFit: "contain" }}
+            />
+          </td>
+          <td
+            style={{
+              ...cell,
+              textAlign: "center",
+              fontSize: 15,
+              fontWeight: 700,
+              letterSpacing: 0.3,
+            }}
+          >
+            TOOLBOX ATTENDANCE FORM
+          </td>
+          <td
+            style={{
+              ...cell,
+              width: "24%",
+              textAlign: "center",
+              fontSize: 8,
+              lineHeight: 1.5,
+            }}
+          >
+            Doc No:
+            <br />
+            LENOG-ISO-HSE-F02 (rev.1)
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+export function ToolboxMeetingDocument({ meeting }: { meeting: ToolboxMeeting }) {
+  // Defensive defaults: the report must still print from a response that
+  // predates any of these fields.
+  const attendees = meeting.attendees ?? [];
+  const topics = meeting.topics ?? [];
+  const photos = meeting.photos ?? [];
+  const blanks = Math.max(0, MIN_PRINTED_ROWS - attendees.length);
+  const topicRows = Math.max(MIN_TOPIC_ROWS, topics.length);
+  const ticked = new Set(meeting.checklist ?? []);
+
+  return (
+    <div
+      className="bg-white"
+      style={{
+        width: "760px",
+        padding: "26px 30px",
+        fontFamily: "Calibri, Carlito, Arial, sans-serif",
+        color: INK,
+      }}
+    >
+      {/* ── Page 1 ─────────────────────────────────────────────────────── */}
+      <FormHeader />
+
+      <table style={{ ...table, marginTop: 14 }}>
+        <tbody>
+          <tr>
+            <td style={{ ...label, width: "11%" }}>Date:</td>
+            <td style={{ ...cell, width: "23%" }}>{longDate(meeting.meetingDate)}</td>
+            <td style={{ ...label, width: "10%" }}>Time:</td>
+            <td style={{ ...cell, width: "9%" }}>{meeting.meetingTime ?? ""}</td>
+            <td style={{ ...label, width: "11%" }}>Location:</td>
+            <td style={cell}>{meeting.location ?? ""}</td>
+          </tr>
+          <tr>
+            <td style={{ ...label, textAlign: "center" }} colSpan={2}>
+              Title:
+            </td>
+            <td style={{ ...cell, fontWeight: 700 }} colSpan={4}>
+              Daily Attendance Form / TBM
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table style={{ ...table, marginTop: 14 }}>
+        <thead>
+          <tr>
+            <th style={{ ...head, width: "11%" }}>No.</th>
+            <th style={head}>Topics:</th>
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: topicRows }, (_, i) => (
+            <tr key={i}>
+              <td style={{ ...cell, textAlign: "center", fontWeight: 700 }}>
+                {i + 1}
+              </td>
+              <td style={cell}>{topics[i] ?? ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {/* One list — the team bands are replaced by the Type column. */}
+      <table style={{ ...table, marginTop: 16 }}>
+        <thead>
+          <tr>
+            <th style={{ ...head, width: "6%" }}>No</th>
+            <th style={head}>Name</th>
+            <th style={{ ...head, width: "15%" }}>IC</th>
+            <th style={{ ...head, width: "13%" }}>Type</th>
+            <th style={{ ...head, width: "16%" }}>Signature</th>
+            <th style={{ ...head, width: "18%" }}>Remark</th>
+          </tr>
+        </thead>
+        <tbody>
+          {attendees.map((a, i) => (
+            <tr key={a.id}>
+              <td style={{ ...cell, textAlign: "center" }}>{i + 1}</td>
+              <td style={cell}>{a.name}</td>
+              <td style={cell}>{a.nric}</td>
+              <td style={cell}>
+                {a.manpowerType === "freelance" ? "Freelance" : "Contract"}
+              </td>
+              <td style={cell} />
+              <td style={cell}>{a.position ?? ""}</td>
+            </tr>
+          ))}
+          {Array.from({ length: blanks }, (_, i) => (
+            <tr key={`blank-${i}`}>
+              <td style={{ ...cell, textAlign: "center" }}>
+                {attendees.length + i + 1}
+              </td>
+              <td style={cell} />
+              <td style={cell} />
+              <td style={cell} />
+              <td style={cell} />
+              <td style={cell} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {/* ── Page 3 of the original (page 2 here) ─────────────────────────
+             break-inside avoid as well as break-before: the whole sheet is
+             sized to fit one page, so if it ever does overflow it should be
+             obvious rather than quietly spilling two rows onto a third. */}
+      <div
+        style={{
+          breakBefore: "page",
+          pageBreakBefore: "always",
+          breakInside: "avoid",
+          pageBreakInside: "avoid",
+          paddingTop: 10,
+        }}
+      >
+        <FormHeader />
+
+        <table style={{ ...table, marginTop: 12 }}>
+          <tbody>
+            <tr>
+              <td style={{ ...labelC, width: "13%" }}>Date</td>
+              <td style={{ ...cellC, width: "20%" }}>
+                : {longDate(meeting.meetingDate)}
+              </td>
+              <td style={{ ...labelC, width: "13%" }}>Day</td>
+              <td style={{ ...cellC, width: "20%" }}>
+                : {dayName(meeting.meetingDate)}
+              </td>
+              <td style={{ ...labelC, width: "11%" }}>Time</td>
+              <td style={cellC}>: {meeting.meetingTime ?? ""}</td>
+            </tr>
+            <tr>
+              <td style={labelC}>WL/WS</td>
+              <td style={cellC}>: {meeting.wlWs ?? meeting.ledBy ?? ""}</td>
+              <td style={labelC}>Attendees</td>
+              <td style={cellC} colSpan={3}>
+                : {attendees.length}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* One continuous table rather than a table per section pair: five
+            separate tables meant five sets of outer borders and five gaps,
+            which is most of what pushed this onto a second page. */}
+        <table style={{ ...table, marginTop: 8 }}>
+          <colgroup>
+            <col style={{ width: "6%" }} />
+            <col style={{ width: "44%" }} />
+            <col style={{ width: "6%" }} />
+            <col />
+          </colgroup>
+          <tbody>
+            {TOOLBOX_CHECKLIST.map((pair, i) => (
+              <Fragment key={i}>
+                <tr>
+                  <td style={bandC} colSpan={2}>
+                    {pair.left.section}
+                  </td>
+                  <td style={bandC} colSpan={2}>
+                    {pair.right.section}
+                  </td>
+                </tr>
+                {Array.from(
+                  {
+                    length: Math.max(
+                      pair.left.items.length,
+                      pair.right.items.length,
+                    ),
+                  },
+                  (_, r) => {
+                    const l = pair.left.items[r];
+                    const rt = pair.right.items[r];
+                    return (
+                      <tr key={r}>
+                        <td style={tickC}>
+                          {l && ticked.has(checklistKey(pair.left.section, l))
+                            ? "\u2713"
+                            : ""}
+                        </td>
+                        <td style={cellC}>{l ?? ""}</td>
+                        <td style={tickC}>
+                          {rt && ticked.has(checklistKey(pair.right.section, rt))
+                            ? "\u2713"
+                            : ""}
+                        </td>
+                        <td style={cellC}>{rt ?? ""}</td>
+                      </tr>
+                    );
+                  },
+                )}
+              </Fragment>
+            ))}
+            <tr>
+              <td style={bandC} colSpan={4}>
+                Other Topics:
+              </td>
+            </tr>
+            {(() => {
+              const lines = (meeting.otherTopics ?? "")
+                .split("\n")
+                .filter((l) => l.trim());
+              return Array.from({ length: Math.max(4, lines.length) }, (_, i) => (
+                <tr key={i}>
+                  <td style={cellC} colSpan={4}>
+                    {lines[i] ?? ""}
+                  </td>
+                </tr>
+              ));
+            })()}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Photographs are ours, not part of the controlled form, so they go on
+          their own sheet after it rather than altering either page. */}
+      {photos.length > 0 && (
+        <div
+          style={{ breakBefore: "page", pageBreakBefore: "always", paddingTop: 10 }}
+        >
+          <FormHeader />
+          <table style={{ ...table, marginTop: 14 }}>
+            <tbody>
+              <tr>
+                <td style={band}>Photographic Evidence</td>
+              </tr>
+            </tbody>
+          </table>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: 8,
+              marginTop: 8,
+            }}
+          >
+            {photos.map((p) => (
+              <img
+                key={p.id}
+                src={toolboxPhotoUrl(p.id)}
+                alt={p.originalName}
+                style={{
+                  width: "100%",
+                  height: 200,
+                  objectFit: "cover",
+                  border: `1px solid ${LINE}`,
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
