@@ -49,6 +49,8 @@ const JOB_TYPE_COLORS: Record<string, string> = {
   Shutdown: PURPLE,
   Others: GOLD,
 };
+/** For job types the map above doesn't name — the list is user-entered. */
+const FALLBACK = [TEAL, BLUE, ORANGE, PURPLE, RED, GOLD];
 
 /** The dashboard's own summary shape — see CommercialSummary in pages/dashboard.tsx. */
 type Summary = {
@@ -156,8 +158,22 @@ function Tile({
   );
 }
 
-/** Donuts don't print reliably; the same split reads better as labelled bars. */
-function BreakdownBars({
+// Charts are sized explicitly rather than wrapped in ResponsiveContainer.
+// The container measures its parent at run time, which is what misbehaves
+// when the page is handed to the printer; a fixed width and height renders
+// the same SVG on screen and on paper.
+const CHART_W = 986;
+const AXIS = { fontSize: 9, fill: SOFT };
+
+/** Compact ringgit, for axis ticks where a full amount would collide. */
+const MYRc = (n: number) =>
+  Math.abs(n) >= 1_000_000
+    ? `RM${(n / 1_000_000).toFixed(1)}M`
+    : Math.abs(n) >= 1000
+      ? `RM${Math.round(n / 1000)}k`
+      : `RM${Math.round(n)}`;
+
+function Donut({
   data,
   colors,
 }: {
@@ -169,91 +185,42 @@ function BreakdownBars({
     return <p style={{ fontSize: 10, color: SOFT }}>No data</p>;
   }
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      {data.map((d, i) => {
-        const pct = Math.round((d.value / total) * 100);
-        return (
-          <div key={d.name} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 9, color: SOFT, width: 120, flexShrink: 0 }}>
-              {d.name}
-            </span>
-            <div
-              style={{
-                flex: 1,
-                height: 12,
-                background: "#f1f5f9",
-                borderRadius: 2,
-                overflow: "hidden",
-              }}
-            >
-              <div
-                style={{
-                  width: `${pct}%`,
-                  height: "100%",
-                  background: colors[i % colors.length],
-                }}
-              />
-            </div>
+    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <PieChart width={120} height={120}>
+        <Pie
+          data={data}
+          dataKey="value"
+          nameKey="name"
+          innerRadius={34}
+          outerRadius={55}
+          paddingAngle={data.length > 1 ? 2 : 0}
+          stroke="none"
+          isAnimationActive={false}
+        >
+          {data.map((_, i) => (
+            <Cell key={i} fill={colors[i % colors.length]} />
+          ))}
+        </Pie>
+      </PieChart>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
+        {data.map((d, i) => (
+          <div key={d.name} style={{ display: "flex", alignItems: "center", gap: 5 }}>
             <span
               style={{
-                fontSize: 9,
-                fontWeight: 700,
-                color: INK,
-                width: 62,
-                textAlign: "right",
+                width: 8,
+                height: 8,
+                background: colors[i % colors.length],
                 flexShrink: 0,
               }}
-            >
-              {d.value} ({pct}%)
+            />
+            <span style={{ fontSize: 9, color: SOFT, flex: 1 }}>{d.name}</span>
+            <span style={{ fontSize: 9, fontWeight: 700, color: INK }}>
+              {d.value} ({Math.round((d.value / total) * 100)}%)
             </span>
           </div>
-        );
-      })}
+        ))}
+      </div>
     </div>
-  );
-}
-
-function Th({ children, align = "left" }: { children: React.ReactNode; align?: "left" | "right" }) {
-  return (
-    <th
-      style={{
-        fontSize: 9,
-        fontWeight: 700,
-        color: SOFT,
-        textAlign: align,
-        padding: "5px 8px",
-        borderBottom: `1px solid ${LINE}`,
-        whiteSpace: "nowrap",
-      }}
-    >
-      {children}
-    </th>
-  );
-}
-
-function Td({
-  children,
-  align = "left",
-  bold,
-}: {
-  children: React.ReactNode;
-  align?: "left" | "right";
-  bold?: boolean;
-}) {
-  return (
-    <td
-      style={{
-        fontSize: 10,
-        color: INK,
-        textAlign: align,
-        padding: "5px 8px",
-        borderBottom: `1px solid ${LINE}`,
-        fontWeight: bold ? 700 : 400,
-        whiteSpace: "nowrap",
-      }}
-    >
-      {children}
-    </td>
   );
 }
 
@@ -305,12 +272,29 @@ export function ContractDashboardReport({
   );
   const jobTypes = Array.from(jobTypeKeys);
 
-  const netMax = Math.max(
-    1,
-    ...(d?.netTransactionMonthly ?? []).map((m) =>
-      Math.max(m.poValue, m.invoiceAmount),
-    ),
-  );
+  // Every series carries a pre-formatted `label`, because the charts render
+  // at a fixed size with no tick formatter to lean on for the x axis.
+  const net = (d?.netTransactionMonthly ?? []).map((m) => ({
+    ...m,
+    label: monthLabel(m.month),
+  }));
+
+  // Identical helper to the on-screen panel's, so the printed curve and the
+  // one in the Analysis tab cannot diverge.
+  const forecast = buildHoltSeries(
+    d?.netTransactionMonthly ?? [],
+    d?.latestContractEndDate ?? null,
+  ).map((r) => ({ ...r, label: monthLabel(r.month) }));
+
+  const poVsClaim = (d?.poVsClaimMonthly ?? []).map((m) => ({
+    ...m,
+    label: monthLabel(m.month),
+  }));
+
+  const jobTypeRows = (d?.jobTypeMonthly ?? []).map((row) => ({
+    ...row,
+    label: monthLabel(String(row.month)),
+  }));
 
   const documentContent = !d ? null : (
     <div
@@ -406,167 +390,160 @@ export function ContractDashboardReport({
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 20 }}>
           <div>
             <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>SRF Status</p>
-            <BreakdownBars data={d.srfStatusDonut} colors={[TEAL, ORANGE, BLUE]} />
+            <Donut data={d.srfStatusDonut} colors={[TEAL, ORANGE, BLUE]} />
           </div>
           <div>
             <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>
               CWC Submission
             </p>
-            <BreakdownBars data={d.cwcStatusDonut} colors={[TEAL, ORANGE]} />
+            <Donut data={d.cwcStatusDonut} colors={[TEAL, ORANGE]} />
           </div>
           <div>
             <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>
               SC Submission
             </p>
-            <BreakdownBars data={d.scStatusDonut} colors={[TEAL, RED]} />
+            <Donut data={d.scStatusDonut} colors={[TEAL, RED]} />
           </div>
         </div>
       </Section>
 
-      <Section title="Contract Net Transaction by Month">
-        {d.netTransactionMonthly.length === 0 ? (
+      <Section title="Contract Net Transaction">
+        {net.length === 0 ? (
           <p style={{ fontSize: 10, color: SOFT }}>No data</p>
         ) : (
+          <AreaChart width={CHART_W} height={230} data={net}>
+            <defs>
+              <linearGradient id="rptPoGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={TEAL} stopOpacity={0.35} />
+                <stop offset="100%" stopColor={TEAL} stopOpacity={0.02} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={LINE} />
+            <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
+            <YAxis
+              tickFormatter={MYRc}
+              tick={AXIS}
+              tickLine={false}
+              axisLine={false}
+              width={58}
+            />
+            <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
+            <Area
+              type="monotone"
+              dataKey="poValue"
+              name="PO Value"
+              stroke={TEAL}
+              fill="url(#rptPoGrad)"
+              strokeWidth={2}
+              isAnimationActive={false}
+            />
+            <Line
+              type="monotone"
+              dataKey="invoiceAmount"
+              name="Invoice Amount"
+              stroke={BLUE}
+              strokeWidth={2}
+              dot={{ r: 2 }}
+              isAnimationActive={false}
+            />
+          </AreaChart>
+        )}
+      </Section>
+
+      <Section title="Contract Forecast vs Actual">
+        {forecast.length === 0 ? (
+          <p style={{ fontSize: 10, color: SOFT }}>
+            Not enough monthly history — Holt's linear method needs at least 2
+            months of PO data before it can estimate.
+          </p>
+        ) : (
           <>
-            <div style={{ display: "flex", gap: 14, marginBottom: 8, fontSize: 9 }}>
-              <span>
-                <span
-                  style={{
-                    display: "inline-block",
-                    width: 9,
-                    height: 9,
-                    background: TEAL,
-                    marginRight: 4,
-                  }}
-                />
-                PO Value
-              </span>
-              <span>
-                <span
-                  style={{
-                    display: "inline-block",
-                    width: 9,
-                    height: 9,
-                    background: BLUE,
-                    marginRight: 4,
-                  }}
-                />
-                Invoice Amount
-              </span>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-              {d.netTransactionMonthly.map((m) => (
-                <div key={m.month} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontSize: 9, color: SOFT, width: 62, flexShrink: 0 }}>
-                    {monthLabel(m.month)}
-                  </span>
-                  <div style={{ flex: 1 }}>
-                    <div
-                      style={{
-                        width: `${(m.poValue / netMax) * 100}%`,
-                        height: 9,
-                        background: TEAL,
-                        marginBottom: 2,
-                        minWidth: m.poValue > 0 ? 2 : 0,
-                      }}
-                    />
-                    <div
-                      style={{
-                        width: `${(m.invoiceAmount / netMax) * 100}%`,
-                        height: 9,
-                        background: BLUE,
-                        minWidth: m.invoiceAmount > 0 ? 2 : 0,
-                      }}
-                    />
-                  </div>
-                  <span
-                    style={{
-                      fontSize: 9,
-                      width: 210,
-                      textAlign: "right",
-                      flexShrink: 0,
-                      color: SOFT,
-                    }}
-                  >
-                    {MYR(m.poValue)} / {MYR(m.invoiceAmount)}
-                  </span>
-                </div>
-              ))}
-            </div>
+            <p style={{ fontSize: 8.5, color: SOFT, marginTop: -4, marginBottom: 6 }}>
+              Cumulative actual PO value against a one-step-ahead Holt's linear
+              (double exponential smoothing) estimate, projected to the latest
+              contract end date. The estimate is plotted {HOLT_SHIFT_MONTHS}{" "}
+              months earlier than it is calculated, to line the curves up for
+              reading; the values themselves are unchanged.
+            </p>
+            <LineChart width={CHART_W} height={230} data={forecast}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={LINE} />
+              <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
+              <YAxis
+                tickFormatter={MYRc}
+                tick={AXIS}
+                tickLine={false}
+                axisLine={false}
+                width={58}
+              />
+              <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
+              <Line
+                type="monotone"
+                dataKey="actual"
+                name="Actual (PO Value)"
+                stroke={INK}
+                strokeWidth={2}
+                dot={{ r: 2 }}
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+              <Line
+                type="monotone"
+                dataKey="holt"
+                name="Holt's Linear Estimate"
+                stroke={TEAL}
+                strokeWidth={2}
+                dot={false}
+                isAnimationActive={false}
+              />
+            </LineChart>
           </>
         )}
       </Section>
 
       <Section title="PO Received vs Claim Submission">
-        {d.poVsClaimMonthly.length === 0 ? (
+        {poVsClaim.length === 0 ? (
           <p style={{ fontSize: 10, color: SOFT }}>No data</p>
         ) : (
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead>
-              <tr>
-                <Th>Month</Th>
-                <Th align="right">PO Count</Th>
-                <Th align="right">Invoice Count</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.poVsClaimMonthly.map((m) => (
-                <tr key={m.month}>
-                  <Td>{monthLabel(m.month)}</Td>
-                  <Td align="right">{m.poCount}</Td>
-                  <Td align="right">{m.invoiceCount}</Td>
-                </tr>
-              ))}
-              <tr>
-                <Td bold>Total</Td>
-                <Td align="right" bold>
-                  {d.poVsClaimMonthly.reduce((s, m) => s + m.poCount, 0)}
-                </Td>
-                <Td align="right" bold>
-                  {d.poVsClaimMonthly.reduce((s, m) => s + m.invoiceCount, 0)}
-                </Td>
-              </tr>
-            </tbody>
-          </table>
+          <BarChart width={CHART_W} height={210} data={poVsClaim}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={LINE} />
+            <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
+            <YAxis tick={AXIS} tickLine={false} axisLine={false} width={34} />
+            <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
+            <Bar
+              dataKey="poCount"
+              name="PO Count"
+              fill={TEAL}
+              radius={[3, 3, 0, 0]}
+              isAnimationActive={false}
+            />
+            <Bar
+              dataKey="invoiceCount"
+              name="Invoice Count"
+              fill={BLUE}
+              radius={[3, 3, 0, 0]}
+              isAnimationActive={false}
+            />
+          </BarChart>
         )}
       </Section>
 
       {jobTypes.length > 0 && (
         <Section title="SRF by Job Type">
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead>
-              <tr>
-                <Th>Month</Th>
-                {jobTypes.map((k) => (
-                  <Th key={k} align="right">
-                    {k}
-                  </Th>
-                ))}
-                <Th align="right">Total</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.jobTypeMonthly.map((row, i) => {
-                const total = jobTypes.reduce(
-                  (s, k) => s + (Number(row[k]) || 0),
-                  0,
-                );
-                return (
-                  <tr key={i}>
-                    <Td>{monthLabel(String(row.month))}</Td>
-                    {jobTypes.map((k) => (
-                      <Td key={k} align="right">
-                        {Number(row[k]) || 0}
-                      </Td>
-                    ))}
-                    <Td align="right" bold>
-                      {total}
-                    </Td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <BarChart width={CHART_W} height={210} data={jobTypeRows}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={LINE} />
+            <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
+            <YAxis tick={AXIS} tickLine={false} axisLine={false} width={34} />
+            <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
+            {jobTypes.map((k, i) => (
+              <Bar
+                key={k}
+                dataKey={k}
+                stackId="a"
+                fill={JOB_TYPE_COLORS[k] || FALLBACK[i % FALLBACK.length]}
+                isAnimationActive={false}
+              />
+            ))}
+          </BarChart>
         </Section>
       )}
 
@@ -580,33 +557,62 @@ export function ContractDashboardReport({
                   ({p.poReceived} PO received)
                 </span>
               </p>
-              <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                <thead>
-                  <tr>
-                    <Th>Job Type</Th>
-                    <Th align="right">Amount</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {p.jobTypeAmount.map((row) => (
-                    <tr key={row.jobType}>
-                      <Td>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            width: 8,
-                            height: 8,
-                            marginRight: 6,
-                            background: JOB_TYPE_COLORS[row.jobType] || SOFT,
-                          }}
-                        />
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <PieChart width={140} height={140}>
+                  <Pie
+                    data={p.jobTypeAmount}
+                    dataKey="amount"
+                    nameKey="jobType"
+                    innerRadius={40}
+                    outerRadius={64}
+                    paddingAngle={2}
+                    stroke="none"
+                    isAnimationActive={false}
+                  >
+                    {p.jobTypeAmount.map((row, i) => (
+                      <Cell
+                        key={i}
+                        fill={
+                          JOB_TYPE_COLORS[row.jobType] ||
+                          FALLBACK[i % FALLBACK.length]
+                        }
+                      />
+                    ))}
+                  </Pie>
+                </PieChart>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 4,
+                    flex: 1,
+                  }}
+                >
+                  {p.jobTypeAmount.map((row, i) => (
+                    <div
+                      key={row.jobType}
+                      style={{ display: "flex", alignItems: "center", gap: 6 }}
+                    >
+                      <span
+                        style={{
+                          width: 8,
+                          height: 8,
+                          flexShrink: 0,
+                          background:
+                            JOB_TYPE_COLORS[row.jobType] ||
+                            FALLBACK[i % FALLBACK.length],
+                        }}
+                      />
+                      <span style={{ fontSize: 9.5, color: SOFT, flex: 1 }}>
                         {row.jobType}
-                      </Td>
-                      <Td align="right">{MYR(row.amount)}</Td>
-                    </tr>
+                      </span>
+                      <span style={{ fontSize: 9.5, fontWeight: 700, color: INK }}>
+                        {MYR(row.amount)}
+                      </span>
+                    </div>
                   ))}
-                </tbody>
-              </table>
+                </div>
+              </div>
             </div>
           ))}
         </Section>

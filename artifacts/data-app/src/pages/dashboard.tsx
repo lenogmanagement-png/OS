@@ -819,7 +819,11 @@ export function CommercialDashboard({
         ) : (
           <>
             {/* KPI row */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+            {/* Nine tiles over two rows, 5 + 4. Flex rather than grid: a grid
+                would leave the short second row hanging off to the left,
+                while wrapped flex items can be centred. The basis figures are
+                one row's width minus the gaps it contains. */}
+            <div className="flex flex-wrap justify-center gap-2.5 [&>*]:basis-[calc(50%-5px)] sm:[&>*]:basis-[calc(33.333%-7px)] lg:[&>*]:basis-[calc(20%-8px)]">
               <KpiTile
                 label="SRF Received"
                 value={String(d.kpis.srfReceived)}
