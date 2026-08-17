@@ -30,7 +30,12 @@
     "ultrareview-post-commit": 3,
     "image-paste": 3,
     "web-app": 3,
-    "remote-control": 3
+    "remote-control": 3,
+    "voice-mode": 3,
+    "no-flicker": 3,
+    "dynamic-workflows": 3,
+    "workflow-size-prompting-ambient": 3,
+    "guest-passes": 3
   },
   "promptQueueUseCount": 1,
   "cachedGrowthBookFeatures": {
@@ -1093,7 +1098,12 @@
     "ultrareview-post-commit": 1,
     "image-paste": 1,
     "web-app": 1,
-    "remote-control": 1
+    "remote-control": 1,
+    "voice-mode": 1,
+    "no-flicker": 1,
+    "dynamic-workflows": 1,
+    "workflow-size-prompting-ambient": 1,
+    "guest-passes": 1
   },
   "passesUpsellSeenCount": 0,
   "hasVisitedPasses": false,

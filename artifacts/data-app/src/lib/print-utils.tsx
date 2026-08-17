@@ -14,6 +14,7 @@ export type PrintAreaKind =
   | "invoice"
   | "transmittal"
   | "contract-report"
+  | "contract-dashboard"
   | "initial-quotation"
   | "manpower-timesheet"
   | "leave-application"

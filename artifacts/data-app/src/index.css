@@ -222,6 +222,7 @@
   body.printing-leave-application .leave-application-print-area, body.printing-leave-application .leave-application-print-area * { visibility: visible !important; }
   body.printing-overtime-request .overtime-request-print-area, body.printing-overtime-request .overtime-request-print-area * { visibility: visible !important; }
   body.printing-expense-claim .expense-claim-print-area, body.printing-expense-claim .expense-claim-print-area * { visibility: visible !important; }
+  body.printing-contract-dashboard .contract-dashboard-print-area, body.printing-contract-dashboard .contract-dashboard-print-area * { visibility: visible !important; }
   .cwc-print-area {
     position: absolute;
     top: 0;
@@ -258,6 +259,17 @@
     print-color-adjust: exact !important;
   }
   .contract-report-print-area {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    opacity: 1 !important;
+    z-index: 9999 !important;
+    pointer-events: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .contract-dashboard-print-area {
     position: absolute !important;
     top: 0 !important;
     left: 0 !important;

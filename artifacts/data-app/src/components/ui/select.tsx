@@ -6,10 +6,6 @@ import { Check, ChevronDown, ChevronUp, Search } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
-// Lists at least this long get a search box. Below it, scanning is faster
-// than typing and the box is just clutter.
-const SEARCH_THRESHOLD = 8
-
 /** Flattens an item's rendered label down to plain text so it can be matched. */
 function nodeText(node: React.ReactNode): string {
   if (node == null || typeof node === "boolean") return ""
@@ -91,33 +87,33 @@ const SelectContent = React.forwardRef<
   // Every call site in this app puts flat SelectItems in here — no groups or
   // labels — so matching one level deep covers all of them.
   const items = React.Children.toArray(children)
-  const searchable = items.length >= SEARCH_THRESHOLD
   const q = query.trim().toLowerCase()
-  const shown =
-    !searchable || !q
-      ? items
-      : items.filter((child) => {
-          if (!React.isValidElement(child)) return false
-          const p = child.props as { children?: React.ReactNode; value?: string }
-          return `${nodeText(p.children)} ${p.value ?? ""}`
-            .toLowerCase()
-            .includes(q)
-        })
+  const shown = !q
+    ? items
+    : items.filter((child) => {
+        if (!React.isValidElement(child)) return false
+        const p = child.props as { children?: React.ReactNode; value?: string }
+        return `${nodeText(p.children)} ${p.value ?? ""}`
+          .toLowerCase()
+          .includes(q)
+      })
 
   // Radix focuses the selected item on open; take focus back so typing goes
   // to the box. The content unmounts on close, which resets `query` for free.
   React.useEffect(() => {
-    if (!searchable) return
     const id = window.setTimeout(() => searchRef.current?.focus(), 0)
     return () => window.clearTimeout(id)
-  }, [searchable])
+  }, [])
 
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         ref={ref}
         className={cn(
-          "relative z-50 max-h-[--radix-select-content-available-height] min-w-[8rem] overflow-y-auto overflow-x-hidden rounded-md border bg-popover text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[--radix-select-content-transform-origin]",
+          // Tailwind v4 dropped the bare [--var] shorthand: written that way
+          // these two compiled to invalid declarations and were thrown out,
+          // leaving the list with no max-height and nothing to scroll.
+          "relative z-50 max-h-[var(--radix-select-content-available-height)] min-w-[8rem] overflow-y-auto overflow-x-hidden rounded-md border bg-popover text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[var(--radix-select-content-transform-origin)]",
           position === "popper" &&
             "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
           className
@@ -125,41 +121,45 @@ const SelectContent = React.forwardRef<
         position={position}
         {...props}
       >
-        {searchable && (
-          <div
-            className="sticky top-0 z-10 border-b bg-popover p-1"
-            // Keep clicks and drags in here from reaching the list, which
-            // would otherwise treat them as item interactions.
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <input
-                ref={searchRef}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search…"
-                className="h-7 w-full rounded-sm bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-muted-foreground"
-                onKeyDown={(e) => {
-                  // Arrows, Enter, Escape and Tab belong to the list so it
-                  // stays keyboard-navigable. Everything else is text, and
-                  // must not reach Radix's own typeahead.
-                  if (
-                    !["ArrowDown", "ArrowUp", "Enter", "Escape", "Tab"].includes(
-                      e.key
-                    )
-                  ) {
-                    e.stopPropagation()
-                  }
-                }}
-              />
-            </div>
+        {/* Always present, and always the first thing in the list, so the
+            interaction is the same on every dropdown in the app rather than
+            appearing only once a list happens to be long. */}
+        <div
+          className="sticky top-0 z-10 border-b bg-popover p-1"
+          // Keep clicks and drags in here from reaching the list, which
+          // would otherwise treat them as item interactions.
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <input
+              ref={searchRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search…"
+              className="h-7 w-full rounded-sm bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-muted-foreground"
+              onKeyDown={(e) => {
+                // Arrows, Enter, Escape and Tab belong to the list so it
+                // stays keyboard-navigable. Everything else is text, and
+                // must not reach Radix's own typeahead.
+                if (
+                  !["ArrowDown", "ArrowUp", "Enter", "Escape", "Tab"].includes(
+                    e.key
+                  )
+                ) {
+                  e.stopPropagation()
+                }
+              }}
+            />
           </div>
-        )}
+        </div>
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
           className={cn(
-            "p-1",
+            // Roughly five 32px rows plus the 4px padding — past that the
+            // list scrolls instead of growing. Scrolling here rather than on
+            // the content is what keeps the search bar above it fixed.
+            "max-h-[164px] overflow-y-auto p-1",
             // min-h, not h: pinning the viewport to the trigger's height
             // collapsed long lists to a single row that couldn't be scrolled.
             position === "popper" &&

@@ -41,6 +41,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
+import { buildHoltSeries, HOLT_SHIFT_MONTHS } from "@/lib/forecast";
 import logoUrl from "@assets/logo_lenog_1783142058982.jpeg";
 
 // ─── Theme-aware structural colors — these follow the app's own light/dark
@@ -121,39 +122,6 @@ function monthLabel(ym: string) {
   return dt.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
 }
 
-// Holt's linear method (double exponential smoothing) — kept in sync
-// with contract-analysis-dashboard.tsx's identical function, same
-// reasoning there. Level + trend, updated a little every real month;
-// past the real data, extends forward as level + trend * h, the
-// standard way Holt's method produces a multi-step forecast.
-function holtForecast(
-  realValues: number[],
-  totalMonths: number,
-  alpha = 0.4,
-  beta = 0.15,
-): (number | null)[] {
-  if (realValues.length < 2) return new Array(totalMonths).fill(null);
-  const preds: (number | null)[] = [null, null];
-  let level = realValues[0];
-  let trend = realValues[1] - realValues[0];
-  for (let i = 2; i < realValues.length; i++) {
-    preds.push(level + trend);
-    const newLevel = alpha * realValues[i] + (1 - alpha) * (level + trend);
-    const newTrend = beta * (newLevel - level) + (1 - beta) * trend;
-    level = newLevel;
-    trend = newTrend;
-  }
-  for (let h = 1; h <= totalMonths - realValues.length; h++) {
-    preds.push(level + trend * h);
-  }
-  return preds;
-}
-
-// How far left the Holt line is drawn from where it is calculated —
-// kept in sync with contract-analysis-dashboard.tsx. Purely a plotting
-// offset for readability; the method, its inputs and its outputs are
-// untouched.
-const HOLT_SHIFT_MONTHS = 2;
 
 type ContractOption = {
   id: number;
@@ -234,68 +202,10 @@ function NetTransactionForecastPanel({
   data: { month: string; poValue: number; invoiceAmount: number }[];
   latestContractEndDate: string | null;
 }) {
-  const chartData = useMemo(() => {
-    if (data.length === 0) return [];
-    const sorted = [...data].sort((a, b) => a.month.localeCompare(b.month));
-    const rawValues = sorted.map((r) => r.poValue);
-    const [lastY, lastM] = sorted[sorted.length - 1].month
-      .split("-")
-      .map(Number);
-    const lastHistoricalDate = new Date(lastY, lastM - 1, 1);
-
-    const latestEnd = latestContractEndDate
-      ? new Date(latestContractEndDate)
-      : null;
-    const forecastMonths =
-      latestEnd && !isNaN(latestEnd.getTime())
-        ? Math.max(
-            0,
-            (latestEnd.getFullYear() - lastHistoricalDate.getFullYear()) * 12 +
-              (latestEnd.getMonth() - lastHistoricalDate.getMonth()),
-          )
-        : 6;
-
-    // One-step-ahead rolling forecast using Holt's linear method — see
-    // contract-analysis-dashboard.tsx for the full reasoning, kept in
-    // sync deliberately. Every month's estimate, including historical
-    // ones, is computed only from data strictly before it, so the gap
-    // between actual and estimate is real accuracy tracking across the
-    // whole chart, not two lines that happen to overlap until an
-    // arbitrary cutoff.
-    // Longer horizon, then sliced from the offset: the line lands
-    // HOLT_SHIFT_MONTHS to the left while every value in it is still the
-    // untouched output of holtForecast.
-    const totalMonths = rawValues.length + forecastMonths;
-    const holtPredictions = holtForecast(
-      rawValues,
-      totalMonths + HOLT_SHIFT_MONTHS,
-    ).slice(HOLT_SHIFT_MONTHS);
-
-    let cumActual = 0;
-    let cumHolt: number | null = null;
-    const rows: {
-      month: string;
-      actual: number | null;
-      holt: number | null;
-    }[] = [];
-    for (let i = 0; i < totalMonths; i++) {
-      const isHistorical = i < rawValues.length;
-      const d = new Date(lastY, lastM - 1 - (rawValues.length - 1) + i, 1);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-
-      if (isHistorical) cumActual += rawValues[i];
-      if (holtPredictions[i] != null)
-        cumHolt = (cumHolt ?? 0) + holtPredictions[i]!;
-
-      rows.push({
-        month: key,
-        actual: isHistorical ? Math.round(cumActual) : null,
-        holt: cumHolt == null ? null : Math.round(cumHolt),
-      });
-    }
-
-    return rows;
-  }, [data, latestContractEndDate]);
+  const chartData = useMemo(
+    () => buildHoltSeries(data, latestContractEndDate),
+    [data, latestContractEndDate],
+  );
 
   const hasEnoughHistory = chartData.some((r) => r.holt != null);
 

@@ -75,6 +75,7 @@ import ManpowerPoSrfTracking from "@/components/manpower-po-srf-tracking";
 import { AccrualTable } from "@/components/accrual-table";
 import { ManpowerUtilisationTable } from "@/components/manpower-utilisation-table";
 import { CommercialDashboard } from "@/pages/dashboard";
+import { ContractDashboardReport } from "@/components/contract-dashboard-report";
 import ContractAnalysis from "@/components/contract-analysis";
 import SrfList, {
   type ChildRecord as SrfChildRecord,
@@ -160,6 +161,7 @@ export default function ContractWorkspace() {
   const [discardOpen, setDiscardOpen] = useState(false);
   const [hasUnsavedSrfEdits, setHasUnsavedSrfEdits] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [dashboardReportOpen, setDashboardReportOpen] = useState(false);
   const [transmittalOpen, setTransmittalOpen] = useState(false);
   const { user } = useAuth();
   const qc = useQueryClient();
@@ -552,8 +554,25 @@ export default function ContractWorkspace() {
                   this contract — its server filter already scopes to the
                   parent row plus every SRF underneath it. It fetches its
                   own aggregates, so it doesn't wait on `children`. */}
-              <TabsContent value="dashboard" className="mt-3">
+              <TabsContent value="dashboard" className="mt-3 space-y-3">
+                <div className="flex justify-end">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5"
+                    onClick={() => setDashboardReportOpen(true)}
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    Generate Report
+                  </Button>
+                </div>
                 <CommercialDashboard lockedContractId={id as number} embedded />
+                <ContractDashboardReport
+                  contractId={id as number}
+                  contract={c}
+                  open={dashboardReportOpen}
+                  onOpenChange={setDashboardReportOpen}
+                />
               </TabsContent>
               <TabsContent value="detailed" className="mt-3">
                 {!children.data || children.data.length === 0 ? (
