@@ -6,7 +6,7 @@ import {
   useLocation,
   Link,
 } from "wouter";
-import { FileText, CalendarDays, Clock } from "lucide-react";
+import { FileText, CalendarDays, Clock, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -24,6 +24,7 @@ import LoginChooser from "@/pages/login-chooser";
 import ManpowerTimesheetPage from "@/pages/manpower-timesheet";
 import ManpowerLeavePage from "@/pages/manpower-leave";
 import ManpowerOvertimePage from "@/pages/manpower-overtime";
+import ManpowerClaimsPage from "@/pages/manpower-claims";
 import Login from "@/pages/login";
 import Register from "@/pages/register";
 import AccountStatus from "@/pages/account-status";
@@ -165,9 +166,8 @@ function ManpowerShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-// The first thing a Manpower user sees after logging in — two buttons,
-// nothing else. Per spec, timesheet and leave application are the only
-// two functions available to this account type.
+// The first thing a Manpower user sees after logging in — the self-service
+// functions available to this account type, and nothing else.
 function ManpowerChooser() {
   return (
     <div className="min-h-[calc(100vh-49px)] flex items-center justify-center p-4">
@@ -205,6 +205,18 @@ function ManpowerChooser() {
             <p className="text-sm font-medium">OT Requests</p>
             <p className="text-xs text-muted-foreground">
               Apply for overtime and track approval
+            </p>
+          </div>
+        </Link>
+        <Link
+          href="/manpower/claims"
+          className="flex items-center gap-3 rounded-lg border border-border px-4 py-4 hover:bg-muted/60 transition-colors bg-card"
+        >
+          <Receipt className="w-5 h-5 text-primary shrink-0" />
+          <div>
+            <p className="text-sm font-medium">Claims</p>
+            <p className="text-xs text-muted-foreground">
+              Submit expenses with receipts for HR to verify
             </p>
           </div>
         </Link>
@@ -249,6 +261,11 @@ function ManpowerRouter() {
       <Route path="/manpower/overtime">
         <ManpowerShell>
           <ManpowerOvertimePage />
+        </ManpowerShell>
+      </Route>
+      <Route path="/manpower/claims">
+        <ManpowerShell>
+          <ManpowerClaimsPage />
         </ManpowerShell>
       </Route>
       <Route>

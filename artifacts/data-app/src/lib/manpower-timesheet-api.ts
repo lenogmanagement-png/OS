@@ -398,3 +398,147 @@ export const adminOvertimeAttachmentFileUrl = (
   attachmentId: number,
 ) =>
   `/api/admin/manpower-users/${manpowerUserId}/overtime-attachments/${attachmentId}/file`;
+
+// ── Expense claims ──────────────────────────────────────────────────────
+// A claim is a header plus its expense lines; the server always sends the
+// lines and a `totalAmount` summed from them, so nothing on this side adds
+// money up itself.
+
+export const CLAIM_CATEGORIES = [
+  "Medical",
+  "Travel",
+  "Meal",
+  "Accommodation",
+  "PPE",
+  "Other",
+] as const;
+export type ClaimCategory = (typeof CLAIM_CATEGORIES)[number];
+
+export interface ClaimLine {
+  id: number;
+  claimId: number;
+  expenseDate: string;
+  category: ClaimCategory;
+  description: string;
+  amount: string;
+  createdAt: string;
+}
+
+export interface ClaimSubmission {
+  id: number;
+  manpowerUserId: number;
+  companyName: string | null;
+  purpose: string;
+  status: "active" | "cancellation_requested";
+  cancellationRemark: string | null;
+  verified: boolean;
+  verifiedByUserId: number | null;
+  verifiedByName: string | null;
+  verifiedByPosition: string | null;
+  verifiedSignedAt: string | null;
+  dateApplied: string;
+  lines: ClaimLine[];
+  totalAmount: string;
+}
+
+export interface NewClaimLine {
+  expenseDate: string;
+  category: ClaimCategory;
+  description: string;
+  amount: string;
+}
+
+export const listClaims = () => request<ClaimSubmission[]>("/api/manpower/claims");
+
+export const createClaim = (input: {
+  companyName?: string | null;
+  purpose: string;
+  lines: NewClaimLine[];
+}) =>
+  request<ClaimSubmission>("/api/manpower/claims", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+
+export const requestClaimCancellation = (id: number, remark: string) =>
+  request<ClaimSubmission>(`/api/manpower/claims/${id}/request-cancellation`, {
+    method: "POST",
+    body: JSON.stringify({ remark }),
+  });
+
+export interface ClaimAttachment {
+  id: number;
+  claimId: number;
+  filename: string;
+  originalName: string;
+  mimeType: string | null;
+  fileSize: number | null;
+  createdAt: string;
+}
+
+export const listClaimAttachments = (claimId: number) =>
+  request<ClaimAttachment[]>(`/api/manpower/claims/${claimId}/attachments`);
+
+export async function uploadClaimAttachments(
+  claimId: number,
+  files: FileList | File[],
+): Promise<ClaimAttachment[]> {
+  const form = new FormData();
+  Array.from(files).forEach((f) => form.append("files", f));
+  const res = await fetch(`/api/manpower/claims/${claimId}/attachments`, {
+    method: "POST",
+    credentials: "include",
+    body: form,
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(body?.error || `Request failed (${res.status})`);
+  return body as ClaimAttachment[];
+}
+
+export const deleteClaimAttachment = (id: number) =>
+  request<{ ok: true }>(`/api/manpower/claim-attachments/${id}`, {
+    method: "DELETE",
+  });
+
+export const claimAttachmentFileUrl = (id: number) =>
+  `/api/manpower/claim-attachments/${id}/file`;
+
+// Staff (HR) side — same split as the leave/OT admin helpers above.
+export const adminListManpowerUserClaims = (manpowerUserId: number) =>
+  request<ClaimSubmission[]>(`/api/admin/manpower-users/${manpowerUserId}/claims`);
+
+export const adminVerifyClaim = (
+  manpowerUserId: number,
+  claimId: number,
+  verified: boolean,
+) =>
+  request<ClaimSubmission>(
+    `/api/admin/manpower-users/${manpowerUserId}/claims/${claimId}/verify`,
+    { method: "PATCH", body: JSON.stringify({ verified }) },
+  );
+
+export const adminSignClaim = (manpowerUserId: number, claimId: number) =>
+  request<ClaimSubmission>(
+    `/api/admin/manpower-users/${manpowerUserId}/claims/${claimId}/sign`,
+    { method: "POST" },
+  );
+
+export const adminUnsignClaim = (manpowerUserId: number, claimId: number) =>
+  request<ClaimSubmission>(
+    `/api/admin/manpower-users/${manpowerUserId}/claims/${claimId}/sign`,
+    { method: "DELETE" },
+  );
+
+export const adminListManpowerUserClaimAttachments = (
+  manpowerUserId: number,
+  claimId: number,
+) =>
+  request<ClaimAttachment[]>(
+    `/api/admin/manpower-users/${manpowerUserId}/claims/${claimId}/attachments`,
+  );
+
+export const adminClaimAttachmentFileUrl = (
+  manpowerUserId: number,
+  attachmentId: number,
+) =>
+  `/api/admin/manpower-users/${manpowerUserId}/claim-attachments/${attachmentId}/file`;

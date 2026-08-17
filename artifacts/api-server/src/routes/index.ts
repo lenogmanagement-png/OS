@@ -35,6 +35,9 @@ import manpowerLeaveAttachmentsRouter from "./manpowerLeaveAttachments";
 import manpowerTimesheetAttachmentsRouter from "./manpowerTimesheetAttachments";
 import manpowerOvertimeAttachmentsRouter from "./manpowerOvertimeAttachments";
 import manpowerOvertimeRouter from "./manpowerOvertime";
+import manpowerClaimsRouter from "./manpowerClaims";
+import manpowerClaimAttachmentsRouter from "./manpowerClaimAttachments";
+import adminManpowerClaimsRouter from "./adminManpowerClaims";
 import adminManpowerOvertimeRouter from "./adminManpowerOvertime";
 import adminManpowerLeaveRouter from "./adminManpowerLeave";
 import adminManpowerRecordsRouter from "./adminManpowerRecords";
@@ -64,6 +67,10 @@ router.use(manpowerLeaveAttachmentsRouter);
 router.use(manpowerTimesheetAttachmentsRouter);
 router.use(manpowerOvertimeAttachmentsRouter);
 router.use(manpowerOvertimeRouter);
+// Manpower self-service: gates itself with requireManpowerAuth, so it belongs
+// above the staff requireAuth line with its siblings.
+router.use(manpowerClaimAttachmentsRouter);
+router.use(manpowerClaimsRouter);
 // Everything below requires an approved, authenticated user.
 // (adminUsersRouter layers requireSuperAdmin on top of this internally.)
 router.use(requireAuth);
@@ -97,6 +104,7 @@ router.use(manpowerUtilisationRouter);
 router.use(adminManpowerUsersRouter);
 router.use(adminManpowerLeaveRouter);
 router.use(adminManpowerOvertimeRouter);
+router.use(adminManpowerClaimsRouter);
 router.use(adminManpowerRecordsRouter);
 router.use(contactsRouter);
 router.use(subDepartmentsRouter);

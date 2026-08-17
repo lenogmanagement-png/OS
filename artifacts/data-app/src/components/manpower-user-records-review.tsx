@@ -8,6 +8,10 @@ import {
   Printer,
   Check,
   Paperclip,
+  Receipt,
+  PenLine,
+  Loader2,
+  X,
 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -23,6 +27,17 @@ import { printArea } from "@/lib/print-utils";
 import { ManpowerTimesheetDocument } from "@/components/manpower-timesheet-document";
 import { LeaveApplicationDocument } from "@/components/leave-application-document";
 import { OvertimeRequestDocument } from "@/components/overtime-request-document";
+import { ClaimDocument } from "@/components/claim-document";
+import { useAuth } from "@/components/auth-provider";
+import {
+  adminListManpowerUserClaims,
+  adminVerifyClaim,
+  adminSignClaim,
+  adminUnsignClaim,
+  adminListManpowerUserClaimAttachments,
+  adminClaimAttachmentFileUrl,
+  type ClaimSubmission,
+} from "@/lib/manpower-timesheet-api";
 import {
   adminListManpowerUserTimesheetPeriods,
   adminGetManpowerUserTimesheetPeriod,
@@ -530,6 +545,200 @@ function OvertimeTab({ userId, name }: { userId: number; name: string }) {
   );
 }
 
+function money(value: string | number): string {
+  return Number(value).toLocaleString("en-MY", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function ClaimsTab({
+  userId,
+  name,
+  nric,
+  position,
+}: {
+  userId: number;
+  name: string;
+  nric: string;
+  position: string | null;
+}) {
+  const { toast } = useToast();
+  const { user: currentUser } = useAuth();
+  const queryClient = useQueryClient();
+  const [openId, setOpenId] = useState<number | null>(null);
+
+  const { data: claims, isLoading } = useQuery({
+    queryKey: ["admin-manpower-user-claims", userId],
+    queryFn: () => adminListManpowerUserClaims(userId),
+  });
+
+  const openClaim = claims?.find((c) => c.id === openId);
+
+  const { data: attachments, isLoading: attachmentsLoading } = useQuery({
+    queryKey: ["admin-manpower-user-claim-attachments", userId, openId],
+    queryFn: () => adminListManpowerUserClaimAttachments(userId, openId!),
+    enabled: openId != null,
+  });
+
+  const invalidate = () =>
+    queryClient.invalidateQueries({
+      queryKey: ["admin-manpower-user-claims", userId],
+    });
+
+  const onMutationError = (title: string) => (err: unknown) =>
+    toast({
+      title,
+      description: err instanceof Error ? err.message : String(err),
+      variant: "destructive",
+    });
+
+  const verifyMutation = useMutation({
+    mutationFn: (verified: boolean) =>
+      adminVerifyClaim(userId, openId!, verified),
+    onSuccess: invalidate,
+    onError: onMutationError("Failed to update verification"),
+  });
+
+  const signMutation = useMutation({
+    mutationFn: () => adminSignClaim(userId, openId!),
+    onSuccess: () => {
+      invalidate();
+      toast({
+        title: "Signed",
+        description: "Your signature now appears on this claim form.",
+      });
+    },
+    onError: onMutationError("Couldn't sign"),
+  });
+
+  const unsignMutation = useMutation({
+    mutationFn: () => adminUnsignClaim(userId, openId!),
+    onSuccess: () => {
+      invalidate();
+      toast({ title: "Signature removed" });
+    },
+    onError: onMutationError("Couldn't remove signature"),
+  });
+
+  const signBusy = signMutation.isPending || unsignMutation.isPending;
+
+  if (isLoading) return <EmptyRow text="Loading…" />;
+  if (!claims || claims.length === 0)
+    return <EmptyRow text="No claims submitted yet." />;
+
+  return (
+    <div className="border rounded-lg divide-y divide-border">
+      {claims.map((c: ClaimSubmission) => (
+        <RecordRow key={c.id} verified={c.verified} onClick={() => setOpenId(c.id)}>
+          <div>
+            <p className="text-sm font-medium">
+              RM {money(c.totalAmount)}{" "}
+              <span className="text-muted-foreground font-normal">
+                · {c.lines.length} item{c.lines.length === 1 ? "" : "s"}
+              </span>
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {c.purpose} ·{" "}
+              <span
+                className={
+                  c.status === "cancellation_requested" ? "text-amber-700" : ""
+                }
+              >
+                {c.status === "cancellation_requested"
+                  ? "Cancellation Pending"
+                  : "Active"}
+              </span>
+              {c.verifiedByName ? ` · signed by ${c.verifiedByName}` : ""}
+            </p>
+          </div>
+        </RecordRow>
+      ))}
+
+      <Dialog
+        open={openId != null}
+        onOpenChange={(next) => !next && setOpenId(null)}
+      >
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Expense Claim</DialogTitle>
+          </DialogHeader>
+          {openClaim && (
+            <>
+              <div className="expense-claim-print-area">
+                <ClaimDocument
+                  claim={openClaim}
+                  name={name}
+                  nric={nric}
+                  position={position}
+                />
+              </div>
+              <AttachmentsList
+                attachments={attachments}
+                isLoading={attachmentsLoading}
+                fileUrl={(attachmentId) =>
+                  adminClaimAttachmentFileUrl(userId, attachmentId)
+                }
+              />
+              <DialogFooter className="gap-2">
+                <Button
+                  variant="outline"
+                  className="gap-1.5"
+                  onClick={() =>
+                    setTimeout(() => printArea("expense-claim"), 50)
+                  }
+                >
+                  <Printer className="w-3.5 h-3.5" /> Print
+                </Button>
+                {openClaim.verifiedByUserId ? (
+                  // Only offered to the signer and to super admins; the
+                  // server enforces the same rule and would 403 otherwise.
+                  (currentUser?.id === openClaim.verifiedByUserId ||
+                    currentUser?.role === "super_admin") && (
+                    <Button
+                      variant="ghost"
+                      className="gap-1.5 text-muted-foreground"
+                      disabled={signBusy}
+                      onClick={() => unsignMutation.mutate()}
+                    >
+                      {signBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <X className="w-3.5 h-3.5" />
+                      )}
+                      Remove Signature
+                    </Button>
+                  )
+                ) : (
+                  <Button
+                    className="gap-1.5"
+                    disabled={signBusy}
+                    onClick={() => signMutation.mutate()}
+                  >
+                    {signBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <PenLine className="w-3.5 h-3.5" />
+                    )}
+                    Verify &amp; Sign
+                  </Button>
+                )}
+                {/* Kept alongside signing so a claim can be marked checked
+                    without a signature, matching the other three tabs. */}
+                <VerifyButton
+                  verified={openClaim.verified}
+                  isPending={verifyMutation.isPending}
+                  onToggle={() => verifyMutation.mutate(!openClaim.verified)}
+                />
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 export function ManpowerUserRecordsReview({
   userId,
   name,
@@ -570,6 +779,9 @@ export function ManpowerUserRecordsReview({
           <TabsTrigger value="overtime" className="gap-1.5">
             <Clock className="w-3.5 h-3.5" /> OT Form
           </TabsTrigger>
+          <TabsTrigger value="claims" className="gap-1.5">
+            <Receipt className="w-3.5 h-3.5" /> Claims
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="timesheet" className="mt-3">
           <TimesheetTab userId={userId} name={name} position={position} />
@@ -584,6 +796,14 @@ export function ManpowerUserRecordsReview({
         </TabsContent>
         <TabsContent value="overtime" className="mt-3">
           <OvertimeTab userId={userId} name={name} />
+        </TabsContent>
+        <TabsContent value="claims" className="mt-3">
+          <ClaimsTab
+            userId={userId}
+            name={name}
+            nric={nric}
+            position={position}
+          />
         </TabsContent>
       </Tabs>
     </div>

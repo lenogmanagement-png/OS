@@ -221,6 +221,7 @@
   body.printing-manpower-timesheet .manpower-timesheet-print-area, body.printing-manpower-timesheet .manpower-timesheet-print-area * { visibility: visible !important; }
   body.printing-leave-application .leave-application-print-area, body.printing-leave-application .leave-application-print-area * { visibility: visible !important; }
   body.printing-overtime-request .overtime-request-print-area, body.printing-overtime-request .overtime-request-print-area * { visibility: visible !important; }
+  body.printing-expense-claim .expense-claim-print-area, body.printing-expense-claim .expense-claim-print-area * { visibility: visible !important; }
   .cwc-print-area {
     position: absolute;
     top: 0;
@@ -292,6 +293,14 @@
     print-color-adjust: exact !important;
   }
   .overtime-request-print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .expense-claim-print-area {
     position: absolute;
     top: 0;
     left: 0;

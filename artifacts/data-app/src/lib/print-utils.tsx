@@ -17,7 +17,8 @@ export type PrintAreaKind =
   | "initial-quotation"
   | "manpower-timesheet"
   | "leave-application"
-  | "overtime-request";
+  | "overtime-request"
+  | "expense-claim";
 
 export function printArea(kind: PrintAreaKind) {
   const className = `printing-${kind}`;
