@@ -49,10 +49,17 @@ export const listHseProjects = (locationId?: number) =>
 /* ── Risk register ─────────────────────────────────────────────────────── */
 
 export type RiskBand = "Low" | "Medium" | "High" | "Critical";
+/** Mirrors RISK_ASSESSMENT_TYPES in the schema. */
+export type RiskAssessmentType = "hirarc" | "jhsa";
+export const RISK_TYPE_LABELS: Record<RiskAssessmentType, string> = {
+  hirarc: "HIRARC",
+  jhsa: "JHSA",
+};
 
 export interface HseRisk {
   id: number;
   ref: string;
+  assessmentType: RiskAssessmentType;
   locationId: number | null;
   locationName: string | null;
   activity: string;
@@ -74,7 +81,11 @@ export interface HseRisk {
   residualLevel: RiskBand | null;
 }
 
-export const listRisks = () => request<HseRisk[]>("/api/hse/risks");
+/** Omit `type` for the whole register; pass one to narrow to that method. */
+export const listRisks = (type?: RiskAssessmentType) =>
+  request<HseRisk[]>(
+    type ? `/api/hse/risks?type=${type}` : "/api/hse/risks",
+  );
 
 export const createRisk = (input: Partial<HseRisk>) =>
   request<HseRisk>("/api/hse/risks", {

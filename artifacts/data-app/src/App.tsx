@@ -21,6 +21,8 @@ import {
 } from "@/components/manpower-auth-provider";
 import ManpowerLogin from "@/pages/manpower-login";
 import LoginChooser from "@/pages/login-chooser";
+import HseToolbox from "@/pages/hse-toolbox";
+import ToolboxAttendancePage from "@/pages/toolbox-attendance";
 import ManpowerTimesheetPage from "@/pages/manpower-timesheet";
 import ManpowerLeavePage from "@/pages/manpower-leave";
 import ManpowerOvertimePage from "@/pages/manpower-overtime";
@@ -350,6 +352,13 @@ function AuthenticatedRouter() {
         <Route path="/hse/risks">
           <OperationRoute component={HseRiskRegister} />
         </Route>
+        {/* Same page, filtered to one assessment method each. */}
+        <Route path="/hse/hirarc">
+          <OperationRoute component={() => <HseRiskRegister type="hirarc" />} />
+        </Route>
+        <Route path="/hse/jhsa">
+          <OperationRoute component={() => <HseRiskRegister type="jhsa" />} />
+        </Route>
         <Route path="/hse/ppe">
           <OperationRoute component={HsePpe} />
         </Route>
@@ -376,6 +385,9 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/hse/inspections">
           <OperationRoute component={InspectionSchedulePage} />
+        </Route>
+        <Route path="/hse/toolbox">
+          <OperationRoute component={HseToolbox} />
         </Route>
         <Route path="/hse/boc">
           <OperationRoute component={BocPage} />
@@ -420,6 +432,21 @@ function RootRouter() {
 // without running the app live. This is unambiguous either way.
 function AppRouterSplit() {
   const [location] = useLocation();
+  // Toolbox attendance is opened by scanning a QR at the muster point. The
+  // people reaching it are site crew with no account of any kind, so it has
+  // to resolve before either auth provider is mounted — otherwise they would
+  // be bounced to a login they can never pass. Same plain string check as
+  // below, for the same reason.
+  if (location.startsWith("/toolbox-attendance/")) {
+    return (
+      <Switch>
+        <Route
+          path="/toolbox-attendance/:token"
+          component={ToolboxAttendancePage}
+        />
+      </Switch>
+    );
+  }
   if (location === "/manpower" || location.startsWith("/manpower/")) {
     return (
       <ManpowerAuthProvider>

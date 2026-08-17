@@ -201,38 +201,43 @@
     background-size: 22px 22px;
   }
 
-  /* Sidebar labels wrap onto a second line instead of being cut off.
-     Long module names — "Manpower Entry Monitoring", "UAUC Submission
-     Record", "Quotation Running Number" — were all losing their tail.
-
-     Written as plain CSS rather than utility classes on purpose: the
-     SidebarMenuButton base carries `[&>span:last-child]:truncate`, which
-     compiles to a higher specificity than any class set on the span
-     itself, so a utility override there would silently lose. Matching on
-     the data attributes outranks it deterministically. Rows also need
-     their fixed h-8 relaxed to a minimum, or the second line just
-     overflows the box it was given. */
-  [data-sidebar="sidebar"] [data-sidebar="menu-button"] > span:last-child,
-  [data-sidebar="sidebar"] [data-sidebar="menu-sub-button"] > span:last-child {
-    overflow: visible;
-    white-space: normal;
-    text-overflow: clip;
-    overflow-wrap: break-word;
-    line-height: 1.25;
-  }
-  [data-sidebar="sidebar"] [data-sidebar="menu-button"],
-  [data-sidebar="sidebar"] [data-sidebar="menu-sub-button"] {
-    height: auto;
-    min-height: 2rem;
-    padding-top: 0.3rem;
-    padding-bottom: 0.3rem;
-  }
-  /* The icon-only collapsed rail keeps its exact square buttons. */
-  [data-collapsible="icon"] [data-sidebar="menu-button"] {
-    height: 2rem;
-    min-height: 2rem;
-  }
 }
+
+/* Deliberately outside @layer base: Tailwind v4 ranks the `utilities`
+   layer above `base`, so a layered rule loses to the `h-8` utility on these
+   buttons no matter how specific it is. Unlayered CSS outranks every layer. */
+/* Sidebar labels wrap onto a second line instead of being cut off.
+   Long module names — "Manpower Entry Monitoring", "UAUC Submission
+   Record", "Quotation Running Number" — were all losing their tail.
+
+   Written as plain CSS rather than utility classes on purpose: the
+   SidebarMenuButton base carries `[&>span:last-child]:truncate`, which
+   compiles to a higher specificity than any class set on the span
+   itself, so a utility override there would silently lose. Matching on
+   the data attributes outranks it deterministically. Rows also need
+   their fixed h-8 relaxed to a minimum, or the second line just
+   overflows the box it was given. */
+[data-sidebar="sidebar"] [data-sidebar="menu-button"] > span:last-child,
+[data-sidebar="sidebar"] [data-sidebar="menu-sub-button"] > span:last-child {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+  line-height: 1.25;
+}
+[data-sidebar="sidebar"] [data-sidebar="menu-button"],
+[data-sidebar="sidebar"] [data-sidebar="menu-sub-button"] {
+  height: auto;
+  min-height: 2rem;
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
+}
+/* The icon-only collapsed rail keeps its exact square buttons. */
+[data-collapsible="icon"] [data-sidebar="menu-button"] {
+  height: 2rem;
+  min-height: 2rem;
+}
+
 
 @media print {
   @page { margin: 0.5in; }
@@ -255,6 +260,7 @@
   body.printing-overtime-request .overtime-request-print-area, body.printing-overtime-request .overtime-request-print-area * { visibility: visible !important; }
   body.printing-expense-claim .expense-claim-print-area, body.printing-expense-claim .expense-claim-print-area * { visibility: visible !important; }
   body.printing-contract-dashboard .contract-dashboard-print-area, body.printing-contract-dashboard .contract-dashboard-print-area * { visibility: visible !important; }
+  body.printing-toolbox-meeting .toolbox-meeting-print-area, body.printing-toolbox-meeting .toolbox-meeting-print-area * { visibility: visible !important; }
   .cwc-print-area {
     position: absolute;
     top: 0;
@@ -291,6 +297,17 @@
     print-color-adjust: exact !important;
   }
   .contract-report-print-area {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    opacity: 1 !important;
+    z-index: 9999 !important;
+    pointer-events: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .toolbox-meeting-print-area {
     position: absolute !important;
     top: 0 !important;
     left: 0 !important;

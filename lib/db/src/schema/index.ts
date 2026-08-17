@@ -52,5 +52,6 @@ export * from "./hrmsSurvey";
 export * from "./hrmsTrainingTargets";
 export * from "./hseReference";
 export * from "./hseRiskRegister";
+export * from "./hseToolboxMeetings";
 export * from "./hsePpe";
 export * from "./hseTrainingMatrix";

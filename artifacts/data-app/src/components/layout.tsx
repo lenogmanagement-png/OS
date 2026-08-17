@@ -20,6 +20,7 @@ import {
   LogOut,
   ShieldAlert,
   ClipboardList,
+  ClipboardCheck,
   Briefcase,
   Settings,
   Contact,
@@ -124,13 +125,38 @@ const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
 
 const HSE_ITEMS: NavItem[] = [
   { href: "/hse/dashboard", label: "HSE Dashboard", icon: ShieldAlert },
-  { href: "/hse/risks", label: "Risk Register / HIRARC", icon: ShieldAlert },
-  { href: "/hse/ppe", label: "PPE Management", icon: ShieldAlert },
-  { href: "/hse/competency", label: "Training & Competency", icon: ShieldAlert },
+  // One register behind three entries: the register itself, plus a view per
+  // assessment method. See hse_risk_register.assessment_type.
   {
-    href: "/hse/manpower",
-    label: "Manpower Entry Monitoring",
+    href: "",
+    label: "Risk Assessment",
     icon: ShieldAlert,
+    items: [
+      { href: "/hse/risks", label: "Risk Register", icon: ShieldAlert },
+      { href: "/hse/hirarc", label: "HIRARC", icon: ShieldAlert },
+      { href: "/hse/jhsa", label: "JHSA", icon: ShieldAlert },
+    ],
+  },
+  // The administrative side of HSE — what is issued, tracked and reported
+  // about the workforce, as opposed to what is observed on site.
+  {
+    href: "",
+    label: "HSE Admin",
+    icon: ClipboardCheck,
+    items: [
+      { href: "/hse/ppe", label: "PPE Management", icon: ShieldAlert },
+      {
+        href: "/hse/competency",
+        label: "Training & Competency",
+        icon: ShieldAlert,
+      },
+      {
+        href: "/hse/manpower",
+        label: "Manpower Entry Monitoring",
+        icon: ShieldAlert,
+      },
+      { href: "/hse/safe-manhours", label: "Safe Manhours", icon: ShieldAlert },
+    ],
   },
   // Everything recorded from site activity, behind one toggle. href is
   // unused for a sub-group — see NavItem.
@@ -139,6 +165,11 @@ const HSE_ITEMS: NavItem[] = [
     label: "Site Reporting",
     icon: ClipboardList,
     items: [
+      {
+        href: "/hse/toolbox",
+        label: "Toolbox Meeting",
+        icon: ShieldAlert,
+      },
       { href: "/hse/uauc", label: "UAUC Submission Record", icon: ShieldAlert },
       { href: "/hse/incidents", label: "Incident Register", icon: ShieldAlert },
       {
@@ -154,7 +185,6 @@ const HSE_ITEMS: NavItem[] = [
       { href: "/hse/boc", label: "BOC Record", icon: ShieldAlert },
     ],
   },
-  { href: "/hse/safe-manhours", label: "Safe Manhours", icon: ShieldAlert },
   {
     href: "/hse/open-action-items",
     label: "Open Action Item",

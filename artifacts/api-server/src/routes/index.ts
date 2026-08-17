@@ -56,6 +56,8 @@ import hseRiskRegisterRouter from "./hseRiskRegister";
 import hsePpeRouter from "./hsePpe";
 import hseCompetencyRouter from "./hseTrainingMatrix";
 import hseDashboardRouter from "./hseDashboard";
+import hseToolboxRouter from "./hseToolbox";
+import toolboxAttendanceRouter from "./toolboxAttendance";
 import { requireAuth } from "../middlewares/auth";
 const router: IRouter = Router();
 // Public — no session required.
@@ -71,6 +73,11 @@ router.use(manpowerOvertimeRouter);
 // above the staff requireAuth line with its siblings.
 router.use(manpowerClaimAttachmentsRouter);
 router.use(manpowerClaimsRouter);
+// Toolbox attendance sign-in, reached by scanning a meeting's QR code. Public
+// on purpose — the site crew signing in have no account — and gated instead
+// by an unguessable per-meeting token. See the router for what that means for
+// what it will and won't return.
+router.use(toolboxAttendanceRouter);
 // Everything below requires an approved, authenticated user.
 // (adminUsersRouter layers requireSuperAdmin on top of this internally.)
 router.use(requireAuth);
@@ -99,6 +106,7 @@ router.use(inspectionScheduleRouter);
 router.use(bocReportsRouter);
 router.use(openActionItemsRouter);
 router.use(incidentRegisterRouter);
+router.use(hseToolboxRouter);
 router.use(initialQuotationsRouter);
 router.use(manpowerUtilisationRouter);
 router.use(adminManpowerUsersRouter);

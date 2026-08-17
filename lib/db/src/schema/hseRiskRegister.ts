@@ -19,6 +19,17 @@ export const hseRiskRegisterTable = pgTable("hse_risk_register", {
   id: serial("id").primaryKey(),
   /** Human reference, e.g. "HR-001". Unique so it can be cited in a report. */
   ref: text("ref").notNull().unique(),
+  /**
+   * Which kind of assessment this entry is. Both HIRARC and JHSA identify a
+   * hazard, score it and record controls, so they share this table and differ
+   * only by the method that produced them — one register, filtered two ways,
+   * rather than two tables that would have to be kept identical.
+   *
+   * Additive with a default, per the repo's preference over in-place changes:
+   * every existing row is a HIRARC entry, which is what this register held
+   * before the split.
+   */
+  assessmentType: text("assessment_type").notNull().default("hirarc"),
   locationId: integer("location_id").references(() => hseLocationsTable.id, {
     onDelete: "set null",
   }),
@@ -44,7 +55,17 @@ export const hseRiskRegisterTable = pgTable("hse_risk_register", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
-export const insertHseRiskSchema = createInsertSchema(hseRiskRegisterTable);
+/** HIRARC and JHSA — the two assessment methods this register records. */
+export const RISK_ASSESSMENT_TYPES = ["hirarc", "jhsa"] as const;
+export type RiskAssessmentType = (typeof RISK_ASSESSMENT_TYPES)[number];
+
+export const insertHseRiskSchema = createInsertSchema(hseRiskRegisterTable, {
+  assessmentType: (s) => s.refine(
+    (v): v is RiskAssessmentType =>
+      (RISK_ASSESSMENT_TYPES as readonly string[]).includes(v),
+    { message: `assessmentType must be one of: ${RISK_ASSESSMENT_TYPES.join(", ")}` },
+  ),
+});
 export type HseRisk = typeof hseRiskRegisterTable.$inferSelect;
 
 /**

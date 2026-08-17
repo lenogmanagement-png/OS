@@ -39,8 +39,10 @@ import {
   closeRisk,
   riskBandOf,
   listHseLocations,
+  RISK_TYPE_LABELS,
   type HseRisk,
   type RiskBand,
+  type RiskAssessmentType,
 } from "@/lib/hse-ms-api";
 
 const BAND_ACCENT: Record<RiskBand, AccentKey> = {
@@ -54,6 +56,7 @@ const SCORES = [1, 2, 3, 4, 5];
 
 interface FormState {
   ref: string;
+  assessmentType: RiskAssessmentType;
   activity: string;
   hazard: string;
   affects: string;
@@ -67,6 +70,7 @@ interface FormState {
 
 const EMPTY: FormState = {
   ref: "",
+  assessmentType: "hirarc",
   activity: "",
   hazard: "",
   affects: "",
@@ -78,7 +82,17 @@ const EMPTY: FormState = {
   locationId: "none",
 };
 
-export default function HseRiskRegisterPage() {
+/**
+ * One register, three views. Without `type` this is the Risk Register: every
+ * assessment, and the form lets you pick which method you're recording.
+ * With a `type` it is that method's own page — the list is filtered and new
+ * entries are tagged automatically, so there is nothing to pick.
+ */
+export default function HseRiskRegisterPage({
+  type,
+}: {
+  type?: RiskAssessmentType;
+} = {}) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const accents = useAccents();
@@ -87,14 +101,16 @@ export default function HseRiskRegisterPage() {
   const [form, setForm] = useState<FormState>(EMPTY);
 
   const { data: risks = [], isLoading } = useQuery({
-    queryKey: ["hse-risks"],
-    queryFn: listRisks,
+    queryKey: ["hse-risks", type ?? "all"],
+    queryFn: () => listRisks(type),
   });
   const { data: locations = [] } = useQuery({
     queryKey: ["hse-locations"],
     queryFn: listHseLocations,
   });
 
+  // Adding a HIRARC entry changes the Risk Register's list too, so refresh
+  // every view rather than only the one in front of us.
   const invalidate = () => qc.invalidateQueries({ queryKey: ["hse-risks"] });
 
   const save = useMutation({
@@ -110,6 +126,7 @@ export default function HseRiskRegisterPage() {
         additionalControls: f.additionalControls.trim() || null,
         owner: f.owner.trim() || null,
         locationId: f.locationId === "none" ? null : Number(f.locationId),
+        assessmentType: type ?? f.assessmentType,
       };
       return editing ? updateRisk(editing.id, payload) : createRisk(payload);
     },
@@ -158,6 +175,7 @@ export default function HseRiskRegisterPage() {
     setEditing(r);
     setForm({
       ref: r.ref,
+      assessmentType: r.assessmentType,
       activity: r.activity,
       hazard: r.hazard,
       affects: r.affects ?? "",
@@ -176,18 +194,19 @@ export default function HseRiskRegisterPage() {
       <div className="flex items-center gap-2.5 flex-wrap">
         <Shield className="w-5 h-5 text-primary" />
         <h1 className="font-display text-[22px] font-bold uppercase tracking-[0.16em] leading-none">
-          Risk Register / HIRARC
+          {type ? RISK_TYPE_LABELS[type] : "Risk Register"}
         </h1>
         <Button
           size="sm"
           className="ml-auto gap-1.5"
           onClick={() => {
             setEditing(null);
-            setForm(EMPTY);
+            setForm({ ...EMPTY, assessmentType: type ?? "hirarc" });
             setOpen(true);
           }}
         >
-          <Plus className="w-3.5 h-3.5" /> Add Risk
+          <Plus className="w-3.5 h-3.5" />
+          {type ? `Add ${RISK_TYPE_LABELS[type]}` : "Add Assessment"}
         </Button>
       </div>
 
@@ -286,7 +305,11 @@ export default function HseRiskRegisterPage() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{editing ? `Edit ${editing.ref}` : "Add Risk"}</DialogTitle>
+            <DialogTitle>
+              {editing
+                ? `Edit ${editing.ref}`
+                : `Add ${type ? RISK_TYPE_LABELS[type] : "Assessment"}`}
+            </DialogTitle>
             <DialogDescription>
               Likelihood and severity are each 1–5. The band updates as you change them.
             </DialogDescription>
@@ -317,6 +340,25 @@ export default function HseRiskRegisterPage() {
                 </SelectContent>
               </Select>
             </div>
+            {/* Only the combined Risk Register asks — on a method's own page
+                the answer is already decided by which page you are on. */}
+            {!type && (
+              <div className="space-y-1 col-span-2">
+                <Label className="text-xs">Assessment Type</Label>
+                <Select
+                  value={form.assessmentType}
+                  onValueChange={(v) =>
+                    setForm({ ...form, assessmentType: v as RiskAssessmentType })
+                  }
+                >
+                  <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="hirarc">HIRARC</SelectItem>
+                    <SelectItem value="jhsa">JHSA</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="space-y-1 col-span-2">
               <Label className="text-xs">Activity</Label>
               <Input

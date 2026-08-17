@@ -6,6 +6,7 @@ import {
   hseLocationsTable,
   insertHseRiskSchema,
   riskBand,
+  RISK_ASSESSMENT_TYPES,
 } from "@workspace/db";
 import { requireOperationOrSuperAdmin } from "../middlewares/auth";
 
@@ -38,6 +39,7 @@ const baseQuery = () =>
     .select({
       id: hseRiskRegisterTable.id,
       ref: hseRiskRegisterTable.ref,
+      assessmentType: hseRiskRegisterTable.assessmentType,
       locationId: hseRiskRegisterTable.locationId,
       locationName: hseLocationsTable.name,
       activity: hseRiskRegisterTable.activity,
@@ -61,8 +63,26 @@ const baseQuery = () =>
       eq(hseRiskRegisterTable.locationId, hseLocationsTable.id),
     );
 
-router.get("/hse/risks", async (_req, res): Promise<void> => {
-  const rows = await baseQuery().orderBy(asc(hseRiskRegisterTable.ref));
+/**
+ * `?type=hirarc|jhsa` narrows the register to one assessment method; without
+ * it the whole register comes back, which is what the Risk Register view
+ * wants. An unrecognised value is rejected rather than silently ignored — a
+ * typo returning every row would read as "this method has no entries missing"
+ * when the opposite may be true.
+ */
+router.get("/hse/risks", async (req, res): Promise<void> => {
+  const type = req.query.type as string | undefined;
+  if (type != null && !(RISK_ASSESSMENT_TYPES as readonly string[]).includes(type)) {
+    res.status(400).json({
+      error: `type must be one of: ${RISK_ASSESSMENT_TYPES.join(", ")}`,
+    });
+    return;
+  }
+  const q = baseQuery();
+  const rows = await (type
+    ? q.where(eq(hseRiskRegisterTable.assessmentType, type))
+    : q
+  ).orderBy(asc(hseRiskRegisterTable.ref));
   res.json(rows.map(shape));
 });
 
