@@ -88,7 +88,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/AikidoSec/aikido-claude-plugin.git",
-        "sha": "1f40742cc1300986462e1160bfc2a8ef08e7cb54"
+        "sha": "868d7ce08e6ee6fc4fbb539a07d2ec7bc1d7482d"
       },
       "homepage": "https://github.com/AikidoSec/aikido-claude-plugin"
     },
@@ -223,7 +223,7 @@
         "url": "https://github.com/amd/skills.git",
         "path": "skills",
         "ref": "main",
-        "sha": "11c8edb0aee051b87640146bae38c82b22dff86f"
+        "sha": "b641e5fbd17ec2bf8a8f1256dc3acbd7f97b0ce4"
       },
       "strict": false,
       "skills": [
@@ -386,7 +386,7 @@
         "url": "https://github.com/aws/agent-toolkit-for-aws.git",
         "path": "plugins/aws-agents",
         "ref": "main",
-        "sha": "e2588f4b494416e68c5a991e51b21c2d99038de3"
+        "sha": "957cf377ea1dffccf1f8a54ded2be8666b6db41c"
       },
       "homepage": "https://github.com/aws/agent-toolkit-for-aws"
     },
@@ -447,25 +447,9 @@
         "url": "https://github.com/aws/agent-toolkit-for-aws.git",
         "path": "plugins/aws-data-analytics",
         "ref": "main",
-        "sha": "b33847dd218c6ceef176cd5efdcfff50560faf7d"
+        "sha": "1beb63a6a1d0760bb444961ea62cdca362edae72"
       },
       "homepage": "https://github.com/aws/agent-toolkit-for-aws"
-    },
-    {
-      "name": "aws-dev-toolkit",
-      "description": "AWS development toolkit — 34 skills, 11 agents, and 3 MCP servers for building, migrating, and performing architecture reviews on AWS.",
-      "author": {
-        "name": "aws-samples"
-      },
-      "category": "development",
-      "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/aws-samples/sample-claude-code-plugins-for-startups.git",
-        "path": "plugins/aws-dev-toolkit",
-        "ref": "main",
-        "sha": "3360d439a94e59fbf13eb0019eaf5735e4a23d8a"
-      },
-      "homepage": "https://github.com/aws-samples/sample-claude-code-plugins-for-startups"
     },
     {
       "name": "aws-serverless",
@@ -519,7 +503,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/microsoft/azure-skills.git",
-        "sha": "db28f0ed1d05d23056b86d536d9a5e6967f68ef3"
+        "sha": "16dc8c51ba7fda44c18781b5e4c0ca40a7a06a55"
       },
       "homepage": "https://github.com/microsoft/azure-skills"
     },
@@ -544,7 +528,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/microsoft/azure-sql-database-container.git",
-        "sha": "eb6ab7ee1839564a3edc36c1e7bb754f3c8f1bf1"
+        "sha": "eca81cf0974b714fdff30e8f665e746a03304758"
       },
       "homepage": "https://github.com/microsoft/azure-sql-database-container"
     },
@@ -659,7 +643,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/buildkite/skills.git",
-        "sha": "5bbd53d496b9dd5cd7b3e0a2d8345daa333c3f4e"
+        "sha": "a4bb20c6bf9ae535335f782015f65b9975065f27"
       },
       "homepage": "https://buildkite.com"
     },
@@ -705,7 +689,7 @@
         "url": "https://github.com/carta/plugins.git",
         "path": "plugins/carta-cap-table",
         "ref": "main",
-        "sha": "49150339f8246e846eb668e375fa96dbe9c24581"
+        "sha": "dd0c286b6d25392ab0dcd9a0f237b28095608937"
       },
       "homepage": "https://carta.com"
     },
@@ -721,7 +705,7 @@
         "url": "https://github.com/carta/plugins.git",
         "path": "plugins/carta-crm",
         "ref": "main",
-        "sha": "49150339f8246e846eb668e375fa96dbe9c24581"
+        "sha": "820f497ab37d4cf943bb9c35626f4627ed861c22"
       },
       "homepage": "https://carta.com"
     },
@@ -737,7 +721,7 @@
         "url": "https://github.com/carta/plugins.git",
         "path": "plugins/carta-investors",
         "ref": "main",
-        "sha": "c4fbb077199631504a7c95c7b760b0a188d9eb4c"
+        "sha": "e9bb21cb3f16e1b152c98edb8c8ae2029997b82a"
       },
       "homepage": "https://carta.com"
     },
@@ -1205,7 +1189,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/dash0hq/dash0-agent-plugin.git",
-        "sha": "67003e69ebe5be15f36323a490cf7fa414dc38aa"
+        "sha": "c8fe573a52601014fee3fe220a3a86980b4e7f48"
       },
       "homepage": "https://dash0.com/"
     },
@@ -1484,7 +1468,7 @@
         "url": "https://github.com/expo/skills.git",
         "path": "plugins/expo",
         "ref": "main",
-        "sha": "948115e9e0148af1a966531530e9e948c804a3e7"
+        "sha": "0814f2c6375f873b07f144c93e855198915d5426"
       },
       "homepage": "https://github.com/expo/skills/blob/main/plugins/expo/README.md"
     },
@@ -1532,7 +1516,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/figma/mcp-server-guide.git",
-        "sha": "22b2c566d98880ebdb5a8e48eb2c66c596a6d990"
+        "sha": "72fcf1f4b170bcaa78fa8bef2f27cce15f4d58f4"
       },
       "homepage": "https://github.com/figma/mcp-server-guide"
     },
@@ -1815,7 +1799,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/heygen-com/hyperframes.git",
-        "sha": "9ba528914dafc05c54e2191c19f99847c8f4420a"
+        "sha": "12fd6d9087fab1347f8737c34901e3db61e4dfee"
       },
       "homepage": "https://hyperframes.heygen.com"
     },
@@ -2060,7 +2044,7 @@
         "url": "https://github.com/LogRocket/logrocket-claude-plugin.git",
         "path": "plugins/logrocket",
         "ref": "main",
-        "sha": "60c1b83ea558771fa92d80d2e756920286c430f7"
+        "sha": "2e44dbb47faf9bb54e3405a8ae2714e7c5ce9791"
       },
       "homepage": "https://logrocket.com"
     },
@@ -2175,7 +2159,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/mattpocock/skills.git",
-        "sha": "8b78b531ab965735c5dc74f6f7a219e1e37326df"
+        "sha": "068b6e0c62393147daf03530149cdce209c93da8"
       },
       "homepage": "https://github.com/mattpocock/skills"
     },
@@ -2270,7 +2254,7 @@
         "url": "https://github.com/awslabs/startups.git",
         "path": "migrate/plugins/migration-to-aws",
         "ref": "main",
-        "sha": "63f5d2c3a47c745d430f5e6047ad16cfc6d85b36"
+        "sha": "3408f10f51785634cf28944e44fc313127884c33"
       },
       "homepage": "https://github.com/awslabs/startups"
     },
@@ -2383,7 +2367,7 @@
         "url": "https://github.com/neondatabase/agent-skills.git",
         "path": "plugins/neon-postgres",
         "ref": "main",
-        "sha": "af27b52659c3c5bbf05d6c626b166163eb351e19"
+        "sha": "e20e68996aa1dbd5cf4d2c981e5357cdefd8f5bd"
       },
       "homepage": "https://github.com/neondatabase/agent-skills/tree/main/plugins/neon-postgres"
     },
@@ -2648,7 +2632,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/pinecone-io/pinecone-claude-code-plugin.git",
-        "sha": "d4b0ef622190d0174fc9113e55a5ee1a5fe5f109"
+        "sha": "c48ac3f67a9b672654f24a976de60c87ebeb6468"
       },
       "homepage": "https://github.com/pinecone-io/pinecone-claude-code-plugin"
     },
@@ -2960,7 +2944,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/render-oss/render-plugin-claude-code.git",
-        "sha": "da2a2491d3e5a5db83bb1f3cc68cb402371822fe"
+        "sha": "e8f889396634dbc8c368448a7f3de993ed4a5ac1"
       },
       "homepage": "https://render.com"
     },
@@ -3085,7 +3069,7 @@
         "url": "https://github.com/awslabs/agent-plugins.git",
         "path": "plugins/sagemaker-ai",
         "ref": "main",
-        "sha": "153b28e3c10de3661b8744b80d72c3a96fcdb0ab"
+        "sha": "bab56a3b9991aa0c6857b05198a61ba14a60bce4"
       },
       "homepage": "https://github.com/awslabs/agent-plugins"
     },
@@ -3101,7 +3085,7 @@
         "url": "https://github.com/forcedotcom/sf-skills.git",
         "path": "plugins/builder/salesforce-development",
         "ref": "main",
-        "sha": "81dc38272470fa835cdb19a868f359f548472232"
+        "sha": "697c208e169e6c542f3d542377939744b651ed87"
       },
       "homepage": "https://github.com/forcedotcom/sf-skills/tree/main/plugins/builder/salesforce-development"
     },
@@ -3367,7 +3351,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/SonarSource/sonarqube-agent-plugins.git",
-        "sha": "acaa5772276cd8e3ee622e54e2ebcb5dbf6f68ba"
+        "sha": "e596969a083cf27bfe439ee2e9459f7ef4124a70"
       },
       "homepage": "https://www.sonarsource.com"
     },
@@ -3403,7 +3387,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/gemini-cli-extensions/spanner.git",
-        "sha": "1a92c0f2ee20e3c51c43e0a30e7ed40f303db2f9"
+        "sha": "290f70f172bb4841a91519b140deb35f97fd4a66"
       },
       "homepage": "https://github.com/gemini-cli-extensions/spanner"
     },
@@ -3473,7 +3457,7 @@
         "url": "https://github.com/stripe/ai.git",
         "path": "providers/claude/plugin",
         "ref": "main",
-        "sha": "1953b6cce7344d880a054c42b8dd21ca3e50ebd5"
+        "sha": "f4abb4498d2e3298c6b9e52cdd4559cebfc70a2f"
       },
       "homepage": "https://github.com/stripe/ai/tree/main/providers/claude/plugin"
     },
@@ -3484,7 +3468,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/sumup/sumup-skills.git",
-        "sha": "937ad2118bf928087706431ee60cedf8a8a44d3c"
+        "sha": "cb72003b417cec5e717c6b788d63394b7e921938"
       },
       "homepage": "https://www.sumup.com/"
     },
@@ -3509,7 +3493,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/superdesigndev/superdesign-skill.git",
-        "sha": "a47784a8638327de05f869f509d4235478407bfa"
+        "sha": "dc60b43625426bdd1e88fe494739fd5ea27daedd"
       },
       "homepage": "https://superdesign.dev"
     },
@@ -3851,7 +3835,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/wix/skills.git",
-        "sha": "6a19174cd727ea6faf6e23f0584261c6d32ddbeb"
+        "sha": "3973a100295fa2b3b32b1f127c6a10dae41da4d8"
       },
       "homepage": "https://dev.wix.com/docs/wix-cli/guides/development/about-wix-skills"
     },
@@ -3958,7 +3942,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/zscaler/zscaler-mcp-server.git",
-        "sha": "1b9d63a3e00e9bd7878da4dd436ec897c0c425bf"
+        "sha": "ee6354bfd20f797f3e77b69566f500e83c04f723"
       },
       "homepage": "https://github.com/zscaler/zscaler-mcp-server"
     },

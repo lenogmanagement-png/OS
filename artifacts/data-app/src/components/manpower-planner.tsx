@@ -53,6 +53,7 @@ export type SrfRecord = {
   parentContractId: number | null;
   srfReference: string | null;
   quotationNo: string | null;
+  requester?: string | null;
   description: string | null;
   section: string | null;
   dateStart: string | null;
@@ -534,6 +535,14 @@ export default function ManpowerPlanner({
                                 srf.quotationNo ||
                                 `#${srf.id}`}
                             </p>
+                            {srf.requester?.trim() && (
+                              <span
+                                className="text-[10px] text-muted-foreground truncate"
+                                title={`Requester: ${srf.requester}`}
+                              >
+                                ({srf.requester.trim()})
+                              </span>
+                            )}
                             {paxCount > 0 && (
                               <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">
                                 {paxCount} pax

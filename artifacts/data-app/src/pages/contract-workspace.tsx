@@ -51,7 +51,6 @@ import {
   Columns3,
   UserCheck,
   UserX,
-  TrendingUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -75,9 +74,7 @@ import ManpowerPlanner from "@/components/manpower-planner";
 import ManpowerPoSrfTracking from "@/components/manpower-po-srf-tracking";
 import { AccrualTable } from "@/components/accrual-table";
 import { ManpowerUtilisationTable } from "@/components/manpower-utilisation-table";
-import { ContractAnalysisDashboardOverview } from "@/components/contract-analysis-dashboard";
-import { ContractAnalysisDashboardTrends } from "@/components/contract-analysis-dashboard";
-import { ContractAnalysisDashboardForecast } from "@/components/contract-analysis-dashboard";
+import { CommercialDashboard } from "@/pages/dashboard";
 import ContractAnalysis from "@/components/contract-analysis";
 import SrfList, {
   type ChildRecord as SrfChildRecord,
@@ -545,34 +542,32 @@ export default function ContractWorkspace() {
                 <Skeleton key={i} className="h-72 w-full" />
               ))}
             </div>
-          ) : !children.data || children.data.length === 0 ? (
-            <div className="bg-card border rounded-lg p-10 text-center text-muted-foreground text-sm">
-              <BarChart3 className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-              <p>No SRF records to analyze yet.</p>
-            </div>
           ) : (
             <Tabs defaultValue="dashboard" className="w-full">
               <TabsList>
                 <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
                 <TabsTrigger value="detailed">Detailed Analysis</TabsTrigger>
               </TabsList>
-              <TabsContent value="dashboard" className="mt-3 space-y-4">
-                <ContractAnalysisDashboardOverview
-                  records={children.data as any[]}
-                />
-                <ContractAnalysisDashboardTrends
-                  records={children.data as any[]}
-                />
-                <ContractAnalysisDashboardForecast
-                  records={children.data as any[]}
-                />
+              {/* The same commercial dashboard as the main one, pinned to
+                  this contract — its server filter already scopes to the
+                  parent row plus every SRF underneath it. It fetches its
+                  own aggregates, so it doesn't wait on `children`. */}
+              <TabsContent value="dashboard" className="mt-3">
+                <CommercialDashboard lockedContractId={id as number} embedded />
               </TabsContent>
               <TabsContent value="detailed" className="mt-3">
-                <ContractAnalysis
-                  records={children.data as any[]}
-                  acv={c.acv}
-                  acvTopups={c.acvTopups}
-                />
+                {!children.data || children.data.length === 0 ? (
+                  <div className="bg-card border rounded-lg p-10 text-center text-muted-foreground text-sm">
+                    <BarChart3 className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
+                    <p>No SRF records to analyze yet.</p>
+                  </div>
+                ) : (
+                  <ContractAnalysis
+                    records={children.data as any[]}
+                    acv={c.acv}
+                    acvTopups={c.acvTopups}
+                  />
+                )}
               </TabsContent>
             </Tabs>
           )}
@@ -1189,12 +1184,6 @@ function ManpowerTable({
   const totalInactive = computedRows.filter(
     (r) => r.status === "Inactive",
   ).length;
-  const profitSum = computedRows.reduce((s, r) => s + (r._totalProfit ?? 0), 0);
-  const claimRateSum = computedRows.reduce(
-    (s, r) => s + (r._claimRate ?? 0),
-    0,
-  );
-  const profitMarginPct = claimRateSum > 0 ? profitSum / claimRateSum : null;
 
   const sectionCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -1272,7 +1261,7 @@ function ManpowerTable({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 gap-3">
         <MetricCard
           label="Total Active Manpower"
           value={totalActive}
@@ -1284,18 +1273,6 @@ function ManpowerTable({
           value={totalInactive}
           icon={UserX}
           tone="rose"
-        />
-        <MetricCard
-          label="Total Expected Profit"
-          value={MYR(profitSum)}
-          icon={TrendingUp}
-          tone="primary"
-        />
-        <MetricCard
-          label="Total Expected Profit Margin"
-          value={PCT(profitMarginPct)}
-          icon={Percent}
-          tone={(profitMarginPct ?? 0) >= 0 ? "emerald" : "rose"}
         />
       </div>
 

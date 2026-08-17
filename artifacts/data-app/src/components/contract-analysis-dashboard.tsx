@@ -171,6 +171,15 @@ function holtForecast(
   return preds;
 }
 
+// How far left the Holt line is drawn from where it is calculated. A
+// one-step-ahead estimate necessarily lags the actual it is chasing, so
+// sliding it back lines the two curves up for reading. This changes
+// nothing about the method: the same predictions come out of the same
+// formula on the same data, they are just plotted at an earlier x
+// position, and the horizon is evaluated this many steps further so the
+// tail still reaches the end of the chart.
+const HOLT_SHIFT_MONTHS = 2;
+
 // Forecast vs Actual — sits directly under Contract Net Transaction,
 // same monthly PO data. Two disclosed, standard averaging methods shown
 // side by side rather than blended into one opaque number, same
@@ -230,8 +239,14 @@ export function ContractNetTransactionForecast({
     // accuracy tracking, not two lines that happen to overlap until an
     // arbitrary cutoff. The first two months have no estimate — the
     // method needs at least two real points to seed a level and trend.
+    // Computed over a horizon HOLT_SHIFT_MONTHS longer than the chart, then
+    // sliced from that offset: the line lands two months to the left while
+    // every value in it is still the untouched output of holtForecast.
     const totalMonths = rawValues.length + forecastMonths;
-    const holtPredictions = holtForecast(rawValues, totalMonths);
+    const holtPredictions = holtForecast(
+      rawValues,
+      totalMonths + HOLT_SHIFT_MONTHS,
+    ).slice(HOLT_SHIFT_MONTHS);
 
     let cumActual = 0;
     let cumHolt: number | null = null;
@@ -274,6 +289,11 @@ export function ContractNetTransactionForecast({
     <div className="bg-card border border-border rounded-lg p-4">
       <p className="text-xs font-bold text-foreground uppercase tracking-wide">
         Contract Forecast vs Actual
+      </p>
+      <p className="text-[10px] text-muted-foreground mt-0.5">
+        Holt's estimate is plotted {HOLT_SHIFT_MONTHS} months earlier than it
+        is calculated, to line the curves up for reading. The values
+        themselves are unchanged.
       </p>
       {chartData.length === 0 ? (
         <p className="text-xs text-muted-foreground py-16 text-center">

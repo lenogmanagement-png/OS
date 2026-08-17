@@ -149,6 +149,12 @@ function holtForecast(
   return preds;
 }
 
+// How far left the Holt line is drawn from where it is calculated —
+// kept in sync with contract-analysis-dashboard.tsx. Purely a plotting
+// offset for readability; the method, its inputs and its outputs are
+// untouched.
+const HOLT_SHIFT_MONTHS = 2;
+
 type ContractOption = {
   id: number;
   ctrNumber: string | null;
@@ -256,8 +262,14 @@ function NetTransactionForecastPanel({
     // between actual and estimate is real accuracy tracking across the
     // whole chart, not two lines that happen to overlap until an
     // arbitrary cutoff.
+    // Longer horizon, then sliced from the offset: the line lands
+    // HOLT_SHIFT_MONTHS to the left while every value in it is still the
+    // untouched output of holtForecast.
     const totalMonths = rawValues.length + forecastMonths;
-    const holtPredictions = holtForecast(rawValues, totalMonths);
+    const holtPredictions = holtForecast(
+      rawValues,
+      totalMonths + HOLT_SHIFT_MONTHS,
+    ).slice(HOLT_SHIFT_MONTHS);
 
     let cumActual = 0;
     let cumHolt: number | null = null;
@@ -289,6 +301,11 @@ function NetTransactionForecastPanel({
 
   return (
     <Panel title="Contract Forecast vs Actual">
+      <p className="text-[10px] mb-1" style={{ color: MUTED }}>
+        Holt's estimate is plotted {HOLT_SHIFT_MONTHS} months earlier than it
+        is calculated, to line the curves up for reading. The values themselves
+        are unchanged.
+      </p>
       {chartData.length === 0 ? (
         <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
           No data
@@ -551,12 +568,47 @@ function GroupedTaskList<T extends { id: number; contractTitle: string }>({
   );
 }
 
-export default function Dashboard() {
+// The whole commercial dashboard, reusable outside the standalone page.
+//
+// `lockedContractId` pins it to one contract family — the server's
+// contractId filter already means "this parent row plus every SRF under
+// it", so the same endpoints return contract-scoped figures without any
+// new API surface. The contract picker is hidden in that mode (the page
+// around it already says which contract you're in) while Sub Contract and
+// the date range stay live and useful.
+//
+// `embedded` drops the page chrome — background, max width, title bar —
+// for when it renders inside another page's tab.
+export function CommercialDashboard({
+  lockedContractId,
+  embedded = false,
+}: {
+  lockedContractId?: number;
+  embedded?: boolean;
+}) {
   const [, navigate] = useLocation();
-  const [contractId, setContractId] = useState("__all__");
+  const contractPinned = lockedContractId != null;
+  const [pickedContractId, setContractId] = useState("__all__");
   const [sectionName, setSectionName] = useState("__all__");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+
+  // Derived, never stored. Navigating between contracts re-renders this
+  // component rather than remounting it — wouter keeps the same element for
+  // /contracts/:id — and useState ignores a changed initial value, so a
+  // pinned id held in state would stay stuck on whichever contract was
+  // opened first and quietly show its figures on every other contract.
+  const contractId = contractPinned
+    ? String(lockedContractId)
+    : pickedContractId;
+
+  // A section picked under the previous contract is meaningless under the
+  // new one, since sections are registered per parent.
+  const [lastPinned, setLastPinned] = useState(lockedContractId);
+  if (lastPinned !== lockedContractId) {
+    setLastPinned(lockedContractId);
+    setSectionName("__all__");
+  }
 
   const contracts = useQuery<ContractOption[]>({
     queryKey: ["dashboard", "contracts"],
@@ -621,11 +673,20 @@ export default function Dashboard() {
       (await fetch(`/api/dashboard/aging-invoices?${qs}`)).json(),
   });
 
+  // A pinned contract isn't a "filter" the user applied, so it neither
+  // lights up the filter summary nor gets wiped by Clear.
   const hasFilters =
-    contractId !== "__all__" ||
+    (!contractPinned && contractId !== "__all__") ||
     sectionName !== "__all__" ||
     !!fromDate ||
     !!toDate;
+
+  function clearFilters() {
+    setContractId("__all__");
+    setSectionName("__all__");
+    setFromDate("");
+    setToDate("");
+  }
   const contractOptions = (contracts.data ?? []).filter(
     (c) => !c.parentContractId,
   );
@@ -651,69 +712,82 @@ export default function Dashboard() {
   }, [d]);
 
   return (
-    <div className="min-h-full dot-grid-bg" style={{ backgroundColor: BG }}>
-      <div className="max-w-[1900px] mx-auto p-5 space-y-4">
-        {/* Header bar */}
-        <div
-          className="rounded-xl border flex items-center justify-between px-5 py-3 gap-4 flex-wrap"
-          style={{ backgroundColor: PANEL, borderColor: BORDER }}
-        >
-          <h1
-            className="text-lg font-bold tracking-wide"
-            style={{ color: TEXT }}
+    <div
+      className={embedded ? undefined : "min-h-full dot-grid-bg"}
+      style={embedded ? undefined : { backgroundColor: BG }}
+    >
+      <div
+        className={
+          embedded ? "space-y-4" : "max-w-[1900px] mx-auto p-5 space-y-4"
+        }
+      >
+        {/* Header bar — the embedding page supplies its own. */}
+        {!embedded && (
+          <div
+            className="rounded-xl border flex items-center justify-between px-5 py-3 gap-4 flex-wrap"
+            style={{ backgroundColor: PANEL, borderColor: BORDER }}
           >
-            {activeContract
-              ? activeContract.description || activeContract.ctrNumber || ""
-              : "COMMERCIAL SUMMARY DASHBOARD"}
-          </h1>
-          <img src={logoUrl} alt="Lenog" className="h-6 object-contain" />
-        </div>
+            <h1
+              className="text-lg font-bold tracking-wide"
+              style={{ color: TEXT }}
+            >
+              {activeContract
+                ? activeContract.description || activeContract.ctrNumber || ""
+                : "COMMERCIAL SUMMARY DASHBOARD"}
+            </h1>
+            <img src={logoUrl} alt="Lenog" className="h-6 object-contain" />
+          </div>
+        )}
 
         {/* Filters */}
         <div className="flex items-center gap-2 flex-wrap justify-between">
           <p className="text-[11px]" style={{ color: MUTED }}>
             {hasFilters
-              ? `Filtered by${contractId !== "__all__" ? ` Contract: ${activeContract?.description || activeContract?.ctrNumber}` : ""}${sectionName !== "__all__" ? ` · Sub Contract: ${sectionName}` : ""}${fromDate || toDate ? ` · ${fromDate || "…"} to ${toDate || "…"}` : ""}`
-              : "All contracts"}
+              ? `Filtered by${!contractPinned && contractId !== "__all__" ? ` Contract: ${activeContract?.description || activeContract?.ctrNumber}` : ""}${sectionName !== "__all__" ? ` · Sub Contract: ${sectionName}` : ""}${fromDate || toDate ? ` · ${fromDate || "…"} to ${toDate || "…"}` : ""}`
+              : contractPinned
+                ? "This contract and every SRF under it"
+                : "All contracts"}
           </p>
           <div className="flex items-end gap-2 flex-wrap">
-            <div className="flex flex-col gap-1">
-              <label
-                className="text-[10px] font-medium"
-                style={{ color: MUTED }}
-              >
-                Contract
-              </label>
-              <Select
-                value={contractId}
-                onValueChange={(v) => {
-                  setContractId(v);
-                  // A different Contract invalidates whatever section
-                  // was picked before, since sections belong to the
-                  // specific parent they're registered under.
-                  setSectionName("__all__");
-                }}
-              >
-                <SelectTrigger
-                  className="h-8 text-xs w-[200px]"
-                  style={{
-                    backgroundColor: PANEL,
-                    borderColor: BORDER,
-                    color: TEXT,
+            {!contractPinned && (
+              <div className="flex flex-col gap-1">
+                <label
+                  className="text-[10px] font-medium"
+                  style={{ color: MUTED }}
+                >
+                  Contract
+                </label>
+                <Select
+                  value={contractId}
+                  onValueChange={(v) => {
+                    setContractId(v);
+                    // A different Contract invalidates whatever section
+                    // was picked before, since sections belong to the
+                    // specific parent they're registered under.
+                    setSectionName("__all__");
                   }}
                 >
-                  <SelectValue placeholder="All Contracts" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__all__">All Contracts</SelectItem>
-                  {contractOptions.map((c) => (
-                    <SelectItem key={c.id} value={String(c.id)}>
-                      {c.description || c.ctrNumber || `ID ${c.id}`}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                  <SelectTrigger
+                    className="h-8 text-xs w-[200px]"
+                    style={{
+                      backgroundColor: PANEL,
+                      borderColor: BORDER,
+                      color: TEXT,
+                    }}
+                  >
+                    <SelectValue placeholder="All Contracts" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">All Contracts</SelectItem>
+                    {contractOptions.map((c) => (
+                      <SelectItem key={c.id} value={String(c.id)}>
+                        {c.description || c.ctrNumber || `ID ${c.id}`}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="flex flex-col gap-1">
               <label
                 className="text-[10px] font-medium"
@@ -786,12 +860,7 @@ export default function Dashboard() {
             </div>
             {hasFilters && (
               <button
-                onClick={() => {
-                  setContractId("__all__");
-                  setSectionName("__all__");
-                  setFromDate("");
-                  setToDate("");
-                }}
+                onClick={clearFilters}
                 className="flex items-center gap-1 text-[10px] border rounded-md px-2 py-1.5 transition-colors"
                 style={{
                   borderColor: BORDER,
@@ -1312,4 +1381,8 @@ export default function Dashboard() {
       </div>
     </div>
   );
+}
+
+export default function Dashboard() {
+  return <CommercialDashboard />;
 }
