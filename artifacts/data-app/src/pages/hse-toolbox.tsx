@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import {
@@ -29,10 +30,8 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { printArea } from "@/lib/print-utils";
+import { RefNoEditor } from "@/components/ref-no-editor";
 import { ToolboxMeetingDocument } from "@/components/toolbox-meeting-document";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Textarea } from "@/components/ui/textarea";
-import { TOOLBOX_CHECKLIST, checklistKey } from "@/lib/toolbox-checklist";
 import {
   listToolboxMeetings,
   createToolboxMeeting,
@@ -43,14 +42,25 @@ import {
   deleteToolboxPhoto,
   toolboxPhotoUrl,
   attendanceUrl,
+  toolboxRefNo,
+  updateToolboxRefNo,
+  fullLocation,
+  DEFAULT_TOOLBOX_TITLE,
   MANPOWER_TYPE_LABELS,
   type ToolboxMeeting,
 } from "@/lib/toolbox-api";
+
+/** Matches MAX_PHOTOS_PER_MEETING in routes/hseToolbox.ts. */
+const MAX_PHOTOS = 3;
 
 const EMPTY = {
   meetingDate: new Date().toISOString().slice(0, 10),
   meetingTime: "",
   location: "",
+  subLocation: "",
+  // Prefilled with the paper form's fixed wording, which is right for most
+  // briefings and can be typed over for the rest.
+  title: DEFAULT_TOOLBOX_TITLE,
   // Starts as one empty row so the field looks like a normal input; more are
   // added on demand.
   topics: [""],
@@ -65,11 +75,17 @@ const EMPTY = {
  */
 function meetingTitle(m: {
   location: string | null;
+  subLocation: string | null;
   meetingDate: string;
   meetingTime: string | null;
   ledBy: string | null;
 }): string {
-  const parts = [m.location, longDate(m.meetingDate), m.meetingTime, m.ledBy]
+  const parts = [
+    fullLocation(m),
+    longDate(m.meetingDate),
+    m.meetingTime,
+    m.ledBy,
+  ]
     .map((p) => (p ?? "").trim())
     .filter(Boolean);
   return parts.join(" - ") || "Toolbox meeting";
@@ -166,38 +182,9 @@ function MeetingDetail({
     onSuccess: invalidate,
   });
 
-  // The page-3 checklist. Held locally while it is being filled in and saved
-  // on demand, rather than firing a PATCH on every tick — a briefing has
-  // ~45 boxes and most get set in one pass.
-  const [checklist, setChecklist] = useState<string[]>(meeting.checklist);
-  const [otherTopics, setOtherTopics] = useState(meeting.otherTopics ?? "");
-  const checklistDirty =
-    otherTopics !== (meeting.otherTopics ?? "") ||
-    checklist.length !== meeting.checklist.length ||
-    checklist.some((k) => !meeting.checklist.includes(k));
-
-  const saveChecklist = useMutation({
-    mutationFn: () =>
-      updateToolboxMeeting(meeting.id, {
-        checklist,
-        otherTopics: otherTopics.trim() || null,
-      }),
-    onSuccess: () => {
-      invalidate();
-      toast({ title: "Checklist saved" });
-    },
-    onError: (e: unknown) =>
-      toast({
-        title: "Could not save checklist",
-        description: e instanceof Error ? e.message : String(e),
-        variant: "destructive",
-      }),
-  });
-
-  const toggle = (key: string) =>
-    setChecklist((prev) =>
-      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
-    );
+  // Mirrors MAX_PHOTOS_PER_MEETING on the server, which is what enforces it —
+  // the printed form has room for one row of three.
+  const photoRoom = MAX_PHOTOS - (meeting.photos ?? []).length;
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -205,18 +192,29 @@ function MeetingDetail({
         <DialogHeader>
           <DialogTitle>{meetingTitle(meeting)}</DialogTitle>
           <DialogDescription>
-            {meeting.topics.length} topic{meeting.topics.length === 1 ? "" : "s"}
+            {(meeting.topics ?? []).length} topic
+            {(meeting.topics ?? []).length === 1 ? "" : "s"}
             {meeting.wlWs ? ` · WL/WS ${meeting.wlWs}` : ""}
           </DialogDescription>
         </DialogHeader>
 
-        {meeting.topics.length > 1 && (
+        <div className="flex items-center gap-2 text-xs border-b pb-2">
+          <span className="text-muted-foreground">Reference No</span>
+          <RefNoEditor
+            value={toolboxRefNo(meeting)}
+            isOverridden={!!meeting.refNo?.trim()}
+            onSave={(refNo) => updateToolboxRefNo(meeting.id, refNo)}
+            invalidateKey={["toolbox-meetings"]}
+          />
+        </div>
+
+        {(meeting.topics ?? []).length > 1 && (
           <div className="rounded-md border bg-muted/30 px-3 py-2">
             <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">
-              Topics covered ({meeting.topics.length})
+              Topics covered ({(meeting.topics ?? []).length})
             </p>
             <ol className="list-decimal list-inside space-y-0.5">
-              {meeting.topics.map((t, i) => (
+              {(meeting.topics ?? []).map((t, i) => (
                 <li key={i} className="text-xs">
                   {t}
                 </li>
@@ -311,13 +309,24 @@ function MeetingDetail({
                         {a.nric}
                         {a.position ? ` · ${a.position}` : ""}
                         {a.company ? ` · ${a.company}` : ""}
+                        {a.registeredAt
+                          ? ` · signed in ${new Date(
+                              a.registeredAt,
+                            ).toLocaleTimeString("en-MY", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              hour12: false,
+                            })}`
+                          : ""}
                       </p>
                     </div>
                     <Badge
                       variant="secondary"
                       className="text-[9px] px-1.5 py-0 shrink-0"
                     >
-                      {MANPOWER_TYPE_LABELS[a.manpowerType] ?? a.manpowerType}
+                      {MANPOWER_TYPE_LABELS[a.manpowerType] ??
+                        a.manpowerType ??
+                        "Contract Manpower"}
                     </Badge>
                     <button
                       onClick={() => removeAttendee.mutate(a.id)}
@@ -335,7 +344,8 @@ function MeetingDetail({
 
         <div className="space-y-2 border-t pt-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Photographic evidence ({meeting.photos.length})
+            Photographic evidence ({(meeting.photos ?? []).length} of{" "}
+            {MAX_PHOTOS})
           </p>
           {meeting.photos.length > 0 && (
             <div className="grid grid-cols-4 gap-2">
@@ -365,9 +375,11 @@ function MeetingDetail({
             className="hidden"
             onChange={(e) => {
               if (e.target.files?.length) {
-                const files = Array.from(e.target.files);
+                // Trimmed here as well as refused by the server, so picking
+                // five images uploads the first three rather than failing.
+                const files = Array.from(e.target.files).slice(0, photoRoom);
                 e.target.value = "";
-                uploadPhotos.mutate(files);
+                if (files.length > 0) uploadPhotos.mutate(files);
               }
             }}
           />
@@ -375,7 +387,7 @@ function MeetingDetail({
             variant="outline"
             size="sm"
             className="w-full gap-1.5"
-            disabled={uploadPhotos.isPending}
+            disabled={uploadPhotos.isPending || photoRoom <= 0}
             onClick={() => fileRef.current?.click()}
           >
             {uploadPhotos.isPending ? (
@@ -383,70 +395,10 @@ function MeetingDetail({
             ) : (
               <Upload className="w-3.5 h-3.5" />
             )}
-            Upload photos
+            {photoRoom <= 0
+              ? `Maximum ${MAX_PHOTOS} photos — remove one to add another`
+              : "Upload photos"}
           </Button>
-        </div>
-
-        <div className="space-y-3 border-t pt-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Briefing checklist
-            </p>
-            <Button
-              size="sm"
-              variant={checklistDirty ? "default" : "outline"}
-              className="h-7 text-xs"
-              disabled={!checklistDirty || saveChecklist.isPending}
-              onClick={() => saveChecklist.mutate()}
-            >
-              {saveChecklist.isPending
-                ? "Saving…"
-                : checklistDirty
-                  ? "Save checklist"
-                  : "Saved"}
-            </Button>
-          </div>
-          <p className="text-[11px] text-muted-foreground -mt-1">
-            Tick what was covered. This prints as page 2 of the report,
-            following LENOG-ISO-HSE-F02.
-          </p>
-
-          <div className="grid md:grid-cols-2 gap-x-5 gap-y-3">
-            {TOOLBOX_CHECKLIST.flatMap((pair) => [pair.left, pair.right]).map(
-              (group) => (
-                <div key={group.section} className="space-y-1">
-                  <p className="text-[11px] font-semibold">{group.section}</p>
-                  {group.items.map((item) => {
-                    const key = checklistKey(group.section, item);
-                    return (
-                      <label
-                        key={key}
-                        className="flex items-start gap-2 text-[11px] cursor-pointer"
-                      >
-                        <Checkbox
-                          checked={checklist.includes(key)}
-                          onCheckedChange={() => toggle(key)}
-                          className="mt-0.5"
-                        />
-                        <span className="leading-tight">{item}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              ),
-            )}
-          </div>
-
-          <div className="space-y-1">
-            <p className="text-[11px] font-semibold">Other Topics</p>
-            <Textarea
-              rows={4}
-              className="text-xs"
-              placeholder="One per line — anything else raised during the briefing."
-              value={otherTopics}
-              onChange={(e) => setOtherTopics(e.target.value)}
-            />
-          </div>
         </div>
 
         <DialogFooter>
@@ -459,10 +411,25 @@ function MeetingDetail({
           </Button>
         </DialogFooter>
 
-        {/* Full-size, off-screen; the print stylesheet reveals it. */}
-        <div className="toolbox-meeting-print-area fixed top-0 left-0 opacity-0 pointer-events-none -z-10">
-          <ToolboxMeetingDocument meeting={meeting} />
-        </div>
+        {/* Portalled to be a direct child of <body>: the print rule that
+            gives this form its page break hides body's other children, and
+            nesting it inside the dialog would hide it along with them. */}
+        {createPortal(
+          <div
+            className="toolbox-meeting-print-area"
+            style={{
+              position: "fixed",
+              top: 0,
+              left: 0,
+              opacity: 0,
+              pointerEvents: "none",
+              zIndex: -1,
+            }}
+          >
+            <ToolboxMeetingDocument meeting={meeting} />
+          </div>,
+          document.body,
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -474,6 +441,8 @@ export default function HseToolboxPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
   const [openId, setOpenId] = useState<number | null>(null);
+  // One ref per topic input, so Enter can focus the row it just created.
+  const topicRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   const { data: meetings = [], isLoading, isFetching, refetch } = useQuery({
     queryKey: ["toolbox-meetings"],
@@ -491,6 +460,8 @@ export default function HseToolboxPage() {
         meetingDate: form.meetingDate,
         meetingTime: form.meetingTime.trim() || null,
         location: form.location.trim() || null,
+        subLocation: form.subLocation.trim() || null,
+        title: form.title.trim() || null,
         // Blank rows are dropped rather than rejected — leaving a spare row
         // open and hitting save is normal.
         topics: form.topics.map((t) => t.trim()).filter(Boolean),
@@ -559,7 +530,7 @@ export default function HseToolboxPage() {
               >
                 <p className="text-sm font-medium truncate">{meetingTitle(m)}</p>
                 <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                  {m.topics.join(" · ") || "No topics recorded"}
+                  {(m.topics ?? []).join(" · ") || "No topics recorded"}
                 </p>
               </button>
               <div className="flex items-center gap-2 shrink-0">
@@ -626,13 +597,33 @@ export default function HseToolboxPage() {
                 onChange={(e) => setForm({ ...form, meetingTime: e.target.value })}
               />
             </div>
-            <div className="space-y-1 col-span-2">
+            <div className="space-y-1">
               <Label className="text-xs">Location</Label>
               <Input
                 className="h-9"
-                placeholder="e.g. Jetty 3 walkway"
+                placeholder="e.g. PCMSB Plant 1"
                 value={form.location}
                 onChange={(e) => setForm({ ...form, location: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Sub Location</Label>
+              <Input
+                className="h-9"
+                placeholder="e.g. Workshop"
+                value={form.subLocation}
+                onChange={(e) =>
+                  setForm({ ...form, subLocation: e.target.value })
+                }
+              />
+            </div>
+            <div className="space-y-1 col-span-2">
+              <Label className="text-xs">Title</Label>
+              <Input
+                className="h-9"
+                placeholder={DEFAULT_TOOLBOX_TITLE}
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
               />
             </div>
             <div className="space-y-1.5 col-span-2">
@@ -643,6 +634,9 @@ export default function HseToolboxPage() {
                     {i + 1}.
                   </span>
                   <Input
+                    ref={(el) => {
+                      topicRefs.current[i] = el;
+                    }}
                     className="h-9"
                     placeholder={
                       i === 0 ? "What the briefing covered" : "Another topic"
@@ -652,6 +646,20 @@ export default function HseToolboxPage() {
                       const next = [...form.topics];
                       next[i] = e.target.value;
                       setForm({ ...form, topics: next });
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter") return;
+                      // Enter is "next topic", not "submit the dialog" —
+                      // typing a list should never need the mouse.
+                      e.preventDefault();
+                      const next = [...form.topics];
+                      next.splice(i + 1, 0, "");
+                      setForm({ ...form, topics: next });
+                      // After the new row renders, put the caret in it.
+                      window.setTimeout(
+                        () => topicRefs.current[i + 1]?.focus(),
+                        0,
+                      );
                     }}
                   />
                   {form.topics.length > 1 && (

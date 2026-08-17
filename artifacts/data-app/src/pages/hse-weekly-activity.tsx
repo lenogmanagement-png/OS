@@ -1,10 +1,18 @@
 import { useMemo, useState } from "react";
+import { useLocation } from "wouter";
+import { listToolboxMeetings } from "@/lib/toolbox-api";
+import { listInspections } from "@/lib/inspection-api";
+import { listAwarenessPrograms } from "@/lib/hse-awareness-api";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Pencil, Trash2, ChevronLeft, ChevronRight, CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Upload } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
+import { HseImportDialog } from "@/components/hse-import-dialog";
+import { WEEKLY_ACTIVITY_IMPORT_COLUMNS, canImportHse } from "@/lib/hse-import-columns";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -24,12 +32,21 @@ import {
   createWeeklyActivity,
   updateWeeklyActivity,
   deleteWeeklyActivity,
+  weeklyActivityMeta,
+  WEEKLY_ACTIVITY_TYPES,
   type HseWeeklyActivity,
+  type InsertHseWeeklyActivity,
+  type WeeklyActivityType,
 } from "@/lib/hse-weekly-activities-api";
 
 const formSchema = z.object({
   activityDate: z.string().min(1, "Required"),
-  activity: z.string().min(1, "Required"),
+  // Only "Others" needs text — Toolbox and Inspection name themselves, so the
+  // requirement is enforced in onSubmit where the chosen type is known.
+  activity: z.string(),
+  activityTime: z.string().optional().nullable(),
+  personInCharge: z.string().optional().nullable(),
+  location: z.string().optional().nullable(),
 });
 type FormValues = z.infer<typeof formSchema>;
 
@@ -51,11 +68,28 @@ function toDateKey(d: Date): string {
 export default function HseWeeklyActivityPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const [, setLocation] = useLocation();
+  const [importOpen, setImportOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<HseWeeklyActivity | null>(null);
   const [cursor, setCursor] = useState(() => { const d = new Date(); return { year: d.getFullYear(), month: d.getMonth() }; });
 
   const { data: activities, isLoading } = useQuery({ queryKey: ["hse-weekly-activities"], queryFn: listWeeklyActivities });
+  // The two modules a planned activity can be satisfied by. Read-only here —
+  // the schedule reports on them, it does not write to them.
+  const { data: toolboxMeetings } = useQuery({
+    queryKey: ["toolbox-meetings"],
+    queryFn: listToolboxMeetings,
+  });
+  const { data: inspections } = useQuery({
+    queryKey: ["inspections"],
+    queryFn: listInspections,
+  });
+  const { data: awarenessPrograms } = useQuery({
+    queryKey: ["hse-awareness-programs"],
+    queryFn: listAwarenessPrograms,
+  });
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -65,12 +99,13 @@ export default function HseWeeklyActivityPage() {
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["hse-weekly-activities"] });
 
   const createMutation = useMutation({
-    mutationFn: (values: FormValues) => createWeeklyActivity(values),
+    mutationFn: (values: InsertHseWeeklyActivity) => createWeeklyActivity(values),
     onSuccess: () => { invalidate(); setDialogOpen(false); toast({ title: "Activity added" }); },
     onError: (err: unknown) => toast({ title: "Failed to save", description: String(err), variant: "destructive" }),
   });
   const updateMutation = useMutation({
-    mutationFn: (values: FormValues) => updateWeeklyActivity(editing!.id, values),
+    mutationFn: (values: InsertHseWeeklyActivity) =>
+      updateWeeklyActivity(editing!.id, values),
     onSuccess: () => { invalidate(); setDialogOpen(false); toast({ title: "Activity updated" }); },
     onError: (err: unknown) => toast({ title: "Failed to update", description: String(err), variant: "destructive" }),
   });
@@ -80,19 +115,58 @@ export default function HseWeeklyActivityPage() {
     onError: (err: unknown) => toast({ title: "Failed to remove", description: String(err), variant: "destructive" }),
   });
 
+  // Which module the entry is planned against. Held outside react-hook-form
+  // because it drives whether the free-text field is shown at all.
+  const [activityType, setActivityType] = useState<WeeklyActivityType>("other");
+
   function openCreate(prefillDate?: string) {
     setEditing(null);
-    reset({ activityDate: prefillDate ?? "", activity: "" });
+    setActivityType("other");
+    reset({
+      activityDate: prefillDate ?? "",
+      activity: "",
+      activityTime: "",
+      personInCharge: "",
+      location: "",
+    });
     setDialogOpen(true);
   }
   function openEdit(a: HseWeeklyActivity) {
     setEditing(a);
-    reset({ activityDate: a.activityDate, activity: a.activity });
+    setActivityType(a.activityType ?? "other");
+    reset({
+      activityDate: a.activityDate,
+      activity: a.activity,
+      activityTime: a.activityTime ?? "",
+      personInCharge: a.personInCharge ?? "",
+      location: a.location ?? "",
+    });
     setDialogOpen(true);
   }
   function onSubmit(values: FormValues) {
-    if (editing) updateMutation.mutate(values);
-    else createMutation.mutate(values);
+    // Toolbox and Inspection name themselves; only "Others" is free text.
+    const meta = weeklyActivityMeta(activityType);
+    if (activityType === "other" && !values.activity.trim()) {
+      toast({
+        title: "Describe the activity",
+        description: "Pick Toolbox Meeting or Inspection, or type what it is.",
+        variant: "destructive",
+      });
+      return;
+    }
+    const payload = {
+      ...values,
+      activityType,
+      activity:
+        activityType === "other" ? values.activity.trim() : meta.label,
+      // Blank detail reaches the API as null, so the calendar can test for
+      // "has a time" rather than for an empty string.
+      activityTime: values.activityTime?.trim() || null,
+      personInCharge: values.personInCharge?.trim() || null,
+      location: values.location?.trim() || null,
+    };
+    if (editing) updateMutation.mutate(payload);
+    else createMutation.mutate(payload);
   }
 
   const activitiesByDate = useMemo(() => {
@@ -103,6 +177,69 @@ export default function HseWeeklyActivityPage() {
     });
     return map;
   }, [activities]);
+
+  /**
+   * Did the planned activity actually happen, and is it finished?
+   *
+   * Matched by date against the module's own records rather than by anyone
+   * ticking the schedule off, so the calendar reflects what was really
+   * recorded. Red is only used once the day is over: an activity planned for
+   * today that has not happened yet is pending, not missed.
+   */
+  type ActivityState = "done" | "pending" | "missed" | "none";
+
+  function activityState(a: HseWeeklyActivity): ActivityState {
+    const type = a.activityType ?? "other";
+    // "Others" is free text with no module behind it — there is nothing to
+    // detect, so it stays neutral rather than being reported as missed.
+    if (type === "other") return "none";
+
+    const overdue = a.activityDate < todayKey;
+
+    if (type === "toolbox") {
+      const onDay = (toolboxMeetings ?? []).filter(
+        (m) => m.meetingDate === a.activityDate,
+      );
+      // A meeting held but left with attendance open counts the same as no
+      // meeting at all — neither is a finished activity.
+      if (onDay.some((m) => !m.attendanceOpen)) return "done";
+      return overdue ? "missed" : "pending";
+    }
+
+    if (type === "awareness") {
+      // A program counts as done once it is Completed — its own status is the
+      // module's statement that the work finished, the same role attendance
+      // being closed plays for a toolbox meeting.
+      const onDay = (awarenessPrograms ?? []).filter(
+        (p) => p.programDate === a.activityDate,
+      );
+      if (onDay.some((p) => p.programStatus === "Completed")) return "done";
+      return overdue ? "missed" : "pending";
+    }
+
+    const onDay = (inspections ?? []).filter(
+      (i) => i.inspectionDate === a.activityDate,
+    );
+    if (onDay.some((i) => i.caseStatus === "closed" || i.caseClosedAt))
+      return "done";
+    return overdue ? "missed" : "pending";
+  }
+
+  // Colour now says what kind of activity it is, so completion moves to a dot
+  // on the chip. Two independent facts, two independent channels — an
+  // inspection stays purple whether it is done or missed.
+  const STATE_DOT: Record<ActivityState, string> = {
+    done: "bg-emerald-500",
+    missed: "bg-red-500",
+    pending: "bg-amber-500",
+    none: "bg-transparent",
+  };
+  const STATE_LABELS: Record<ActivityState, string> = {
+    done: "done and closed",
+    missed: "not recorded or not closed",
+    pending: "not done yet",
+    none: "",
+  };
 
   const cells = buildCalendarCells(cursor.year, cursor.month);
   const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleString("default", { month: "long", year: "numeric" });
@@ -118,29 +255,93 @@ export default function HseWeeklyActivityPage() {
       <div className="flex items-center gap-2.5 flex-wrap">
         <CalendarDays className="w-5 h-5 text-primary" />
         <h1 className="font-display text-[22px] font-bold uppercase tracking-[0.16em] leading-none">
-          HSE Weekly Activity Schedule
+          HSE Monthly Activity Schedule
         </h1>
         <span className="text-[11px] text-muted-foreground">
           Company-wide planning of HSE activities by date.
         </span>
         <div className="ml-auto">
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <div className="flex items-center gap-2">
+          {canImportHse(user?.role) && (
+            <Button
+              variant="outline"
+              onClick={() => setImportOpen(true)}
+              className="gap-1.5"
+            >
+              <Upload className="h-4 w-4" /> Import
+            </Button>
+          )}
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
             <Button onClick={() => openCreate()}><Plus className="h-4 w-4 mr-1" /> Add activity</Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader><DialogTitle>{editing ? "Edit activity" : "Add activity"}</DialogTitle></DialogHeader>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 py-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="activityDate">Date</Label>
-                <Input id="activityDate" type="date" {...register("activityDate")} />
-                {errors.activityDate && <p className="text-xs text-destructive">{errors.activityDate.message}</p>}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="activityDate">Date</Label>
+                  <Input id="activityDate" type="date" {...register("activityDate")} />
+                  {errors.activityDate && <p className="text-xs text-destructive">{errors.activityDate.message}</p>}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="activityTime">Time</Label>
+                  <Input id="activityTime" placeholder="e.g. 0800" {...register("activityTime")} />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="personInCharge">Person in charge</Label>
+                  <Input id="personInCharge" placeholder="e.g. Ahmad" {...register("personInCharge")} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="location">Location</Label>
+                  <Input id="location" placeholder="e.g. PCMSB Plant 1" {...register("location")} />
+                </div>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="activity">Activity</Label>
-                <Input id="activity" placeholder="e.g. Toolbox talk, site inspection" {...register("activity")} />
-                {errors.activity && <p className="text-xs text-destructive">{errors.activity.message}</p>}
+                <Label>What activity?</Label>
+                {/* Three buttons rather than a dropdown: there are only ever
+                    three, and the choice decides whether the free-text field
+                    below is needed at all. */}
+                <div className="grid grid-cols-2 gap-2">
+                  {WEEKLY_ACTIVITY_TYPES.map((t) => (
+                    <button
+                      key={t.key}
+                      type="button"
+                      onClick={() => setActivityType(t.key)}
+                      className={`h-9 rounded-md border text-xs font-medium transition-colors ${
+                        activityType === t.key
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-input hover:bg-muted"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                {activityType !== "other" && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Shows on the calendar as “{weeklyActivityMeta(activityType).label}”
+                    and links through to that module.
+                  </p>
+                )}
               </div>
+              {activityType === "other" && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="activity">Activity</Label>
+                  <Input
+                    id="activity"
+                    placeholder="e.g. Emergency drill, HSE walkabout"
+                    {...register("activity")}
+                  />
+                  {errors.activity && (
+                    <p className="text-xs text-destructive">
+                      {errors.activity.message}
+                    </p>
+                  )}
+                </div>
+              )}
               <DialogFooter>
                 <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
                   {editing ? "Save changes" : "Add"}
@@ -148,7 +349,8 @@ export default function HseWeeklyActivityPage() {
               </DialogFooter>
             </form>
           </DialogContent>
-        </Dialog>
+          </Dialog>
+        </div>
         </div>
       </div>
 
@@ -206,28 +408,132 @@ export default function HseWeeklyActivityPage() {
                 </div>
               ))}
               {cells.map((date, i) => {
-                if (!date) return <div key={i} className="min-h-[90px]" />;
+                if (!date) return <div key={i} className="min-h-[110px]" />;
                 const key = toDateKey(date);
                 const dayActivities = activitiesByDate.get(key) ?? [];
                 const isToday = key === todayKey;
                 return (
                   <div
                     key={i}
-                    className={`min-h-[90px] border rounded-md p-1.5 space-y-1 ${
+                    // The whole cell is the add-activity target, so planning a
+                    // day is one click on the day itself.
+                    onClick={() => openCreate(key)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        openCreate(key);
+                      }
+                    }}
+                    title={`Add an activity on ${key}`}
+                    className={`group min-h-[110px] border rounded-md p-1.5 space-y-1 cursor-pointer transition-colors hover:border-primary/60 hover:bg-primary/[0.04] ${
                       isToday ? "border-primary bg-primary/[0.06]" : "bg-muted/30"
                     }`}
                   >
-                    <p className="text-[11px] text-muted-foreground tabular-nums">{date.getDate()}</p>
-                    {dayActivities.map((a) => (
-                      <p key={a.id} className="text-[11px] bg-primary/10 text-primary rounded px-1 py-0.5 truncate" title={a.activity}>{a.activity}</p>
-                    ))}
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] text-muted-foreground tabular-nums">
+                        {date.getDate()}
+                      </p>
+                      <Plus className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                    </div>
+                    {dayActivities.map((a) => {
+                      const meta = weeklyActivityMeta(a.activityType);
+                      const state = activityState(a);
+                      // Person in charge and location share the second line —
+                      // both are usually short, and a day cell has room for
+                      // one extra line, not two.
+                      const detail = [a.personInCharge, a.location]
+                        .filter(Boolean)
+                        .join(" · ");
+                      return (
+                        <div
+                          key={a.id}
+                          // Stops the cell's add-activity click when the
+                          // entry itself is what was clicked.
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (meta.href) setLocation(meta.href);
+                            else openEdit(a);
+                          }}
+                          className={`text-[11px] rounded px-1 py-0.5 transition-colors cursor-pointer ${meta.chip}`}
+                          title={
+                            [
+                              a.activityTime,
+                              a.activity,
+                              detail,
+                              STATE_LABELS[state],
+                              meta.href ? `open ${meta.label}` : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" — ")
+                          }
+                        >
+                          <p className="flex items-center gap-1 truncate">
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full shrink-0 ${STATE_DOT[state]}`}
+                              aria-hidden
+                            />
+                            {a.activityTime && (
+                              <span className="tabular-nums font-medium shrink-0">
+                                {a.activityTime}
+                              </span>
+                            )}
+                            <span className="truncate">{a.activity}</span>
+                          </p>
+                          {detail && (
+                            <p className="truncate opacity-75 pl-2.5">{detail}</p>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 );
               })}
             </div>
-            <p className="text-[10px] text-muted-foreground mt-3">
-              The calendar is read-only for planning. Add or edit activities from
-              the List tab or the Add activity button.
+            {/* Two legends, because the chip carries two facts: its colour is
+                the kind of activity, its dot is whether it happened. */}
+            <div className="flex items-center gap-4 flex-wrap mt-3">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Activity
+              </span>
+              {WEEKLY_ACTIVITY_TYPES.map((t) => (
+                <span
+                  key={t.key}
+                  className="flex items-center gap-1.5 text-[10px] text-muted-foreground"
+                >
+                  <span className={`w-2.5 h-2.5 rounded-sm ${t.swatch}`} />
+                  {t.label}
+                </span>
+              ))}
+            </div>
+            <div className="flex items-center gap-4 flex-wrap mt-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Status
+              </span>
+              {(
+                [
+                  ["done", "Done and closed"],
+                  ["pending", "Not done yet"],
+                  ["missed", "Missed or still open"],
+                ] as const
+              ).map(([state, label]) => (
+                <span
+                  key={state}
+                  className="flex items-center gap-1.5 text-[10px] text-muted-foreground"
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${STATE_DOT[state]}`} />
+                  {label}
+                </span>
+              ))}
+              <span className="text-[10px] text-muted-foreground">
+                Others carry no dot — there is no module to check them against.
+              </span>
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-2">
+              Click any day to plan an activity on it. Toolbox and Inspection
+              entries are checked against those modules&apos; own records and
+              open them when clicked; Others opens for editing.
             </p>
           </ReportCard>
         </TabsContent>
@@ -238,19 +544,29 @@ export default function HseWeeklyActivityPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Date</TableHead>
+                  <TableHead className="w-24">Time</TableHead>
+                  <TableHead className="w-40">Type</TableHead>
                   <TableHead>Activity</TableHead>
+                  <TableHead>Person in charge</TableHead>
+                  <TableHead>Location</TableHead>
                   <TableHead className="w-20"></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading && <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
+                {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
                 {!isLoading && activities?.length === 0 && (
-                  <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground py-8">No activities scheduled yet.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">No activities scheduled yet.</TableCell></TableRow>
                 )}
                 {activities?.map((a) => (
                   <TableRow key={a.id}>
-                    <TableCell>{a.activityDate}</TableCell>
+                    <TableCell className="whitespace-nowrap">{a.activityDate}</TableCell>
+                    <TableCell className="tabular-nums">{a.activityTime || "—"}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {weeklyActivityMeta(a.activityType).label}
+                    </TableCell>
                     <TableCell>{a.activity}</TableCell>
+                    <TableCell>{a.personInCharge || "—"}</TableCell>
+                    <TableCell>{a.location || "—"}</TableCell>
                     <TableCell>
                       <div className="flex gap-1">
                         <Button size="icon" variant="ghost" onClick={() => openEdit(a)}><Pencil className="h-3.5 w-3.5" /></Button>
@@ -264,6 +580,21 @@ export default function HseWeeklyActivityPage() {
           </ReportCard>
         </TabsContent>
       </Tabs>
+
+      {canImportHse(user?.role) && (
+        <HseImportDialog
+          title="Import Monthly Activities"
+          description="Download the template, fill in one row per activity, then upload it here. Rows are created one by one, so a bad row is skipped and reported rather than failing the file."
+          fileName="Monthly_Activity_Import_Template"
+          columns={WEEKLY_ACTIVITY_IMPORT_COLUMNS}
+          createRow={(v) => createWeeklyActivity(v as any)}
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onImported={() =>
+            queryClient.invalidateQueries({ queryKey: ["hse-weekly-activities"] })
+          }
+        />
+      )}
     </div>
   );
 }

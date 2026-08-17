@@ -20,7 +20,9 @@ export type PrintAreaKind =
   | "leave-application"
   | "overtime-request"
   | "expense-claim"
-  | "toolbox-meeting";
+  | "toolbox-meeting"
+  | "ppe-inspection"
+  | "site-inspection";
 
 export function printArea(kind: PrintAreaKind) {
   const className = `printing-${kind}`;

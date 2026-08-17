@@ -7,12 +7,23 @@ const router: IRouter = Router();
 
 router.use("/hse/open-action-items", requireOperationOrSuperAdmin);
 
-function withOverdue<T extends { status: string; correctiveActionDueDate: string; preventiveActionDueDate: string | null }>(row: T) {
+/**
+ * Overdue is derived per read, never stored. The effective due date is the
+ * item's own `dueDate`, falling back to the corrective date for items created
+ * before that column existed; an item with neither cannot be overdue.
+ */
+function withOverdue<T extends {
+  status: string;
+  dueDate: string | null;
+  correctiveActionDueDate: string | null;
+  preventiveActionDueDate: string | null;
+}>(row: T) {
   const today = new Date().toISOString().slice(0, 10);
-  const overdue = row.status === "open" && (
-    row.correctiveActionDueDate < today ||
-    (row.preventiveActionDueDate != null && row.preventiveActionDueDate < today)
-  );
+  const effectiveDue = row.dueDate ?? row.correctiveActionDueDate;
+  const overdue =
+    row.status === "open" &&
+    ((effectiveDue != null && effectiveDue < today) ||
+      (row.preventiveActionDueDate != null && row.preventiveActionDueDate < today));
   return { ...row, overdue };
 }
 

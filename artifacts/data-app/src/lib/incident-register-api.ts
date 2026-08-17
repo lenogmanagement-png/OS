@@ -44,6 +44,18 @@ export interface IncidentRegister {
   description: string;
   investigator: string | null;
   correctiveAction: string | null;
+
+  projectName: string | null;
+  incidentTime: string | null;
+  immediateAction: string | null;
+  preventiveAction: string | null;
+  personnelInvolved: string | null;
+  activityPerformed: string | null;
+  /** "if yes, please state" — blank means none involved. */
+  propertyInvolved: string | null;
+  /** "if yes, please state where" — blank means no injuries. */
+  injuries: string | null;
+
   status: IncidentStatus;
   closedAt: string | null;
   createdAt: string;

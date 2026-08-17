@@ -1,7 +1,71 @@
+/** Mirrors WEEKLY_ACTIVITY_TYPES in the schema. */
+export type WeeklyActivityType =
+  | "toolbox"
+  | "inspection"
+  | "awareness"
+  | "other";
+
+/**
+ * What each activity type means on the calendar: how it is labelled, and
+ * which module it belongs to. "other" has no module — it is a plain planned
+ * line with free text, which is what this page held before.
+ */
+export const WEEKLY_ACTIVITY_TYPES: {
+  key: WeeklyActivityType;
+  label: string;
+  href: string | null;
+  /** Calendar chip colours — one hue per activity type. */
+  chip: string;
+  /** The chip's fill alone, for the legend swatch. */
+  swatch: string;
+}[] = [
+  {
+    key: "toolbox",
+    label: "Toolbox Meeting",
+    href: "/hse/toolbox",
+    chip: "bg-blue-500/15 text-blue-700 hover:bg-blue-500/25",
+    swatch: "bg-blue-500/40",
+  },
+  {
+    key: "inspection",
+    label: "Inspection",
+    href: "/hse/inspections",
+    chip: "bg-purple-500/15 text-purple-700 hover:bg-purple-500/25",
+    swatch: "bg-purple-500/40",
+  },
+  {
+    key: "awareness",
+    label: "HSE Awareness Program",
+    href: "/hse/awareness",
+    chip: "bg-teal-500/15 text-teal-700 hover:bg-teal-500/25",
+    swatch: "bg-teal-500/40",
+  },
+  {
+    key: "other",
+    label: "Others",
+    href: null,
+    chip: "bg-slate-500/15 text-slate-700 hover:bg-slate-500/25",
+    swatch: "bg-slate-500/40",
+  },
+];
+
+export function weeklyActivityMeta(type: WeeklyActivityType | undefined) {
+  // Falls back to the "other" entry — found by key rather than by index, so
+  // adding a type to the list above can't silently change the default.
+  return (
+    WEEKLY_ACTIVITY_TYPES.find((t) => t.key === type) ??
+    WEEKLY_ACTIVITY_TYPES.find((t) => t.key === "other")!
+  );
+}
+
 export interface HseWeeklyActivity {
   id: number;
   activityDate: string;
+  activityType: WeeklyActivityType;
   activity: string;
+  activityTime: string | null;
+  personInCharge: string | null;
+  location: string | null;
   createdAt: string;
   updatedAt: string;
 }

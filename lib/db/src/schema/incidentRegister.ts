@@ -34,6 +34,28 @@ export const incidentRegisterTable = pgTable("incident_register", {
 
   correctiveAction: text("corrective_action"),
 
+  /**
+   * The rest of the physical incident report form. All nullable and additive:
+   * records made before these existed keep working untouched, and the two
+   * dashboards fed by this table read only date/type/severity/status, so none
+   * of them is affected by a gap here.
+   *
+   * incidentTime is text, not a `time` column — it is transcribed as written
+   * on the form ("0930", "9.30 am"), the same choice the toolbox meeting
+   * record makes, and nothing computes with it.
+   *
+   * propertyInvolved and injuries answer the form's "if yes, please state"
+   * questions: null or blank means no, any text is the answer.
+   */
+  projectName: text("project_name"),
+  incidentTime: text("incident_time"),
+  immediateAction: text("immediate_action"),
+  preventiveAction: text("preventive_action"),
+  personnelInvolved: text("personnel_involved"),
+  activityPerformed: text("activity_performed"),
+  propertyInvolved: text("property_involved"),
+  injuries: text("injuries"),
+
   status: text("status").notNull().default("open"), // "open" | "closed"
   closedAt: timestamp("closed_at", { withTimezone: true }),
 

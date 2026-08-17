@@ -11,11 +11,59 @@ export interface SafeManhoursContract {
   cancelled: boolean;
 }
 
+/**
+ * Workforce split. "full_time" is what the grid labels Internal — the stored
+ * value predates the label and is left alone rather than migrated, since
+ * nothing but the heading changes.
+ */
+export const WORKFORCE_TYPES = ["full_time", "contract", "freelance"] as const;
+export type WorkforceType = (typeof WORKFORCE_TYPES)[number];
+
+export const WORKFORCE_LABELS: Record<WorkforceType, string> = {
+  full_time: "Internal",
+  contract: "Contract",
+  freelance: "Freelance",
+};
+
+export const PROJECT_STATUSES = [
+  "ongoing",
+  "onhold",
+  "cancelled",
+  "completed",
+] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
+  ongoing: "Ongoing",
+  onhold: "On Hold",
+  cancelled: "Cancelled",
+  completed: "Completed",
+};
+
+/**
+ * HSE's annotations for one grid row. `contractId` set means it decorates a
+ * Contract Management contract; `contractId` null means HSE added the
+ * contract here and `name` identifies it.
+ */
+export interface SafeManhoursProject {
+  id: number;
+  contractId: number | null;
+  name: string | null;
+  location: string | null;
+  subLocation: string | null;
+  projectStatus: ProjectStatus;
+  remark: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SafeManhoursEntry {
   id: number;
-  contractId: number;
+  contractId: number | null;
+  projectId: number | null;
   year: number;
   month: number; // 1–12
+  workforceType: WorkforceType;
   manhours: string; // numeric comes back as string from Postgres
   createdAt: string;
   updatedAt: string;
@@ -51,8 +99,52 @@ export function listSafeManhoursEntries() {
   return request<SafeManhoursEntry[]>("/api/hse/safe-manhours");
 }
 
-export function saveSafeManhours(input: { contractId: number; year: number; month: number; manhours: number }) {
+export function saveSafeManhours(input: {
+  contractId?: number | null;
+  projectId?: number | null;
+  year: number;
+  month: number;
+  workforceType: WorkforceType;
+  manhours: number;
+}) {
   return request<SafeManhoursEntry>("/api/hse/safe-manhours", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function listSafeManhoursProjects() {
+  return request<SafeManhoursProject[]>("/api/hse/safe-manhours/projects");
+}
+
+/** Creates a contract with no Contract Management record. */
+export function createSafeManhoursProject(input: {
+  name: string;
+  location?: string | null;
+  subLocation?: string | null;
+  remark?: string | null;
+}) {
+  return request<SafeManhoursProject>("/api/hse/safe-manhours/projects", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * Upserts a row's annotations. Pass `contractId` for a Contract Management
+ * row (the annotation row is created on first edit) or `projectId` for an
+ * HSE-added one. Omit `projectStatus` unless the user is an HSE super admin —
+ * the server rejects the whole call rather than dropping the field.
+ */
+export function saveSafeManhoursProjectMeta(input: {
+  contractId?: number | null;
+  projectId?: number | null;
+  location?: string | null;
+  subLocation?: string | null;
+  remark?: string | null;
+  projectStatus?: ProjectStatus;
+}) {
+  return request<SafeManhoursProject>("/api/hse/safe-manhours/projects", {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
 }
 
 export { SafeManhoursApiError };

@@ -53,6 +53,7 @@ import UaucPage from "@/pages/uauc";
 import IncidentRegisterPage from "@/pages/incident-register";
 import SafeManhoursPage from "@/pages/hse-safe-manhours";
 import HseWeeklyActivityPage from "@/pages/hse-weekly-activity";
+import HseAwarenessPage from "@/pages/hse-awareness";
 import InspectionSchedulePage from "@/pages/inspection-schedule";
 import BocPage from "@/pages/boc";
 import OpenActionItemsPage from "@/pages/open-action-items";
@@ -382,6 +383,9 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/hse/weekly-activity">
           <OperationRoute component={HseWeeklyActivityPage} />
+        </Route>
+        <Route path="/hse/awareness">
+          <OperationRoute component={HseAwarenessPage} />
         </Route>
         <Route path="/hse/inspections">
           <OperationRoute component={InspectionSchedulePage} />

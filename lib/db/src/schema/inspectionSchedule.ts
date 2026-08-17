@@ -32,9 +32,37 @@ export const inspectionScheduleTable = pgTable("inspection_schedule", {
 
   inspectionDate: date("inspection_date").notNull(),
   type: text("type").notNull().default("routine"), // "audit" | "routine"
+  /**
+   * What was inspected — Toolbox Talk, Site, PPE, Fire Extinguisher, PTW.
+   * A separate axis from `type` above, which says whether the visit was an
+   * audit or a routine round. Plain text rather than an enum: the list is a
+   * presentation choice expected to grow, and a text column absorbs a new
+   * entry without a schema push. Nullable and additive — rows recorded
+   * before it existed simply have none.
+   */
+  inspectionType: text("inspection_type"),
   workActivity: text("work_activity").notNull(),
   location: text("location"),
   inspectedBy: text("inspected_by"),
+  /**
+   * Asked for by the PPE inspection form, which records when the inspection
+   * happened and who ran it. Free text time, as written on the form. Nullable
+   * and additive — every other inspection type simply leaves them empty.
+   */
+  inspectionTime: text("inspection_time"),
+  ledBy: text("led_by"),
+  /** Signed off at the foot of the site inspection form. */
+  preparedBy: text("prepared_by"),
+
+  /**
+   * Reference number printed on the controlled form. Null means "use the
+   * derived one" — see hse-form-ref.ts, which composes it from the form code,
+   * the record's month and its id. Stored only when an HSE super admin
+   * overrides it, so the default costs nothing and an override is explicit
+   * and permanent. Never written through the ordinary edit form: the route
+   * has its own endpoint behind requireHseSuperAdmin.
+   */
+  refNo: text("ref_no"),
 
   finding: text("finding").notNull(),
   result: text("result").notNull(), // "pass" | "fail"
@@ -77,6 +105,18 @@ export const insertInspectionScheduleSchema = createInsertSchema(inspectionSched
     result: z.enum(["pass", "fail"]),
   })
   .superRefine((val, ctx) => {
+    // The PPE and Site inspection forms record their non-compliances per
+    // checklist item — and the site form carries its own list of audit
+    // findings, each with its own corrective action, owner and status.
+    // Demanding one corrective and one preventive action for the whole form
+    // would be the wrong shape, so the requirement below applies only to the
+    // inspection types that carry a single finding.
+    if (
+      val.inspectionType === "PPE Inspection" ||
+      val.inspectionType === "Site Inspection"
+    ) {
+      return;
+    }
     if (val.result === "fail") {
       const need = (field: keyof typeof val, label: string) => {
         if (!val[field]) ctx.addIssue({ code: "custom", path: [field], message: `${label} is required when the result is Fail` });

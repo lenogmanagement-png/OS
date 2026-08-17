@@ -39,8 +39,34 @@ router.post("/hse/boc", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const [created] = await db.insert(bocReportsTable).values(parsed.data).returning();
+  // A recorded BOC is an open case from the outset — see the caseStatus
+  // comment on the table. Nothing else needs to happen for it to have a status.
+  const [created] = await db
+    .insert(bocReportsTable)
+    .values({ ...parsed.data, caseStatus: "open" })
+    .returning();
   res.status(201).json(created);
+});
+
+// Closes a BOC case without going through an Open Action Item. Most BOCs
+// never get one — they are dealt with on the spot — and before this there was
+// no way to mark those resolved.
+router.patch("/hse/boc/:id/close", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [updated] = await db
+    .update(bocReportsTable)
+    .set({ caseStatus: "closed", caseClosedAt: new Date() })
+    .where(eq(bocReportsTable.id, id))
+    .returning();
+  if (!updated) {
+    res.status(404).json({ error: "Record not found" });
+    return;
+  }
+  res.json(updated);
 });
 
 router.patch("/hse/boc/:id", async (req, res): Promise<void> => {
@@ -81,7 +107,13 @@ router.post("/hse/boc/:id/create-action-item", async (req, res): Promise<void> =
     res.status(404).json({ error: "BOC record not found" });
     return;
   }
-  if (boc.caseStatus) {
+  // caseStatus is "open" from the moment the BOC is recorded, so it no longer
+  // tells us whether an action item exists — ask the action items table.
+  const [existingItem] = await db
+    .select({ id: openActionItemsTable.id })
+    .from(openActionItemsTable)
+    .where(eq(openActionItemsTable.sourceBocId, boc.id));
+  if (existingItem) {
     res.status(400).json({ error: "An Open Action Item already exists for this BOC record" });
     return;
   }
@@ -97,11 +129,24 @@ router.post("/hse/boc/:id/create-action-item", async (req, res): Promise<void> =
     sourceType: "boc",
     sourceBocId: boc.id,
     title: `BOC — ${boc.workerName} (${boc.category})`,
-    description: `${boc.behaviour === "undesired" ? "Undesired" : "Desired"} behaviour observed at ${boc.location}, ${boc.area} / ${boc.unit}.`,
+    // The BOC form's own submission date is carried onto the action item:
+    // whoever picks the item up needs to know which form it came from and
+    // when, without going back to the register to look it up.
+    description: [
+      `${boc.behaviour === "undesired" ? "Undesired" : "Desired"} behaviour observed at ${boc.location}, ${boc.area} / ${boc.unit}.`,
+      boc.rate ? `Rate: ${boc.rate}.` : null,
+      boc.findings ? `Findings: ${boc.findings}` : null,
+      boc.action ? `Action taken: ${boc.action}` : null,
+      `BOC form submitted on ${boc.bocDate}.`,
+    ]
+      .filter(Boolean)
+      .join(" "),
     correctiveAction,
     correctiveActionDueDate,
     preventiveAction: preventiveAction ?? null,
     preventiveActionDueDate: preventiveActionDueDate ?? null,
+    itemAction: correctiveAction,
+    dueDate: correctiveActionDueDate,
   }).returning();
 
   await db.update(bocReportsTable).set({ caseStatus: "open" }).where(eq(bocReportsTable.id, id));

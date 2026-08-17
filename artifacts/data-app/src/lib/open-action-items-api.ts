@@ -1,4 +1,4 @@
-export type OaiSourceType = "inspection" | "boc" | "manual";
+export type OaiSourceType = "inspection" | "boc" | "toolbox_meeting" | "manual";
 export type OaiStatus = "open" | "closed";
 
 export interface OpenActionItem {
@@ -8,8 +8,17 @@ export interface OpenActionItem {
   sourceBocId: number | null;
   title: string;
   description: string | null;
-  correctiveAction: string;
-  correctiveActionDueDate: string;
+  /** What has to be done, who owns it, by when — the fields the list works from. */
+  itemAction: string | null;
+  pic: string | null;
+  dueDate: string | null;
+  /**
+   * Still written by the inspection and BOC creation paths, since those
+   * records carry corrective and preventive actions of their own, but no
+   * longer asked for when entering an item by hand.
+   */
+  correctiveAction: string | null;
+  correctiveActionDueDate: string | null;
   preventiveAction: string | null;
   preventiveActionDueDate: string | null;
   status: OaiStatus;
@@ -21,12 +30,16 @@ export interface OpenActionItem {
 
 export type InsertManualOpenActionItem = {
   title: string;
-  description?: string;
-  correctiveAction: string;
-  correctiveActionDueDate: string;
-  preventiveAction?: string;
-  preventiveActionDueDate?: string;
+  description?: string | null;
+  itemAction: string;
+  pic?: string | null;
+  dueDate: string;
 };
+
+/** The date an item is actually judged against — see withOverdue on the server. */
+export function effectiveDueDate(i: OpenActionItem): string | null {
+  return i.dueDate ?? i.correctiveActionDueDate;
+}
 
 class OaiApiError extends Error {
   status: number;

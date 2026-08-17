@@ -38,6 +38,20 @@ export const uaucReportsTable = pgTable("uauc_reports", {
   classification: text("classification"), // "unsafe_act" | "unsafe_condition" | "safe_act"
   checklistCategory: text("checklist_category"),
 
+  /**
+   * caseSpecific — the work category the observation sits in (Scaffolding,
+   * Working at Height, Permit to Work, …).
+   * gaps — the specific control found missing (TAG, SPILL KIT, WAH TRAINING, …).
+   *
+   * Both plain text rather than enums: the option lists are presentation
+   * choices that are expected to grow, and a text column absorbs a new entry
+   * without a schema push. The lists the form offers live client-side in
+   * artifacts/data-app/src/lib/uauc-api.ts. Nullable and additive — existing
+   * rows keep working with neither set.
+   */
+  caseSpecific: text("case_specific"),
+  gaps: text("gaps"),
+
   stopWork: boolean("stop_work").notNull().default(false),
   correctiveActionImmediate: text("corrective_action_immediate"),
 

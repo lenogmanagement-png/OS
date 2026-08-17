@@ -39,8 +39,23 @@ export const openActionItemsTable = pgTable("open_action_items", {
   title: text("title").notNull(),
   description: text("description"),
 
-  correctiveAction: text("corrective_action").notNull(),
-  correctiveActionDueDate: date("corrective_action_due_date").notNull(),
+  /**
+   * What has to be done, who owns it, and by when — the three fields an
+   * action item actually turns on. `itemAction` and `dueDate` supersede the
+   * corrective/preventive pair below, which the form no longer asks for.
+   *
+   * The old columns are kept and still filled by the inspection and BOC
+   * creation paths (those records carry corrective and preventive actions of
+   * their own, and the dashboards read them), so nothing already written is
+   * lost — but they are no longer required, which is why their NOT NULL is
+   * gone. Read `dueDate ?? correctiveActionDueDate` for the effective date.
+   */
+  itemAction: text("item_action"),
+  pic: text("pic"),
+  dueDate: date("due_date"),
+
+  correctiveAction: text("corrective_action"),
+  correctiveActionDueDate: date("corrective_action_due_date"),
   preventiveAction: text("preventive_action"),
   preventiveActionDueDate: date("preventive_action_due_date"),
 

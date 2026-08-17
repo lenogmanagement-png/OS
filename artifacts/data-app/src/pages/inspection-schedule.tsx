@@ -3,27 +3,53 @@ import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Pencil, ClipboardCheck } from "lucide-react";
+import {
+  Plus,
+  Pencil,
+  ClipboardCheck,
+  HardHat,
+  MapPinned,
+  ListChecks,
+  Upload,
+  Search,
+  X,
+  CheckCircle2,
+  XCircle,
+  CircleDot,
+  AlertOctagon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { KpiRow, KpiTile } from "@/components/report-ui";
+import { PpeInspectionWizard } from "@/components/ppe-inspection-wizard";
+import { PpeInspectionDetail } from "@/components/ppe-inspection-detail";
+import { SiteInspectionWizard } from "@/components/site-inspection-wizard";
+import { SiteInspectionDetail } from "@/components/site-inspection-detail";
+import { useAuth } from "@/components/auth-provider";
+import { HseImportDialog } from "@/components/hse-import-dialog";
+import { INSPECTION_IMPORT_COLUMNS, canImportHse } from "@/lib/hse-import-columns";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import {
   listInspections,
-  listInspectionContracts,
   createInspection,
   updateInspection,
+  INSPECTION_TYPES,
+  ppeRefNo,
+  siteRefNo,
   type InspectionRecord,
 } from "@/lib/inspection-api";
 
 const formSchema = z.object({
-  contractId: z.coerce.number().min(1, "Select a contract"),
   inspectionDate: z.string().min(1, "Required"),
+  inspectionType: z.string().min(1, "Required"),
+  inspectionTime: z.string().optional().nullable(),
+  ledBy: z.string().optional().nullable(),
   workActivity: z.string().min(1, "Required"),
   location: z.string().optional().nullable(),
   inspectedBy: z.string().optional().nullable(),
@@ -47,28 +73,49 @@ const formSchema = z.object({
 type FormValues = z.infer<typeof formSchema>;
 
 const EMPTY_FORM: FormValues = {
-  contractId: 0, inspectionDate: "", workActivity: "", location: "", inspectedBy: "",
+  inspectionDate: "", inspectionType: "", inspectionTime: "", ledBy: "",
+  workActivity: "", location: "", inspectedBy: "",
   finding: "", result: "pass",
   correctiveActionImmediate: "", correctiveActionDueDate: "", preventiveAction: "", preventiveActionDueDate: "",
 };
 
 function toFormValues(r: InspectionRecord): FormValues {
   return {
-    contractId: r.contractId, inspectionDate: r.inspectionDate, workActivity: r.workActivity,
+    inspectionDate: r.inspectionDate,
+    inspectionType: r.inspectionType ?? "",
+    inspectionTime: r.inspectionTime ?? "", ledBy: r.ledBy ?? "",
+    workActivity: r.workActivity,
     location: r.location ?? "", inspectedBy: r.inspectedBy ?? "", finding: r.finding, result: r.result,
     correctiveActionImmediate: r.correctiveActionImmediate ?? "", correctiveActionDueDate: r.correctiveActionDueDate ?? "",
     preventiveAction: r.preventiveAction ?? "", preventiveActionDueDate: r.preventiveActionDueDate ?? "",
   };
 }
 
+/**
+ * Only the two typed forms have a controlled document behind them, so only
+ * they carry a reference number — inventing one for the other types would
+ * imply a form that does not exist.
+ */
+function refNoOf(r: InspectionRecord): string {
+  if (r.inspectionType === "PPE Inspection") return ppeRefNo(r);
+  if (r.inspectionType === "Site Inspection") return siteRefNo(r);
+  return "—";
+}
+
 export default function InspectionSchedulePage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const [importOpen, setImportOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [ppeWizardOpen, setPpeWizardOpen] = useState(false);
+  const [ppeDetailFor, setPpeDetailFor] = useState<InspectionRecord | null>(null);
+  const [siteWizardOpen, setSiteWizardOpen] = useState(false);
+  const [siteDetailFor, setSiteDetailFor] = useState<InspectionRecord | null>(null);
+  const [chooserOpen, setChooserOpen] = useState(false);
   const [editing, setEditing] = useState<InspectionRecord | null>(null);
 
   const { data: inspections, isLoading } = useQuery({ queryKey: ["inspections"], queryFn: listInspections });
-  const { data: contracts } = useQuery({ queryKey: ["inspection-contracts"], queryFn: listInspectionContracts });
 
   const { register, control, handleSubmit, watch, reset, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -89,11 +136,6 @@ export default function InspectionSchedulePage() {
     onError: (err: unknown) => toast({ title: "Failed to update", description: String(err), variant: "destructive" }),
   });
 
-  function openCreate() {
-    setEditing(null);
-    reset(EMPTY_FORM);
-    setDialogOpen(true);
-  }
   function openEdit(r: InspectionRecord) {
     setEditing(r);
     reset(toFormValues(r));
@@ -104,35 +146,100 @@ export default function InspectionSchedulePage() {
     else createMutation.mutate(values);
   }
 
+  // ── Filters ──────────────────────────────────────────────────────────
+  // Client-side over the loaded list, and the cards count the filtered set so
+  // narrowing to a month or an inspection type restates the headline figures
+  // for that slice.
+  const [search, setSearch] = useState("");
+  const [monthFilter, setMonthFilter] = useState("__all__");
+  const [typeFilter, setTypeFilter] = useState("__all__");
+  const [resultFilter, setResultFilter] = useState("__all__");
+  const [caseFilter, setCaseFilter] = useState("__all__");
+
+  const all = inspections ?? [];
+  const months = Array.from(
+    new Set(all.map((r) => r.inspectionDate.slice(0, 7))),
+  ).sort((a, b) => b.localeCompare(a));
+
+  const needle = search.trim().toLowerCase();
+  const filtered = all.filter((r) => {
+    if (monthFilter !== "__all__" && !r.inspectionDate.startsWith(monthFilter)) return false;
+    if (typeFilter !== "__all__" && r.inspectionType !== typeFilter) return false;
+    if (resultFilter !== "__all__" && r.result !== resultFilter) return false;
+    // "none" is a real state here: a passed inspection opens no case at all.
+    if (caseFilter === "none" && r.caseStatus != null) return false;
+    if (caseFilter !== "__all__" && caseFilter !== "none" && r.caseStatus !== caseFilter) return false;
+    if (!needle) return true;
+    return [
+      r.workActivity, r.finding, r.location, r.inspectedBy,
+      r.correctiveActionImmediate, r.preventiveAction, refNoOf(r),
+    ]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(needle));
+  });
+
+  const filtersActive =
+    needle !== "" ||
+    monthFilter !== "__all__" ||
+    typeFilter !== "__all__" ||
+    resultFilter !== "__all__" ||
+    caseFilter !== "__all__";
+
+  function clearFilters() {
+    setSearch("");
+    setMonthFilter("__all__");
+    setTypeFilter("__all__");
+    setResultFilter("__all__");
+    setCaseFilter("__all__");
+  }
+
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const counts = {
+    total: filtered.length,
+    pass: filtered.filter((r) => r.result === "pass").length,
+    fail: filtered.filter((r) => r.result === "fail").length,
+    open: filtered.filter((r) => r.caseStatus === "open").length,
+    closed: filtered.filter((r) => r.caseStatus === "closed").length,
+    // Past its corrective due date with the case still open — the figure that
+    // actually needs chasing, as opposed to the count of open cases.
+    overdue: filtered.filter(
+      (r) =>
+        r.caseStatus === "open" &&
+        r.correctiveActionDueDate != null &&
+        r.correctiveActionDueDate < todayKey,
+    ).length,
+  };
+
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold flex items-center gap-2"><ClipboardCheck className="h-5 w-5" /> Inspection Schedule</h1>
-          <p className="text-muted-foreground">Planned inspections of ongoing work activity on active contracts.</p>
+          <h1 className="text-2xl font-semibold flex items-center gap-2"><ClipboardCheck className="h-5 w-5" /> Site Reporting Register</h1>
+          <p className="text-muted-foreground">Site inspections recorded against ongoing work activity.</p>
         </div>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button onClick={openCreate}><Plus className="h-4 w-4 mr-1" /> Record inspection</Button>
-          </DialogTrigger>
+        <div className="flex items-center gap-2">
+          {canImportHse(user?.role) && (
+            <Button
+              variant="outline"
+              onClick={() => setImportOpen(true)}
+              className="gap-1.5"
+            >
+              <Upload className="h-4 w-4" /> Import
+            </Button>
+          )}
+          {/* One entry point that asks which form: both inspections are
+              multi-page wizards whose finding and result are derived from
+              their checklist, so there is nothing generic left to record. */}
+          <Button onClick={() => setChooserOpen(true)} className="gap-1.5">
+            <Plus className="h-4 w-4" /> Record inspection
+          </Button>
+          {/* Kept for editing an existing record — the two wizards create,
+              this amends. It has no trigger of its own; the pencil opens it. */}
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
-            <DialogHeader><DialogTitle>{editing ? "Edit inspection" : "Record inspection"}</DialogTitle></DialogHeader>
+            <DialogHeader><DialogTitle>Edit inspection</DialogTitle></DialogHeader>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 py-2">
               <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label>Contract</Label>
-                  <Controller control={control} name="contractId" render={({ field }) => (
-                    <Select value={field.value ? String(field.value) : ""} onValueChange={(v) => field.onChange(Number(v))}>
-                      <SelectTrigger><SelectValue placeholder="Select contract" /></SelectTrigger>
-                      <SelectContent>
-                        {contracts?.map((c) => (
-                          <SelectItem key={c.id} value={String(c.id)}>{c.ctrNumber || `Contract #${c.id}`}{c.cancelled ? " (cancelled)" : ""}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )} />
-                  {errors.contractId && <p className="text-xs text-destructive">{errors.contractId.message}</p>}
-                </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="inspectionDate">Inspection date</Label>
                   <Input id="inspectionDate" type="date" {...register("inspectionDate")} />
@@ -146,6 +253,27 @@ export default function InspectionSchedulePage() {
                   <Label htmlFor="inspectedBy">Inspected by</Label>
                   <Input id="inspectedBy" {...register("inspectedBy")} />
                 </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="inspectionTime">Time</Label>
+                  <Input id="inspectionTime" placeholder="e.g. 0800" {...register("inspectionTime")} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ledBy">Led by</Label>
+                  <Input id="ledBy" {...register("ledBy")} />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Inspection type</Label>
+                <Controller control={control} name="inspectionType" render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger><SelectValue placeholder="Select inspection type" /></SelectTrigger>
+                    <SelectContent>
+                      {INSPECTION_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )} />
+                {errors.inspectionType && <p className="text-xs text-destructive">{errors.inspectionType.message}</p>}
               </div>
 
               <div className="space-y-1.5">
@@ -208,16 +336,120 @@ export default function InspectionSchedulePage() {
               </DialogFooter>
             </form>
           </DialogContent>
-        </Dialog>
+          </Dialog>
+        </div>
       </div>
 
-      <div className="border rounded-lg overflow-x-auto">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <Input
+            placeholder="Search activity, finding, inspector…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-9 w-[270px] pl-8"
+          />
+        </div>
+        <Select value={monthFilter} onValueChange={setMonthFilter}>
+          <SelectTrigger className="h-9 w-[140px]"><SelectValue placeholder="Month" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All months</SelectItem>
+            {months.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={typeFilter} onValueChange={setTypeFilter}>
+          <SelectTrigger className="h-9 w-[210px]"><SelectValue placeholder="Inspection type" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All inspection types</SelectItem>
+            {INSPECTION_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={resultFilter} onValueChange={setResultFilter}>
+          <SelectTrigger className="h-9 w-[120px]"><SelectValue placeholder="Result" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All results</SelectItem>
+            <SelectItem value="pass">Pass</SelectItem>
+            <SelectItem value="fail">Fail</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={caseFilter} onValueChange={setCaseFilter}>
+          <SelectTrigger className="h-9 w-[140px]"><SelectValue placeholder="Case" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All cases</SelectItem>
+            <SelectItem value="open">Open</SelectItem>
+            <SelectItem value="closed">Closed</SelectItem>
+            <SelectItem value="none">No case</SelectItem>
+          </SelectContent>
+        </Select>
+        {filtersActive && (
+          <Button variant="ghost" size="sm" onClick={clearFilters} className="gap-1 h-9">
+            <X className="h-3.5 w-3.5" /> Clear
+          </Button>
+        )}
+        <span className="text-xs text-muted-foreground ml-auto">
+          {filtered.length} of {all.length}
+        </span>
+      </div>
+
+      <KpiRow cols={6}>
+        <KpiTile
+          label="Total Inspections"
+          value={counts.total}
+          sub={filtersActive ? "Matching filters" : "All records"}
+          accent="teal"
+          icon={<ClipboardCheck className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Pass"
+          value={counts.pass}
+          sub="Result"
+          accent="green"
+          icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Fail"
+          value={counts.fail}
+          sub="Result"
+          accent="red"
+          icon={<XCircle className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Open Cases"
+          value={counts.open}
+          sub="Case status"
+          accent="amber"
+          icon={<CircleDot className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Closed Cases"
+          value={counts.closed}
+          sub="Case status"
+          accent="blue"
+          icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Overdue Actions"
+          value={counts.overdue}
+          sub="Past corrective due date"
+          accent="orange"
+          icon={<AlertOctagon className="w-3.5 h-3.5" />}
+        />
+      </KpiRow>
+
+      {/* Twelve columns at the default size did not fit. Sizing and centring
+          are set once on the wrapper — [&_th] / [&_td] reach every cell, so
+          the alignment cannot drift as columns are added. */}
+      <div className="border rounded-lg overflow-x-auto text-xs [&_th]:text-center [&_td]:text-center [&_th]:text-[11px] [&_td]:text-xs [&_th]:px-2 [&_td]:px-2 [&_td]:py-1.5">
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead>Reference No</TableHead>
               <TableHead>Date</TableHead>
-              <TableHead>Contract</TableHead>
+              <TableHead>Inspection type</TableHead>
               <TableHead>Work activity</TableHead>
+              <TableHead>Location</TableHead>
+              <TableHead>Inspected by</TableHead>
+              <TableHead>Finding</TableHead>
               <TableHead>Result</TableHead>
               <TableHead>Case</TableHead>
               <TableHead>Corrective due</TableHead>
@@ -226,27 +458,141 @@ export default function InspectionSchedulePage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
-            {!isLoading && inspections?.length === 0 && (
-              <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">No inspections recorded yet.</TableCell></TableRow>
+            {isLoading && <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
+            {!isLoading && all.length === 0 && (
+              <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">No inspections recorded yet.</TableCell></TableRow>
             )}
-            {inspections?.map((r) => (
+            {!isLoading && all.length > 0 && filtered.length === 0 && (
+              <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">No inspections match these filters.</TableCell></TableRow>
+            )}
+            {filtered.map((r) => (
               <TableRow key={r.id}>
-                <TableCell>{r.inspectionDate}</TableCell>
-                <TableCell>{r.ctrNumber || `#${r.contractId}`}</TableCell>
+                {/* Only PPE inspections carry a running number — it belongs to
+                    their controlled form, and inventing one for the other
+                    types would imply a document that does not exist. */}
+                <TableCell className="whitespace-nowrap font-medium">{refNoOf(r)}</TableCell>
+                <TableCell className="whitespace-nowrap">{r.inspectionDate}</TableCell>
+                <TableCell className="whitespace-nowrap">{r.inspectionType || "—"}</TableCell>
                 <TableCell>{r.workActivity}</TableCell>
+                <TableCell>{r.location || "—"}</TableCell>
+                <TableCell className="whitespace-nowrap">{r.inspectedBy || "—"}</TableCell>
+                <TableCell className="max-w-[260px]">
+                  <span className="line-clamp-2 text-center" title={r.finding}>{r.finding}</span>
+                </TableCell>
                 <TableCell><Badge variant={r.result === "pass" ? "default" : "destructive"} className="capitalize">{r.result}</Badge></TableCell>
                 <TableCell>
                   {r.caseStatus ? <Badge variant={r.caseStatus === "open" ? "secondary" : "default"} className="capitalize">{r.caseStatus}</Badge> : <span className="text-xs text-muted-foreground">—</span>}
                 </TableCell>
                 <TableCell>{r.correctiveActionDueDate ?? "—"}</TableCell>
                 <TableCell>{r.preventiveActionDueDate ?? "—"}</TableCell>
-                <TableCell><Button size="icon" variant="ghost" onClick={() => openEdit(r)}><Pencil className="h-3.5 w-3.5" /></Button></TableCell>
+                <TableCell>
+                  <div className="flex gap-1 justify-center">
+                    <Button size="icon" variant="ghost" onClick={() => openEdit(r)}><Pencil className="h-3.5 w-3.5" /></Button>
+                    {r.inspectionType === "PPE Inspection" && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="View PPE checklist"
+                        onClick={() => setPpeDetailFor(r)}
+                      >
+                        <ListChecks className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                    {r.inspectionType === "Site Inspection" && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="View site inspection"
+                        onClick={() => setSiteDetailFor(r)}
+                      >
+                        <ListChecks className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
+
+      <PpeInspectionWizard
+        open={ppeWizardOpen}
+        onOpenChange={setPpeWizardOpen}
+      />
+
+      <PpeInspectionDetail
+        inspection={ppeDetailFor}
+        onOpenChange={(v) => !v && setPpeDetailFor(null)}
+      />
+
+      {/* Which form to fill in. Two options, so buttons rather than a
+          dropdown — the choice is the whole dialog. */}
+      <Dialog open={chooserOpen} onOpenChange={setChooserOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Record inspection</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-3 py-2">
+            <button
+              type="button"
+              onClick={() => {
+                setChooserOpen(false);
+                setPpeWizardOpen(true);
+              }}
+              className="flex items-start gap-3 rounded-md border p-3 text-left transition-colors hover:border-primary hover:bg-primary/[0.04]"
+            >
+              <HardHat className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+              <span>
+                <span className="block text-sm font-medium">PPE Inspection</span>
+                <span className="block text-xs text-muted-foreground">
+                  One checklist per person — name, NRIC and 22 items, with a
+                  snapshot for each non-compliance.
+                </span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setChooserOpen(false);
+                setSiteWizardOpen(true);
+              }}
+              className="flex items-start gap-3 rounded-md border p-3 text-left transition-colors hover:border-primary hover:bg-primary/[0.04]"
+            >
+              <MapPinned className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+              <span>
+                <span className="block text-sm font-medium">Site Inspection</span>
+                <span className="block text-xs text-muted-foreground">
+                  One worksite checklist, then the audit findings raised during
+                  the visit.
+                </span>
+              </span>
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <SiteInspectionWizard open={siteWizardOpen} onOpenChange={setSiteWizardOpen} />
+
+      <SiteInspectionDetail
+        inspection={siteDetailFor}
+        onOpenChange={(v) => !v && setSiteDetailFor(null)}
+      />
+
+      {canImportHse(user?.role) && (
+        <HseImportDialog
+          title="Import Inspections"
+          description="Download the template, fill in one row per inspection, then upload it here. Rows are created one by one, so a bad row is skipped and reported rather than failing the file."
+          fileName="Inspection_Schedule_Import_Template"
+          columns={INSPECTION_IMPORT_COLUMNS}
+          createRow={(v) => createInspection(v as any)}
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onImported={() =>
+            queryClient.invalidateQueries({ queryKey: ["inspections"] })
+          }
+        />
+      )}
     </div>
   );
 }

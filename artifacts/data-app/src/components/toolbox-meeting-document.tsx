@@ -1,16 +1,52 @@
-import { toolboxPhotoUrl, type ToolboxMeeting } from "@/lib/toolbox-api";
-import { TOOLBOX_CHECKLIST, checklistKey } from "@/lib/toolbox-checklist";
-import lenogHeader from "@/assets/lenog-header.jpg";
+import {
+  toolboxPhotoUrl,
+  toolboxRefNo,
+  fullLocation,
+  DEFAULT_TOOLBOX_TITLE,
+  type ToolboxMeeting,
+} from "@/lib/toolbox-api";
+import lenogLogo from "@/assets/lenog-logo.png";
 
-const INK = "#1a1a1a";
-const SOFT = "#4b5563";
-const LINE = "#9ca3af";
-const HEAD_BG = "#eceff1";
+/**
+ * LENOG-ISO-HSE-F02 (rev.1) — page 1, the attendance sheet.
+ *
+ * Departures from the controlled document, all requested: the page 2
+ * freelance continuation list is dropped and its distinction carried by a
+ * Type column, which also replaces the team-designation bands that broke up
+ * the table; the page 3 briefing checklist is not printed (it is still
+ * recorded against the meeting in the app); and the Signature column is
+ * removed. Everything else — wording, column order, the three numbered topic
+ * rows — is as printed, so the sheet stays recognisable to anyone who has
+ * signed the paper version.
+ */
+
+const INK = "#000000";
+const HEAD_BG = "#f2f2f2";
+const LINE = "#000000";
 
 /** Blank rows so a printed sheet always has room to add a name by hand. */
 const MIN_PRINTED_ROWS = 20;
-/** The paper form numbers three topic lines whether or not they are used. */
+/** The form numbers three topic lines whether or not they are used. */
 const MIN_TOPIC_ROWS = 3;
+/** Body row height. Generous, since these rows get written on by hand. */
+const ROW_H = 24;
+
+/**
+ * Clock time a person signed in, from the timestamp the sign-in endpoint
+ * writes — recorded, never typed, so the sheet shows when someone actually
+ * scanned rather than when they say they arrived.
+ */
+function signInTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return isNaN(d.getTime())
+    ? ""
+    : d.toLocaleTimeString("en-MY", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      });
+}
 
 function longDate(iso: string): string {
   const d = new Date(iso + "T00:00:00");
@@ -22,37 +58,75 @@ function longDate(iso: string): string {
   });
 }
 
-function dayName(iso: string): string {
-  const d = new Date(iso + "T00:00:00");
-  return isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-MY", { weekday: "long" });
-}
-
-const box: React.CSSProperties = {
-  border: `1px solid ${INK}`,
-  padding: "3px 6px",
-  fontSize: 10,
+const table: React.CSSProperties = {
+  width: "100%",
+  borderCollapse: "collapse",
+  tableLayout: "fixed",
 };
-const boxLabel: React.CSSProperties = { ...box, fontWeight: 700, background: HEAD_BG };
-const th: React.CSSProperties = {
-  ...box,
+const cell: React.CSSProperties = {
+  border: `1px solid ${LINE}`,
+  padding: "3px 6px",
+  fontSize: 12,
+  height: ROW_H,
+  verticalAlign: "middle",
+};
+/** Bold label cell, white ground — the form only greys its table headers. */
+const label: React.CSSProperties = { ...cell, fontWeight: 700 };
+/** Grey column heading. */
+const head: React.CSSProperties = {
+  ...cell,
   fontWeight: 700,
   background: HEAD_BG,
   textAlign: "center",
 };
+/** Centred body cell — IC, Type and Position are short, uniform values. */
+const cellCentre: React.CSSProperties = { ...cell, textAlign: "center" };
+const band: React.CSSProperties = {
+  ...cell,
+  fontWeight: 700,
+  background: HEAD_BG,
+};
 
-/** The form's letterhead: logo, title, and the controlled document number. */
 function FormHeader() {
   return (
-    <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+    <table style={table}>
       <tbody>
         <tr>
-          <td style={{ ...box, width: "22%", textAlign: "center", padding: 6 }}>
-            <img src={lenogHeader} alt="Lenog" style={{ width: "100%", objectFit: "contain" }} />
+          <td
+            style={{
+              ...cell,
+              width: "23%",
+              height: 78,
+              textAlign: "center",
+              padding: 8,
+            }}
+          >
+            <img
+              src={lenogLogo}
+              alt="Lenog"
+              style={{ width: "92%", objectFit: "contain" }}
+            />
           </td>
-          <td style={{ ...box, textAlign: "center", fontSize: 14, fontWeight: 700 }}>
+          <td
+            style={{
+              ...cell,
+              textAlign: "center",
+              fontSize: 18,
+              fontWeight: 700,
+              letterSpacing: 0.3,
+            }}
+          >
             TOOLBOX ATTENDANCE FORM
           </td>
-          <td style={{ ...box, width: "24%", textAlign: "center", fontSize: 8 }}>
+          <td
+            style={{
+              ...cell,
+              width: "24%",
+              textAlign: "center",
+              fontSize: 9.5,
+              lineHeight: 1.5,
+            }}
+          >
             Doc No:
             <br />
             LENOG-ISO-HSE-F02 (rev.1)
@@ -64,271 +138,153 @@ function FormHeader() {
 }
 
 export function ToolboxMeetingDocument({ meeting }: { meeting: ToolboxMeeting }) {
-  const blanks = Math.max(0, MIN_PRINTED_ROWS - meeting.attendees.length);
-  const topicRows = Math.max(MIN_TOPIC_ROWS, meeting.topics.length);
-  const ticked = new Set(meeting.checklist);
+  // Defensive defaults: the report must still print from a response that
+  // predates any of these fields.
+  const attendees = meeting.attendees ?? [];
+  const topics = meeting.topics ?? [];
+  // One row of three; the server refuses a fourth, and this guards the print
+  // in case an older record carries more.
+  const photos = (meeting.photos ?? []).slice(0, 3);
+  const blanks = Math.max(0, MIN_PRINTED_ROWS - attendees.length);
+  const topicRows = Math.max(MIN_TOPIC_ROWS, topics.length);
 
   return (
     <div
       className="bg-white"
-      style={{ width: "760px", padding: 24, fontFamily: "Arial, sans-serif", color: INK }}
+      style={{
+        width: "760px",
+        padding: "26px 30px",
+        fontFamily: "Calibri, Carlito, Arial, sans-serif",
+        color: INK,
+      }}
     >
-      {/* ── Page 1: attendance ─────────────────────────────────────────── */}
       <FormHeader />
 
-      <table
-        style={{
-          width: "100%",
-          borderCollapse: "collapse",
-          tableLayout: "fixed",
-          marginTop: 10,
-        }}
-      >
+      <table style={{ ...table, marginTop: 14 }}>
         <tbody>
           <tr>
-            <td style={{ ...boxLabel, width: "10%" }}>Date:</td>
-            <td style={{ ...box, width: "23%" }}>{longDate(meeting.meetingDate)}</td>
-            <td style={{ ...boxLabel, width: "10%" }}>Time:</td>
-            <td style={{ ...box, width: "15%" }}>{meeting.meetingTime ?? ""}</td>
-            <td style={{ ...boxLabel, width: "12%" }}>Location:</td>
-            <td style={box}>{meeting.location ?? ""}</td>
+            <td style={{ ...label, width: "11%" }}>Date:</td>
+            <td style={{ ...cell, width: "23%" }}>{longDate(meeting.meetingDate)}</td>
+            <td style={{ ...label, width: "10%" }}>Time:</td>
+            <td style={{ ...cell, width: "10%" }}>{meeting.meetingTime ?? ""}</td>
+            <td style={{ ...label, width: "12%" }}>Location:</td>
+            <td style={cell}>{fullLocation(meeting)}</td>
+          </tr>
+          {/* Both label cells span the same two columns so Reference No and
+              Title share one vertical rule, and their values start together. */}
+          <tr>
+            <td style={label} colSpan={2}>
+              Reference No:
+            </td>
+            <td style={{ ...cell, fontWeight: 700 }} colSpan={4}>
+              {toolboxRefNo(meeting)}
+            </td>
           </tr>
           <tr>
-            <td style={{ ...boxLabel, textAlign: "center" }} colSpan={2}>
+            <td style={label} colSpan={2}>
               Title:
             </td>
-            <td style={{ ...box, fontWeight: 700 }} colSpan={4}>
-              Daily Attendance Form / TBM
+            <td style={{ ...cell, fontWeight: 700 }} colSpan={4}>
+              {meeting.title?.trim() || DEFAULT_TOOLBOX_TITLE}
             </td>
           </tr>
         </tbody>
       </table>
 
-      <table
-        style={{
-          width: "100%",
-          borderCollapse: "collapse",
-          tableLayout: "fixed",
-          marginTop: 10,
-        }}
-      >
+      <table style={{ ...table, marginTop: 14 }}>
         <thead>
           <tr>
-            <th style={{ ...th, width: "10%" }}>No.</th>
-            <th style={th}>Topics:</th>
+            <th style={{ ...head, width: "11%" }}>No.</th>
+            <th style={head}>Topics:</th>
           </tr>
         </thead>
         <tbody>
           {Array.from({ length: topicRows }, (_, i) => (
             <tr key={i}>
-              <td style={{ ...box, textAlign: "center", fontWeight: 700 }}>{i + 1}</td>
-              <td style={{ ...box, height: 18 }}>{meeting.topics[i] ?? ""}</td>
+              <td style={{ ...cell, textAlign: "center", fontWeight: 700 }}>
+                {i + 1}
+              </td>
+              <td style={cell}>{topics[i] ?? ""}</td>
             </tr>
           ))}
         </tbody>
       </table>
 
-      {/* One list, no team blocks — replaced by the Type column. */}
-      <table
-        style={{
-          width: "100%",
-          borderCollapse: "collapse",
-          tableLayout: "fixed",
-          marginTop: 12,
-        }}
-      >
+      {/* One list — the team bands are replaced by the Type column. */}
+      <table style={{ ...table, marginTop: 16 }}>
         <thead>
           <tr>
-            <th style={{ ...th, width: "7%" }}>No</th>
-            <th style={th}>Name</th>
-            <th style={{ ...th, width: "16%" }}>IC</th>
-            <th style={{ ...th, width: "17%" }}>Type</th>
-            <th style={{ ...th, width: "17%" }}>Signature</th>
-            <th style={{ ...th, width: "17%" }}>Remark</th>
+            <th style={{ ...head, width: "6%" }}>No</th>
+            <th style={head}>Name</th>
+            <th style={{ ...head, width: "17%" }}>IC</th>
+            <th style={{ ...head, width: "14%" }}>Type</th>
+            {/* The form's "Remark" column, relabelled: the QR sign-in already
+                collects a position, so the column now names what it holds. */}
+            <th style={{ ...head, width: "18%" }}>Position</th>
+            <th style={{ ...head, width: "12%" }}>Time In</th>
           </tr>
         </thead>
         <tbody>
-          {meeting.attendees.map((a, i) => (
+          {attendees.map((a, i) => (
             <tr key={a.id}>
-              <td style={{ ...box, textAlign: "center" }}>{i + 1}</td>
-              <td style={box}>{a.name}</td>
-              <td style={box}>{a.nric}</td>
-              <td style={box}>
+              <td style={cellCentre}>{i + 1}</td>
+              <td style={cell}>{a.name}</td>
+              <td style={cellCentre}>{a.nric}</td>
+              <td style={cellCentre}>
                 {a.manpowerType === "freelance" ? "Freelance" : "Contract"}
               </td>
-              <td style={{ ...box, height: 20 }} />
-              <td style={box}>{a.position ?? ""}</td>
+              <td style={cellCentre}>{a.position ?? ""}</td>
+              <td style={cellCentre}>{signInTime(a.registeredAt)}</td>
             </tr>
           ))}
           {Array.from({ length: blanks }, (_, i) => (
             <tr key={`blank-${i}`}>
-              <td style={{ ...box, textAlign: "center" }}>
-                {meeting.attendees.length + i + 1}
-              </td>
-              <td style={{ ...box, height: 20 }} />
-              <td style={box} />
-              <td style={box} />
-              <td style={box} />
-              <td style={box} />
+              <td style={cellCentre}>{attendees.length + i + 1}</td>
+              <td style={cell} />
+              <td style={cell} />
+              <td style={cell} />
+              <td style={cell} />
+              <td style={cell} />
             </tr>
           ))}
         </tbody>
       </table>
 
-      {/* ── Page 2 of the paper form (the freelance continuation list) is
-             deliberately not reproduced: everyone is in the single list
-             above, distinguished by the Type column. ──────────────────── */}
-
-      {/* ── Page 3: briefing checklist ─────────────────────────────────── */}
-      <div style={{ breakBefore: "page", pageBreakBefore: "always", paddingTop: 8 }}>
-        <FormHeader />
-
-        <table
+      {/* Photographs sit at the foot of the sheet rather than on a page of
+          their own — three across, which is the most that stays legible at
+          this width. Kept out of the tables above so the controlled form's
+          own layout is untouched. */}
+      {photos.length > 0 && (
+        <div
           style={{
-            width: "100%",
-            borderCollapse: "collapse",
-            tableLayout: "fixed",
-            marginTop: 10,
-          }}
-        >
-          <tbody>
-            <tr>
-              <td style={{ ...boxLabel, width: "12%" }}>Date</td>
-              <td style={{ ...box, width: "21%" }}>{longDate(meeting.meetingDate)}</td>
-              <td style={{ ...boxLabel, width: "12%" }}>Day</td>
-              <td style={{ ...box, width: "21%" }}>{dayName(meeting.meetingDate)}</td>
-              <td style={{ ...boxLabel, width: "12%" }}>Time</td>
-              <td style={box}>{meeting.meetingTime ?? ""}</td>
-            </tr>
-            <tr>
-              <td style={boxLabel}>WL/WS</td>
-              <td style={box}>{meeting.wlWs ?? meeting.ledBy ?? ""}</td>
-              <td style={boxLabel}>Attendees</td>
-              <td style={box} colSpan={3}>
-                {meeting.attendees.length}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-
-        {TOOLBOX_CHECKLIST.map((pair, i) => (
-          <table
-            key={i}
-            style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              tableLayout: "fixed",
-              marginTop: 10,
-              breakInside: "avoid",
-              pageBreakInside: "avoid",
-            }}
-          >
-            <thead>
-              <tr>
-                <th style={{ ...th, width: "6%" }} />
-                <th style={{ ...th, textAlign: "left" }}>{pair.left.section}</th>
-                <th style={{ ...th, width: "6%" }} />
-                <th style={{ ...th, textAlign: "left" }}>{pair.right.section}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Array.from(
-                { length: Math.max(pair.left.items.length, pair.right.items.length) },
-                (_, r) => {
-                  const l = pair.left.items[r];
-                  const rt = pair.right.items[r];
-                  return (
-                    <tr key={r}>
-                      <td style={{ ...box, textAlign: "center", fontWeight: 700 }}>
-                        {l && ticked.has(checklistKey(pair.left.section, l)) ? "✓" : ""}
-                      </td>
-                      <td style={box}>{l ?? ""}</td>
-                      <td style={{ ...box, textAlign: "center", fontWeight: 700 }}>
-                        {rt && ticked.has(checklistKey(pair.right.section, rt)) ? "✓" : ""}
-                      </td>
-                      <td style={box}>{rt ?? ""}</td>
-                    </tr>
-                  );
-                },
-              )}
-            </tbody>
-          </table>
-        ))}
-
-        <table
-          style={{
-            width: "100%",
-            borderCollapse: "collapse",
-            tableLayout: "fixed",
-            marginTop: 10,
+            marginTop: 16,
             breakInside: "avoid",
             pageBreakInside: "avoid",
           }}
         >
-          <thead>
-            <tr>
-              <th style={{ ...th, textAlign: "left" }}>Other Topics:</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(() => {
-              const lines = (meeting.otherTopics ?? "")
-                .split("\n")
-                .filter((l) => l.trim());
-              const rows = Math.max(5, lines.length);
-              return Array.from({ length: rows }, (_, i) => (
-                <tr key={i}>
-                  <td style={{ ...box, height: 18 }}>{lines[i] ?? ""}</td>
-                </tr>
-              ));
-            })()}
-          </tbody>
-        </table>
-
-        <div style={{ display: "flex", gap: 40, marginTop: 24 }}>
-          <div style={{ flex: 1 }}>
-            <div style={{ borderBottom: `1px solid ${INK}`, height: 34 }} />
-            <p style={{ fontSize: 9, color: SOFT, marginTop: 3 }}>
-              Conducted By{meeting.ledBy ? ` — ${meeting.ledBy}` : ""}
-            </p>
-          </div>
-          <div style={{ flex: 1 }}>
-            <div style={{ borderBottom: `1px solid ${INK}`, height: 34 }} />
-            <p style={{ fontSize: 9, color: SOFT, marginTop: 3 }}>Verified By</p>
-          </div>
-        </div>
-      </div>
-
-      {meeting.photos.length > 0 && (
-        <div
-          style={{
-            breakBefore: "page",
-            pageBreakBefore: "always",
-            paddingTop: 8,
-          }}
-        >
-          <FormHeader />
-          <p
+          <table style={table}>
+            <tbody>
+              <tr>
+                <td style={band}>Pictures</td>
+              </tr>
+            </tbody>
+          </table>
+          <div
             style={{
-              fontSize: 11,
-              fontWeight: 700,
-              textTransform: "uppercase",
-              letterSpacing: 0.5,
-              marginTop: 10,
-              marginBottom: 8,
+              display: "grid",
+              gridTemplateColumns: "repeat(3, 1fr)",
+              gap: 6,
+              marginTop: 6,
             }}
           >
-            Photographic Evidence
-          </p>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            {meeting.photos.map((p) => (
+            {photos.map((p) => (
               <img
                 key={p.id}
                 src={toolboxPhotoUrl(p.id)}
                 alt={p.originalName}
                 style={{
                   width: "100%",
-                  height: 200,
+                  height: 150,
                   objectFit: "cover",
                   border: `1px solid ${LINE}`,
                 }}

@@ -6,6 +6,10 @@ export const BOC_CATEGORIES = [
 ] as const;
 export type BocCategory = typeof BOC_CATEGORIES[number];
 
+/** The client's severity call on the observation. */
+export const BOC_RATES = ["Low", "Moderate", "Minor", "Major"] as const;
+export type BocRate = typeof BOC_RATES[number];
+
 export interface BocReport {
   id: number;
   bocDate: string;
@@ -17,6 +21,10 @@ export interface BocReport {
   bocTime: string;
   behaviour: BocBehaviour;
   category: BocCategory;
+  rate: BocRate | null;
+  findings: string | null;
+  /** What PCM asked of the worker or personnel on the spot. */
+  action: string | null;
   caseStatus: "open" | "closed" | null;
   caseClosedAt: string | null;
   createdAt: string;
@@ -57,6 +65,11 @@ export function createBocReport(input: InsertBocReport) {
 
 export function updateBocReport(id: number, input: Partial<InsertBocReport>) {
   return request<BocReport>(`/api/hse/boc/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+}
+
+/** Closes the case without an Open Action Item, for BOCs settled on the spot. */
+export function closeBocCase(id: number) {
+  return request<BocReport>(`/api/hse/boc/${id}/close`, { method: "PATCH" });
 }
 
 export function createActionItemFromBoc(id: number, input: { correctiveAction: string; correctiveActionDueDate: string; preventiveAction?: string; preventiveActionDueDate?: string }) {

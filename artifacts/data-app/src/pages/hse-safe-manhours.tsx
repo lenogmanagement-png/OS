@@ -1,9 +1,26 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Activity, Building2, MapPin, Clock } from "lucide-react";
+import { Activity, Building2, MapPin, Clock, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
 import {
   SectionHeader,
@@ -14,13 +31,39 @@ import {
 import {
   listSafeManhoursContracts,
   listSafeManhoursEntries,
+  listSafeManhoursProjects,
+  createSafeManhoursProject,
+  saveSafeManhoursProjectMeta,
   saveSafeManhours,
   isContractActive,
+  WORKFORCE_TYPES,
+  WORKFORCE_LABELS,
+  PROJECT_STATUSES,
+  PROJECT_STATUS_LABELS,
+  type WorkforceType,
+  type ProjectStatus,
   type SafeManhoursContract,
-  type SafeManhoursEntry,
+  type SafeManhoursProject,
 } from "@/lib/safe-manhours-api";
 
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * One line of the grid, whether it came from Contract Management or was added
+ * here. Everything below this point works in these terms so the two kinds of
+ * row need no special-casing beyond which key a save carries.
+ */
+type GridRow = {
+  key: string; // "c<contractId>" | "p<projectId>"
+  contractId: number | null;
+  projectId: number | null;
+  title: string;
+  subtitle: string;
+  /** Within its contract term, or HSE-added (which has no term). */
+  active: boolean;
+  contract: SafeManhoursContract | null;
+  meta: SafeManhoursProject | null;
+};
 
 function monthInContractRange(c: SafeManhoursContract, year: number, month: number): boolean {
   const cellDate = new Date(year, month - 1, 1);
@@ -29,13 +72,44 @@ function monthInContractRange(c: SafeManhoursContract, year: number, month: numb
   return true;
 }
 
-function EditableCell({ contract, year, month, value, editable }: { contract: SafeManhoursContract; year: number; month: number; value: number | null; editable: boolean }) {
+function EditableCell({
+  row,
+  year,
+  month,
+  workforceType,
+  value,
+  editable,
+}: {
+  row: GridRow;
+  year: number;
+  month: number;
+  workforceType: WorkforceType;
+  value: number | null;
+  editable: boolean;
+}) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [local, setLocal] = useState(value != null ? String(value) : "");
 
+  // Re-sync when the server's figure changes underneath us. useState ignores a
+  // changed initial value, so without this a cell keeps showing the number it
+  // was first rendered with after any refetch.
+  const [lastValue, setLastValue] = useState(value);
+  if (lastValue !== value) {
+    setLastValue(value);
+    setLocal(value != null ? String(value) : "");
+  }
+
   const save = useMutation({
-    mutationFn: (manhours: number) => saveSafeManhours({ contractId: contract.id, year, month, manhours }),
+    mutationFn: (manhours: number) =>
+      saveSafeManhours({
+        contractId: row.contractId,
+        projectId: row.projectId,
+        year,
+        month,
+        workforceType,
+        manhours,
+      }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["safe-manhours-entries"] }),
     onError: (err: unknown) => toast({ title: "Failed to save", description: String(err), variant: "destructive" }),
   });
@@ -59,35 +133,260 @@ function EditableCell({ contract, year, month, value, editable }: { contract: Sa
   );
 }
 
+/** Inline text annotation (location, sub location, remark), saved on blur. */
+function MetaTextCell({
+  row,
+  field,
+  placeholder,
+  className,
+}: {
+  row: GridRow;
+  field: "location" | "subLocation" | "remark";
+  placeholder: string;
+  className?: string;
+}) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const stored = row.meta?.[field] ?? "";
+  const [local, setLocal] = useState(stored);
+  const [lastStored, setLastStored] = useState(stored);
+  if (lastStored !== stored) {
+    setLastStored(stored);
+    setLocal(stored);
+  }
+
+  const save = useMutation({
+    mutationFn: (value: string) =>
+      // The whole annotation row is sent, not just this field: the endpoint is
+      // an upsert, and a partial payload would blank the siblings.
+      saveSafeManhoursProjectMeta({
+        contractId: row.contractId,
+        projectId: row.projectId,
+        location: row.meta?.location ?? null,
+        subLocation: row.meta?.subLocation ?? null,
+        remark: row.meta?.remark ?? null,
+        [field]: value || null,
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["safe-manhours-projects"] }),
+    onError: (err: unknown) => toast({ title: "Failed to save", description: String(err), variant: "destructive" }),
+  });
+
+  return (
+    <Input
+      className={`h-7 text-xs px-1.5 ${className ?? ""}`}
+      placeholder={placeholder}
+      value={local}
+      onChange={(e) => setLocal(e.target.value)}
+      onBlur={() => {
+        if (local !== stored) save.mutate(local);
+      }}
+    />
+  );
+}
+
+const STATUS_BADGE: Record<ProjectStatus, string> = {
+  ongoing: "bg-emerald-500/15 text-emerald-700",
+  onhold: "bg-amber-500/15 text-amber-700",
+  cancelled: "bg-red-500/15 text-red-700",
+  completed: "bg-blue-500/15 text-blue-700",
+};
+
+/**
+ * Project status. Editable only by an HSE super admin — everyone else sees the
+ * value as a badge, mirroring the server check rather than offering a control
+ * whose save would be refused.
+ */
+function StatusCell({ row, canEdit }: { row: GridRow; canEdit: boolean }) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const status = row.meta?.projectStatus ?? "ongoing";
+
+  const save = useMutation({
+    mutationFn: (projectStatus: ProjectStatus) =>
+      saveSafeManhoursProjectMeta({
+        contractId: row.contractId,
+        projectId: row.projectId,
+        location: row.meta?.location ?? null,
+        subLocation: row.meta?.subLocation ?? null,
+        remark: row.meta?.remark ?? null,
+        projectStatus,
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["safe-manhours-projects"] }),
+    onError: (err: unknown) =>
+      toast({ title: "Failed to update status", description: String(err), variant: "destructive" }),
+  });
+
+  if (!canEdit) {
+    return (
+      <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${STATUS_BADGE[status]}`}>
+        {PROJECT_STATUS_LABELS[status]}
+      </span>
+    );
+  }
+
+  return (
+    <Select value={status} onValueChange={(v) => save.mutate(v as ProjectStatus)}>
+      <SelectTrigger className="h-7 w-[110px] text-xs">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {PROJECT_STATUSES.map((s) => (
+          <SelectItem key={s} value={s}>
+            {PROJECT_STATUS_LABELS[s]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+function AddContractDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const [name, setName] = useState("");
+  const [location, setLocation] = useState("");
+  const [subLocation, setSubLocation] = useState("");
+  const [remark, setRemark] = useState("");
+
+  const create = useMutation({
+    mutationFn: () =>
+      createSafeManhoursProject({
+        name: name.trim(),
+        location: location.trim() || null,
+        subLocation: subLocation.trim() || null,
+        remark: remark.trim() || null,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["safe-manhours-projects"] });
+      onOpenChange(false);
+      setName("");
+      setLocation("");
+      setSubLocation("");
+      setRemark("");
+      toast({ title: "Contract added" });
+    },
+    onError: (err: unknown) =>
+      toast({ title: "Failed to add contract", description: String(err), variant: "destructive" }),
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Add contract</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <p className="text-xs text-muted-foreground">
+            For work with no Contract Management record — HQ, shared facilities,
+            ad-hoc jobs. Contracts that do have one already appear in the grid
+            and don't need adding here.
+          </p>
+          <div className="space-y-1.5">
+            <Label htmlFor="sm-name">Contract name</Label>
+            <Input id="sm-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. HQ Office" />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="sm-location">Location</Label>
+              <Input id="sm-location" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. PCMSB Plant 1" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="sm-sublocation">Sub location</Label>
+              <Input id="sm-sublocation" value={subLocation} onChange={(e) => setSubLocation(e.target.value)} placeholder="e.g. Workshop" />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sm-remark">Remark</Label>
+            <Textarea id="sm-remark" rows={2} value={remark} onChange={(e) => setRemark(e.target.value)} />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button onClick={() => create.mutate()} disabled={!name.trim() || create.isPending}>
+            Add contract
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function SafeManhoursPage() {
+  const { user } = useAuth();
+  const canEditStatus = user?.role === "super_admin" || user?.role === "hse_super_admin";
+
   const [year, setYear] = useState(new Date().getFullYear());
   const [rangeFrom, setRangeFrom] = useState({ year: new Date().getFullYear(), month: 1 });
   const [rangeTo, setRangeTo] = useState({ year: new Date().getFullYear(), month: new Date().getMonth() + 1 });
+  const [addOpen, setAddOpen] = useState(false);
 
   const { data: contracts, isLoading: loadingContracts } = useQuery({ queryKey: ["safe-manhours-contracts"], queryFn: listSafeManhoursContracts });
   const { data: entries, isLoading: loadingEntries } = useQuery({ queryKey: ["safe-manhours-entries"], queryFn: listSafeManhoursEntries });
+  const { data: projects } = useQuery({ queryKey: ["safe-manhours-projects"], queryFn: listSafeManhoursProjects });
 
+  // Keyed by row + month + workforce type, so the three workforce rows of one
+  // contract can't read each other's figures.
   const entryMap = useMemo(() => {
     const map = new Map<string, number>();
-    entries?.forEach((e) => map.set(`${e.contractId}-${e.year}-${e.month}`, Number(e.manhours)));
+    entries?.forEach((e) => {
+      const rowKey = e.projectId != null ? `p${e.projectId}` : `c${e.contractId}`;
+      map.set(`${rowKey}-${e.year}-${e.month}-${e.workforceType}`, Number(e.manhours));
+    });
     return map;
   }, [entries]);
 
-  const sortedContracts = useMemo(() => {
-    if (!contracts) return [];
-    return [...contracts].sort((a, b) => {
-      const aActive = isContractActive(a), bActive = isContractActive(b);
-      if (aActive !== bActive) return aActive ? -1 : 1;
-      return (a.ctrNumber ?? "").localeCompare(b.ctrNumber ?? "");
+  const rows: GridRow[] = useMemo(() => {
+    const metaByContract = new Map<number, SafeManhoursProject>();
+    const standalone: SafeManhoursProject[] = [];
+    (projects ?? []).forEach((p) => {
+      if (p.contractId != null) metaByContract.set(p.contractId, p);
+      else standalone.push(p);
     });
-  }, [contracts]);
+
+    const fromContracts: GridRow[] = (contracts ?? []).map((c) => ({
+      key: `c${c.id}`,
+      contractId: c.id,
+      projectId: null,
+      // Same label order Contract Management uses: the description names the
+      // contract, the CTR number identifies it.
+      title: c.description || c.ctrNumber || `Contract #${c.id}`,
+      subtitle: [c.description ? c.ctrNumber : null, c.plant].filter(Boolean).join(" · ") || "—",
+      active: isContractActive(c),
+      contract: c,
+      meta: metaByContract.get(c.id) ?? null,
+    }));
+
+    const fromProjects: GridRow[] = standalone.map((p) => ({
+      key: `p${p.id}`,
+      contractId: null,
+      projectId: p.id,
+      title: p.name || `Contract #${p.id}`,
+      subtitle: "Added in HSE",
+      // No Contract Management term to check against, so every month is open.
+      active: true,
+      contract: null,
+      meta: p,
+    }));
+
+    return [...fromContracts, ...fromProjects].sort((a, b) => {
+      if (a.active !== b.active) return a.active ? -1 : 1;
+      return a.title.localeCompare(b.title);
+    });
+  }, [contracts, projects]);
 
   const monthTotals = useMemo(() => {
     return MONTH_LABELS.map((_, i) => {
       const month = i + 1;
-      return sortedContracts.reduce((sum, c) => sum + (entryMap.get(`${c.id}-${year}-${month}`) ?? 0), 0);
+      return rows.reduce(
+        (sum, r) =>
+          sum +
+          WORKFORCE_TYPES.reduce(
+            (s, w) => s + (entryMap.get(`${r.key}-${year}-${month}-${w}`) ?? 0),
+            0,
+          ),
+        0,
+      );
     });
-  }, [sortedContracts, entryMap, year]);
+  }, [rows, entryMap, year]);
 
   const grandTotal = monthTotals.reduce((a, b) => a + b, 0);
 
@@ -103,10 +402,14 @@ export default function SafeManhoursPage() {
       .reduce((sum, e) => sum + Number(e.manhours), 0);
   }, [entries, rangeFrom, rangeTo]);
 
-  const activeContracts = contracts?.filter(isContractActive) ?? [];
-  const activeSites = new Set(activeContracts.map((c) => c.plant).filter(Boolean)).size;
+  const activeRows = rows.filter((r) => r.active);
+  const activeSites = new Set(
+    activeRows.map((r) => r.meta?.location || r.contract?.plant).filter(Boolean),
+  ).size;
 
   const yearOptions = Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - 3 + i);
+
+  const COLUMN_COUNT = 5 + MONTH_LABELS.length + 2; // row info + months + total + remark
 
   return (
     <div className="p-6 space-y-5 max-w-[1700px] mx-auto">
@@ -119,8 +422,13 @@ export default function SafeManhoursPage() {
           Editable
         </Badge>
         <span className="text-[11px] text-muted-foreground">
-          Monthly manhours per contract, entered by HR admin.
+          Monthly manhours per contract, split by workforce type.
         </span>
+        <div className="ml-auto">
+          <Button onClick={() => setAddOpen(true)} className="gap-1.5">
+            <Plus className="h-4 w-4" /> Add contract
+          </Button>
+        </div>
       </div>
 
       <SectionHeader>Manhour Entry</SectionHeader>
@@ -135,7 +443,7 @@ export default function SafeManhoursPage() {
         />
         <KpiTile
           label="Active Contracts"
-          value={activeContracts.length}
+          value={activeRows.length}
           sub="Currently within their term"
           accent="blue"
           icon={<Building2 className="w-3.5 h-3.5" />}
@@ -143,7 +451,7 @@ export default function SafeManhoursPage() {
         <KpiTile
           label="Active Sites"
           value={activeSites}
-          sub="Distinct plants on active contracts"
+          sub="Distinct locations on active contracts"
           accent="purple"
           icon={<MapPin className="w-3.5 h-3.5" />}
         />
@@ -188,67 +496,112 @@ export default function SafeManhoursPage() {
           <thead>
             <tr className="font-display text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
               <th className="text-left p-2 sticky left-0 z-10 bg-muted border-b-2 min-w-[200px]">Contract</th>
+              <th className="text-left p-2 bg-muted border-b-2 min-w-[130px]">Location</th>
+              <th className="text-left p-2 bg-muted border-b-2 min-w-[130px]">Sub Location</th>
+              <th className="text-left p-2 bg-muted border-b-2 min-w-[120px]">Status</th>
+              <th className="text-left p-2 bg-muted border-b-2 min-w-[90px]">Workforce</th>
               {MONTH_LABELS.map((m) => <th key={m} className="p-2 text-center min-w-[90px] bg-muted border-b-2">{m}</th>)}
               <th className="p-2 text-center min-w-[90px] bg-muted border-b-2">Total</th>
+              <th className="text-left p-2 bg-muted border-b-2 min-w-[160px]">Remark</th>
             </tr>
           </thead>
           <tbody>
             {(loadingContracts || loadingEntries) && (
-              <tr><td colSpan={14} className="text-center text-muted-foreground py-8">Loading...</td></tr>
+              <tr><td colSpan={COLUMN_COUNT} className="text-center text-muted-foreground py-8">Loading...</td></tr>
             )}
-            {!loadingContracts && sortedContracts.length === 0 && (
-              <tr><td colSpan={14} className="text-center text-muted-foreground py-8">No contracts found.</td></tr>
+            {!loadingContracts && rows.length === 0 && (
+              <tr><td colSpan={COLUMN_COUNT} className="text-center text-muted-foreground py-8">No contracts found.</td></tr>
             )}
-            {sortedContracts.map((c) => {
-              const active = isContractActive(c);
-              const rowTotal = MONTH_LABELS.reduce((sum, _, i) => sum + (entryMap.get(`${c.id}-${year}-${i + 1}`) ?? 0), 0);
-              return (
-                <tr key={c.id} className={`border-b ${!active ? "opacity-50" : ""}`}>
-                  <td className="p-2 sticky left-0 bg-background">
-                    {/* Same label order Contract Management uses: the
-                        description names the contract, the CTR number
-                        identifies it. */}
-                    <p className="font-medium">{c.description || c.ctrNumber || `Contract #${c.id}`}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {[c.description ? c.ctrNumber : null, c.plant].filter(Boolean).join(" · ") || "—"}
-                      {!active && " · expired"}
-                    </p>
-                  </td>
-                  {MONTH_LABELS.map((_, i) => {
-                    const month = i + 1;
-                    const inRange = monthInContractRange(c, year, month);
-                    return (
-                      <td key={month} className="p-1.5 text-center">
-                        <EditableCell
-                          contract={c}
-                          year={year}
-                          month={month}
-                          value={entryMap.get(`${c.id}-${year}-${month}`) ?? null}
-                          editable={active && inRange}
-                        />
+            {rows.map((row) => {
+              const status = row.meta?.projectStatus ?? "ongoing";
+              // A cancelled contract takes no new hours. Completed ones stay
+              // open — the work finishing is exactly when the last month's
+              // figures get entered.
+              const rowOpen = row.active && status !== "cancelled";
+
+              return WORKFORCE_TYPES.map((workforce, wIndex) => {
+                const rowTotal = MONTH_LABELS.reduce(
+                  (sum, _, i) => sum + (entryMap.get(`${row.key}-${year}-${i + 1}-${workforce}`) ?? 0),
+                  0,
+                );
+
+                return (
+                  <tr
+                    key={`${row.key}-${workforce}`}
+                    className={`${wIndex === WORKFORCE_TYPES.length - 1 ? "border-b-2" : "border-b border-dashed"} ${!row.active ? "opacity-50" : ""}`}
+                  >
+                    {/* The row-level cells span all three workforce lines, so
+                        one contract still reads as one entity. */}
+                    {wIndex === 0 && (
+                      <>
+                        <td rowSpan={3} className="p-2 sticky left-0 bg-background align-top">
+                          <p className="font-medium">{row.title}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {row.subtitle}
+                            {!row.active && " · expired"}
+                          </p>
+                        </td>
+                        <td rowSpan={3} className="p-1.5 align-top">
+                          <MetaTextCell row={row} field="location" placeholder="Location" />
+                        </td>
+                        <td rowSpan={3} className="p-1.5 align-top">
+                          <MetaTextCell row={row} field="subLocation" placeholder="Sub location" />
+                        </td>
+                        <td rowSpan={3} className="p-1.5 align-top">
+                          <StatusCell row={row} canEdit={canEditStatus} />
+                        </td>
+                      </>
+                    )}
+                    <td className="p-2 text-xs text-muted-foreground whitespace-nowrap">
+                      {WORKFORCE_LABELS[workforce]}
+                    </td>
+                    {MONTH_LABELS.map((_, i) => {
+                      const month = i + 1;
+                      const inRange = row.contract ? monthInContractRange(row.contract, year, month) : true;
+                      return (
+                        <td key={month} className="p-1.5 text-center">
+                          <EditableCell
+                            row={row}
+                            year={year}
+                            month={month}
+                            workforceType={workforce}
+                            value={entryMap.get(`${row.key}-${year}-${month}-${workforce}`) ?? null}
+                            editable={rowOpen && inRange}
+                          />
+                        </td>
+                      );
+                    })}
+                    <td className="p-2 text-center font-medium tabular-nums">{rowTotal.toLocaleString()}</td>
+                    {wIndex === 0 && (
+                      <td rowSpan={3} className="p-1.5 align-top">
+                        <MetaTextCell row={row} field="remark" placeholder="Remark" />
                       </td>
-                    );
-                  })}
-                  <td className="p-2 text-center font-medium">{rowTotal.toLocaleString()}</td>
-                </tr>
-              );
+                    )}
+                  </tr>
+                );
+              });
             })}
           </tbody>
           <tfoot>
             <tr className="border-t-2 bg-muted font-semibold tabular-nums">
-              <td className="p-2 sticky left-0 bg-muted">Monthly total</td>
+              <td className="p-2 sticky left-0 bg-muted" colSpan={5}>Monthly total</td>
               {monthTotals.map((t, i) => <td key={i} className="p-2 text-center">{t.toLocaleString()}</td>)}
               <td className="p-2 text-center">{grandTotal.toLocaleString()}</td>
+              <td />
             </tr>
           </tfoot>
         </table>
       </ReportCard>
 
       <p className="text-[10px] text-muted-foreground">
-        Cells outside a contract's term, and every cell on an expired contract,
-        are read-only — the grid will not accept manhours for a month the
-        contract did not run.
+        Each contract carries three lines — Internal, Contract and Freelance —
+        and each is entered and totalled separately. Cells outside a contract's
+        term, every cell on an expired contract, and every cell on a cancelled
+        one are read-only. Project status is editable by HSE super admins only;
+        everyone else sees it as a badge.
       </p>
+
+      <AddContractDialog open={addOpen} onOpenChange={setAddOpen} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { hseFormRefNo, HSE_FORM_CODES } from "@/lib/hse-form-ref";
 /**
  * Fetch client for HSE toolbox meetings.
  *
@@ -38,6 +39,8 @@ export interface ToolboxMeeting {
   meetingDate: string;
   meetingTime: string | null;
   location: string | null;
+  subLocation: string | null;
+  title: string | null;
   topics: string[];
   ledBy: string | null;
   wlWs: string | null;
@@ -45,6 +48,8 @@ export interface ToolboxMeeting {
   otherTopics: string | null;
   attendanceToken: string;
   attendanceOpen: boolean;
+  /** Overridden reference number; null means the derived one is used. */
+  refNo: string | null;
   createdAt: string;
   updatedAt: string;
   attendees: ToolboxAttendee[];
@@ -55,6 +60,8 @@ export type NewToolboxMeeting = {
   meetingDate: string;
   meetingTime?: string | null;
   location?: string | null;
+  subLocation?: string | null;
+  title?: string | null;
   topics: string[];
   ledBy?: string | null;
   wlWs?: string | null;
@@ -135,6 +142,49 @@ export const deleteToolboxPhoto = (id: number) =>
 export const toolboxPhotoUrl = (id: number) =>
   `/api/hse/toolbox/photos/${id}/file`;
 
+/** What the form's Title cell prints when a meeting doesn't set one. */
+export const DEFAULT_TOOLBOX_TITLE = "Daily Attendance Form / TBM";
+
+/** "PCMSB Plant 1 - Workshop", or just the location when there is no sub. */
+export function fullLocation(m: {
+  location: string | null;
+  subLocation?: string | null;
+}): string {
+  return [m.location, m.subLocation].filter(Boolean).join(" - ");
+}
+
+/**
+ * The controlled-document reference for a meeting, e.g.
+ * LENOG-ISO-HSE-F02-PCMSB_0007.
+ *
+ * Derived from the meeting id rather than stored. That makes it unique and
+ * fixed for the life of the record with no extra column, no allocation race
+ * between two people creating meetings at once, and — most importantly — no
+ * way for it to change after a form has been printed and signed. Deleting a
+ * meeting therefore leaves a gap in the sequence, which is the correct
+ * behaviour: renumbering would repoint an already-issued reference at a
+ * different briefing.
+ */
+/**
+ * An HSE super admin can override this — the stored value always wins, so the
+ * derived format is only the default.
+ */
+export const toolboxRefNo = (meeting: {
+  id: number;
+  meetingDate?: string | null;
+  refNo?: string | null;
+}) =>
+  meeting.refNo?.trim() ||
+  hseFormRefNo(HSE_FORM_CODES.toolbox, meeting.meetingDate, meeting.id);
+
+/** Server-side this sits behind requireHseSuperAdmin. */
+export function updateToolboxRefNo(id: number, refNo: string) {
+  return request<ToolboxMeeting>(`/api/hse/toolbox/${id}/ref-no`, {
+    method: "PATCH",
+    body: JSON.stringify({ refNo }),
+  });
+}
+
 /** The URL the QR code encodes — an absolute one, since it is scanned from a phone. */
 export const attendanceUrl = (token: string) =>
   `${window.location.origin}/toolbox-attendance/${token}`;
@@ -146,6 +196,7 @@ export interface PublicToolboxMeeting {
   meetingDate: string;
   meetingTime: string | null;
   location: string | null;
+  subLocation: string | null;
   ledBy: string | null;
   attendanceOpen: boolean;
 }

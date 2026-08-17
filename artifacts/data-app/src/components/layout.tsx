@@ -34,6 +34,7 @@ import {
   UserCircle,
   IdCard,
   ChevronRight,
+  MoreHorizontal,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
@@ -110,33 +111,64 @@ const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
   { href: "/contracts", label: "Contract Record", icon: FileText },
   { href: "/contact-depository", label: "Contact Depository", icon: Contact },
   {
-    href: "/quotation-running-numbers",
-    label: "Quotation Running Number",
-    icon: Hash,
+    href: "",
+    label: "Quotation",
+    icon: FileText,
+    items: [
+      {
+        href: "/quotation-running-numbers",
+        label: "Quotation Running Number",
+        icon: Hash,
+      },
+      {
+        href: "/initial-quotation",
+        label: "Initial Quotation",
+        icon: FileText,
+      },
+    ],
   },
   {
-    href: "/initial-quotation",
-    label: "Initial Quotation",
-    icon: FileText,
+    href: "",
+    label: "Others",
+    icon: MoreHorizontal,
+    items: [
+      { href: "/board", label: "Workflow Board", icon: LayoutGrid },
+      { href: "/performance", label: "Performance", icon: Gauge },
+    ],
   },
-  { href: "/board", label: "Workflow Board", icon: LayoutGrid },
-  { href: "/performance", label: "Performance", icon: Gauge },
 ];
+
+/**
+ * Was its own top-level module ("HR Administration") until it moved under
+ * Contract Management, where the work it covers actually sits. Its items are
+ * the leaves directly rather than nested behind the old "Contract Manpower
+ * Management" heading: the nav renders one level of nesting, and that heading
+ * was the module's only content, so it had nothing left to distinguish.
+ *
+ * The `hr_administration` module gate still applies — see where this is
+ * appended in the Layout below, not here.
+ */
+const HR_CONTRACT_ADMINISTRATION: NavItem = {
+  href: "",
+  label: "HR Contract Administration",
+  icon: HardHat,
+  items: [
+    { href: "/admin/manpower-users", label: "Manpower Accounts", icon: HardHat },
+    {
+      href: "/admin/leave-cancellations",
+      label: "Leave Cancellations",
+      icon: CalendarX,
+    },
+    {
+      href: "/admin/overtime-cancellations",
+      label: "OT Cancellations",
+      icon: Clock,
+    },
+  ],
+};
 
 const HSE_ITEMS: NavItem[] = [
   { href: "/hse/dashboard", label: "HSE Dashboard", icon: ShieldAlert },
-  // One register behind three entries: the register itself, plus a view per
-  // assessment method. See hse_risk_register.assessment_type.
-  {
-    href: "",
-    label: "Risk Assessment",
-    icon: ShieldAlert,
-    items: [
-      { href: "/hse/risks", label: "Risk Register", icon: ShieldAlert },
-      { href: "/hse/hirarc", label: "HIRARC", icon: ShieldAlert },
-      { href: "/hse/jhsa", label: "JHSA", icon: ShieldAlert },
-    ],
-  },
   // The administrative side of HSE — what is issued, tracked and reported
   // about the workforce, as opposed to what is observed on site.
   {
@@ -145,11 +177,6 @@ const HSE_ITEMS: NavItem[] = [
     icon: ClipboardCheck,
     items: [
       { href: "/hse/ppe", label: "PPE Management", icon: ShieldAlert },
-      {
-        href: "/hse/competency",
-        label: "Training & Competency",
-        icon: ShieldAlert,
-      },
       {
         href: "/hse/manpower",
         label: "Manpower Entry Monitoring",
@@ -166,29 +193,61 @@ const HSE_ITEMS: NavItem[] = [
     icon: ClipboardList,
     items: [
       {
+        href: "/hse/weekly-activity",
+        label: "Monthly Activity Schedule",
+        icon: ShieldAlert,
+      },
+      {
         href: "/hse/toolbox",
         label: "Toolbox Meeting",
+        icon: ShieldAlert,
+      },
+      {
+        href: "/hse/awareness",
+        label: "HSE Awareness Program Summary",
         icon: ShieldAlert,
       },
       { href: "/hse/uauc", label: "UAUC Submission Record", icon: ShieldAlert },
       { href: "/hse/incidents", label: "Incident Register", icon: ShieldAlert },
       {
-        href: "/hse/weekly-activity",
-        label: "Weekly Activity Schedule",
-        icon: ShieldAlert,
-      },
-      {
         href: "/hse/inspections",
-        label: "Inspection Schedule",
+        label: "Site Reporting Register",
         icon: ShieldAlert,
       },
       { href: "/hse/boc", label: "BOC Record", icon: ShieldAlert },
+    ],
+  },
+  // One register behind three entries: the register itself, plus a view per
+  // assessment method. See hse_risk_register.assessment_type.
+  {
+    href: "",
+    label: "Risk Assessment",
+    icon: ShieldAlert,
+    items: [
+      { href: "/hse/risks", label: "Risk Register", icon: ShieldAlert },
+      { href: "/hse/hirarc", label: "HIRARC", icon: ShieldAlert },
+      { href: "/hse/jhsa", label: "JHSA", icon: ShieldAlert },
     ],
   },
   {
     href: "/hse/open-action-items",
     label: "Open Action Item",
     icon: ShieldAlert,
+  },
+  // Parked, not deleted. Training & Competency is built and routed but not in
+  // use yet, so it sits behind its own toggle rather than in HSE Admin where
+  // it reads as part of the daily workflow. Move it back up when it goes live.
+  {
+    href: "",
+    label: "Others",
+    icon: MoreHorizontal,
+    items: [
+      {
+        href: "/hse/competency",
+        label: "Training & Competency",
+        icon: ShieldAlert,
+      },
+    ],
   },
 ];
 
@@ -235,31 +294,6 @@ const HRMS_ITEMS: NavItem[] = [
     href: "/hrms/linking",
     label: "Record Linking",
     icon: Link2,
-  },
-];
-
-const HR_ITEMS: NavItem[] = [
-  {
-    href: "",
-    label: "Contract Manpower Management",
-    icon: HardHat,
-    items: [
-      {
-        href: "/admin/manpower-users",
-        label: "Manpower Accounts",
-        icon: HardHat,
-      },
-      {
-        href: "/admin/leave-cancellations",
-        label: "Leave Cancellations",
-        icon: CalendarX,
-      },
-      {
-        href: "/admin/overtime-cancellations",
-        label: "OT Cancellations",
-        icon: Clock,
-      },
-    ],
   },
 ];
 
@@ -659,9 +693,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
   });
   const dueTaskCount =
     taskData?.categories?.reduce((s, c) => s + c.count, 0) ?? 0;
-  const contractManagementItems = CONTRACT_MANAGEMENT_ITEMS.map((item) =>
-    item.href === "/" ? { ...item, badge: dueTaskCount } : item,
-  );
+  const contractManagementItems = [
+    ...CONTRACT_MANAGEMENT_ITEMS.map((item) =>
+      item.href === "/" ? { ...item, badge: dueTaskCount } : item,
+    ),
+    // Appended rather than declared in the constant so it keeps its own
+    // permission: moving it under Contract Management must not hand it to
+    // everyone who can see contracts.
+    ...(canSeeHrAdministration ? [HR_CONTRACT_ADMINISTRATION] : []),
+  ];
 
   // Declared as data rather than inline JSX so the accordion below can find
   // which module holds the current page without duplicating the list.
@@ -685,13 +725,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
       items: HRMS_ITEMS,
       variant: "card",
       visible: canSeeHrms,
-    },
-    {
-      label: "HR Administration",
-      icon: HardHat,
-      items: HR_ITEMS,
-      variant: "card",
-      visible: canSeeHrAdministration,
     },
     {
       label: "HSE MS",

@@ -3,7 +3,11 @@ import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Pencil, Trash2, ShieldAlert, Users, UserCheck, Timer, AlertTriangle, FileText } from "lucide-react";
+import { Plus, Pencil, Trash2, ShieldAlert, Users, UserCheck, Timer, AlertTriangle, FileText, Upload } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useAuth } from "@/components/auth-provider";
+import { HseImportDialog } from "@/components/hse-import-dialog";
+import { HSE_MANPOWER_IMPORT_COLUMNS, canImportHse } from "@/lib/hse-import-columns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -98,6 +102,56 @@ function ValidityCell({ date }: { date: string | null }) {
   );
 }
 
+type CertKey = Extract<keyof HseManpower, `${string}Validity`>;
+
+/**
+ * Every validity date the register holds, in the order HSE reads them: the
+ * five PIMS inputs first, then the five independent certificates.
+ *
+ * `requiredFor` marks which specifications actually oblige a certificate —
+ * it mirrors the superRefine in `insertHseManpowerSchema`. The five PIMS
+ * inputs have none because they are expected of everyone; a gap in any of
+ * them is what makes PIMS validity "Incomplete".
+ */
+const CERT_COLUMNS: { key: CertKey; label: string; requiredFor?: HseSpecification[] }[] = [
+  { key: "ogspValidity", label: "OGSP" },
+  { key: "cidbValidity", label: "CIDB" },
+  { key: "medicalValidity", label: "Medical" },
+  { key: "eVettingValidity", label: "E-Vetting" },
+  { key: "safetyBriefingValidity", label: "Safety Briefing" },
+  { key: "wahValidity", label: "WAH", requiredFor: ["wah", "all"] },
+  { key: "confinedSpaceValidity", label: "Confined Space", requiredFor: ["confined_space", "all"] },
+  { key: "shocValidity", label: "SHOC", requiredFor: ["all"] },
+  { key: "workLeaderValidity", label: "Work Leader", requiredFor: ["all"] },
+  { key: "receivingAuthorityValidity", label: "Receiving Authority", requiredFor: ["all"] },
+];
+
+/**
+ * One certificate date. Compact by necessity — sixteen columns share the
+ * width — so the state rides on the colour of the date itself rather than a
+ * badge, and a blank is only called out in red where that specification
+ * actually requires the certificate.
+ */
+function CertCell({ date, applicable }: { date: string | null; applicable: boolean }) {
+  if (!date) {
+    return applicable
+      ? <span className="text-[11px] text-destructive">Missing</span>
+      : <span className="text-[11px] text-muted-foreground/40">—</span>;
+  }
+  const status = getExpiryStatus(date);
+  return (
+    <span
+      className={cn(
+        "text-[11px] tabular-nums whitespace-nowrap",
+        status === "expired" && "text-destructive font-medium",
+        status === "expiring_soon" && "text-amber-600 font-medium",
+      )}
+    >
+      {date}
+    </span>
+  );
+}
+
 function ManpowerFormFields({ register, watch, control, errors }: { register: ReturnType<typeof useForm<FormValues>>["register"]; watch: ReturnType<typeof useForm<FormValues>>["watch"]; control: ReturnType<typeof useForm<FormValues>>["control"]; errors: ReturnType<typeof useForm<FormValues>>["formState"]["errors"] }) {
   const specification = watch("specification");
   const showWah = specification === "wah" || specification === "all";
@@ -160,7 +214,9 @@ function ManpowerFormFields({ register, watch, control, errors }: { register: Re
 export default function HseManpowerPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<HseManpower | null>(null);
 
   const { data: records, isLoading } = useQuery({ queryKey: ["hse-manpower"], queryFn: listHseManpower });
@@ -233,7 +289,14 @@ export default function HseManpowerPage() {
         <span className="text-[11px] text-muted-foreground">
           HSE registry of manpower certification and access validity.
         </span>
-        <div className="ml-auto">
+        {/* The import button lives outside the Dialog: inside a DialogTrigger
+            asChild it would be a second child and blow up React.Children.only. */}
+        <div className="ml-auto flex items-center gap-2">
+        {canImportHse(user?.role) && (
+          <Button variant="outline" onClick={() => setImportOpen(true)} className="gap-1.5">
+            <Upload className="h-4 w-4" /> Import
+          </Button>
+        )}
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
             <Button onClick={openCreate}><Plus className="h-4 w-4 mr-1" /> Register manpower</Button>
@@ -298,30 +361,60 @@ export default function HseManpowerPage() {
       <ReportCard title="Manpower Register" bodyClassName="overflow-x-auto -mx-4 px-4">
         <Table>
           <TableHeader>
+            {/* Two header rows: at sixteen columns the certificate dates need
+                telling apart, and which five feed PIMS is the distinction
+                that actually matters when reading a row. */}
             <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>NRIC</TableHead>
-              <TableHead>Position</TableHead>
-              <TableHead>Contract</TableHead>
-              <TableHead>Specification</TableHead>
-              <TableHead>PIMS validity</TableHead>
-              <TableHead className="w-20"></TableHead>
+              <TableHead rowSpan={2} className="sticky left-0 bg-card z-10 min-w-[150px]">Name</TableHead>
+              <TableHead rowSpan={2}>NRIC</TableHead>
+              <TableHead rowSpan={2}>Position</TableHead>
+              <TableHead rowSpan={2}>Contract</TableHead>
+              <TableHead rowSpan={2}>Specification</TableHead>
+              <TableHead rowSpan={2}>PIMS validity</TableHead>
+              <TableHead colSpan={5} className="text-center border-l text-[10px] uppercase tracking-wide">
+                PIMS inputs
+              </TableHead>
+              <TableHead colSpan={5} className="text-center border-l text-[10px] uppercase tracking-wide">
+                Independent certificates
+              </TableHead>
+              <TableHead rowSpan={2} className="w-20 border-l"></TableHead>
+            </TableRow>
+            <TableRow>
+              {CERT_COLUMNS.map((c, i) => (
+                <TableHead
+                  key={c.key}
+                  className={cn(
+                    "text-[10px] whitespace-nowrap",
+                    (i === 0 || i === 5) && "border-l",
+                  )}
+                >
+                  {c.label}
+                </TableHead>
+              ))}
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={17} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
             {!isLoading && records?.length === 0 && (
-              <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">No manpower registered yet.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={17} className="text-center text-muted-foreground py-8">No manpower registered yet.</TableCell></TableRow>
             )}
             {records?.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell className="font-medium">{r.name}</TableCell>
-                <TableCell>{r.nric}</TableCell>
+              <TableRow key={r.id} className="group">
+                <TableCell className="font-medium sticky left-0 bg-card group-hover:bg-muted/50 z-10">{r.name}</TableCell>
+                <TableCell className="whitespace-nowrap">{r.nric}</TableCell>
                 <TableCell>{r.position}</TableCell>
                 <TableCell>{r.contractAttachedTo || "—"}</TableCell>
-                <TableCell>{SPECIFICATION_LABEL[r.specification]}</TableCell>
+                <TableCell className="whitespace-nowrap">{SPECIFICATION_LABEL[r.specification]}</TableCell>
                 <TableCell><ValidityCell date={r.pimsValidity} /></TableCell>
-                <TableCell>
+                {CERT_COLUMNS.map((c, i) => (
+                  <TableCell key={c.key} className={cn((i === 0 || i === 5) && "border-l")}>
+                    <CertCell
+                      date={r[c.key]}
+                      applicable={!c.requiredFor || c.requiredFor.includes(r.specification)}
+                    />
+                  </TableCell>
+                ))}
+                <TableCell className="border-l">
                   <div className="flex gap-1">
                     <Button size="icon" variant="ghost" onClick={() => openEdit(r)}><Pencil className="h-3.5 w-3.5" /></Button>
                     <Button size="icon" variant="ghost" onClick={() => deleteMutation.mutate(r.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
@@ -337,7 +430,23 @@ export default function HseManpowerPage() {
         PIMS validity is the earliest of the five base certificates and is never
         stored — it is recomputed on every read. Anyone missing any of the five
         has no PIMS validity at all, shown as "Incomplete" rather than as a date.
+        In the certificate columns a red date is expired, amber expires within
+        30 days, "Missing" means the specification requires it and it is blank,
+        and a grey dash means that specification does not require it.
       </p>
+
+      {canImportHse(user?.role) && (
+        <HseImportDialog
+          title="Import Manpower Records"
+          description="Download the template, fill in one row per person, then upload it here. Rows are created one by one, so a bad row is skipped and reported rather than failing the file."
+          fileName="HSE_Manpower_Import_Template"
+          columns={HSE_MANPOWER_IMPORT_COLUMNS}
+          createRow={(v) => createHseManpower(v as any)}
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onImported={invalidate}
+        />
+      )}
     </div>
   );
 }

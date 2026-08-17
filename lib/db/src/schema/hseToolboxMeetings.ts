@@ -27,6 +27,19 @@ export const hseToolboxMeetingsTable = pgTable("hse_toolbox_meetings", {
   meetingTime: text("meeting_time"),
   location: text("location"),
   /**
+   * The area within the location — "Workshop" under "PCMSB Plant 1". Kept as
+   * its own column rather than folded into `location` so the two can be
+   * filtered on separately later; the printed form shows them joined, since
+   * the controlled document has a single Location cell.
+   */
+  subLocation: text("sub_location"),
+  /**
+   * The form's Title cell. The paper version prints a fixed "Daily Attendance
+   * Form / TBM", which is the default here, but it is editable because not
+   * every briefing is the daily one.
+   */
+  title: text("title"),
+  /**
    * A briefing normally covers several points, so this is a list rather than
    * a single string — the alternative was asking people to cram three topics
    * into one field with commas, which then cannot be listed or counted.
@@ -60,6 +73,13 @@ export const hseToolboxMeetingsTable = pgTable("hse_toolbox_meetings", {
    * since the people signing in are site crew who have no account here.
    * Generated server-side, never chosen.
    */
+  /**
+   * Overridden reference number. Null means the derived one is used — same
+   * arrangement as inspection_schedule.ref_no, and only an HSE super admin
+   * can set it.
+   */
+  refNo: text("ref_no"),
+
   attendanceToken: text("attendance_token").notNull().unique(),
   /**
    * Whether the QR still accepts sign-ins. Closing it is what stops names

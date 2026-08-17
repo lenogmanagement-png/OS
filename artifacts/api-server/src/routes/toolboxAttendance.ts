@@ -50,6 +50,7 @@ router.get("/public/toolbox/:token", async (req, res): Promise<void> => {
     meetingDate: meeting.meetingDate,
     meetingTime: meeting.meetingTime,
     location: meeting.location,
+    subLocation: meeting.subLocation,
     ledBy: meeting.ledBy,
     attendanceOpen: meeting.attendanceOpen,
   });

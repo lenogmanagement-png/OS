@@ -11,7 +11,10 @@ import {
   hseToolboxPhotosTable,
   insertHseToolboxMeetingSchema,
 } from "@workspace/db";
-import { requireOperationOrSuperAdmin } from "../middlewares/auth";
+import {
+  requireOperationOrSuperAdmin,
+  requireHseSuperAdmin,
+} from "../middlewares/auth";
 import { uploadDir } from "../lib/paths";
 
 const UPLOADS_DIR = uploadDir("uploads-toolbox");
@@ -25,6 +28,8 @@ const storage = multer.diskStorage({
 });
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+/** The printed form has room for one row of three photographs. */
+const MAX_PHOTOS_PER_MEETING = 3;
 const upload = multer({ storage, limits: { fileSize: MAX_FILE_SIZE } });
 
 function handleUpload(req: any, res: any, next: any) {
@@ -115,9 +120,11 @@ router.patch("/hse/toolbox/:id", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+  // refNo is server-managed: it has its own endpoint below, so the edit form
+  // cannot change the number printed on a controlled document.
   const [updated] = await db
     .update(hseToolboxMeetingsTable)
-    .set(parsed.data)
+    .set({ ...parsed.data, refNo: existing.refNo })
     .where(eq(hseToolboxMeetingsTable.id, id))
     .returning();
   const [shaped] = await withDetails([updated]);
@@ -183,6 +190,23 @@ router.post(
       res.status(400).json({ error: "No files uploaded" });
       return;
     }
+
+    // Checked against what is already stored, not just this request, so
+    // uploading one at a time cannot get past the limit.
+    const existing = await db
+      .select({ id: hseToolboxPhotosTable.id })
+      .from(hseToolboxPhotosTable)
+      .where(eq(hseToolboxPhotosTable.meetingId, id));
+    const room = MAX_PHOTOS_PER_MEETING - existing.length;
+    if (files.length > room) {
+      res.status(400).json({
+        error:
+          room <= 0
+            ? `This meeting already has the maximum of ${MAX_PHOTOS_PER_MEETING} photos. Remove one first.`
+            : `Only ${room} more photo${room === 1 ? "" : "s"} can be added — the maximum is ${MAX_PHOTOS_PER_MEETING}.`,
+      });
+      return;
+    }
     const rows = await db
       .insert(hseToolboxPhotosTable)
       .values(
@@ -238,5 +262,29 @@ router.get("/hse/toolbox/photos/:id/file", async (req, res): Promise<void> => {
   if (row.mimeType) res.type(row.mimeType);
   res.sendFile(filePath);
 });
+
+/** Same rules as the inspection reference number — see that route. */
+router.patch(
+  "/hse/toolbox/:id/ref-no",
+  requireHseSuperAdmin,
+  async (req, res): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    const refNo = typeof req.body?.refNo === "string" ? req.body.refNo.trim() : "";
+    const [updated] = await db
+      .update(hseToolboxMeetingsTable)
+      .set({ refNo: refNo || null })
+      .where(eq(hseToolboxMeetingsTable.id, id))
+      .returning();
+    if (!updated) {
+      res.status(404).json({ error: "Meeting not found" });
+      return;
+    }
+    res.json(updated);
+  },
+);
 
 export default router;

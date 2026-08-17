@@ -261,6 +261,8 @@
   body.printing-expense-claim .expense-claim-print-area, body.printing-expense-claim .expense-claim-print-area * { visibility: visible !important; }
   body.printing-contract-dashboard .contract-dashboard-print-area, body.printing-contract-dashboard .contract-dashboard-print-area * { visibility: visible !important; }
   body.printing-toolbox-meeting .toolbox-meeting-print-area, body.printing-toolbox-meeting .toolbox-meeting-print-area * { visibility: visible !important; }
+  body.printing-ppe-inspection .ppe-inspection-print-area, body.printing-ppe-inspection .ppe-inspection-print-area * { visibility: visible !important; }
+  body.printing-site-inspection .site-inspection-print-area, body.printing-site-inspection .site-inspection-print-area * { visibility: visible !important; }
   .cwc-print-area {
     position: absolute;
     top: 0;
@@ -307,13 +309,48 @@
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+  /* The toolbox form is two pages, so it cannot use the absolute-positioning
+     trick every other print area above uses: an absolutely positioned box is
+     never fragmented across printed pages, and everything after the first was
+     being silently dropped — which is why the whole form came out as one
+     page. It prints in normal flow instead.
+
+     Its siblings are removed with display:none rather than left merely
+     hidden, because a hidden element still occupies its space and would push
+     the form down onto later sheets behind blank ones. This works because the
+     document is portalled to be a direct child of <body>. */
+  body.printing-toolbox-meeting > *:not(.toolbox-meeting-print-area) {
+    display: none !important;
+  }
   .toolbox-meeting-print-area {
-    position: absolute !important;
-    top: 0 !important;
-    left: 0 !important;
-    width: 100% !important;
+    position: static !important;
     opacity: 1 !important;
-    z-index: 9999 !important;
+    z-index: auto !important;
+    pointer-events: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  /* Same treatment as the toolbox form, and for the same reason: an
+     absolutely positioned print area is never fragmented across printed
+     pages, and a PPE inspection of several people always runs past one. */
+  body.printing-ppe-inspection > *:not(.ppe-inspection-print-area) {
+    display: none !important;
+  }
+  .ppe-inspection-print-area {
+    position: static !important;
+    opacity: 1 !important;
+    z-index: auto !important;
+    pointer-events: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body.printing-site-inspection > *:not(.site-inspection-print-area) {
+    display: none !important;
+  }
+  .site-inspection-print-area {
+    position: static !important;
+    opacity: 1 !important;
+    z-index: auto !important;
     pointer-events: auto !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;

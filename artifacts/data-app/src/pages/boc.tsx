@@ -3,8 +3,25 @@ import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Pencil, ListPlus, Scale } from "lucide-react";
+import {
+  Plus,
+  Pencil,
+  ListPlus,
+  Scale,
+  Upload,
+  Search,
+  X,
+  CheckCircle2,
+  CircleDot,
+  ThumbsUp,
+  ThumbsDown,
+  AlertTriangle,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { KpiRow, KpiTile } from "@/components/report-ui";
+import { useAuth } from "@/components/auth-provider";
+import { HseImportDialog } from "@/components/hse-import-dialog";
+import { BOC_IMPORT_COLUMNS, canImportHse } from "@/lib/hse-import-columns";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,7 +30,16 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
-import { listBocReports, createBocReport, updateBocReport, createActionItemFromBoc, BOC_CATEGORIES, type BocReport } from "@/lib/boc-api";
+import {
+  listBocReports,
+  createBocReport,
+  updateBocReport,
+  closeBocCase,
+  createActionItemFromBoc,
+  BOC_CATEGORIES,
+  BOC_RATES,
+  type BocReport,
+} from "@/lib/boc-api";
 
 const formSchema = z.object({
   bocDate: z.string().min(1, "Required"),
@@ -25,8 +51,17 @@ const formSchema = z.object({
   bocTime: z.string().min(1, "Required"),
   behaviour: z.enum(["desired", "undesired"]),
   category: z.enum(BOC_CATEGORIES),
+  rate: z.enum(BOC_RATES),
+  findings: z.string().optional().nullable(),
+  action: z.string().optional().nullable(),
 });
 type FormValues = z.infer<typeof formSchema>;
+
+const EMPTY_FORM: FormValues = {
+  bocDate: "", workerName: "", workerIc: "", area: "", unit: "", location: "",
+  bocTime: "", behaviour: "undesired", category: "General HSE", rate: "Low",
+  findings: "", action: "",
+};
 
 const actionItemSchema = z.object({
   correctiveAction: z.string().min(1, "Required"),
@@ -39,6 +74,8 @@ type ActionItemValues = z.infer<typeof actionItemSchema>;
 export default function BocPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const [importOpen, setImportOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<BocReport | null>(null);
   const [actionItemFor, setActionItemFor] = useState<BocReport | null>(null);
@@ -47,7 +84,7 @@ export default function BocPage() {
 
   const { register, control, handleSubmit, reset, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { bocDate: "", workerName: "", workerIc: "", area: "", unit: "", location: "", bocTime: "", behaviour: "undesired", category: "General HSE" },
+    defaultValues: EMPTY_FORM,
   });
 
   const actionItemForm = useForm<ActionItemValues>({
@@ -57,13 +94,20 @@ export default function BocPage() {
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["boc-reports"] });
 
+  // Blank optional text reaches the API as null, never "" or undefined.
+  const toPayload = (v: FormValues) => ({
+    ...v,
+    findings: v.findings?.trim() || null,
+    action: v.action?.trim() || null,
+  });
+
   const createMutation = useMutation({
-    mutationFn: (values: FormValues) => createBocReport(values),
+    mutationFn: (values: FormValues) => createBocReport(toPayload(values)),
     onSuccess: () => { invalidate(); setDialogOpen(false); toast({ title: "BOC recorded" }); },
     onError: (err: unknown) => toast({ title: "Failed to save", description: String(err), variant: "destructive" }),
   });
   const updateMutation = useMutation({
-    mutationFn: (values: FormValues) => updateBocReport(editing!.id, values),
+    mutationFn: (values: FormValues) => updateBocReport(editing!.id, toPayload(values)),
     onSuccess: () => { invalidate(); setDialogOpen(false); toast({ title: "BOC updated" }); },
     onError: (err: unknown) => toast({ title: "Failed to update", description: String(err), variant: "destructive" }),
   });
@@ -75,18 +119,84 @@ export default function BocPage() {
 
   function openCreate() {
     setEditing(null);
-    reset({ bocDate: "", workerName: "", workerIc: "", area: "", unit: "", location: "", bocTime: "", behaviour: "undesired", category: "General HSE" });
+    reset(EMPTY_FORM);
     setDialogOpen(true);
   }
   function openEdit(r: BocReport) {
     setEditing(r);
-    reset(r);
+    reset({
+      ...r,
+      rate: r.rate ?? "Low",
+      findings: r.findings ?? "",
+      action: r.action ?? "",
+    });
     setDialogOpen(true);
   }
   function onSubmit(values: FormValues) {
     if (editing) updateMutation.mutate(values);
     else createMutation.mutate(values);
   }
+
+  const closeMutation = useMutation({
+    mutationFn: (r: BocReport) => closeBocCase(r.id),
+    onSuccess: () => { invalidate(); toast({ title: "BOC case closed" }); },
+    onError: (err: unknown) => toast({ title: "Failed to close", description: String(err), variant: "destructive" }),
+  });
+
+  // ── Filters ──────────────────────────────────────────────────────────
+  const [search, setSearch] = useState("");
+  const [monthFilter, setMonthFilter] = useState("__all__");
+  const [categoryFilter, setCategoryFilter] = useState("__all__");
+  const [rateFilter, setRateFilter] = useState("__all__");
+  const [behaviourFilter, setBehaviourFilter] = useState("__all__");
+  const [statusFilter, setStatusFilter] = useState("__all__");
+
+  const all = reports ?? [];
+  const months = Array.from(new Set(all.map((r) => r.bocDate.slice(0, 7)))).sort(
+    (a, b) => b.localeCompare(a),
+  );
+  // Records written before the case status defaulted to "open" have none;
+  // a BOC without a status has not been resolved, so it counts as open.
+  const caseOf = (r: BocReport) => r.caseStatus ?? "open";
+
+  const needle = search.trim().toLowerCase();
+  const filtered = all.filter((r) => {
+    if (monthFilter !== "__all__" && !r.bocDate.startsWith(monthFilter)) return false;
+    if (categoryFilter !== "__all__" && r.category !== categoryFilter) return false;
+    if (rateFilter !== "__all__" && r.rate !== rateFilter) return false;
+    if (behaviourFilter !== "__all__" && r.behaviour !== behaviourFilter) return false;
+    if (statusFilter !== "__all__" && caseOf(r) !== statusFilter) return false;
+    if (!needle) return true;
+    return [r.workerName, r.workerIc, r.location, r.area, r.unit, r.findings, r.action]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(needle));
+  });
+
+  const filtersActive =
+    needle !== "" ||
+    monthFilter !== "__all__" ||
+    categoryFilter !== "__all__" ||
+    rateFilter !== "__all__" ||
+    behaviourFilter !== "__all__" ||
+    statusFilter !== "__all__";
+
+  function clearFilters() {
+    setSearch("");
+    setMonthFilter("__all__");
+    setCategoryFilter("__all__");
+    setRateFilter("__all__");
+    setBehaviourFilter("__all__");
+    setStatusFilter("__all__");
+  }
+
+  const counts = {
+    total: filtered.length,
+    undesired: filtered.filter((r) => r.behaviour === "undesired").length,
+    desired: filtered.filter((r) => r.behaviour === "desired").length,
+    major: filtered.filter((r) => r.rate === "Major").length,
+    open: filtered.filter((r) => caseOf(r) === "open").length,
+    closed: filtered.filter((r) => caseOf(r) === "closed").length,
+  };
 
   return (
     <div className="p-6 space-y-6">
@@ -95,7 +205,17 @@ export default function BocPage() {
           <h1 className="text-2xl font-semibold flex items-center gap-2"><Scale className="h-5 w-5" /> BOC Record</h1>
           <p className="text-muted-foreground">Client issued Balance of Consequence submissions.</p>
         </div>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <div className="flex items-center gap-2">
+          {canImportHse(user?.role) && (
+            <Button
+              variant="outline"
+              onClick={() => setImportOpen(true)}
+              className="gap-1.5"
+            >
+              <Upload className="h-4 w-4" /> Import
+            </Button>
+          )}
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
             <Button onClick={openCreate}><Plus className="h-4 w-4 mr-1" /> Record BOC</Button>
           </DialogTrigger>
@@ -128,51 +248,189 @@ export default function BocPage() {
                     </Select>
                   )} />
                 </div>
+                <div className="space-y-1.5">
+                  <Label>Rate</Label>
+                  <Controller control={control} name="rate" render={({ field }) => (
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>{BOC_RATES.map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent>
+                    </Select>
+                  )} />
+                </div>
+                <div className="space-y-1.5 col-span-2">
+                  <Label htmlFor="findings">Findings</Label>
+                  <Textarea id="findings" rows={2} {...register("findings")} />
+                </div>
+                <div className="space-y-1.5 col-span-2">
+                  <Label htmlFor="action">Action (PCM to worker / personnel)</Label>
+                  <Textarea id="action" rows={2} {...register("action")} />
+                </div>
               </div>
               <DialogFooter>
                 <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>{editing ? "Save changes" : "Record BOC"}</Button>
               </DialogFooter>
             </form>
           </DialogContent>
-        </Dialog>
+          </Dialog>
+        </div>
       </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <Input
+            placeholder="Search worker, location, findings…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-9 w-[260px] pl-8"
+          />
+        </div>
+        <Select value={monthFilter} onValueChange={setMonthFilter}>
+          <SelectTrigger className="h-9 w-[140px]"><SelectValue placeholder="Month" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All months</SelectItem>
+            {months.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+          <SelectTrigger className="h-9 w-[190px]"><SelectValue placeholder="Category" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All categories</SelectItem>
+            {BOC_CATEGORIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={rateFilter} onValueChange={setRateFilter}>
+          <SelectTrigger className="h-9 w-[130px]"><SelectValue placeholder="Rate" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All rates</SelectItem>
+            {BOC_RATES.map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={behaviourFilter} onValueChange={setBehaviourFilter}>
+          <SelectTrigger className="h-9 w-[140px]"><SelectValue placeholder="Behaviour" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All behaviours</SelectItem>
+            <SelectItem value="desired">Desired</SelectItem>
+            <SelectItem value="undesired">Undesired</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="h-9 w-[130px]"><SelectValue placeholder="Case" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All cases</SelectItem>
+            <SelectItem value="open">Open</SelectItem>
+            <SelectItem value="closed">Closed</SelectItem>
+          </SelectContent>
+        </Select>
+        {filtersActive && (
+          <Button variant="ghost" size="sm" onClick={clearFilters} className="gap-1 h-9">
+            <X className="h-3.5 w-3.5" /> Clear
+          </Button>
+        )}
+        <span className="text-xs text-muted-foreground ml-auto">
+          {filtered.length} of {all.length}
+        </span>
+      </div>
+
+      <KpiRow cols={6}>
+        <KpiTile
+          label="Total BOC"
+          value={counts.total}
+          sub={filtersActive ? "Matching filters" : "All records"}
+          accent="teal"
+          icon={<Scale className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Undesired"
+          value={counts.undesired}
+          sub="Behaviour"
+          accent="red"
+          icon={<ThumbsDown className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Desired"
+          value={counts.desired}
+          sub="Behaviour"
+          accent="green"
+          icon={<ThumbsUp className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Major Rate"
+          value={counts.major}
+          sub="Rate"
+          accent="orange"
+          icon={<AlertTriangle className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Open"
+          value={counts.open}
+          sub="Case status"
+          accent="amber"
+          icon={<CircleDot className="w-3.5 h-3.5" />}
+        />
+        <KpiTile
+          label="Closed"
+          value={counts.closed}
+          sub="Case status"
+          accent="blue"
+          icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+        />
+      </KpiRow>
 
       <div className="border rounded-lg overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Date</TableHead>
+              <TableHead>Time</TableHead>
               <TableHead>Worker</TableHead>
               <TableHead>Category</TableHead>
+              <TableHead>Rate</TableHead>
               <TableHead>Behaviour</TableHead>
               <TableHead>Location</TableHead>
+              <TableHead>Findings</TableHead>
+              <TableHead>Action</TableHead>
               <TableHead>Case</TableHead>
               <TableHead className="w-28"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
-            {!isLoading && reports?.length === 0 && (
-              <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">No BOC records yet.</TableCell></TableRow>
+            {isLoading && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
+            {!isLoading && all.length === 0 && (
+              <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">No BOC records yet.</TableCell></TableRow>
             )}
-            {reports?.map((r) => (
+            {!isLoading && all.length > 0 && filtered.length === 0 && (
+              <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">No BOC records match these filters.</TableCell></TableRow>
+            )}
+            {filtered.map((r) => (
               <TableRow key={r.id}>
-                <TableCell>{r.bocDate}</TableCell>
-                <TableCell>{r.workerName}</TableCell>
-                <TableCell>{r.category}</TableCell>
+                <TableCell className="whitespace-nowrap">{r.bocDate}</TableCell>
+                <TableCell className="whitespace-nowrap">{r.bocTime}</TableCell>
+                <TableCell className="whitespace-nowrap">{r.workerName}</TableCell>
+                <TableCell className="whitespace-nowrap">{r.category}</TableCell>
+                <TableCell>{r.rate || "—"}</TableCell>
                 <TableCell>
                   <Badge variant={r.behaviour === "undesired" ? "destructive" : "default"} className="capitalize">{r.behaviour}</Badge>
                 </TableCell>
                 <TableCell>{r.location}</TableCell>
+                <TableCell className="max-w-[220px]">
+                  {r.findings ? <span className="line-clamp-2" title={r.findings}>{r.findings}</span> : "—"}
+                </TableCell>
+                <TableCell className="max-w-[220px]">
+                  {r.action ? <span className="line-clamp-2" title={r.action}>{r.action}</span> : "—"}
+                </TableCell>
                 <TableCell>
-                  {r.caseStatus ? <Badge variant={r.caseStatus === "open" ? "secondary" : "default"} className="capitalize">{r.caseStatus}</Badge> : <span className="text-xs text-muted-foreground">No action item</span>}
+                  <Badge variant={caseOf(r) === "open" ? "secondary" : "default"} className="capitalize">{caseOf(r)}</Badge>
                 </TableCell>
                 <TableCell>
                   <div className="flex gap-1">
                     <Button size="icon" variant="ghost" onClick={() => openEdit(r)}><Pencil className="h-3.5 w-3.5" /></Button>
-                    {!r.caseStatus && (
-                      <Button size="icon" variant="ghost" title="Create Open Action Item" onClick={() => { setActionItemFor(r); actionItemForm.reset(); }}>
-                        <ListPlus className="h-3.5 w-3.5" />
+                    <Button size="icon" variant="ghost" title="Create Open Action Item" onClick={() => { setActionItemFor(r); actionItemForm.reset(); }}>
+                      <ListPlus className="h-3.5 w-3.5" />
+                    </Button>
+                    {caseOf(r) === "open" && (
+                      <Button size="icon" variant="ghost" title="Close case" onClick={() => closeMutation.mutate(r)}>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
                       </Button>
                     )}
                   </div>
@@ -211,6 +469,21 @@ export default function BocPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {canImportHse(user?.role) && (
+        <HseImportDialog
+          title="Import BOC Records"
+          description="Download the template, fill in one row per observation, then upload it here. Rows are created one by one, so a bad row is skipped and reported rather than failing the file."
+          fileName="BOC_Record_Import_Template"
+          columns={BOC_IMPORT_COLUMNS}
+          createRow={(v) => createBocReport(v as any)}
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onImported={() =>
+            queryClient.invalidateQueries({ queryKey: ["boc-reports"] })
+          }
+        />
+      )}
     </div>
   );
 }

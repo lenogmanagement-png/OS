@@ -218,6 +218,98 @@ function StatutoryCalculatorButton({
   );
 }
 
+// Prorated basic salary for a part-month: the same 26-day / 8-hour month the
+// OT calculator uses, so a day is salary ÷ 26 and an hour is that ÷ 8. The
+// only variable is how many days of that month the person actually worked.
+//
+// `monthlySalary` is deliberately passed in rather than read off the row: once
+// a prorated figure has been applied the row no longer holds a full month, and
+// prorating a prorated number compounds without anything on screen saying so.
+function BasicSalaryProrateButton({
+  monthlySalary,
+  onApply,
+}: {
+  monthlySalary: number;
+  onApply: (proratedSalary: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [days, setDays] = useState("");
+
+  const dailyRate = monthlySalary / 26;
+  const hourlyRate = dailyRate / 8;
+  const daysNum = Number(days) || 0;
+  const prorated = dailyRate * daysNum;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-primary transition-colors"
+          title="Prorated basic salary calculator"
+        >
+          <Calculator className="w-3.5 h-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 text-xs space-y-2" align="start">
+        <p className="font-semibold text-sm">Prorated Basic Salary</p>
+        {monthlySalary === 0 ? (
+          <p className="text-muted-foreground">
+            No monthly basic salary on record for this person — set the salary
+            on their manpower record, or type the full month into this line
+            first, so the daily rate can be derived from it.
+          </p>
+        ) : (
+          <>
+            <div className="flex justify-between text-muted-foreground">
+              <span>Monthly Basic Salary</span>
+              <span className="tabular-nums">{monthlySalary.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between text-muted-foreground">
+              <span>Daily Rate (÷26)</span>
+              <span className="tabular-nums">{dailyRate.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between text-muted-foreground">
+              <span>Hourly Rate (÷8)</span>
+              <span className="tabular-nums">{hourlyRate.toFixed(2)}</span>
+            </div>
+            <div className="pt-1 space-y-1">
+              <label className="text-muted-foreground">
+                Days Worked This Month
+              </label>
+              <Input
+                type="number"
+                step="0.5"
+                autoFocus
+                value={days}
+                onChange={(e) => setDays(e.target.value)}
+                className="h-7 text-xs"
+                placeholder="e.g. 18"
+              />
+            </div>
+            <div className="flex justify-between font-semibold pt-1 border-t">
+              <span>Prorated Salary</span>
+              <span className="tabular-nums">{prorated.toFixed(2)}</span>
+            </div>
+            <Button
+              size="sm"
+              className="w-full h-7 text-xs mt-1"
+              disabled={daysNum <= 0}
+              onClick={() => {
+                onApply(prorated);
+                setOpen(false);
+                setDays("");
+              }}
+            >
+              Apply to line item
+            </Button>
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export default function ProposalTable({
   contractId,
   sorContractId,
@@ -797,6 +889,42 @@ export default function ProposalTable({
     }
   };
 
+  /**
+   * The person's full monthly basic salary, taken from the parent contract's
+   * manpower roster so it survives a prorated figure being written onto the
+   * line. Falls back to whatever the row holds for people who aren't on the
+   * roster — better a prorate off the typed figure than no calculator at all.
+   */
+  const fullMonthlySalary = (row: any) => {
+    const person = (parentManpower ?? []).find(
+      (m) => m.name === row.workerName && m.position === row.parentPosition,
+    );
+    const fromRoster = Number(person?.salary);
+    return Number.isFinite(fromRoster) && fromRoster > 0
+      ? fromRoster
+      : Number(row.duration) || 0;
+  };
+
+  // Unlike applyOtCalculation this touches `duration` alone: the Basic Salary
+  // line keeps its own SoR unit price, which is not always RM1.
+  const applyProratedSalary = async (id: number, amount: number) => {
+    try {
+      await updateP.mutateAsync({
+        id,
+        data: { duration: String(Math.round(amount * 100) / 100) },
+      });
+      qc.invalidateQueries({
+        queryKey: getGetProposalsByContractQueryKey(contractId, { category }),
+      });
+      toast({ title: "Prorated basic salary applied" });
+    } catch {
+      toast({
+        title: "Failed to apply prorated salary",
+        variant: "destructive",
+      });
+    }
+  };
+
   const numCell = (n: number | string | null | undefined) => {
     if (n == null) return "—";
     const num = typeof n === "string" ? parseFloat(n) : n;
@@ -1198,6 +1326,14 @@ export default function ProposalTable({
                                     )}
                                     onApply={(totalCost) =>
                                       applyOtCalculation(row.id, totalCost)
+                                    }
+                                  />
+                                )}
+                                {row.rateType === "Basic Salary" && (
+                                  <BasicSalaryProrateButton
+                                    monthlySalary={fullMonthlySalary(row)}
+                                    onApply={(prorated) =>
+                                      applyProratedSalary(row.id, prorated)
                                     }
                                   />
                                 )}

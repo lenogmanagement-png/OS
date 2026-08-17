@@ -35,6 +35,12 @@ export const safeManhoursTable = pgTable(
      * contract-scoped entry keeps working unchanged.
      */
     contractId: integer("contract_id"),
+    /**
+     * Set instead of contractId when the hours belong to a contract HSE added
+     * directly in this module — see safe_manhours_projects. Exactly one of the
+     * two is set; the grid picks the target accordingly on save.
+     */
+    projectId: integer("project_id"),
     year: integer("year").notNull(),
     month: integer("month").notNull(), // 1–12
     workforceType: text("workforce_type").notNull().default("contract"),
@@ -70,6 +76,15 @@ export const safeManhoursTable = pgTable(
   (table) => ({
     oneEntryPerContractMonthWorkforce: unique().on(
       table.contractId,
+      table.year,
+      table.month,
+      table.workforceType,
+    ),
+    // Its own unique, because Postgres treats NULLs as distinct: with
+    // contractId null on every HSE-added row, the constraint above would let
+    // the same project/month/workforce be inserted twice.
+    oneEntryPerProjectMonthWorkforce: unique().on(
+      table.projectId,
       table.year,
       table.month,
       table.workforceType,
