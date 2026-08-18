@@ -41,7 +41,7 @@
     "artifact-duplicate": 6,
     "feedback-command": 6
   },
-  "promptQueueUseCount": 45,
+  "promptQueueUseCount": 48,
   "cachedGrowthBookFeatures": {
     "tengu_plugin_feedback_survey_config": {},
     "tengu_bad_survey_transcript_ask_config": {
