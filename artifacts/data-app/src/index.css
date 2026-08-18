@@ -249,6 +249,7 @@
      printing ANY one of them made ALL of them visible simultaneously — see
      PrintButton in print-utils.tsx, which sets/clears these classes. */
   body.printing-cwc .cwc-print-area, body.printing-cwc .cwc-print-area * { visibility: visible !important; }
+  body.printing-jct .jct-print-area, body.printing-jct .jct-print-area * { visibility: visible !important; }
   body.printing-quotation .quotation-print-area, body.printing-quotation .quotation-print-area * { visibility: visible !important; }
   body.printing-invoice .invoice-print-area, body.printing-invoice .invoice-print-area * { visibility: visible !important; }
   body.printing-mcs .mcs-print-area, body.printing-mcs .mcs-print-area * { visibility: visible !important; }
@@ -298,6 +299,31 @@
     print-color-adjust: exact !important;
   }
   @page cwc-a4 {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+  /* The Job Completion Ticket replaces the CWC on Direct SoR contracts and
+     is the same shape of document — one fixed-layout A4 sheet portalled to
+     the body — so it gets the identical treatment: siblings removed from
+     layout outright, then laid out at a measured width and scaled onto the
+     page. See handlePrint in JCTTicket for how the two custom properties
+     below are chosen; these values are the fallbacks if it never ran. */
+  body.printing-jct > *:not(.jct-print-area) {
+    display: none !important;
+  }
+  .jct-print-area {
+    page: jct-a4;
+    position: static !important;
+    opacity: 1 !important;
+    z-index: auto !important;
+    pointer-events: auto !important;
+    width: var(--jct-print-width, 820px) !important;
+    margin: 0 auto !important;
+    zoom: var(--jct-print-zoom, 0.875);
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  @page jct-a4 {
     size: A4 portrait;
     margin: 8mm;
   }

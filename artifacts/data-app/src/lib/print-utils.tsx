@@ -9,6 +9,7 @@
  */
 export type PrintAreaKind =
   | "cwc"
+  | "jct"
   | "quotation"
   | "mcs"
   | "invoice"
@@ -103,9 +104,7 @@ export function printArea(
   const body = document.body;
   body.classList.add(className);
 
-  const restore = opts?.isolate
-    ? isolateForPrint(`.${kind}-print-area`)
-    : null;
+  const restore = opts?.isolate ? isolateForPrint(`.${kind}-print-area`) : null;
 
   // Every browser seeds the "Save as PDF" filename from document.title, and
   // there is no other API for it — so naming the saved file means retitling

@@ -26,6 +26,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { CWCCertificate, type CWCContract } from "@/components/cwc-certificate";
+import { JCTTicket, type JCTContract } from "@/components/jct-ticket";
 import MCSEditor from "@/components/mcs-editor";
 import ProposalTable from "@/components/proposal-table";
 import { QuotationDocument } from "@/components/quotation-document";
@@ -2414,6 +2415,38 @@ function Stage5CWC({ record }: { record?: CWCContract }) {
   );
 }
 
+// Direct SoR contracts issue a Job Completion Ticket instead of a CWC, so
+// Stage 5 renders one or the other. Everything on the ticket comes from the
+// SRF, its PO and its accepted MCS Final Claim; the Contract Title is the one
+// field that lives on the master contract rather than the SRF.
+function buildJctRecord(
+  record: FormValues & { mcsClaimValue?: number | null },
+  contractId: number | undefined,
+  contractTitle: string | null | undefined,
+): JCTContract {
+  return {
+    contractId,
+    runningNumber: record.runningNumber,
+    srfReference: record.srfReference,
+    client: record.client,
+    plant: record.plant,
+    subLocation: record.subLocation,
+    requester: record.requester,
+    contractTitle: contractTitle ?? record.description,
+    description: record.description,
+    poNo: record.poNo,
+    poValue: record.poValue,
+    dateStart: record.dateStart,
+    dateEnd: record.dateEnd,
+    tsFromWorker: record.tsFromWorker,
+    remark: record.remark,
+    mcsClaimValue: record.mcsClaimValue,
+    invoiceAmount: record.invoiceAmount,
+    quotationValue: record.quotationValue,
+    docOtForm: record.docOtForm,
+  };
+}
+
 function buildCwcRecord(
   record: FormValues & { mcsClaimValue?: number | null },
 ): CWCContract {
@@ -4122,7 +4155,19 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                       setValue={setValue}
                       sorType={effectiveSorType}
                     />
-                    <Stage5CWC record={buildCwcRecord(vals)} />
+                    {effectiveSorType === "Direct SoR" ? (
+                      <div className="sm:col-span-2 mt-4">
+                        <JCTTicket
+                          contract={buildJctRecord(
+                            vals,
+                            contractId,
+                            parentContract?.description,
+                          )}
+                        />
+                      </div>
+                    ) : (
+                      <Stage5CWC record={buildCwcRecord(vals)} />
+                    )}
                   </div>
                 )}
                 {activeStage === 5 && (
