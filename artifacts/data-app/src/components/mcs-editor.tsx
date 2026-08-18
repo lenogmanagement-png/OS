@@ -45,7 +45,7 @@ import {
   getGetContractQueryKey,
   getGetProposalsByContractQueryKey,
 } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as XLSX from "xlsx";
 import * as pdfjsLib from "pdfjs-dist";
 import lenogHeader from "@/assets/lenog-header.jpg";
@@ -187,6 +187,42 @@ type SorRow = {
   otHourlySundayCode?: string | null;
 };
 
+// The only fields the position dropdowns and the position→SoR matching ever
+// touch. Fixed SoR rows and Direct SoR items are different tables with
+// different rate shapes, but both expose an id and a position description,
+// so everything that only picks a position works off this shape instead of
+// branching on the SoR type.
+type SorOption = { id: number; itemDescription: string };
+
+// One user-defined rate line under a Direct SoR item. Unlike Fixed SoR's
+// five predefined rate columns, a Direct SoR item carries an arbitrary list
+// of these — see lib/db/src/schema/directSor.ts.
+type DirectSorLine = {
+  id: number;
+  label: string;
+  itemCode?: string | null;
+  rate?: number | null;
+  unit?: string | null;
+  sortOrder?: number;
+};
+
+type DirectSorItem = SorOption & { lines?: DirectSorLine[] };
+
+// One row of the Final Claim panel: a rate the worker is claimed against,
+// the count being claimed at that rate, and their product. itemCode and
+// durationUnit are only populated on the Direct SoR path, where each line
+// names its own code and unit instead of mapping onto RATE_TYPE_MAP.
+type ClaimSubRow = {
+  label: string;
+  rate: string;
+  rateNum: number;
+  count: number;
+  value: number;
+  key: string;
+  itemCode?: string | null;
+  durationUnit?: string;
+};
+
 // The printed template fits exactly six workers per page. The sheet used to
 // be a fixed two pages (12 slots), which capped registration at 12 workers —
 // and in practice at 6, because page 2 was only rendered once a worker in
@@ -308,7 +344,10 @@ function num(v: unknown): number {
 
 // Fuzzy-match a position string to a SoR row id. MUST mirror the server
 // `matchSorRow` fuzzy branch in artifacts/api-server/src/routes/timesheets.ts.
-function matchSorId(position: string, sorRows: SorRow[]): number | null {
+function matchSorId<T extends SorOption>(
+  position: string,
+  sorRows: T[],
+): number | null {
   const pos = (position ?? "").trim().toLowerCase();
   if (!pos) return null;
   const exact = sorRows.find(
@@ -324,7 +363,10 @@ function matchSorId(position: string, sorRows: SorRow[]): number | null {
 
 // Resolve the effective SoR row for a worker: explicit sorItemId first, then
 // fuzzy match by position. MUST mirror the server resolution order.
-function resolveSor(w: WorkerRow, sorRows: SorRow[]): SorRow | null {
+function resolveSor<T extends SorOption>(
+  w: WorkerRow,
+  sorRows: T[],
+): T | null {
   if (w.sorItemId != null) {
     const found = sorRows.find((r) => r.id === w.sorItemId);
     if (found) return found;
@@ -410,12 +452,14 @@ function MetaField({
 export default function MCSEditor({
   contractId,
   sorContractId,
+  sorType,
   initialMonth,
   initialYear,
   defaultTab = "upload",
 }: {
   contractId?: number;
   sorContractId?: number;
+  sorType?: string | null;
   initialMonth?: number;
   initialYear?: number;
   defaultTab?: "upload" | "mcs";
@@ -433,17 +477,43 @@ export default function MCSEditor({
   const skipAutoLoadRef = useRef(false);
   const loadRequestIdRef = useRef(0);
 
+  // Which Schedule of Rates the parent contract actually runs on. Fixed SoR
+  // is the default; Direct SoR positions carry their own user-defined rate
+  // lines instead of the five fixed rate columns, so only one of the two
+  // queries below is ever enabled.
+  const isDirectSor = sorType === "Direct SoR";
+
   // Schedule of Rates for the parent contract, used to derive the final claim.
   const { data: sorData } = useGetSorByContract(sorContractId ?? 0, {
     query: {
       queryKey: getGetSorByContractQueryKey(sorContractId ?? 0),
-      enabled: !!sorContractId,
+      enabled: !!sorContractId && !isDirectSor,
     },
   });
   const sorRows: SorRow[] = useMemo(
     () => (sorData ?? []) as SorRow[],
     [sorData],
   );
+
+  // Direct SoR items, each with its registered rate lines nested underneath.
+  // Same endpoint and query key ProposalTable uses, so the two share a cache.
+  const { data: directSorData } = useQuery({
+    queryKey: ["direct-sor", sorContractId],
+    queryFn: async () => {
+      const res = await fetch(`/api/contracts/${sorContractId}/direct-sor`);
+      if (!res.ok) throw new Error("Failed to load Direct SoR");
+      return res.json();
+    },
+    enabled: !!sorContractId && isDirectSor,
+  });
+  const directSorItems: DirectSorItem[] = useMemo(
+    () => (directSorData ?? []) as DirectSorItem[],
+    [directSorData],
+  );
+
+  // The one position list every dropdown and every position→SoR match reads,
+  // whichever SoR type the contract is on.
+  const positionOptions: SorOption[] = isDirectSor ? directSorItems : sorRows;
 
   const now = new Date();
   const [month, setMonth] = useState(initialMonth ?? now.getMonth() + 1);
@@ -605,118 +675,125 @@ export default function MCSEditor({
   };
 
   const claimRows = useMemo(() => {
+    const money = (n: number) =>
+      n > 0
+        ? `RM${n.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
+        : "";
+
     return workers
       .map((w, idx) => ({ w, idx }))
       .filter(({ w }) => w.workerName.trim())
       .map(({ w, idx }) => {
         const sums = sumWorker(w);
-        const sor = resolveSor(w, sorRows);
-        const autoId = matchSorId(w.position, sorRows);
+        const directItem = isDirectSor ? resolveSor(w, directSorItems) : null;
+        const sor = isDirectSor ? null : resolveSor(w, sorRows);
+        const autoId = matchSorId(w.position, positionOptions);
         const autoName =
           autoId != null
-            ? (sorRows.find((r) => r.id === autoId)?.itemDescription ?? "")
+            ? (positionOptions.find((r) => r.id === autoId)?.itemDescription ??
+              "")
             : "";
         const selectValue = w.sorItemId != null ? String(w.sorItemId) : "auto";
-        const dn = num(sor?.dailyNormal);
-        const hn = num(sor?.hourlyNormal);
-        const otn = num(sor?.otHourlyNormal);
-        const ots = num(sor?.otHourlySunday);
-        const mn = num(sor?.monthlyRate);
-        const defaults = [
-          mn > 0 ? 1 : 0,
-          sums.workingDays,
-          sums.normal,
-          sums.ot,
-          sums.sunPh,
-        ];
-        const keys = [
-          `${idx}-0`,
-          `${idx}-1`,
-          `${idx}-2`,
-          `${idx}-3`,
-          `${idx}-4`,
-        ];
-        const counts = defaults.map((d, i) => {
-          const k = keys[i];
-          return k in claimOverrides ? claimOverrides[k] : d;
-        });
-        const subRows: {
-          label: string;
-          rate: string;
-          rateNum: number;
-          count: number;
-          value: number;
-          key: string;
-        }[] = [
-          {
-            label: "Month",
-            rate:
-              mn > 0
-                ? `RM${mn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
-                : "",
-            rateNum: mn,
-            count: counts[0],
-            value: counts[0] * mn,
-            key: keys[0],
-          },
-          {
-            label: "Normal Days",
-            rate:
-              dn > 0
-                ? `RM${dn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
-                : "",
-            rateNum: dn,
-            count: counts[1],
-            value: counts[1] * dn,
-            key: keys[1],
-          },
-          {
-            label: "Normal Hours",
-            rate:
-              hn > 0
-                ? `RM${hn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
-                : "",
-            rateNum: hn,
-            count: counts[2],
-            value: counts[2] * hn,
-            key: keys[2],
-          },
-          {
-            label: "Normal OT Hours",
-            rate:
-              otn > 0
-                ? `RM${otn.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
-                : "",
-            rateNum: otn,
-            count: counts[3],
-            value: counts[3] * otn,
-            key: keys[3],
-          },
-          {
-            label: "Sun/PH OT Hours",
-            rate:
-              ots > 0
-                ? `RM${ots.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
-                : "",
-            rateNum: ots,
-            count: counts[4],
-            value: counts[4] * ots,
-            key: keys[4],
-          },
-        ];
-        const workerTotal = subRows.reduce((s, r) => s + r.value, 0);
+
+        let subRows: ClaimSubRow[];
+        if (isDirectSor) {
+          // Every rate line registered under the selected Direct SoR position
+          // becomes its own claim line. There is deliberately no mapping onto
+          // the five fixed rate types here — the whole point of Direct SoR is
+          // that the list of rates is whatever that contract defined, so the
+          // timesheet sums can't be attributed to particular lines. Counts
+          // start at 1 for any line that carries a rate, the same default the
+          // fixed path uses for its "Month" row, and are editable per line.
+          subRows = (directItem?.lines ?? []).map((line) => {
+            const rateNum = num(line.rate);
+            const key = `${idx}-d${line.id}`;
+            const count =
+              key in claimOverrides
+                ? claimOverrides[key]
+                : rateNum > 0
+                  ? 1
+                  : 0;
+            return {
+              label: line.label,
+              rate: money(rateNum),
+              rateNum,
+              count,
+              value: count * rateNum,
+              key,
+              itemCode: line.itemCode ?? null,
+              durationUnit: line.unit || "",
+            };
+          });
+        } else {
+          const dn = num(sor?.dailyNormal);
+          const hn = num(sor?.hourlyNormal);
+          const otn = num(sor?.otHourlyNormal);
+          const ots = num(sor?.otHourlySunday);
+          const mn = num(sor?.monthlyRate);
+          const defaults = [
+            mn > 0 ? 1 : 0,
+            sums.workingDays,
+            sums.normal,
+            sums.ot,
+            sums.sunPh,
+          ];
+          const keys = [
+            `${idx}-0`,
+            `${idx}-1`,
+            `${idx}-2`,
+            `${idx}-3`,
+            `${idx}-4`,
+          ];
+          const counts = defaults.map((d, i) => {
+            const k = keys[i];
+            return k in claimOverrides ? claimOverrides[k] : d;
+          });
+          const rates = [mn, dn, hn, otn, ots];
+          subRows = [
+            "Month",
+            "Normal Days",
+            "Normal Hours",
+            "Normal OT Hours",
+            "Sun/PH OT Hours",
+          ].map((label, i) => ({
+            label,
+            rate: money(rates[i]),
+            rateNum: rates[i],
+            count: counts[i],
+            value: counts[i] * rates[i],
+            key: keys[i],
+          }));
+        }
+
+        // Fixed SoR always builds all five rate rows and hides the ones the
+        // contract has no rate for; Direct SoR shows every registered line,
+        // rate or not, so a line missing a rate is visible rather than
+        // silently dropped.
+        const visibleSubRows = isDirectSor
+          ? subRows
+          : subRows.filter((r) => r.rate);
+        const workerTotal = visibleSubRows.reduce((s, r) => s + r.value, 0);
         return {
           idx,
           workerName: w.workerName,
           position: w.position,
           autoName,
+          resolvedName: (directItem ?? sor)?.itemDescription ?? "",
           selectValue,
           sor,
           subRows,
+          visibleSubRows,
           workerTotal,
         };
       });
-  }, [workers, sorRows, claimOverrides]);
+  }, [
+    workers,
+    sorRows,
+    directSorItems,
+    positionOptions,
+    isDirectSor,
+    claimOverrides,
+  ]);
 
   const claimTotal = useMemo(
     () =>
@@ -1082,7 +1159,7 @@ export default function MCSEditor({
           sunPh: v?.sunPh ?? null,
         };
       }
-      const sorItemId = matchSorId(draft.position, sorRows);
+      const sorItemId = matchSorId(draft.position, positionOptions);
       return {
         workerName: draft.workerName || "",
         position: draft.position || "",
@@ -1379,24 +1456,29 @@ export default function MCSEditor({
       // matches the quotation document's pattern of always listing all 5
       // rate rows per position, showing "-" for the ones not actually used.
       const lines = claimRows.flatMap((r) =>
-        r.subRows.map((s) => {
+        r.visibleSubRows.map((s) => {
+          // A Direct SoR line already names its own rate type, item code and
+          // unit, so it goes straight through; only the fixed rate types need
+          // translating into the vocabulary ProposalTable uses.
           const mapped = RATE_TYPE_MAP[s.label] ?? {
             rateType: s.label,
             durationUnit: "",
             codeKey: undefined as unknown as keyof SorRow,
           };
-          const itemCode =
+          const fixedItemCode =
             mapped.codeKey && r.sor ? r.sor[mapped.codeKey] : null;
+          const itemCode = isDirectSor ? s.itemCode : fixedItemCode;
           return {
             workerName: r.workerName,
-            parentPosition:
-              r.sor?.itemDescription || r.autoName || r.position || "",
+            parentPosition: r.resolvedName || r.autoName || r.position || "",
             itemCode: itemCode ? String(itemCode) : null,
-            rateType: mapped.rateType,
+            rateType: isDirectSor ? s.label : mapped.rateType,
             qty: 1,
             uom: "Pax",
             duration: s.count,
-            durationUnit: mapped.durationUnit,
+            durationUnit: isDirectSor
+              ? (s.durationUnit ?? "")
+              : mapped.durationUnit,
             unitPrice: s.rateNum,
           };
         }),
@@ -2591,7 +2673,7 @@ export default function MCSEditor({
                                                 Position…
                                               </option>
                                               {w.position &&
-                                                !sorRows.some(
+                                                !positionOptions.some(
                                                   (r) =>
                                                     r.itemDescription ===
                                                     w.position,
@@ -2600,7 +2682,7 @@ export default function MCSEditor({
                                                     {w.position}
                                                   </option>
                                                 )}
-                                              {sorRows.map((r) => (
+                                              {positionOptions.map((r) => (
                                                 <option
                                                   key={r.id}
                                                   value={r.itemDescription}
@@ -2860,10 +2942,12 @@ export default function MCSEditor({
                     × Schedule of Rates
                   </span>
                 </div>
-                {sorRows.length === 0 ? (
+                {positionOptions.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
-                    No Schedule of Rates found for this contract. Add SoR items
-                    in Stage 2 to compute the final claim.
+                    No {isDirectSor ? "Direct " : ""}Schedule of Rates found for
+                    this contract. Add SoR items
+                    {isDirectSor ? " and their rate lines" : ""} in Stage 2 to
+                    compute the final claim.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
@@ -2907,10 +2991,9 @@ export default function MCSEditor({
                         ) : (
                           claimRows.flatMap((r, ri) => {
                             const rows: React.ReactNode[] = [];
-                            const sorName = r.sor
-                              ? r.sor.itemDescription
-                              : r.autoName || r.position || "—";
-                            const hasSubRows = r.subRows.some((s) => s.rate);
+                            const sorName =
+                              r.resolvedName || r.autoName || r.position || "—";
+                            const hasSubRows = r.visibleSubRows.length > 0;
                             if (!hasSubRows) {
                               rows.push(
                                 <tr
@@ -2940,7 +3023,7 @@ export default function MCSEditor({
                                             ? ` → ${r.autoName}`
                                             : " → no match"}
                                         </SelectItem>
-                                        {sorRows.map((s) => (
+                                        {positionOptions.map((s) => (
                                           <SelectItem
                                             key={s.id}
                                             value={String(s.id)}
@@ -2955,7 +3038,9 @@ export default function MCSEditor({
                                     className="px-2 py-1 text-center text-muted-foreground border border-border"
                                     colSpan={3}
                                   >
-                                    No SoR rates mapped
+                                    {isDirectSor
+                                      ? "No rate lines registered for this position"
+                                      : "No SoR rates mapped"}
                                   </td>
                                   <td className="px-2 py-1 text-right font-semibold border border-border">
                                     —
@@ -2963,11 +3048,10 @@ export default function MCSEditor({
                                 </tr>,
                               );
                             } else {
-                              r.subRows.forEach((sub, si) => {
-                                if (!sub.rate) return;
-                                const isFirst =
-                                  si === r.subRows.findIndex((s) => s.rate);
-                                const isLast = si === r.subRows.length - 1;
+                              r.visibleSubRows.forEach((sub, si) => {
+                                const isFirst = si === 0;
+                                const isLast =
+                                  si === r.visibleSubRows.length - 1;
                                 rows.push(
                                   <tr
                                     key={`${r.idx}-${si}`}
@@ -2980,28 +3064,19 @@ export default function MCSEditor({
                                     {isFirst && (
                                       <>
                                         <td
-                                          rowSpan={
-                                            r.subRows.filter((s) => s.rate)
-                                              .length
-                                          }
+                                          rowSpan={r.visibleSubRows.length}
                                           className="px-2 py-1 text-center border border-border align-middle"
                                         >
                                           {ri + 1}
                                         </td>
                                         <td
-                                          rowSpan={
-                                            r.subRows.filter((s) => s.rate)
-                                              .length
-                                          }
+                                          rowSpan={r.visibleSubRows.length}
                                           className="px-2 py-1 font-medium whitespace-nowrap border border-border align-middle"
                                         >
                                           {r.workerName}
                                         </td>
                                         <td
-                                          rowSpan={
-                                            r.subRows.filter((s) => s.rate)
-                                              .length
-                                          }
+                                          rowSpan={r.visibleSubRows.length}
                                           className="px-2 py-1 border border-border align-middle"
                                         >
                                           <Select
@@ -3020,7 +3095,7 @@ export default function MCSEditor({
                                                   ? ` → ${r.autoName}`
                                                   : " → no match"}
                                               </SelectItem>
-                                              {sorRows.map((s) => (
+                                              {positionOptions.map((s) => (
                                                 <SelectItem
                                                   key={s.id}
                                                   value={String(s.id)}

@@ -36,7 +36,7 @@
     "dynamic-workflows": 6,
     "workflow-size-prompting-ambient": 3,
     "guest-passes": 6,
-    "agents-view-multiclauding": 7,
+    "agents-view-multiclauding": 8,
     "color-when-multi-clauding": 4,
     "artifact-duplicate": 6,
     "feedback-command": 6
@@ -1146,7 +1146,7 @@
     "dynamic-workflows": 2,
     "workflow-size-prompting-ambient": 1,
     "guest-passes": 2,
-    "agents-view-multiclauding": 4,
+    "agents-view-multiclauding": 5,
     "color-when-multi-clauding": 1,
     "artifact-duplicate": 1,
     "feedback-command": 1

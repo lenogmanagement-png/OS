@@ -2398,6 +2398,7 @@ function Stage5({
           <MCSEditor
             contractId={contractId}
             sorContractId={sorContractId ?? undefined}
+            sorType={sorType}
           />
         </div>
       )}
