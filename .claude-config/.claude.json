@@ -41,7 +41,8 @@
     "artifact-duplicate": 6,
     "feedback-command": 6,
     "permissions": 11,
-    "rename-conversation": 11
+    "rename-conversation": 11,
+    "custom-commands": 11
   },
   "promptQueueUseCount": 48,
   "cachedGrowthBookFeatures": {
@@ -1163,7 +1164,8 @@
     "artifact-duplicate": 1,
     "feedback-command": 1,
     "permissions": 1,
-    "rename-conversation": 1
+    "rename-conversation": 1,
+    "custom-commands": 1
   },
   "passesUpsellSeenCount": 2,
   "hasVisitedPasses": false,
