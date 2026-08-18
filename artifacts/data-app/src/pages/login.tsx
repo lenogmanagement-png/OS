@@ -85,6 +85,14 @@ export default function Login() {
             <Button type="submit" className="w-full" disabled={submitting}>
               {submitting ? "Signing in..." : "Sign in"}
             </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={() => setLocation("/reset-password")}
+            >
+              Reset password
+            </Button>
             <p className="text-sm text-muted-foreground">
               No account yet?{" "}
               <Link href="/register" className="underline underline-offset-2">

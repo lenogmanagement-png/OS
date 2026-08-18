@@ -53,6 +53,27 @@ export const usersTable = pgTable("users", {
   // role, module access, position, profile details). Stays NULL until an
   // admin first touches the account.
   updatedBy: integer("updated_by"),
+  // ── Self-service password reset, gated on a super admin ────────────
+  // The staff login page lets someone ask to reset their own password.
+  // That only records the request (requestedAt); nothing can change until
+  // a super admin flips the allowance on from the Users module, which
+  // stamps allowedAt. The person then re-enters their work email, gets a
+  // short-lived token, and sets the new password with it. Completing a
+  // reset clears all four columns, so every reset needs its own approval.
+  passwordResetRequestedAt: timestamp("password_reset_requested_at", {
+    withTimezone: true,
+  }),
+  passwordResetAllowedAt: timestamp("password_reset_allowed_at", {
+    withTimezone: true,
+  }),
+  passwordResetAllowedBy: integer("password_reset_allowed_by"), // users.id of the super admin, same no-FK convention as approvedBy
+  // Random opaque token, only ever returned to the client that proved it
+  // knows an allowed account's email. Never include it in an API response
+  // for anyone else — toPublicUser strips it.
+  passwordResetToken: text("password_reset_token"),
+  passwordResetTokenExpiresAt: timestamp("password_reset_token_expires_at", {
+    withTimezone: true,
+  }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -76,6 +97,11 @@ export const insertUserSchema = createInsertSchema(usersTable)
     reportingManagerId: true,
     createdBy: true,
     updatedBy: true,
+    passwordResetRequestedAt: true,
+    passwordResetAllowedAt: true,
+    passwordResetAllowedBy: true,
+    passwordResetToken: true,
+    passwordResetTokenExpiresAt: true,
     createdAt: true,
     updatedAt: true,
   })
@@ -85,4 +111,4 @@ export const insertUserSchema = createInsertSchema(usersTable)
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof usersTable.$inferSelect;
 // Safe shape for API responses — never send passwordHash to the client.
-export type PublicUser = Omit<User, "passwordHash">;
+export type PublicUser = Omit<User, "passwordHash" | "passwordResetToken">;

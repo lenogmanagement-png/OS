@@ -220,6 +220,34 @@ const schema = z.object({
   cancelled: z.boolean().optional(),
 });
 
+// Stage 1's job period is compulsory on an SRF (a child record — it has a
+// parentContractId). Master contracts don't carry a job period of their
+// own, so the rule is conditional rather than baked into the field.
+const formSchema = schema.superRefine((v, ctx) => {
+  if (v.parentContractId == null) return;
+  if (!v.dateStart) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["dateStart"],
+      message: "Date Start is required",
+    });
+  }
+  if (!v.dateEnd) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["dateEnd"],
+      message: "Date End is required",
+    });
+  }
+  if (v.dateStart && v.dateEnd && v.dateEnd < v.dateStart) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["dateEnd"],
+      message: "Date End can't be before Date Start",
+    });
+  }
+});
+
 type FormValues = z.infer<typeof schema>;
 
 const EMPTY: FormValues = {
@@ -1490,11 +1518,21 @@ function Stage1({
       <F label="SRF Date">
         <Input className="h-9 text-sm" type="date" {...register("srfDate")} />
       </F>
-      <F label="Date Start">
+      <F label="Date Start" required={!isParent}>
         <Input className="h-9 text-sm" type="date" {...register("dateStart")} />
+        {errors.dateStart && (
+          <p className="text-red-500 text-[11px] mt-1">
+            {errors.dateStart.message}
+          </p>
+        )}
       </F>
-      <F label="Date End">
+      <F label="Date End" required={!isParent}>
         <Input className="h-9 text-sm" type="date" {...register("dateEnd")} />
+        {errors.dateEnd && (
+          <p className="text-red-500 text-[11px] mt-1">
+            {errors.dateEnd.message}
+          </p>
+        )}
       </F>
       <ManpowerRowsField
         control={control}
@@ -2273,6 +2311,9 @@ function Stage5({
   mcsDocStatus,
   setValue,
   sorType,
+  srfDateStart,
+  srfDateEnd,
+  srfType,
 }: {
   register: Register;
   control: Control;
@@ -2282,6 +2323,11 @@ function Stage5({
   mcsDocStatus?: string | null;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
   sorType?: string | null;
+  // Stage 1's job period and SRF type — they set the MCS's default month
+  // and date range instead of it opening on the current month.
+  srfDateStart?: string | null;
+  srfDateEnd?: string | null;
+  srfType?: string | null;
 }) {
   const isSupportServices = sorType === "Support Services SoR";
   const sorContractId = parentContractId || contractId;
@@ -2400,6 +2446,9 @@ function Stage5({
             contractId={contractId}
             sorContractId={sorContractId ?? undefined}
             sorType={sorType}
+            srfDateStart={srfDateStart}
+            srfDateEnd={srfDateEnd}
+            srfType={srfType}
           />
         </div>
       )}
@@ -3397,7 +3446,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     getValues,
     formState: { errors, isSubmitting, dirtyFields },
   } = useForm<FormValues>({
-    resolver: zodResolver(schema),
+    resolver: zodResolver(formSchema),
     defaultValues: EMPTY,
   });
 
@@ -4172,6 +4221,9 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                       mcsDocStatus={vals.mcsDocStatus}
                       setValue={setValue}
                       sorType={effectiveSorType}
+                      srfDateStart={vals.dateStart}
+                      srfDateEnd={vals.dateEnd}
+                      srfType={vals.type}
                     />
                     {effectiveSorType === "Direct SoR" ? (
                       <div className="sm:col-span-2 mt-4">

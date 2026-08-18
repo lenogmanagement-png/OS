@@ -449,12 +449,57 @@ function MetaField({
   );
 }
 
+/* ── Default MCS billing period ───────────────────────────────────────
+   The sheet used to open on whatever month it happens to be today, which
+   is almost never the month the job ran in. It now opens on the SRF's own
+   dates instead:
+
+   · Monthly manpower — the calendar month the job starts in, 1st to last
+     day. That's exactly what the plain month view renders, so no custom
+     range is set.
+   · Daily manpower — a custom range starting on the SRF's start date. It
+     runs to the SRF's end date, except that a shorter job is padded out
+     to MCS_PERIOD_MIN_DAYS so the sheet always shows a full period.
+*/
+const MCS_PERIOD_MIN_DAYS = 30;
+
+function isoDay(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function mcsPeriodFromSrf(
+  dateStart?: string | null,
+  dateEnd?: string | null,
+  srfType?: string | null,
+): { month: number; year: number; from: string; to: string } | null {
+  if (!dateStart) return null;
+  const start = new Date(dateStart + "T00:00:00");
+  if (isNaN(start.getTime())) return null;
+  const month = start.getMonth() + 1;
+  const year = start.getFullYear();
+
+  if ((srfType ?? "").toLowerCase().includes("monthly")) {
+    return { month, year, from: "", to: "" };
+  }
+
+  const end = dateEnd ? new Date(dateEnd + "T00:00:00") : start;
+  const spanDays = isNaN(end.getTime())
+    ? 1
+    : Math.floor((end.getTime() - start.getTime()) / 86400000) + 1;
+  const to = new Date(start);
+  to.setDate(to.getDate() + Math.max(spanDays, MCS_PERIOD_MIN_DAYS) - 1);
+  return { month, year, from: isoDay(start), to: isoDay(to) };
+}
+
 export default function MCSEditor({
   contractId,
   sorContractId,
   sorType,
   initialMonth,
   initialYear,
+  srfDateStart,
+  srfDateEnd,
+  srfType,
   defaultTab = "upload",
 }: {
   contractId?: number;
@@ -462,6 +507,11 @@ export default function MCSEditor({
   sorType?: string | null;
   initialMonth?: number;
   initialYear?: number;
+  // The SRF's own job period and type — they decide which month the sheet
+  // opens on and, for daily manpower, its date range. See mcsPeriodFromSrf.
+  srfDateStart?: string | null;
+  srfDateEnd?: string | null;
+  srfType?: string | null;
   defaultTab?: "upload" | "mcs";
 }) {
   const { toast } = useToast();
@@ -516,11 +566,21 @@ export default function MCSEditor({
   const positionOptions: SorOption[] = isDirectSor ? directSorItems : sorRows;
 
   const now = new Date();
-  const [month, setMonth] = useState(initialMonth ?? now.getMonth() + 1);
-  const [year, setYear] = useState(initialYear ?? now.getFullYear());
+  const srfPeriod = mcsPeriodFromSrf(srfDateStart, srfDateEnd, srfType);
+  const [month, setMonth] = useState(
+    initialMonth ?? srfPeriod?.month ?? now.getMonth() + 1,
+  );
+  const [year, setYear] = useState(
+    initialYear ?? srfPeriod?.year ?? now.getFullYear(),
+  );
   // Flexible date range overrides the fixed 15th–14th period.
-  const [dateFrom, setDateFrom] = useState<string>("");
-  const [dateTo, setDateTo] = useState<string>("");
+  const [dateFrom, setDateFrom] = useState<string>(srfPeriod?.from ?? "");
+  const [dateTo, setDateTo] = useState<string>(srfPeriod?.to ?? "");
+  // The SRF's dates usually arrive a render or two after this mounts (the
+  // form resets asynchronously), so the defaults are applied once more when
+  // they show up — but only while nothing has been loaded or edited, so a
+  // saved sheet's own period and any manual change always win.
+  const srfPeriodAppliedRef = useRef(false);
   const [sheetId, setSheetId] = useState<number | null>(null);
   const [signedBy, setSignedBy] = useState<PreparedBy | null>(null);
   const [signing, setSigning] = useState(false);
@@ -943,6 +1003,19 @@ export default function MCSEditor({
       setSigning(false);
     }
   };
+
+  useEffect(() => {
+    if (srfPeriodAppliedRef.current) return;
+    if (initialMonth || initialYear) return; // an explicit period was passed in
+    if (sheetId !== null) return; // a saved sheet already set the period
+    const period = mcsPeriodFromSrf(srfDateStart, srfDateEnd, srfType);
+    if (!period) return;
+    srfPeriodAppliedRef.current = true;
+    setMonth(period.month);
+    setYear(period.year);
+    setDateFrom(period.from);
+    setDateTo(period.to);
+  }, [srfDateStart, srfDateEnd, srfType, initialMonth, initialYear, sheetId]);
 
   const autoLoadSheet = async (cid: number, m: number, y: number) => {
     const requestId = ++loadRequestIdRef.current;

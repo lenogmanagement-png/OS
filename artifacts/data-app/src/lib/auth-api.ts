@@ -54,6 +54,11 @@ export interface PublicUser {
   createdBy: number | null;
   updatedAt: string;
   updatedBy: number | null;
+  // Self-service password reset state. requestedAt is set when the person
+  // asks from the login page; allowedAt is set when a super admin permits
+  // it. Both clear once the reset is completed.
+  passwordResetRequestedAt?: string | null;
+  passwordResetAllowedAt?: string | null;
 }
 
 export interface RegisterInput {
@@ -174,6 +179,31 @@ export function adminResetPassword(id: number, password: string) {
     method: "PATCH",
     body: JSON.stringify({ password }),
   });
+}
+
+
+// ─── Self-service password reset (public — no session exists yet) ──────
+// "pending" means the request was recorded and a super admin still has to
+// allow it; "allowed" comes with the one-shot token for completing it.
+export function startPasswordReset(email: string) {
+  return request<{ status: "pending" } | { status: "allowed"; token: string }>(
+    "/api/auth/password-reset/start",
+    { method: "POST", body: JSON.stringify({ email }) },
+  );
+}
+
+export function completePasswordReset(token: string, password: string) {
+  return request<{ ok: true }>("/api/auth/password-reset/complete", {
+    method: "POST",
+    body: JSON.stringify({ token, password }),
+  });
+}
+
+export function adminSetPasswordResetAllowance(id: number, allowed: boolean) {
+  return request<PublicUser>(
+    `/api/admin/users/${id}/password-reset-allowance`,
+    { method: "PATCH", body: JSON.stringify({ allowed }) },
+  );
 }
 
 export function adminSetModuleAccess(id: number, moduleAccess: ModuleKey[]) {

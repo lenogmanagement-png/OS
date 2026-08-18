@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from "react";
-import { ChevronRight, ChevronDown, CalendarDays } from "lucide-react";
+import { ChevronRight, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -174,7 +174,7 @@ export function DateTreeFilter({
           className={`shrink-0 p-0.5 rounded hover:bg-muted transition-colors ${isFiltered ? "text-primary" : "text-muted-foreground/60"}`}
           title={`Filter ${label} by date`}
         >
-          <CalendarDays className="w-3 h-3" />
+          <ChevronDown className="w-3 h-3" />
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-56 p-0" align="start">

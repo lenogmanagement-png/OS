@@ -1,4 +1,12 @@
-import { useState, useMemo, useRef, useEffect, memo, useCallback } from "react";
+import {
+  useState,
+  useMemo,
+  useRef,
+  useEffect,
+  memo,
+  useCallback,
+  type ReactNode,
+} from "react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
@@ -20,7 +28,13 @@ import {
   Save,
   Columns3,
   Lock,
+  Download,
 } from "lucide-react";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { updateContract } from "@workspace/api-client-react";
@@ -169,10 +183,10 @@ const PCT = (n: number | null | undefined) =>
 // Semantic status colors — used consistently across every status-like field.
 // green = good/complete/yes, yellow = in progress/pending, orange = needs
 // attention, red = bad/blocked/critical, gray = neutral/not applicable.
-const GREEN = "bg-emerald-500/15 text-emerald-700 border-emerald-500/30";
-const YELLOW = "bg-yellow-500/15 text-yellow-700 border-yellow-500/30";
-const ORANGE = "bg-orange-500/15 text-orange-700 border-orange-500/30";
-const RED = "bg-red-500/15 text-red-700 border-red-500/30";
+const GREEN = "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30";
+const YELLOW = "bg-yellow-500/15 text-yellow-700 dark:text-yellow-300 border-yellow-500/30";
+const ORANGE = "bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30";
+const RED = "bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/30";
 const GRAY = "bg-muted/50 text-muted-foreground border-border";
 
 const YES_NO_COLORS: Record<string, string> = { Yes: GREEN, No: YELLOW };
@@ -216,10 +230,62 @@ function uniqueValues(
 // enough that giving it more visual room isn't useful); the fill width
 // below that cap is directly proportional to the actual value, so 20%
 // really does fill to the 20-of-50 mark, not some normalized scale.
+/* ── Column header filter — the filter control itself lives in a popover
+   behind a small ▼ button so header cells stay narrow instead of each
+   carrying a visible input/dropdown. The arrow turns primary-coloured
+   while that column is actually filtered. ─────────────────────────── */
+function HeaderFilter({
+  active,
+  label,
+  children,
+}: {
+  active: boolean;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={`shrink-0 p-0.5 rounded hover:bg-muted transition-colors ${active ? "text-primary" : "text-muted-foreground/60"}`}
+          title={`Filter ${label}`}
+        >
+          <ChevronDown className="w-3 h-3" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-52 p-2" align="start">
+        <div className="text-[11px] font-semibold text-muted-foreground pb-1.5">
+          {label}
+        </div>
+        {children}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// Human labels for the column-header filter popovers. Keyed by filter
+// key (which mostly, but not always, matches the column key).
+const FILTER_LABELS: Record<string, string> = {
+  srfRef: "SRF Reference",
+  quotationNo: "Quotation No",
+  poNo: "PO No.",
+  type: "Type",
+  jobType: "Job Type",
+  section: "Section",
+  jobCompleted: "Job Completed",
+  mcsDocStatus: "MCS Doc Status",
+  cwcApproval: "CWC Approval",
+  srfSubmission: "SRF Submission Status",
+  invoiceNo: "Our Invoice No.",
+  paymentStatus: "Status",
+  remarkPriority: "Remark Priority",
+};
+
 const MARGIN_BAR_CAP = 50;
 function MarginBar({ value }: { value: number | null }) {
   if (value == null)
-    return <span className="text-muted-foreground text-xs">—</span>;
+    return <span className="text-muted-foreground text-[11px]">—</span>;
   const pct = value * 100;
   const color =
     pct <= 0 ? "bg-red-500" : pct >= 20 ? "bg-emerald-500" : "bg-orange-500";
@@ -237,7 +303,7 @@ function MarginBar({ value }: { value: number | null }) {
             : { left: "50%", width: `${fillWidth}%` }
         }
       />
-      <span className="relative z-20 flex items-center justify-center h-full text-[10px] font-semibold text-foreground/90 tabular-nums">
+      <span className="relative z-20 flex items-center justify-center h-full text-[9px] font-semibold text-foreground/90 tabular-nums">
         {pct.toFixed(1)}%
       </span>
     </div>
@@ -289,12 +355,9 @@ const EditableCellContent = memo(function EditableCellContent({
     setLocal(displayValue == null ? "" : String(displayValue));
   }, [displayValue]);
 
-  const alignClass =
-    col.align === "right"
-      ? "text-right"
-      : col.align === "center"
-        ? "text-center"
-        : "text-left";
+  // Everything is centered except Description, which stays left-aligned —
+  // it's the one free-text column long enough that centering hurts.
+  const alignClass = col.key === "description" ? "text-left" : "text-center";
   const py = compact ? "py-0.5" : "py-2";
 
   if (col.type === "readonly") {
@@ -337,7 +400,7 @@ const EditableCellContent = memo(function EditableCellContent({
         value={(value as string) ?? ""}
         onChange={(e) => onSave(id, field, e.target.value || null)}
         disabled={saving || locked}
-        className={`w-full h-full px-2 ${py} outline-none text-xs cursor-pointer border rounded font-medium ${colorClass || "bg-transparent border-input hover:bg-muted/40"} ${alignClass}`}
+        className={`w-full h-full px-2 ${py} outline-none text-[11px] cursor-pointer font-medium ${colorClass || "bg-transparent hover:bg-muted/40"} ${alignClass}`}
       >
         <option value=""></option>
         {(col.options ?? []).map((o) => (
@@ -357,14 +420,14 @@ const EditableCellContent = memo(function EditableCellContent({
         onBlur={commitText}
         disabled={saving || locked}
         rows={1}
-        className={`w-full min-w-[180px] px-2 ${py} bg-transparent outline-none text-xs resize-y border border-input rounded hover:bg-muted/40 focus:bg-yellow-50`}
+        className={`w-full min-w-[180px] px-2 ${py} bg-transparent outline-none text-[11px] resize-y hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20`}
       />
     );
   }
 
   if (col.isCurrency) {
     return (
-      <div className="flex items-center gap-1 px-2 border border-input rounded hover:bg-muted/40 focus-within:bg-yellow-50">
+      <div className="flex items-center justify-center gap-1 px-2 hover:bg-muted/40 focus-within:bg-yellow-50 dark:focus-within:bg-yellow-400/20">
         <span className="text-muted-foreground shrink-0">RM</span>
         <input
           type="text"
@@ -386,13 +449,14 @@ const EditableCellContent = memo(function EditableCellContent({
             if (e.key === "Enter") (e.target as HTMLInputElement).blur();
           }}
           disabled={saving || locked}
-          className={`no-spinner w-full ${py} bg-transparent outline-none text-xs ${alignClass}`}
+          className={`no-spinner w-full ${py} bg-transparent outline-none text-[11px] ${alignClass}`}
         />
       </div>
     );
   }
 
-  const greenTint = col.greenIfFilled && !!local ? "bg-emerald-50" : "";
+  const greenTint =
+    col.greenIfFilled && !!local ? "bg-emerald-50 dark:bg-emerald-500/15" : "";
   return (
     <input
       type={
@@ -405,10 +469,20 @@ const EditableCellContent = memo(function EditableCellContent({
         if (e.key === "Enter") (e.target as HTMLInputElement).blur();
       }}
       disabled={saving || locked}
-      className={`w-full px-2 ${py} bg-transparent outline-none text-xs border border-input rounded hover:bg-muted/40 focus:bg-yellow-50 ${greenTint} ${alignClass}`}
+      className={`w-full px-2 ${py} bg-transparent outline-none text-[11px] hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 ${greenTint} ${alignClass}`}
     />
   );
 });
+
+/* ── "Cancelled" badge — lives on the SRF Submission Status cell, since
+   that's where the record's closing state is read. ────────────────── */
+function CancelledBadge() {
+  return (
+    <span className="shrink-0 text-[8px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-red-600 text-white">
+      Cancelled
+    </span>
+  );
+}
 
 const EditableCell = memo(function EditableCell({
   id,
@@ -418,6 +492,7 @@ const EditableCell = memo(function EditableCell({
   saving,
   onSave,
   locked,
+  cancelled,
 }: {
   id: number;
   field: keyof ChildRecord;
@@ -430,22 +505,35 @@ const EditableCell = memo(function EditableCell({
     value: string | number | null,
   ) => void;
   locked?: boolean;
+  // Only the SRF Submission Status cell sets this — it carries the
+  // record's Cancelled badge.
+  cancelled?: boolean;
 }) {
-  const baseTdClass = `p-0 ${saving ? "opacity-60" : ""} ${locked ? "bg-amber-50/40" : ""}`;
+  const baseTdClass = `p-0 ${saving ? "opacity-60" : ""} ${locked ? "bg-amber-50/40 dark:bg-amber-400/10" : ""}`;
   const lockedTitle = locked
     ? "Locked — someone else has this SRF open"
     : undefined;
+  const content = (
+    <EditableCellContent
+      id={id}
+      field={field}
+      value={value}
+      col={col}
+      saving={saving}
+      onSave={onSave}
+      locked={locked}
+    />
+  );
   return (
     <td className={baseTdClass} title={lockedTitle}>
-      <EditableCellContent
-        id={id}
-        field={field}
-        value={value}
-        col={col}
-        saving={saving}
-        onSave={onSave}
-        locked={locked}
-      />
+      {cancelled ? (
+        <div className="flex items-center gap-1 pr-1">
+          <div className="flex-1 min-w-0">{content}</div>
+          <CancelledBadge />
+        </div>
+      ) : (
+        content
+      )}
     </td>
   );
 });
@@ -481,7 +569,7 @@ function GroupedCell({
   const locked = !!lockedBy;
   return (
     <td
-      className={`px-0 py-1 align-top ${locked ? "bg-amber-50/40" : ""}`}
+      className={`px-0 py-1 align-top ${locked ? "bg-amber-50/40 dark:bg-amber-400/10" : ""}`}
       title={locked ? "Locked — someone else has this SRF open" : undefined}
     >
       <div className="flex flex-col gap-0.5">
@@ -489,24 +577,19 @@ function GroupedCell({
           if (k === "srfReference") {
             return (
               <div key={k} className="px-2 leading-tight">
-                <div className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+                <div className="text-[8px] font-semibold uppercase tracking-wide text-muted-foreground/70">
                   SRF Ref
                 </div>
                 <div
                   onClick={() => onRowClick(row.id)}
-                  className="cursor-pointer text-primary font-medium text-xs hover:underline"
+                  className="cursor-pointer text-primary font-medium text-[11px] hover:underline"
                   title="Open full record"
                 >
                   {row.srfReference || "—"}
-                  {row.cancelled && (
-                    <span className="ml-1.5 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 no-underline">
-                      Cancelled
-                    </span>
-                  )}
                   {lockedBy && (
                     <span
                       title={`${lockedBy.firstName} ${lockedBy.lastName} currently has this open`}
-                      className="ml-1.5 inline-flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 no-underline"
+                      className="ml-1.5 inline-flex items-center gap-1 text-[8px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-400/20 dark:text-amber-200 no-underline"
                     >
                       <Lock className="w-2.5 h-2.5" /> {lockedBy.firstName}
                     </span>
@@ -519,8 +602,9 @@ function GroupedCell({
           if (!col) return null;
           return (
             <div key={k} className="leading-tight">
-              <div className="px-2 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+              <div className="px-2 text-[8px] font-semibold uppercase tracking-wide text-muted-foreground/70 flex items-center gap-1">
                 {col.label}
+                {k === "srfSubmission" && row.cancelled && <CancelledBadge />}
               </div>
               <EditableCellContent
                 id={row.id}
@@ -569,7 +653,7 @@ function DescriptionCell({
   return (
     <td
       colSpan={colSpan}
-      className={`px-0 align-top border border-border ${saving ? "opacity-60" : ""} ${locked ? "bg-amber-50/40" : ""}`}
+      className={`px-0 align-top border border-border ${saving ? "opacity-60" : ""} ${locked ? "bg-amber-50/40 dark:bg-amber-400/10" : ""}`}
     >
       <textarea
         value={local}
@@ -582,12 +666,93 @@ function DescriptionCell({
         }}
         disabled={saving || locked}
         rows={1}
-        className="w-full h-full px-1 py-0 bg-transparent outline-none text-xs resize-none hover:bg-muted/40 focus:bg-yellow-50 leading-tight block"
+        className="w-full h-full px-1 py-0 bg-transparent outline-none text-[11px] resize-none hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 leading-tight block"
         placeholder="No description"
       />
     </td>
   );
 }
+
+/* ── Row tint — status at a glance, in priority order:
+   cancelled (red) beats "pending closure" (pinkish red) beats "job is
+   running right now" (pale yellow). Anything else
+   falls back to the plain zebra striping. ──────────────────────────── */
+const CANCELLED_TINT = "bg-red-400/70 dark:bg-red-500/35";
+const CLOSURE_TINT = "bg-rose-100 dark:bg-rose-500/20";
+const ONGOING_TINT = "bg-yellow-100 dark:bg-yellow-400/15";
+
+// Local calendar day, not toISOString() — that's UTC, which flips the
+// date late in the evening at UTC+8 and would mark an SRF ongoing (or
+// not) a day early.
+function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function rowTint(row: ChildRecord): string {
+  if (row.cancelled) return CANCELLED_TINT;
+  // Same rule as the Pending Closure card: past its end date with the SRF
+  // submission still unfinished.
+  if (STATUS_PREDICATES.closure(row)) return CLOSURE_TINT;
+  const today = todayIso();
+  if (
+    row.dateStart &&
+    row.dateEnd &&
+    row.dateStart <= today &&
+    today <= row.dateEnd
+  )
+    return ONGOING_TINT;
+  return "";
+}
+
+// Same tint, but for the sticky running-number cell, which needs an
+// opaque background of its own so rows don't show through it when the
+// table is scrolled sideways.
+function stickyTint(row: ChildRecord, idx: number): string {
+  return rowTint(row) || (idx % 2 === 1 ? "bg-muted/25" : "bg-card");
+}
+
+/* ── Pipeline status — the same reading of the record the summary cards
+   above the table count with. The first three are mutually exclusive
+   steps: MCS & CWC, then the invoice, then the service confirmation.
+   Cancelled records drop out of all of them. ───────────────────────── */
+function isMcsDone(row: ChildRecord): boolean {
+  return row.mcsDocStatus === "Approved" || row.mcsDocStatus === "Signed";
+}
+function isCwcDone(row: ChildRecord): boolean {
+  return row.cwcApproval === "Yes";
+}
+// "Finalised" = the invoice actually has a number and a date on it.
+function isInvoiceDone(row: ChildRecord): boolean {
+  return !!row.invoiceNo && !!row.invoiceDate;
+}
+function isScDone(row: ChildRecord): boolean {
+  return !!row.scSubmissionDate;
+}
+function isOngoing(row: ChildRecord): boolean {
+  if (row.cancelled || !row.dateStart || !row.dateEnd) return false;
+  const today = todayIso();
+  return row.dateStart <= today && today <= row.dateEnd;
+}
+
+// One predicate per summary card, shared by the card counts and by the
+// click-to-filter narrowing so the number on a card always matches the
+// number of rows clicking it leaves behind.
+type StatusFilter = "closure" | "invoice" | "sc" | "ongoing";
+const STATUS_PREDICATES: Record<StatusFilter, (r: ChildRecord) => boolean> = {
+  // Job is over (its end date has passed) but the SRF submission never
+  // reached "Complete" — the record is still open with nothing left to
+  // wait for on site.
+  closure: (r) =>
+    !r.cancelled &&
+    r.srfSubmission !== "Complete" &&
+    !!r.dateEnd &&
+    r.dateEnd < todayIso(),
+  invoice: (r) =>
+    !r.cancelled && isMcsDone(r) && isCwcDone(r) && !isInvoiceDone(r),
+  sc: (r) => !r.cancelled && isInvoiceDone(r) && !isScDone(r),
+  ongoing: (r) => isOngoing(r),
+};
 
 /* ── Classic row — the pre-grouping layout: one row per record, one td
    per field, no separate description row. Restored as an alternate view
@@ -617,11 +782,9 @@ const ClassicRow = memo(function ClassicRow({
 }) {
   return (
     <tr
-      className={`border-b border-border/60 hover:bg-muted/20 ${row.cancelled ? "bg-red-50/80" : idx % 2 === 1 ? "bg-muted/25" : ""}`}
+      className={`border-b border-border/60 hover:bg-muted/20 ${rowTint(row) || (idx % 2 === 1 ? "bg-muted/25" : "")}`}
     >
-      <td
-        className={`p-0 sticky left-0 z-10 ${row.cancelled ? "bg-red-50/80" : idx % 2 === 1 ? "bg-muted/25" : "bg-card"}`}
-      >
+      <td className={`p-0 sticky left-0 z-10 ${stickyTint(row, idx)}`}>
         <input
           type="text"
           defaultValue={row.runningNumber ?? ""}
@@ -638,7 +801,7 @@ const ClassicRow = memo(function ClassicRow({
             lockedBy ? "Locked — someone else has this SRF open" : undefined
           }
           placeholder={String(idx + 1)}
-          className="w-14 px-2 py-2 bg-transparent outline-none text-xs text-center hover:bg-muted/40 focus:bg-yellow-50 text-muted-foreground"
+          className="w-14 px-2 py-2 bg-transparent outline-none text-[11px] text-center hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 text-muted-foreground"
         />
       </td>
       {beforeCols.map((col) => (
@@ -651,23 +814,21 @@ const ClassicRow = memo(function ClassicRow({
           saving={savingField === String(col.key)}
           onSave={onSave}
           locked={!!lockedBy}
+          cancelled={col.key === "srfSubmission" && !!row.cancelled}
         />
       ))}
       <td
         onClick={() => onRowClick(row.id)}
-        className="px-2 py-2 font-medium text-primary cursor-pointer hover:underline"
-        title="Open full record"
+        className="px-2 py-2 text-center font-medium text-primary cursor-pointer hover:underline w-[110px] max-w-[110px]"
+        title={row.srfReference || "Open full record"}
       >
-        {row.srfReference || "—"}
-        {row.cancelled && (
-          <span className="ml-1.5 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 no-underline">
-            Cancelled
-          </span>
-        )}
+        <span className="inline-flex items-center max-w-full align-middle">
+          <span className="truncate">{row.srfReference || "—"}</span>
+        </span>
         {lockedBy && (
           <span
             title={`${lockedBy.firstName} ${lockedBy.lastName} currently has this open`}
-            className="ml-1.5 inline-flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 no-underline"
+            className="ml-1.5 inline-flex items-center gap-1 text-[8px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-400/20 dark:text-amber-200 no-underline"
           >
             <Lock className="w-2.5 h-2.5" /> {lockedBy.firstName}
           </span>
@@ -683,6 +844,7 @@ const ClassicRow = memo(function ClassicRow({
           saving={savingField === String(col.key)}
           onSave={onSave}
           locked={!!lockedBy}
+          cancelled={col.key === "srfSubmission" && !!row.cancelled}
         />
       ))}
     </tr>
@@ -714,11 +876,7 @@ const SrfRow = memo(function SrfRow({
   onRowClick: (id: number) => void;
   lockedBy?: RealtimeUser | null;
 }) {
-  const stripe = row.cancelled
-    ? "bg-red-50/80"
-    : idx % 2 === 1
-      ? "bg-muted/25"
-      : "";
+  const stripe = rowTint(row) || (idx % 2 === 1 ? "bg-muted/25" : "");
   return (
     <>
       <tr
@@ -739,7 +897,7 @@ const SrfRow = memo(function SrfRow({
         style={{ height: DATA_ROW_HEIGHT }}
       >
         <td
-          className={`p-0 sticky left-0 z-10 align-top ${row.cancelled ? "bg-red-50/80" : idx % 2 === 1 ? "bg-muted/25" : "bg-card"}`}
+          className={`p-0 sticky left-0 z-10 align-top ${stickyTint(row, idx)}`}
         >
           <input
             type="text"
@@ -757,7 +915,7 @@ const SrfRow = memo(function SrfRow({
               lockedBy ? "Locked — someone else has this SRF open" : undefined
             }
             placeholder={String(idx + 1)}
-            className="w-14 px-2 py-2 bg-transparent outline-none text-xs text-center border border-input rounded hover:bg-muted/40 focus:bg-yellow-50 text-muted-foreground"
+            className="w-14 px-2 py-2 bg-transparent outline-none text-[11px] text-center hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 text-muted-foreground"
           />
         </td>
         {GROUPS.map((g) => (
@@ -954,6 +1112,181 @@ const STANDALONE_KEYS: string[] = [];
 
 /* ── Component ────────────────────────────────────────────────────── */
 
+/* ── Summary card above the table — count of records sitting at one step
+   of the pipeline. ────────────────────────────────────────────────── */
+function SummaryCard({
+  label,
+  hint,
+  value,
+  accent,
+  tone,
+  active,
+  onClick,
+  className = "",
+}: {
+  label: string;
+  hint: string;
+  value: number;
+  accent: string;
+  tone: string;
+  active: boolean;
+  onClick: () => void;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      title={`${hint} — click to ${active ? "clear this filter" : "show only these"}`}
+      className={`group flex items-center gap-2 rounded-md border bg-card pl-0 pr-3 py-1.5 min-w-[150px] text-left transition-colors hover:bg-muted/40 ${
+        active
+          ? "border-primary ring-1 ring-primary bg-primary/5"
+          : "border-border"
+      } ${className}`}
+    >
+      <span className={`w-1 self-stretch rounded-l-md ${accent}`} />
+      <div className="pl-1 flex-1">
+        <div className="text-[10px] uppercase tracking-wide text-muted-foreground leading-none flex items-center gap-1">
+          {label}
+          {active && <X className="w-2.5 h-2.5 text-primary" />}
+        </div>
+        <div className={`text-base font-semibold leading-tight ${tone}`}>
+          {value}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+/* ── Row-colour legend chip, sitting next to the search box. ───────── */
+function LegendSwatch({
+  className,
+  label,
+}: {
+  className: string;
+  label: string;
+}) {
+  return (
+    <span className="flex items-center gap-1.5 whitespace-nowrap">
+      <span
+        className={`w-3 h-3 rounded-sm border border-border ${className}`}
+      />
+      {label}
+    </span>
+  );
+}
+
+/* ── Excel export — writes exactly what the table currently shows (the
+   filtered/sorted rows and the visible columns, in the same order) with
+   a thin border on every header and data cell, so the exported sheet
+   reads as a bordered table rather than bare values. ───────────────── */
+async function exportXlsx(rows: ChildRecord[], cols: ColumnDef[]) {
+  // Dynamically imported so the ~1MB exceljs bundle only loads when
+  // someone actually clicks Export, not on every page load.
+  const ExcelJS = (await import("exceljs")).default;
+  const wb = new ExcelJS.Workbook();
+  const sheet = wb.addWorksheet("SRF List");
+
+  const headers = ["No", "SRF Reference", ...cols.map((c) => c.label)];
+  const widthOf = (label: string, col?: ColumnDef) =>
+    col?.key === "description" || col?.key === "remark"
+      ? 40
+      : col?.type === "date"
+        ? 12
+        : Math.max(10, Math.min(28, label.length + 4));
+  sheet.columns = [
+    { width: 6 },
+    { width: 18 },
+    ...cols.map((c) => ({ width: widthOf(c.label, c) })),
+  ];
+
+  const thin = { style: "thin" as const, color: { argb: "FF000000" } };
+  const border = { top: thin, left: thin, bottom: thin, right: thin };
+  const headerFill: any = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FFF2F2F2" },
+  };
+
+  const headerRow = sheet.addRow(headers);
+  headerRow.eachCell((cell) => {
+    cell.font = { bold: true };
+    cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+    cell.fill = headerFill;
+    cell.border = border;
+  });
+
+  // Dates go in as real Excel dates (built in UTC so the day can't shift)
+  // formatted dd/mm/yyyy, rather than as raw "YYYY-MM-DD" text.
+  const DATE_FMT = "dd/mm/yyyy";
+  const asDate = (v: unknown): Date | null => {
+    if (typeof v !== "string") return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v.trim());
+    if (!m) return null;
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return isNaN(d.getTime()) ? null : d;
+  };
+
+  const rmFormat = '"RM "#,##0.00;[Red]"-RM "#,##0.00';
+  rows.forEach((r, i) => {
+    const values: (string | number | Date | null)[] = [
+      r.runningNumber ?? i + 1,
+      r.srfReference ?? "",
+    ];
+    for (const c of cols) {
+      const raw = r[c.key as keyof ChildRecord] as string | number | null;
+      const asDateValue = asDate(raw);
+      values.push(
+        asDateValue ??
+          raw ??
+          (c.type === "number" || c.type === "readonly" ? null : ""),
+      );
+    }
+    const row = sheet.addRow(values);
+    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+      cell.border = border;
+      const col = cols[colNumber - 3];
+      if (!col) return;
+      if (cell.value instanceof Date) {
+        cell.numFmt = DATE_FMT;
+        cell.alignment = { horizontal: "center" };
+      } else if (
+        col.isCurrency ||
+        col.key === "totalCost" ||
+        col.key === "profit"
+      ) {
+        cell.numFmt = rmFormat;
+        cell.alignment = { horizontal: "right" };
+      } else if (col.isPct || col.key === "margin") {
+        cell.numFmt = "0.00%";
+        cell.alignment = { horizontal: "right" };
+      } else if (col.align === "right") {
+        cell.alignment = { horizontal: "right" };
+      } else if (col.align === "center") {
+        cell.alignment = { horizontal: "center" };
+      }
+    });
+  });
+
+  sheet.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: 1, column: headers.length },
+  };
+  sheet.views = [{ state: "frozen", ySplit: 1, xSplit: 2 }];
+
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "SRF List.xlsx";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function SrfList({
   records,
   onRowClick,
@@ -990,6 +1323,9 @@ export default function SrfList({
   const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<"classic" | "grouped">("classic");
   const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  // Which summary card is currently acting as a filter (null = none).
+  const [statusFilter, setStatusFilter] = useState<StatusFilter | null>(null);
   // Which SRFs are currently locked (open for editing) by someone else —
   // relies on the parent contract's room already being joined elsewhere
   // (contract-workspace's own useContractRealtime call on the parent id).
@@ -1209,7 +1545,7 @@ export default function SrfList({
     [records],
   );
 
-  const filteredRows = useMemo(() => {
+  const baseRows = useMemo(() => {
     const q = globalSearch.toLowerCase().trim();
     const filtered = rows.filter((r) => {
       if (q) {
@@ -1309,10 +1645,18 @@ export default function SrfList({
     return filtered;
   }, [rows, globalSearch, colFilters, dateFilters, sortDir]);
 
+  // Clicking a summary card narrows the table to just that step. The cards
+  // keep counting baseRows, so the other three counts don't collapse to
+  // zero the moment one card is active.
+  const filteredRows = useMemo(
+    () => (statusFilter ? baseRows.filter(STATUS_PREDICATES[statusFilter]) : baseRows),
+    [baseRows, statusFilter],
+  );
+
   useEffect(() => {
     setScrollTop(0);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [globalSearch, colFilters, dateFilters]);
+  }, [globalSearch, colFilters, dateFilters, statusFilter]);
 
   // Only render the rows actually within (or near) the visible scroll
   // window — with 35 columns × potentially hundreds of SRFs, rendering
@@ -1327,6 +1671,19 @@ export default function SrfList({
   const topSpacerHeight = startIndex * ROW_HEIGHT;
   const bottomSpacerHeight = (filteredRows.length - endIndex) * ROW_HEIGHT;
 
+  // Summary counts for the cards above the table. Based on baseRows —
+  // everything the search and column filters leave — so the counts stay
+  // stable while one card is being used as a filter.
+  const summary = useMemo(
+    () => ({
+      closure: baseRows.filter(STATUS_PREDICATES.closure).length,
+      invoice: baseRows.filter(STATUS_PREDICATES.invoice).length,
+      sc: baseRows.filter(STATUS_PREDICATES.sc).length,
+      ongoing: baseRows.filter(STATUS_PREDICATES.ongoing).length,
+    }),
+    [baseRows],
+  );
+
   const updateFilter = (key: string, value: string) => {
     setColFilters((prev) => {
       const next = { ...prev };
@@ -1336,18 +1693,23 @@ export default function SrfList({
     });
   };
 
+  const toggleStatusFilter = (key: StatusFilter) =>
+    setStatusFilter((prev) => (prev === key ? null : key));
+
   const clearAllFilters = () => {
     setColFilters({});
     setGlobalSearch("");
+    setStatusFilter(null);
   };
 
-  const hasActiveFilters = !!globalSearch || Object.keys(colFilters).length > 0;
+  const hasActiveFilters =
+    !!globalSearch || Object.keys(colFilters).length > 0 || !!statusFilter;
 
   return (
     <div className="flex flex-col">
       {(pendingCount > 0 || failedCount > 0) && (
         <div
-          className={`px-3 py-2 border-b flex items-center justify-between gap-2 text-xs ${failedCount > 0 ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700"}`}
+          className={`px-3 py-2 border-b flex items-center justify-between gap-2 text-xs ${failedCount > 0 ? "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300" : "bg-amber-50 text-amber-700 dark:bg-amber-400/15 dark:text-amber-200"}`}
         >
           <span className="flex items-center gap-1.5">
             {failedCount > 0 ? (
@@ -1368,7 +1730,7 @@ export default function SrfList({
             <Button
               size="sm"
               variant="outline"
-              className="h-6 text-xs gap-1.5 border-red-300 text-red-700 hover:bg-red-100"
+              className="h-6 text-xs gap-1.5 border-red-300 text-red-700 hover:bg-red-100 dark:border-red-500/50 dark:text-red-300 dark:hover:bg-red-500/20"
               onClick={retryAllFailed}
             >
               <Save className="w-3 h-3" /> Retry & Save
@@ -1376,9 +1738,48 @@ export default function SrfList({
           )}
         </div>
       )}
+      {/* Pipeline summary — one card per outstanding step, Ongoing last */}
+      <div className="px-3 py-2 border-b flex flex-wrap items-stretch gap-2">
+        <SummaryCard
+          label="Ongoing Job"
+          hint="Today falls between the job's start and end date"
+          value={summary.ongoing}
+          accent="bg-yellow-400"
+          tone="text-yellow-700 dark:text-yellow-300"
+          active={statusFilter === "ongoing"}
+          onClick={() => toggleStatusFilter("ongoing")}
+        />
+        <SummaryCard
+          label="Pending Closure"
+          hint="Job is past its end date but SRF submission isn't Complete"
+          value={summary.closure}
+          accent="bg-rose-400"
+          tone="text-rose-700 dark:text-rose-300"
+          active={statusFilter === "closure"}
+          onClick={() => toggleStatusFilter("closure")}
+        />
+        <SummaryCard
+          label="Pending Invoice"
+          hint="MCS & CWC done, invoice not finalised yet"
+          value={summary.invoice}
+          accent="bg-orange-400"
+          tone="text-orange-700 dark:text-orange-300"
+          active={statusFilter === "invoice"}
+          onClick={() => toggleStatusFilter("invoice")}
+        />
+        <SummaryCard
+          label="Pending SC"
+          hint="Invoiced, service confirmation not submitted yet"
+          value={summary.sc}
+          accent="bg-sky-400"
+          tone="text-sky-700 dark:text-sky-300"
+          active={statusFilter === "sc"}
+          onClick={() => toggleStatusFilter("sc")}
+        />
+      </div>
       {/* Global search */}
       <div className="px-3 py-2 border-b flex items-center justify-between gap-2">
-        <div className="relative flex-1 max-w-sm">
+        <div className="relative flex-1 max-w-xs">
           <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
           <Input
             value={globalSearch}
@@ -1386,6 +1787,12 @@ export default function SrfList({
             placeholder="Search across all columns..."
             className="pl-7 h-7 text-xs"
           />
+        </div>
+        {/* What the row colours mean */}
+        <div className="hidden md:flex items-center gap-3 text-[10px] text-muted-foreground shrink-0">
+          <LegendSwatch className={ONGOING_TINT} label="Ongoing job" />
+          <LegendSwatch className={CLOSURE_TINT} label="Pending closure" />
+          <LegendSwatch className={CANCELLED_TINT} label="Cancelled" />
         </div>
         <div className="flex items-center gap-3">
           <div className="flex items-center border border-border rounded-md overflow-hidden text-[11px]">
@@ -1404,6 +1811,32 @@ export default function SrfList({
               Grouped
             </button>
           </div>
+          <button
+            onClick={async () => {
+              setExporting(true);
+              try {
+                await exportXlsx(filteredRows, visibleColumns);
+              } catch (err) {
+                toast({
+                  title: "Export failed",
+                  description: err instanceof Error ? err.message : String(err),
+                  variant: "destructive",
+                });
+              } finally {
+                setExporting(false);
+              }
+            }}
+            disabled={exporting || filteredRows.length === 0}
+            title="Export the rows and columns currently shown to Excel"
+            className="flex items-center gap-1.5 text-[11px] border border-border rounded-md px-2 py-1 text-muted-foreground hover:bg-muted transition-colors disabled:opacity-50"
+          >
+            {exporting ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Download className="w-3.5 h-3.5" />
+            )}
+            Export
+          </button>
           <div className="relative">
             <button
               onClick={() => setColumnsMenuOpen((v) => !v)}
@@ -1455,9 +1888,6 @@ export default function SrfList({
               </>
             )}
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            Click any field to edit — SRF Reference opens the full record.
-          </p>
           {hasActiveFilters && (
             <button
               onClick={clearAllFilters}
@@ -1495,17 +1925,17 @@ export default function SrfList({
           style={{ height: viewportHeight }}
           onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         >
-          <table className="text-xs whitespace-nowrap border-collapse">
-            <thead className="sticky top-0 z-20">
-              <tr className="border-b border-border bg-muted/40">
+          <table className="text-[11px] whitespace-nowrap border-collapse [&_th]:border-r [&_th]:border-border/60 [&_td]:border-r [&_td]:border-border/60">
+            <thead className="sticky top-0 z-20 bg-muted shadow-[0_1px_0_0_hsl(var(--border))]">
+              <tr className="border-b border-border bg-muted">
                 <th
                   onClick={() =>
                     setSortDir((d) => (d === "asc" ? "desc" : "asc"))
                   }
-                  className="text-left px-2 py-2 font-semibold text-muted-foreground sticky left-0 bg-muted/40 z-10 cursor-pointer select-none hover:bg-muted/60"
+                  className="text-center px-2 py-2 font-semibold text-muted-foreground sticky left-0 bg-muted z-10 cursor-pointer select-none hover:bg-muted/80"
                   title="Sort by running number"
                 >
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center justify-center gap-1">
                     No{" "}
                     {sortDir === "asc" ? (
                       <ChevronUp className="w-3 h-3" />
@@ -1516,22 +1946,26 @@ export default function SrfList({
                 </th>
                 {viewMode === "classic" ? (
                   <>
-                    <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                      <div className="flex items-center justify-between gap-1">
-                        <span>SRF Reference</span>
-                        <Input
-                          value={colFilters.srfRef || ""}
-                          onChange={(e) =>
-                            updateFilter("srfRef", e.target.value)
-                          }
-                          placeholder="Filter…"
-                          className="h-6 w-14 text-[10px] px-1.5 py-0"
-                        />
+                    <th className="text-center px-2 py-2 font-semibold text-muted-foreground w-[110px] min-w-[110px] max-w-[110px]">
+                      <div className="flex items-center justify-center gap-1">
+                        <span className="truncate">SRF Reference</span>
+                        <HeaderFilter
+                          active={!!colFilters.srfRef}
+                          label={FILTER_LABELS.srfRef}
+                        >
+                          <Input
+                            value={colFilters.srfRef || ""}
+                            onChange={(e) => updateFilter("srfRef", e.target.value)}
+                            placeholder="Filter…"
+                            className="h-7 w-full text-xs px-2"
+                            autoFocus
+                          />
+                        </HeaderFilter>
                       </div>
                     </th>
                     {!hiddenColumns.has("srfDate") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>SRF Date</span>
                           <DateTreeFilter
                             label="SRF Date"
@@ -1553,28 +1987,32 @@ export default function SrfList({
                       </th>
                     )}
                     {!hiddenColumns.has("quotationNo") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Quotation No</span>
-                          <Input
-                            value={colFilters.quotationNo || ""}
-                            onChange={(e) =>
-                              updateFilter("quotationNo", e.target.value)
-                            }
-                            placeholder="Filter…"
-                            className="h-6 w-14 text-[10px] px-1.5 py-0"
-                          />
+                          <HeaderFilter
+                            active={!!colFilters.quotationNo}
+                            label={FILTER_LABELS.quotationNo}
+                          >
+                            <Input
+                              value={colFilters.quotationNo || ""}
+                              onChange={(e) => updateFilter("quotationNo", e.target.value)}
+                              placeholder="Filter…"
+                              className="h-7 w-full text-xs px-2"
+                              autoFocus
+                            />
+                          </HeaderFilter>
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("quotationValue") && (
-                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
                         Quotation Value
                       </th>
                     )}
                     {!hiddenColumns.has("quotationDate") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Quotation Date</span>
                           <DateTreeFilter
                             label="Quotation Date"
@@ -1591,28 +2029,32 @@ export default function SrfList({
                       </th>
                     )}
                     {!hiddenColumns.has("poNo") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>PO No.</span>
-                          <Input
-                            value={colFilters.poNo || ""}
-                            onChange={(e) =>
-                              updateFilter("poNo", e.target.value)
-                            }
-                            placeholder="Filter…"
-                            className="h-6 w-14 text-[10px] px-1.5 py-0"
-                          />
+                          <HeaderFilter
+                            active={!!colFilters.poNo}
+                            label={FILTER_LABELS.poNo}
+                          >
+                            <Input
+                              value={colFilters.poNo || ""}
+                              onChange={(e) => updateFilter("poNo", e.target.value)}
+                              placeholder="Filter…"
+                              className="h-7 w-full text-xs px-2"
+                              autoFocus
+                            />
+                          </HeaderFilter>
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("poValue") && (
-                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
                         PO Value
                       </th>
                     )}
                     {!hiddenColumns.has("poDate") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>PO Date</span>
                           <DateTreeFilter
                             label="PO Date"
@@ -1629,82 +2071,97 @@ export default function SrfList({
                       </th>
                     )}
                     {!hiddenColumns.has("type") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Type</span>
-                          <Select
-                            value={colFilters.type || "__all__"}
-                            onValueChange={(v) => updateFilter("type", v)}
+                          <HeaderFilter
+                            active={!!colFilters.type}
+                            label={FILTER_LABELS.type}
                           >
-                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                              <SelectValue placeholder="All" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__all__">All</SelectItem>
-                              {typeOptions.map((o) => (
-                                <SelectItem key={o} value={o}>
-                                  {o}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            <Select
+                              value={colFilters.type || "__all__"}
+                              onValueChange={(v) => updateFilter("type", v)}
+                            >
+                              <SelectTrigger className="h-7 w-full text-xs px-2">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {typeOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </HeaderFilter>
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("jobType") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Job Type</span>
-                          <Select
-                            value={colFilters.jobType || "__all__"}
-                            onValueChange={(v) => updateFilter("jobType", v)}
+                          <HeaderFilter
+                            active={!!colFilters.jobType}
+                            label={FILTER_LABELS.jobType}
                           >
-                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                              <SelectValue placeholder="All" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__all__">All</SelectItem>
-                              {jobTypeOptions.map((o) => (
-                                <SelectItem key={o} value={o}>
-                                  {o}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            <Select
+                              value={colFilters.jobType || "__all__"}
+                              onValueChange={(v) => updateFilter("jobType", v)}
+                            >
+                              <SelectTrigger className="h-7 w-full text-xs px-2">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {jobTypeOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </HeaderFilter>
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("section") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Section</span>
-                          <Select
-                            value={colFilters.section || "__all__"}
-                            onValueChange={(v) => updateFilter("section", v)}
+                          <HeaderFilter
+                            active={!!colFilters.section}
+                            label={FILTER_LABELS.section}
                           >
-                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                              <SelectValue placeholder="All" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__all__">All</SelectItem>
-                              {sectionFilterOptions.map((o) => (
-                                <SelectItem key={o} value={o}>
-                                  {o}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            <Select
+                              value={colFilters.section || "__all__"}
+                              onValueChange={(v) => updateFilter("section", v)}
+                            >
+                              <SelectTrigger className="h-7 w-full text-xs px-2">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {sectionFilterOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </HeaderFilter>
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("requester") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
                         Requester
                       </th>
                     )}
                     {!hiddenColumns.has("dateStart") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Date Start</span>
                           <DateTreeFilter
                             label="Date Start"
@@ -1721,8 +2178,8 @@ export default function SrfList({
                       </th>
                     )}
                     {!hiddenColumns.has("dateEnd") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Date End</span>
                           <DateTreeFilter
                             label="Date End"
@@ -1739,33 +2196,38 @@ export default function SrfList({
                       </th>
                     )}
                     {!hiddenColumns.has("jobCompleted") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Job Completed</span>
-                          <Select
-                            value={colFilters.jobCompleted || "__all__"}
-                            onValueChange={(v) =>
-                              updateFilter("jobCompleted", v)
-                            }
+                          <HeaderFilter
+                            active={!!colFilters.jobCompleted}
+                            label={FILTER_LABELS.jobCompleted}
                           >
-                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                              <SelectValue placeholder="All" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__all__">All</SelectItem>
-                              {jobCompletedOptions.map((o) => (
-                                <SelectItem key={o} value={o}>
-                                  {o}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            <Select
+                              value={colFilters.jobCompleted || "__all__"}
+                              onValueChange={(v) =>
+                                updateFilter("jobCompleted", v)
+                              }
+                            >
+                              <SelectTrigger className="h-7 w-full text-xs px-2">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {jobCompletedOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </HeaderFilter>
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("tsFromWorker") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>TS From Worker</span>
                           <DateTreeFilter
                             label="TS From Worker"
@@ -1782,98 +2244,117 @@ export default function SrfList({
                       </th>
                     )}
                     {!hiddenColumns.has("mcsDocStatus") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>MCS Doc Status</span>
-                          <Select
-                            value={colFilters.mcsDocStatus || "__all__"}
-                            onValueChange={(v) =>
-                              updateFilter("mcsDocStatus", v)
-                            }
+                          <HeaderFilter
+                            active={!!colFilters.mcsDocStatus}
+                            label={FILTER_LABELS.mcsDocStatus}
                           >
-                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                              <SelectValue placeholder="All" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__all__">All</SelectItem>
-                              {mcsDocStatusOptions.map((o) => (
-                                <SelectItem key={o} value={o}>
-                                  {o}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            <Select
+                              value={colFilters.mcsDocStatus || "__all__"}
+                              onValueChange={(v) =>
+                                updateFilter("mcsDocStatus", v)
+                              }
+                            >
+                              <SelectTrigger className="h-7 w-full text-xs px-2">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {mcsDocStatusOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </HeaderFilter>
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("cwcApproval") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>CWC Approval</span>
-                          <Select
-                            value={colFilters.cwcApproval || "__all__"}
-                            onValueChange={(v) =>
-                              updateFilter("cwcApproval", v)
-                            }
+                          <HeaderFilter
+                            active={!!colFilters.cwcApproval}
+                            label={FILTER_LABELS.cwcApproval}
                           >
-                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                              <SelectValue placeholder="All" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__all__">All</SelectItem>
-                              {cwcApprovalOptions.map((o) => (
-                                <SelectItem key={o} value={o}>
-                                  {o}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            <Select
+                              value={colFilters.cwcApproval || "__all__"}
+                              onValueChange={(v) =>
+                                updateFilter("cwcApproval", v)
+                              }
+                            >
+                              <SelectTrigger className="h-7 w-full text-xs px-2">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {cwcApprovalOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </HeaderFilter>
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("srfSubmission") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>SRF Submission</span>
-                          <Select
-                            value={colFilters.srfSubmission || "__all__"}
-                            onValueChange={(v) =>
-                              updateFilter("srfSubmission", v)
-                            }
+                          <HeaderFilter
+                            active={!!colFilters.srfSubmission}
+                            label={FILTER_LABELS.srfSubmission}
                           >
-                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                              <SelectValue placeholder="All" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__all__">All</SelectItem>
-                              {submissionOptions.map((o) => (
-                                <SelectItem key={o} value={o}>
-                                  {o}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            <Select
+                              value={colFilters.srfSubmission || "__all__"}
+                              onValueChange={(v) =>
+                                updateFilter("srfSubmission", v)
+                              }
+                            >
+                              <SelectTrigger className="h-7 w-full text-xs px-2">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {submissionOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </HeaderFilter>
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("invoiceNo") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Our Invoice No.</span>
-                          <Input
-                            value={colFilters.invoiceNo || ""}
-                            onChange={(e) =>
-                              updateFilter("invoiceNo", e.target.value)
-                            }
-                            placeholder="Filter…"
-                            className="h-6 w-14 text-[10px] px-1.5 py-0"
-                          />
+                          <HeaderFilter
+                            active={!!colFilters.invoiceNo}
+                            label={FILTER_LABELS.invoiceNo}
+                          >
+                            <Input
+                              value={colFilters.invoiceNo || ""}
+                              onChange={(e) => updateFilter("invoiceNo", e.target.value)}
+                              placeholder="Filter…"
+                              className="h-7 w-full text-xs px-2"
+                              autoFocus
+                            />
+                          </HeaderFilter>
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("invoiceDate") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Invoice Date</span>
                           <DateTreeFilter
                             label="Invoice Date"
@@ -1890,13 +2371,13 @@ export default function SrfList({
                       </th>
                     )}
                     {!hiddenColumns.has("invoiceAmount") && (
-                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
                         Invoice Amount
                       </th>
                     )}
                     {!hiddenColumns.has("scSubmissionDate") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>SC Submission Date</span>
                           <DateTreeFilter
                             label="SC Submission Date"
@@ -1913,17 +2394,17 @@ export default function SrfList({
                       </th>
                     )}
                     {!hiddenColumns.has("cost") && (
-                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
                         Cost
                       </th>
                     )}
                     {!hiddenColumns.has("miscCost") && (
-                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
                         Misc Cost %
                       </th>
                     )}
                     {!hiddenColumns.has("totalCost") && (
-                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
                         Total Cost
                       </th>
                     )}
@@ -1933,13 +2414,13 @@ export default function SrfList({
                       </th>
                     )}
                     {!hiddenColumns.has("profit") && (
-                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[90px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[90px]">
                         Profit
                       </th>
                     )}
                     {!hiddenColumns.has("erpDate") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>ERP Date</span>
                           <DateTreeFilter
                             label="ERP Date"
@@ -1956,62 +2437,72 @@ export default function SrfList({
                       </th>
                     )}
                     {!hiddenColumns.has("paymentStatus") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Status</span>
-                          <Select
-                            value={colFilters.paymentStatus || "__all__"}
-                            onValueChange={(v) =>
-                              updateFilter("paymentStatus", v)
-                            }
+                          <HeaderFilter
+                            active={!!colFilters.paymentStatus}
+                            label={FILTER_LABELS.paymentStatus}
                           >
-                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                              <SelectValue placeholder="All" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__all__">All</SelectItem>
-                              {paymentOptions.map((o) => (
-                                <SelectItem key={o} value={o}>
-                                  {o}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            <Select
+                              value={colFilters.paymentStatus || "__all__"}
+                              onValueChange={(v) =>
+                                updateFilter("paymentStatus", v)
+                              }
+                            >
+                              <SelectTrigger className="h-7 w-full text-xs px-2">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {paymentOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </HeaderFilter>
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("expectedPayment") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
                         Expected Payment
                       </th>
                     )}
                     {!hiddenColumns.has("remark") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[180px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[180px]">
                         Remark
                       </th>
                     )}
                     {!hiddenColumns.has("remarkPriority") && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Remark Priority</span>
-                          <Select
-                            value={colFilters.remarkPriority || "__all__"}
-                            onValueChange={(v) =>
-                              updateFilter("remarkPriority", v)
-                            }
+                          <HeaderFilter
+                            active={!!colFilters.remarkPriority}
+                            label={FILTER_LABELS.remarkPriority}
                           >
-                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                              <SelectValue placeholder="All" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__all__">All</SelectItem>
-                              {remarkPriorityOptions.map((o) => (
-                                <SelectItem key={o} value={o}>
-                                  {o}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            <Select
+                              value={colFilters.remarkPriority || "__all__"}
+                              onValueChange={(v) =>
+                                updateFilter("remarkPriority", v)
+                              }
+                            >
+                              <SelectTrigger className="h-7 w-full text-xs px-2">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {remarkPriorityOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </HeaderFilter>
                         </div>
                       </th>
                     )}
@@ -2022,18 +2513,22 @@ export default function SrfList({
                    filter controls that used to belong to its individual
                    fields, just stacked together in one header now. */}
                     {GROUPS[0].keys.some((k) => !hiddenColumns.has(k)) && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>SRF</span>
                           <div className="flex items-center gap-1">
-                            <Input
-                              value={colFilters.srfRef || ""}
-                              onChange={(e) =>
-                                updateFilter("srfRef", e.target.value)
-                              }
-                              placeholder="Filter…"
-                              className="h-6 w-14 text-[10px] px-1.5 py-0"
-                            />
+                            <HeaderFilter
+                              active={!!colFilters.srfRef}
+                              label={FILTER_LABELS.srfRef}
+                            >
+                              <Input
+                                value={colFilters.srfRef || ""}
+                                onChange={(e) => updateFilter("srfRef", e.target.value)}
+                                placeholder="Filter…"
+                                className="h-7 w-full text-xs px-2"
+                                autoFocus
+                              />
+                            </HeaderFilter>
                             <DateTreeFilter
                               label="SRF Date"
                               dates={rows.map((r) => r.srfDate)}
@@ -2050,18 +2545,22 @@ export default function SrfList({
                       </th>
                     )}
                     {GROUPS[1].keys.some((k) => !hiddenColumns.has(k)) && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Quotation</span>
                           <div className="flex items-center gap-1">
-                            <Input
-                              value={colFilters.quotationNo || ""}
-                              onChange={(e) =>
-                                updateFilter("quotationNo", e.target.value)
-                              }
-                              placeholder="Filter…"
-                              className="h-6 w-14 text-[10px] px-1.5 py-0"
-                            />
+                            <HeaderFilter
+                              active={!!colFilters.quotationNo}
+                              label={FILTER_LABELS.quotationNo}
+                            >
+                              <Input
+                                value={colFilters.quotationNo || ""}
+                                onChange={(e) => updateFilter("quotationNo", e.target.value)}
+                                placeholder="Filter…"
+                                className="h-7 w-full text-xs px-2"
+                                autoFocus
+                              />
+                            </HeaderFilter>
                             <DateTreeFilter
                               label="Quotation Date"
                               dates={rows.map((r) => r.quotationDate)}
@@ -2078,18 +2577,22 @@ export default function SrfList({
                       </th>
                     )}
                     {GROUPS[2].keys.some((k) => !hiddenColumns.has(k)) && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>PO</span>
                           <div className="flex items-center gap-1">
-                            <Input
-                              value={colFilters.poNo || ""}
-                              onChange={(e) =>
-                                updateFilter("poNo", e.target.value)
-                              }
-                              placeholder="Filter…"
-                              className="h-6 w-14 text-[10px] px-1.5 py-0"
-                            />
+                            <HeaderFilter
+                              active={!!colFilters.poNo}
+                              label={FILTER_LABELS.poNo}
+                            >
+                              <Input
+                                value={colFilters.poNo || ""}
+                                onChange={(e) => updateFilter("poNo", e.target.value)}
+                                placeholder="Filter…"
+                                className="h-7 w-full text-xs px-2"
+                                autoFocus
+                              />
+                            </HeaderFilter>
                             <DateTreeFilter
                               label="PO Date"
                               dates={rows.map((r) => r.poDate)}
@@ -2106,100 +2609,120 @@ export default function SrfList({
                       </th>
                     )}
                     {GROUPS[3].keys.some((k) => !hiddenColumns.has(k)) && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
                         <div className="space-y-1">
-                          <div className="flex items-center justify-between gap-1">
+                          <div className="flex items-center justify-center gap-1">
                             <span>Type</span>
-                            <Select
-                              value={colFilters.type || "__all__"}
-                              onValueChange={(v) => updateFilter("type", v)}
+                            <HeaderFilter
+                              active={!!colFilters.type}
+                              label={FILTER_LABELS.type}
                             >
-                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {typeOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                              <Select
+                                value={colFilters.type || "__all__"}
+                                onValueChange={(v) => updateFilter("type", v)}
+                              >
+                                <SelectTrigger className="h-7 w-full text-xs px-2">
+                                  <SelectValue placeholder="All" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="__all__">All</SelectItem>
+                                  {typeOptions.map((o) => (
+                                    <SelectItem key={o} value={o}>
+                                      {o}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </HeaderFilter>
                           </div>
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] text-muted-foreground/70">
+                          <div className="flex items-center justify-center gap-1">
+                            <span className="text-[9px] text-muted-foreground/70">
                               Job Type
                             </span>
-                            <Select
-                              value={colFilters.jobType || "__all__"}
-                              onValueChange={(v) => updateFilter("jobType", v)}
+                            <HeaderFilter
+                              active={!!colFilters.jobType}
+                              label={FILTER_LABELS.jobType}
                             >
-                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {jobTypeOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                              <Select
+                                value={colFilters.jobType || "__all__"}
+                                onValueChange={(v) => updateFilter("jobType", v)}
+                              >
+                                <SelectTrigger className="h-7 w-full text-xs px-2">
+                                  <SelectValue placeholder="All" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="__all__">All</SelectItem>
+                                  {jobTypeOptions.map((o) => (
+                                    <SelectItem key={o} value={o}>
+                                      {o}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </HeaderFilter>
                           </div>
                         </div>
                       </th>
                     )}
                     {GROUPS[4].keys.some((k) => !hiddenColumns.has(k)) && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Section</span>
-                          <Select
-                            value={colFilters.section || "__all__"}
-                            onValueChange={(v) => updateFilter("section", v)}
+                          <HeaderFilter
+                            active={!!colFilters.section}
+                            label={FILTER_LABELS.section}
                           >
-                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                              <SelectValue placeholder="All" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__all__">All</SelectItem>
-                              {sectionFilterOptions.map((o) => (
-                                <SelectItem key={o} value={o}>
-                                  {o}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </th>
-                    )}
-                    {GROUPS[5].keys.some((k) => !hiddenColumns.has(k)) && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between gap-1">
-                            <span>Schedule</span>
                             <Select
-                              value={colFilters.jobCompleted || "__all__"}
-                              onValueChange={(v) =>
-                                updateFilter("jobCompleted", v)
-                              }
+                              value={colFilters.section || "__all__"}
+                              onValueChange={(v) => updateFilter("section", v)}
                             >
-                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
+                              <SelectTrigger className="h-7 w-full text-xs px-2">
                                 <SelectValue placeholder="All" />
                               </SelectTrigger>
                               <SelectContent>
                                 <SelectItem value="__all__">All</SelectItem>
-                                {jobCompletedOptions.map((o) => (
+                                {sectionFilterOptions.map((o) => (
                                   <SelectItem key={o} value={o}>
                                     {o}
                                   </SelectItem>
                                 ))}
                               </SelectContent>
                             </Select>
+                          </HeaderFilter>
+                        </div>
+                      </th>
+                    )}
+                    {GROUPS[5].keys.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-center gap-1">
+                            <span>Schedule</span>
+                            <HeaderFilter
+                              active={!!colFilters.jobCompleted}
+                              label={FILTER_LABELS.jobCompleted}
+                            >
+                              <Select
+                                value={colFilters.jobCompleted || "__all__"}
+                                onValueChange={(v) =>
+                                  updateFilter("jobCompleted", v)
+                                }
+                              >
+                                <SelectTrigger className="h-7 w-full text-xs px-2">
+                                  <SelectValue placeholder="All" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="__all__">All</SelectItem>
+                                  {jobCompletedOptions.map((o) => (
+                                    <SelectItem key={o} value={o}>
+                                      {o}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </HeaderFilter>
                           </div>
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] text-muted-foreground/70">
+                          <div className="flex items-center justify-center gap-1">
+                            <span className="text-[9px] text-muted-foreground/70">
                               Dates
                             </span>
                             <div className="flex items-center gap-1">
@@ -2242,91 +2765,110 @@ export default function SrfList({
                       </th>
                     )}
                     {GROUPS[6].keys.some((k) => !hiddenColumns.has(k)) && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
                         <div className="space-y-1">
-                          <div className="flex items-center justify-between gap-1">
+                          <div className="flex items-center justify-center gap-1">
                             <span>MCS Doc</span>
-                            <Select
-                              value={colFilters.mcsDocStatus || "__all__"}
-                              onValueChange={(v) =>
-                                updateFilter("mcsDocStatus", v)
-                              }
+                            <HeaderFilter
+                              active={!!colFilters.mcsDocStatus}
+                              label={FILTER_LABELS.mcsDocStatus}
                             >
-                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {mcsDocStatusOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                              <Select
+                                value={colFilters.mcsDocStatus || "__all__"}
+                                onValueChange={(v) =>
+                                  updateFilter("mcsDocStatus", v)
+                                }
+                              >
+                                <SelectTrigger className="h-7 w-full text-xs px-2">
+                                  <SelectValue placeholder="All" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="__all__">All</SelectItem>
+                                  {mcsDocStatusOptions.map((o) => (
+                                    <SelectItem key={o} value={o}>
+                                      {o}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </HeaderFilter>
                           </div>
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] text-muted-foreground/70">
+                          <div className="flex items-center justify-center gap-1">
+                            <span className="text-[9px] text-muted-foreground/70">
                               CWC
                             </span>
-                            <Select
-                              value={colFilters.cwcApproval || "__all__"}
-                              onValueChange={(v) =>
-                                updateFilter("cwcApproval", v)
-                              }
+                            <HeaderFilter
+                              active={!!colFilters.cwcApproval}
+                              label={FILTER_LABELS.cwcApproval}
                             >
-                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {cwcApprovalOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                              <Select
+                                value={colFilters.cwcApproval || "__all__"}
+                                onValueChange={(v) =>
+                                  updateFilter("cwcApproval", v)
+                                }
+                              >
+                                <SelectTrigger className="h-7 w-full text-xs px-2">
+                                  <SelectValue placeholder="All" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="__all__">All</SelectItem>
+                                  {cwcApprovalOptions.map((o) => (
+                                    <SelectItem key={o} value={o}>
+                                      {o}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </HeaderFilter>
                           </div>
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] text-muted-foreground/70">
+                          <div className="flex items-center justify-center gap-1">
+                            <span className="text-[9px] text-muted-foreground/70">
                               SRF Sub.
                             </span>
-                            <Select
-                              value={colFilters.srfSubmission || "__all__"}
-                              onValueChange={(v) =>
-                                updateFilter("srfSubmission", v)
-                              }
+                            <HeaderFilter
+                              active={!!colFilters.srfSubmission}
+                              label={FILTER_LABELS.srfSubmission}
                             >
-                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {submissionOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                              <Select
+                                value={colFilters.srfSubmission || "__all__"}
+                                onValueChange={(v) =>
+                                  updateFilter("srfSubmission", v)
+                                }
+                              >
+                                <SelectTrigger className="h-7 w-full text-xs px-2">
+                                  <SelectValue placeholder="All" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="__all__">All</SelectItem>
+                                  {submissionOptions.map((o) => (
+                                    <SelectItem key={o} value={o}>
+                                      {o}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </HeaderFilter>
                           </div>
                         </div>
                       </th>
                     )}
                     {GROUPS[7].keys.some((k) => !hiddenColumns.has(k)) && (
-                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Invoice</span>
                           <div className="flex items-center gap-1">
-                            <Input
-                              value={colFilters.invoiceNo || ""}
-                              onChange={(e) =>
-                                updateFilter("invoiceNo", e.target.value)
-                              }
-                              placeholder="Filter…"
-                              className="h-6 w-14 text-[10px] px-1.5 py-0"
-                            />
+                            <HeaderFilter
+                              active={!!colFilters.invoiceNo}
+                              label={FILTER_LABELS.invoiceNo}
+                            >
+                              <Input
+                                value={colFilters.invoiceNo || ""}
+                                onChange={(e) => updateFilter("invoiceNo", e.target.value)}
+                                placeholder="Filter…"
+                                className="h-7 w-full text-xs px-2"
+                                autoFocus
+                              />
+                            </HeaderFilter>
                             <DateTreeFilter
                               label="Invoice Date"
                               dates={rows.map((r) => r.invoiceDate)}
@@ -2343,41 +2885,46 @@ export default function SrfList({
                       </th>
                     )}
                     {GROUPS[8].keys.some((k) => !hiddenColumns.has(k)) && (
-                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
                         Cost
                       </th>
                     )}
                     {GROUPS[9].keys.some((k) => !hiddenColumns.has(k)) && (
-                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
                         Margin &amp; Profit
                       </th>
                     )}
                     {GROUPS[10].keys.some((k) => !hiddenColumns.has(k)) && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
                         <div className="space-y-1">
-                          <div className="flex items-center justify-between gap-1">
+                          <div className="flex items-center justify-center gap-1">
                             <span>Payment</span>
-                            <Select
-                              value={colFilters.paymentStatus || "__all__"}
-                              onValueChange={(v) =>
-                                updateFilter("paymentStatus", v)
-                              }
+                            <HeaderFilter
+                              active={!!colFilters.paymentStatus}
+                              label={FILTER_LABELS.paymentStatus}
                             >
-                              <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {paymentOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                              <Select
+                                value={colFilters.paymentStatus || "__all__"}
+                                onValueChange={(v) =>
+                                  updateFilter("paymentStatus", v)
+                                }
+                              >
+                                <SelectTrigger className="h-7 w-full text-xs px-2">
+                                  <SelectValue placeholder="All" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="__all__">All</SelectItem>
+                                  {paymentOptions.map((o) => (
+                                    <SelectItem key={o} value={o}>
+                                      {o}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </HeaderFilter>
                           </div>
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] text-muted-foreground/70">
+                          <div className="flex items-center justify-center gap-1">
+                            <span className="text-[9px] text-muted-foreground/70">
                               Dates
                             </span>
                             <div className="flex items-center gap-1">
@@ -2409,27 +2956,32 @@ export default function SrfList({
                       </th>
                     )}
                     {GROUPS[11].keys.some((k) => !hiddenColumns.has(k)) && (
-                      <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[180px]">
-                        <div className="flex items-center justify-between gap-1">
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[180px]">
+                        <div className="flex items-center justify-center gap-1">
                           <span>Remark</span>
-                          <Select
-                            value={colFilters.remarkPriority || "__all__"}
-                            onValueChange={(v) =>
-                              updateFilter("remarkPriority", v)
-                            }
+                          <HeaderFilter
+                            active={!!colFilters.remarkPriority}
+                            label={FILTER_LABELS.remarkPriority}
                           >
-                            <SelectTrigger className="h-6 text-[10px] px-1.5 py-0 w-16">
-                              <SelectValue placeholder="All" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__all__">All</SelectItem>
-                              {remarkPriorityOptions.map((o) => (
-                                <SelectItem key={o} value={o}>
-                                  {o}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            <Select
+                              value={colFilters.remarkPriority || "__all__"}
+                              onValueChange={(v) =>
+                                updateFilter("remarkPriority", v)
+                              }
+                            >
+                              <SelectTrigger className="h-7 w-full text-xs px-2">
+                                <SelectValue placeholder="All" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__all__">All</SelectItem>
+                                {remarkPriorityOptions.map((o) => (
+                                  <SelectItem key={o} value={o}>
+                                    {o}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </HeaderFilter>
                         </div>
                       </th>
                     )}
@@ -2505,7 +3057,7 @@ export default function SrfList({
                 <td className="px-2 py-2 sticky left-0 bg-muted/30" colSpan={2}>
                   Total ({filteredRows.length} of {records.length})
                 </td>
-                <td className="px-2 py-2 text-right tabular-nums">
+                <td className="px-2 py-2 text-center tabular-nums">
                   {MYR(
                     filteredRows.reduce(
                       (s, r) => s + (r.quotationValue ?? 0),
@@ -2514,11 +3066,11 @@ export default function SrfList({
                   )}
                 </td>
                 <td colSpan={2} />
-                <td className="px-2 py-2 text-right tabular-nums">
+                <td className="px-2 py-2 text-center tabular-nums">
                   {MYR(filteredRows.reduce((s, r) => s + (r.poValue ?? 0), 0))}
                 </td>
                 <td colSpan={17} />
-                <td className="px-2 py-2 text-right tabular-nums">
+                <td className="px-2 py-2 text-center tabular-nums">
                   {MYR(
                     filteredRows.reduce(
                       (s, r) => s + (r.invoiceAmount ?? 0),
@@ -2527,11 +3079,11 @@ export default function SrfList({
                   )}
                 </td>
                 <td />
-                <td className="px-2 py-2 text-right tabular-nums">
+                <td className="px-2 py-2 text-center tabular-nums">
                   {MYR(filteredRows.reduce((s, r) => s + (r.cost ?? 0), 0))}
                 </td>
                 <td />
-                <td className="px-2 py-2 text-right tabular-nums">
+                <td className="px-2 py-2 text-center tabular-nums">
                   {MYR(
                     filteredRows.reduce((s, r) => s + (r.totalCost ?? 0), 0),
                   )}
@@ -2551,7 +3103,7 @@ export default function SrfList({
                       : "—";
                   })()}
                 </td>
-                <td className="px-2 py-2 text-right tabular-nums">
+                <td className="px-2 py-2 text-center tabular-nums">
                   {MYR(filteredRows.reduce((s, r) => s + (r.profit ?? 0), 0))}
                 </td>
                 <td colSpan={5} />

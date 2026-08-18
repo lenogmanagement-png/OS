@@ -660,6 +660,20 @@ export default function ContractWorkspace() {
                 )}
               </h3>
               <div className="flex items-center gap-2">
+                {user?.role === "super_admin" &&
+                  children.data &&
+                  children.data.length > 0 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-label="Discard all SRF records"
+                      title="Discard all SRF records"
+                      className="h-7 w-7 p-0 shrink-0 text-destructive border-destructive/40 hover:bg-destructive/10"
+                      onClick={() => setDiscardOpen(true)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                  )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -678,19 +692,6 @@ export default function ContractWorkspace() {
                   <Upload className="w-3.5 h-3.5" />
                   Import
                 </Button>
-                {user?.role === "super_admin" &&
-                  children.data &&
-                  children.data.length > 0 && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="gap-1.5 h-7 text-xs text-destructive border-destructive/40 hover:bg-destructive/10"
-                      onClick={() => setDiscardOpen(true)}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Discard All
-                    </Button>
-                  )}
                 <Button
                   size="sm"
                   className="gap-1.5 h-7 text-xs"

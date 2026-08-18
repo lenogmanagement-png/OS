@@ -13,10 +13,12 @@ declare global {
     }
   }
 }
-function toPublicUser<T extends { passwordHash: string }>(
-  user: T,
-): Omit<T, "passwordHash"> {
-  const { passwordHash, ...rest } = user;
+function toPublicUser<
+  T extends { passwordHash: string; passwordResetToken?: string | null },
+>(user: T): Omit<T, "passwordHash" | "passwordResetToken"> {
+  // The reset token is a credential in its own right — it never leaves
+  // the one response that mints it.
+  const { passwordHash, passwordResetToken, ...rest } = user;
   return rest;
 }
 

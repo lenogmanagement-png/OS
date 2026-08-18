@@ -30,6 +30,7 @@ import ManpowerClaimsPage from "@/pages/manpower-claims";
 import Login from "@/pages/login";
 import Register from "@/pages/register";
 import AccountStatus from "@/pages/account-status";
+import ResetPassword from "@/pages/reset-password";
 import AdminUsers from "@/pages/admin-users";
 import AdminAccountProfiles from "@/pages/admin-account-profiles";
 import AccountProfilePage from "@/pages/account-profile";
@@ -89,6 +90,7 @@ function PublicRouter() {
       <Route path="/login/staff" component={Login} />
       <Route path="/register" component={Register} />
       <Route path="/account-status" component={AccountStatus} />
+      <Route path="/reset-password" component={ResetPassword} />
       <Route>
         <Redirect to="/login" />
       </Route>
@@ -414,6 +416,9 @@ function AuthenticatedRouter() {
           <Redirect to="/" />
         </Route>
         <Route path="/account-status">
+          <Redirect to="/" />
+        </Route>
+        <Route path="/reset-password">
           <Redirect to="/" />
         </Route>
         <Route component={NotFound} />

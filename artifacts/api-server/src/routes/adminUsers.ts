@@ -16,8 +16,12 @@ import {
 
 const router: IRouter = Router();
 
-function toPublicUser<T extends { passwordHash: string }>(user: T) {
-  const { passwordHash, ...rest } = user;
+function toPublicUser<
+  T extends { passwordHash: string; passwordResetToken?: string | null },
+>(user: T) {
+  // The reset token is a credential in its own right — it never leaves
+  // the one response that mints it.
+  const { passwordHash, passwordResetToken, ...rest } = user;
   return rest;
 }
 
@@ -135,6 +139,55 @@ router.patch(
     const [updated] = await db
       .update(usersTable)
       .set({ passwordHash })
+      .where(eq(usersTable.id, id))
+      .returning();
+
+    res.json(toPublicUser(updated));
+  },
+);
+
+
+// Allow (or revoke) a self-service password reset for this user. The staff
+// login page's "Forgot password" flow records a request; nothing can
+// actually change until a super admin turns this on.
+router.patch(
+  "/admin/users/:id/password-reset-allowance",
+  async (req, res): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid user id" });
+      return;
+    }
+    const allowed = req.body?.allowed === true;
+
+    const [existing] = await db
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "User not found" });
+      return;
+    }
+
+    const [updated] = await db
+      .update(usersTable)
+      .set(
+        allowed
+          ? {
+              passwordResetAllowedAt: new Date(),
+              passwordResetAllowedBy: req.user?.id ?? null,
+              updatedBy: req.user?.id ?? null,
+            }
+          : {
+              // Revoking also kills any token already handed out.
+              passwordResetAllowedAt: null,
+              passwordResetAllowedBy: null,
+              passwordResetToken: null,
+              passwordResetTokenExpiresAt: null,
+              passwordResetRequestedAt: null,
+              updatedBy: req.user?.id ?? null,
+            },
+      )
       .where(eq(usersTable.id, id))
       .returning();
 

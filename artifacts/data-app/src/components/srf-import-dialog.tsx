@@ -183,6 +183,16 @@ function parseDateCell(v: unknown): string {
   return s;
 }
 
+// Source sheets often carry a placeholder like "Auto" in the Quotation No
+// column to mean "this will be numbered later". Importing that literally
+// leaves the QT field reading "Auto", so those placeholders are dropped
+// and the field is imported blank instead.
+const QT_PLACEHOLDER = /^(auto|auto\s*gen(erate[d]?)?|auto\s*no\.?|automatic|tbc|tba|n\/?a|-{1,2})$/i;
+function cleanQuotationNo(v: string): string {
+  const t = v.trim();
+  return QT_PLACEHOLDER.test(t) ? "" : t;
+}
+
 export function SrfImportDialog({
   parentContractId,
   open,
@@ -236,9 +246,12 @@ export function SrfImportDialog({
             const row = { _row: i + 2 } as ParsedRow;
             for (const col of TEMPLATE_COLUMNS) {
               const cell = r[col.label] ?? r[col.label.replace("*", "")] ?? "";
+              const text = String(cell ?? "").trim();
               row[col.key] = col.isDate
                 ? parseDateCell(cell)
-                : String(cell ?? "").trim();
+                : col.key === "quotationNo"
+                  ? cleanQuotationNo(text)
+                  : text;
             }
             // Blank SRF Reference is allowed and no longer implies Cancelled — the row imports as-is.
             return row;
@@ -319,7 +332,7 @@ export function SrfImportDialog({
           poNo: row.poNo || null,
           poValue: row.poValue ? Number(row.poValue) : null,
           poDate: row.poDate || null,
-          quotationNo: row.quotationNo || "",
+          quotationNo: cleanQuotationNo(row.quotationNo || ""),
           jobCompleted: row.jobCompleted || null,
           tsFromWorker: row.tsFromWorker || null,
           mcsDocStatus: row.mcsDocStatus || null,

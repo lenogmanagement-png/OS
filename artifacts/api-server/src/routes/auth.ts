@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { randomBytes } from "node:crypto";
 import { eq, gte, desc, and, count } from "drizzle-orm";
 import { z } from "zod/v4";
 import {
@@ -12,6 +13,7 @@ import {
   verifyPassword,
   createSession,
   destroySession,
+  sessionsTable,
 } from "@workspace/db";
 import { asc } from "drizzle-orm";
 import { SESSION_COOKIE_NAME, requireSuperAdmin } from "../middlewares/auth";
@@ -58,8 +60,12 @@ function clearSessionCookie(res: import("express").Response): void {
   res.clearCookie(SESSION_COOKIE_NAME, { path: "/" });
 }
 
-function toPublicUser<T extends { passwordHash: string }>(user: T) {
-  const { passwordHash, ...rest } = user;
+function toPublicUser<
+  T extends { passwordHash: string; passwordResetToken?: string | null },
+>(user: T) {
+  // The reset token is a credential in its own right — it never leaves
+  // the one response that mints it.
+  const { passwordHash, passwordResetToken, ...rest } = user;
   return rest;
 }
 
@@ -243,6 +249,134 @@ router.post("/auth/login", async (req, res): Promise<void> => {
   // all; recording only here would miss almost everyone's daily activity.
   res.status(200).json({ status: "approved", user: toPublicUser(user) });
 });
+
+
+/* ── Self-service password reset ──────────────────────────────────────
+   Two-step by design, and both steps are public (no session exists —
+   the person can't log in, that's the whole problem):
+
+   1. Someone enters their work email. Unless a super admin has already
+      allowed a reset for that account, all this does is record the
+      request; the response says "pending" whether or not the email
+      belongs to a real account, so this endpoint can't be used to probe
+      which addresses exist.
+   2. Once a super admin allows it (Users module), the same call returns
+      a short-lived token, which /auth/password-reset/complete exchanges
+      for the actual password change. Completing clears the allowance, so
+      the next reset needs its own approval.
+*/
+const RESET_TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes to finish setting the new password
+const RESET_ALLOWANCE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // an approval left unused expires after a week
+
+const passwordResetStartSchema = z.object({
+  email: z.string().email(),
+});
+
+router.post("/auth/password-reset/start", async (req, res): Promise<void> => {
+  const parsed = passwordResetStartSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Enter a valid work email" });
+    return;
+  }
+  const email = parsed.data.email.trim().toLowerCase();
+
+  const [user] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.email, email));
+
+  // No account, or one that was never approved: record nothing, say the
+  // same thing as the happy path.
+  if (!user || user.status !== "approved") {
+    res.json({ status: "pending" });
+    return;
+  }
+
+  const allowedAt = user.passwordResetAllowedAt;
+  const allowanceLive =
+    !!allowedAt && Date.now() - allowedAt.getTime() < RESET_ALLOWANCE_TTL_MS;
+
+  if (!allowanceLive) {
+    // Record (or refresh) the request and drop any stale allowance.
+    await db
+      .update(usersTable)
+      .set({
+        passwordResetRequestedAt: new Date(),
+        passwordResetAllowedAt: null,
+        passwordResetAllowedBy: null,
+        passwordResetToken: null,
+        passwordResetTokenExpiresAt: null,
+      })
+      .where(eq(usersTable.id, user.id));
+    res.json({ status: "pending" });
+    return;
+  }
+
+  const token = randomBytes(32).toString("hex");
+  await db
+    .update(usersTable)
+    .set({
+      passwordResetToken: token,
+      passwordResetTokenExpiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS),
+    })
+    .where(eq(usersTable.id, user.id));
+
+  res.json({ status: "allowed", token });
+});
+
+const passwordResetCompleteSchema = z.object({
+  token: z.string().min(1),
+  password: z.string().min(8, "Password must be at least 8 characters"),
+});
+
+router.post(
+  "/auth/password-reset/complete",
+  async (req, res): Promise<void> => {
+    const parsed = passwordResetCompleteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error:
+          parsed.error.issues[0]?.message ??
+          "Password must be at least 8 characters",
+      });
+      return;
+    }
+
+    const [user] = await db
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.passwordResetToken, parsed.data.token));
+
+    const expiresAt = user?.passwordResetTokenExpiresAt;
+    if (!user || !expiresAt || expiresAt.getTime() < Date.now()) {
+      res.status(400).json({
+        error:
+          "This reset link has expired. Start again from the sign-in page.",
+      });
+      return;
+    }
+
+    const passwordHash = await hashPassword(parsed.data.password);
+    await db
+      .update(usersTable)
+      .set({
+        passwordHash,
+        // One approval, one reset.
+        passwordResetRequestedAt: null,
+        passwordResetAllowedAt: null,
+        passwordResetAllowedBy: null,
+        passwordResetToken: null,
+        passwordResetTokenExpiresAt: null,
+      })
+      .where(eq(usersTable.id, user.id));
+
+    // Anyone already signed in as this account is signed out — a password
+    // change should not leave old sessions alive.
+    await db.delete(sessionsTable).where(eq(sessionsTable.userId, user.id));
+
+    res.json({ ok: true });
+  },
+);
 
 router.post("/auth/logout", async (req, res): Promise<void> => {
   const token = req.cookies?.[SESSION_COOKIE_NAME];

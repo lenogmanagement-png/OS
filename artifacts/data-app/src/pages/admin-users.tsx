@@ -15,6 +15,7 @@ import {
   Trash2,
   Users2,
   Briefcase,
+  Settings,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -50,6 +51,7 @@ import {
   adminUnblockIp,
   type BlockedIp,
   adminResetPassword,
+  adminSetPasswordResetAllowance,
   adminSetModuleAccess,
   adminSetRole,
   adminSetPosition,
@@ -298,6 +300,8 @@ function ManagementPanel({ user }: { user: PublicUser }) {
         </div>
       )}
 
+      <PasswordResetAllowance user={user} />
+
       <div className="flex gap-2 pt-2 flex-wrap">
         <Button
           size="sm"
@@ -362,55 +366,153 @@ function ManagementPanel({ user }: { user: PublicUser }) {
   );
 }
 
-function UserCard({ user }: { user: PublicUser }) {
-  const [expanded, setExpanded] = useState(false);
+// ─── Self-service reset approval — the other half of the login page's
+// "Reset password" flow. The person's request only records intent; until a
+// super admin allows it here, entering their email on that page keeps
+// telling them to wait.
+function PasswordResetAllowance({ user }: { user: PublicUser }) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const requestedAt = user.passwordResetRequestedAt;
+  const allowedAt = user.passwordResetAllowedAt;
+
+  const setAllowance = useMutation({
+    mutationFn: (allowed: boolean) =>
+      adminSetPasswordResetAllowance(user.id, allowed),
+    onSuccess: (_data, allowed) => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      toast({
+        title: allowed
+          ? `${user.firstName} can now set a new password`
+          : "Password reset allowance revoked",
+      });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Failed to update",
+        description: String(err),
+        variant: "destructive",
+      }),
+  });
+
+  // Nothing to show until the person has actually asked (or been allowed).
+  if (!requestedAt && !allowedAt) return null;
+
+  return (
+    <div className="rounded-md border p-3 space-y-2">
+      <p className="text-sm font-medium flex items-center gap-1.5">
+        <KeyRound className="h-4 w-4" /> Self-service password reset
+      </p>
+      <p className="text-xs text-muted-foreground">
+        {allowedAt
+          ? `Allowed on ${new Date(allowedAt).toLocaleString("en-MY")} — they can set a new password from the sign-in page. The allowance clears itself once used.`
+          : `Requested on ${new Date(requestedAt!).toLocaleString("en-MY")}. Confirm it's really them before allowing this.`}
+      </p>
+      <Button
+        size="sm"
+        variant={allowedAt ? "outline" : "default"}
+        disabled={setAllowance.isPending}
+        onClick={() => setAllowance.mutate(!allowedAt)}
+        className={
+          allowedAt
+            ? "text-destructive border-destructive/40 hover:bg-destructive/10"
+            : ""
+        }
+      >
+        {allowedAt ? (
+          <>
+            <X className="h-4 w-4 mr-1" /> Revoke Allowance
+          </>
+        ) : (
+          <>
+            <Check className="h-4 w-4 mr-1" /> Allow Password Reset
+          </>
+        )}
+      </Button>
+    </div>
+  );
+}
+
+// ─── Approve / reject / delete — shared by UserCard's inline expand and
+// the All-tab directory dialog, so both offer exactly the same actions.
+function UserAdminActions({ user }: { user: PublicUser }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  const approve = useMutation({
-    mutationFn: () => adminApproveUser(user.id),
+  const mutationFor = (
+    fn: () => Promise<unknown>,
+    done: string,
+    failed: string,
+  ) => ({
+    mutationFn: fn,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-      toast({ title: `${user.firstName} ${user.lastName} approved` });
+      toast({ title: `${user.firstName} ${user.lastName} ${done}` });
     },
-    onError: (err: unknown) => {
+    onError: (err: unknown) =>
       toast({
-        title: "Failed to approve",
+        title: failed,
         description: String(err),
-        variant: "destructive",
-      });
-    },
+        variant: "destructive" as const,
+      }),
   });
 
-  const reject = useMutation({
-    mutationFn: () => adminRejectUser(user.id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-      toast({ title: `${user.firstName} ${user.lastName} rejected` });
-    },
-    onError: (err: unknown) => {
-      toast({
-        title: "Failed to reject",
-        description: String(err),
-        variant: "destructive",
-      });
-    },
-  });
+  const approve = useMutation(
+    mutationFor(() => adminApproveUser(user.id), "approved", "Failed to approve"),
+  );
+  const reject = useMutation(
+    mutationFor(() => adminRejectUser(user.id), "rejected", "Failed to reject"),
+  );
+  const remove = useMutation(
+    mutationFor(() => adminDeleteUser(user.id), "deleted", "Failed to delete"),
+  );
 
-  const remove = useMutation({
-    mutationFn: () => adminDeleteUser(user.id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-      toast({ title: `${user.firstName} ${user.lastName} deleted` });
-    },
-    onError: (err: unknown) => {
-      toast({
-        title: "Failed to delete",
-        description: String(err),
-        variant: "destructive",
-      });
-    },
-  });
+  return (
+    <>
+      {user.status === "pending" && (
+        <div className="flex gap-2 pt-2 flex-wrap">
+          <Button
+            size="sm"
+            onClick={() => approve.mutate()}
+            disabled={approve.isPending}
+          >
+            <Check className="h-4 w-4 mr-1" /> Approve
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => reject.mutate()}
+            disabled={reject.isPending}
+          >
+            <X className="h-4 w-4 mr-1" /> Reject
+          </Button>
+        </div>
+      )}
+      <div className="flex gap-2 pt-2 border-t">
+        <Button
+          size="sm"
+          variant="outline"
+          className="text-destructive border-destructive/40 hover:bg-destructive/10"
+          disabled={remove.isPending}
+          onClick={() => {
+            if (
+              confirm(
+                `Permanently delete ${user.firstName} ${user.lastName} (${user.email})? This can't be undone, and their email will become available for a new registration.`,
+              )
+            ) {
+              remove.mutate();
+            }
+          }}
+        >
+          <Trash2 className="h-4 w-4 mr-1" /> Delete User
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function UserCard({ user }: { user: PublicUser }) {
+  const [expanded, setExpanded] = useState(false);
 
   const affiliation =
     user.companyType === "lenog"
@@ -484,45 +586,7 @@ function UserCard({ user }: { user: PublicUser }) {
             <ManagementPanel user={user} />
           </div>
 
-          {user.status === "pending" && (
-            <div className="flex gap-2 pt-2 flex-wrap">
-              <Button
-                size="sm"
-                onClick={() => approve.mutate()}
-                disabled={approve.isPending}
-              >
-                <Check className="h-4 w-4 mr-1" /> Approve
-              </Button>
-              <Button
-                size="sm"
-                variant="destructive"
-                onClick={() => reject.mutate()}
-                disabled={reject.isPending}
-              >
-                <X className="h-4 w-4 mr-1" /> Reject
-              </Button>
-            </div>
-          )}
-
-          <div className="flex gap-2 pt-2 border-t">
-            <Button
-              size="sm"
-              variant="outline"
-              className="text-destructive border-destructive/40 hover:bg-destructive/10"
-              disabled={remove.isPending}
-              onClick={() => {
-                if (
-                  confirm(
-                    `Permanently delete ${user.firstName} ${user.lastName} (${user.email})? This can't be undone, and their email will become available for a new registration.`,
-                  )
-                ) {
-                  remove.mutate();
-                }
-              }}
-            >
-              <Trash2 className="h-4 w-4 mr-1" /> Delete User
-            </Button>
-          </div>
+          <UserAdminActions user={user} />
         </CardContent>
       )}
     </Card>
@@ -534,16 +598,20 @@ function UserCard({ user }: { user: PublicUser }) {
 function DirectoryCard({
   user,
   external,
+  showStatus,
   onClick,
 }: {
   user: PublicUser;
   external?: boolean;
+  // The All tab mixes pending/approved/rejected, so those cards label
+  // the status; the Approved directory doesn't need to.
+  showStatus?: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       onClick={onClick}
-      className="text-left bg-card border border-border rounded-lg p-4 hover:border-primary/50 transition-colors"
+      className="w-full text-left bg-card border border-border rounded-lg p-4 hover:border-primary/50 transition-colors"
     >
       <div className="flex items-start gap-3">
         <div className="w-10 h-10 rounded-full bg-emerald-500/15 text-emerald-600 flex items-center justify-center font-semibold text-sm shrink-0">
@@ -562,6 +630,14 @@ function DirectoryCard({
             {user.role === "super_admin" && (
               <Badge className="text-[10px]">Super Admin</Badge>
             )}
+            {showStatus && (
+              <Badge
+                variant={statusBadgeVariant(user.status)}
+                className="text-[10px] capitalize"
+              >
+                {user.status}
+              </Badge>
+            )}
           </div>
           <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
             <Briefcase className="w-3 h-3 shrink-0" />
@@ -573,7 +649,11 @@ function DirectoryCard({
           </p>
           <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
             <Building2 className="w-3 h-3 shrink-0" />
-            {external ? "External" : `Project — ${user.department}`}
+            {external
+              ? "External"
+              : `Department — ${user.department ?? "—"}${
+                  user.subDepartment ? ` · ${user.subDepartment}` : ""
+                }`}
           </p>
         </div>
       </div>
@@ -668,6 +748,124 @@ function ApprovedUsersDirectory({ users }: { users: PublicUser[] }) {
                 </DialogDescription>
               </DialogHeader>
               <ManagementPanel user={selected} />
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+// ─── All-tab directory — every user as a card, five to a row, grouped by
+// department. Laid out with flex-wrap rather than a grid so a group that
+// doesn't fill a row centres its remaining cards instead of leaving a gap
+// on the right; the widths are "one fifth minus the gaps" at lg and up.
+const CARD_WIDTH =
+  "w-full sm:w-[calc((100%-0.75rem)/2)] md:w-[calc((100%-1.5rem)/3)] lg:w-[calc((100%-3rem)/5)]";
+
+function AllUsersGroup({
+  icon: Icon,
+  label,
+  users,
+  external,
+  onSelectUser,
+}: {
+  icon: typeof Users2;
+  label: string;
+  users: PublicUser[];
+  external?: boolean;
+  onSelectUser: (u: PublicUser) => void;
+}) {
+  if (users.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground flex items-center justify-center gap-1.5">
+        <Icon className="w-3.5 h-3.5" />
+        {label} ({users.length})
+      </p>
+      <div className="flex flex-wrap justify-center gap-3">
+        {users.map((u) => (
+          <div key={u.id} className={`${CARD_WIDTH} flex`}>
+            <DirectoryCard
+              user={u}
+              external={external}
+              showStatus
+              onClick={() => onSelectUser(u)}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AllUsersDirectory({ users }: { users: PublicUser[] }) {
+  const [selected, setSelected] = useState<PublicUser | null>(null);
+  // Keep the dialog's user in step with a refetch (e.g. right after an
+  // approve), so the panel doesn't keep showing the stale status.
+  const current = selected
+    ? (users.find((u) => u.id === selected.id) ?? selected)
+    : null;
+
+  const lenogUsers = users.filter((u) => u.companyType === "lenog");
+  const externalUsers = users.filter((u) => u.companyType !== "lenog");
+  const byDepartment = DEPARTMENTS.map((d) => ({
+    department: d,
+    users: lenogUsers.filter((u) => u.department === d),
+  })).filter((g) => g.users.length > 0);
+  const unassigned = lenogUsers.filter(
+    (u) => !DEPARTMENTS.includes(u.department ?? ""),
+  );
+
+  return (
+    <div className="space-y-6">
+      {byDepartment.map((g) => (
+        <AllUsersGroup
+          key={g.department}
+          icon={Users2}
+          label={`${g.department} Users`}
+          users={g.users}
+          onSelectUser={setSelected}
+        />
+      ))}
+      <AllUsersGroup
+        icon={Users2}
+        label="No Department"
+        users={unassigned}
+        onSelectUser={setSelected}
+      />
+      <AllUsersGroup
+        icon={Building2}
+        label="External Contacts"
+        users={externalUsers}
+        external
+        onSelectUser={setSelected}
+      />
+
+      <Dialog open={!!selected} onOpenChange={(v) => !v && setSelected(null)}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          {current && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  {current.firstName} {current.lastName}
+                  <Badge
+                    variant={statusBadgeVariant(current.status)}
+                    className="capitalize"
+                  >
+                    {current.status}
+                  </Badge>
+                </DialogTitle>
+                <DialogDescription>
+                  {current.companyType === "lenog"
+                    ? `Lenog Sdn Bhd — ${current.department}`
+                    : current.companyName}
+                  {" · "}
+                  {current.email}
+                </DialogDescription>
+              </DialogHeader>
+              <ManagementPanel user={current} />
+              <UserAdminActions user={current} />
             </>
           )}
         </DialogContent>
@@ -899,6 +1097,10 @@ function BlockedIpsPanel() {
 
 export default function AdminUsers() {
   const [tab, setTab] = useState<UserStatus | "all">("pending");
+  // Sub-departments and blocked IPs are admin housekeeping, not part of
+  // reviewing users — they live behind the gear button instead of taking
+  // up the top of the page.
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const { data: users, isLoading } = useQuery({
     queryKey: ["admin-users", tab],
@@ -907,15 +1109,38 @@ export default function AdminUsers() {
 
   return (
     <div className="p-6 space-y-6 max-w-[1400px] mx-auto">
-      <div>
-        <h1 className="text-2xl font-semibold">Users</h1>
-        <p className="text-muted-foreground">
-          Review registration requests and manage existing users.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">Users</h1>
+          <p className="text-muted-foreground">
+            Review registration requests and manage existing users.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-1.5 shrink-0"
+          onClick={() => setSettingsOpen(true)}
+        >
+          <Settings className="h-4 w-4" /> Settings
+        </Button>
       </div>
 
-      <SubDepartmentsPanel />
-      <BlockedIpsPanel />
+      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>User Settings</DialogTitle>
+            <DialogDescription>
+              Sub-departments shown on the request access page, and IP
+              addresses blocked after repeated failed logins.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <SubDepartmentsPanel />
+            <BlockedIpsPanel />
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as UserStatus | "all")}>
         <TabsList>
@@ -937,9 +1162,13 @@ export default function AdminUsers() {
         {!isLoading && users && users.length > 0 && tab === "approved" && (
           <ApprovedUsersDirectory users={users} />
         )}
+        {!isLoading && users && users.length > 0 && tab === "all" && (
+          <AllUsersDirectory users={users} />
+        )}
         {!isLoading &&
           users &&
           tab !== "approved" &&
+          tab !== "all" &&
           users.map((u) => <UserCard key={u.id} user={u} />)}
       </div>
     </div>
