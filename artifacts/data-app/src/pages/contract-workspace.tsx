@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, Fragment } from "react";
-import { useParams, Link, useLocation } from "wouter";
+import { createPortal } from "react-dom";
+import { useParams, Link, useLocation, useSearch } from "wouter";
 import {
   useGetContract,
   useGetContractChildren,
@@ -77,6 +78,7 @@ import { ManpowerUtilisationTable } from "@/components/manpower-utilisation-tabl
 import { CommercialDashboard } from "@/pages/dashboard";
 import { ContractDashboardReport } from "@/components/contract-dashboard-report";
 import ContractAnalysis from "@/components/contract-analysis";
+import ContractForm from "@/pages/contract-form";
 import SrfList, {
   type ChildRecord as SrfChildRecord,
 } from "@/components/srf-list";
@@ -149,7 +151,26 @@ const formInput = (
 export default function ContractWorkspace() {
   const params = useParams();
   const [, setLocation] = useLocation();
+  const search = useSearch();
   const id = params.id ? parseInt(params.id) : null;
+
+  // Opening an SRF used to navigate to /contracts/:id/edit, which unmounted
+  // this page and threw away everything the SRF table held in local state —
+  // column filters, the date tree, sort, hidden columns, scroll position. So
+  // the record opens in a full-screen overlay on top of this page instead,
+  // addressed by a query param rather than a path: wouter re-renders on a
+  // search-only change but does not remount the route, so the table below
+  // survives untouched. Keeping it in the URL (rather than plain state) is
+  // what makes Back close the overlay, Forward reopen it, and a refresh or a
+  // shared link land back on the same record.
+  const srfParam = new URLSearchParams(search).get("srf");
+  const openSrfRecord: number | "new" | null =
+    srfParam === "new"
+      ? "new"
+      : srfParam && /^\d+$/.test(srfParam)
+        ? Number(srfParam)
+        : null;
+
   const [tab, setTab] = useState<TabId>(() => {
     const hash =
       typeof window !== "undefined"
@@ -160,6 +181,41 @@ export default function ContractWorkspace() {
   const [importOpen, setImportOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [hasUnsavedSrfEdits, setHasUnsavedSrfEdits] = useState(false);
+
+  // The hash carries the open tab, so it is preserved either way — a refresh
+  // with the overlay up comes back to the same tab underneath it. Opening
+  // pushes (Back closes the record); closing and record-to-record moves
+  // replace, so Back from a closed overlay leaves the page rather than
+  // reopening what was just closed.
+  const showSrf = (target: number | "new" | null, replace = false) => {
+    const hash = typeof window !== "undefined" ? window.location.hash : "";
+    setLocation(
+      target == null
+        ? `/contracts/${id}${hash}`
+        : `/contracts/${id}?srf=${target}${hash}`,
+      { replace },
+    );
+  };
+  // The overlay covers the viewport, so let it own scrolling while it is up.
+  useEffect(() => {
+    if (openSrfRecord == null) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [openSrfRecord]);
+
+  const openSrf = (target: number | "new") => {
+    if (
+      hasUnsavedSrfEdits &&
+      !confirm(
+        "Some changes on the SRF list haven't finished saving yet. Open this record anyway? Unsaved changes may be lost.",
+      )
+    )
+      return;
+    showSrf(target);
+  };
   const [reportOpen, setReportOpen] = useState(false);
   const [dashboardReportOpen, setDashboardReportOpen] = useState(false);
   const [transmittalOpen, setTransmittalOpen] = useState(false);
@@ -635,12 +691,14 @@ export default function ContractWorkspace() {
                       Discard All
                     </Button>
                   )}
-                <Link href={`/contracts/new?parentId=${id}`}>
-                  <Button size="sm" className="gap-1.5 h-7 text-xs">
-                    <Plus className="w-3.5 h-3.5" />
-                    New SRF
-                  </Button>
-                </Link>
+                <Button
+                  size="sm"
+                  className="gap-1.5 h-7 text-xs"
+                  onClick={() => openSrf("new")}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  New SRF
+                </Button>
               </div>
             </div>
             {children.isLoading ? (
@@ -653,26 +711,18 @@ export default function ContractWorkspace() {
               <div className="p-8 text-center text-muted-foreground text-sm">
                 <FileText className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
                 <p>No SRF records under this contract yet.</p>
-                <Link
-                  href={`/contracts/new?parentId=${id}`}
+                <button
+                  type="button"
+                  onClick={() => openSrf("new")}
                   className="text-primary underline text-xs mt-2 inline-block"
                 >
                   Add a new SRF record
-                </Link>
+                </button>
               </div>
             ) : (
               <SrfList
                 records={(children.data ?? []) as SrfChildRecord[]}
-                onRowClick={(id) => {
-                  if (
-                    hasUnsavedSrfEdits &&
-                    !confirm(
-                      "Some changes on the SRF list haven't finished saving yet. Open this record anyway? Unsaved changes may be lost.",
-                    )
-                  )
-                    return;
-                  setLocation(`/contracts/${id}`);
-                }}
+                onRowClick={(rowId) => openSrf(rowId)}
                 // `sections` is the old text[] column, superseded by
                 // sectionsV2 ({ name, ctrCode }[]) and left unused — reading
                 // it here meant the SRF list never received the contract's
@@ -720,12 +770,14 @@ export default function ContractWorkspace() {
                   </span>
                 )}
               </h3>
-              <Link href={`/contracts/new?parentId=${id}`}>
-                <Button size="sm" className="gap-1.5 h-7 text-xs">
-                  <Plus className="w-3.5 h-3.5" />
-                  New SRF
-                </Button>
-              </Link>
+              <Button
+                size="sm"
+                className="gap-1.5 h-7 text-xs"
+                onClick={() => openSrf("new")}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                New SRF
+              </Button>
             </div>
             {children.isLoading ? (
               <div className="p-6 space-y-3">
@@ -737,18 +789,20 @@ export default function ContractWorkspace() {
               <div className="p-8 text-center text-muted-foreground text-sm">
                 <FileText className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
                 <p>No SRF records under this contract yet.</p>
-                <Link
-                  href={`/contracts/new?parentId=${id}`}
+                <button
+                  type="button"
+                  onClick={() => openSrf("new")}
                   className="text-primary underline text-xs mt-2 inline-block"
                 >
                   Add a new SRF record
-                </Link>
+                </button>
               </div>
             ) : (
               <div className="p-3">
                 <KanbanBoard
                   records={(children.data ?? []) as SrfRecord[]}
                   showParent={false}
+                  onOpenRecord={(rowId) => openSrf(rowId)}
                 />
               </div>
             )}
@@ -767,12 +821,14 @@ export default function ContractWorkspace() {
                   </span>
                 )}
               </h3>
-              <Link href={`/contracts/new?parentId=${id}`}>
-                <Button size="sm" className="gap-1.5 h-7 text-xs">
-                  <Plus className="w-3.5 h-3.5" />
-                  New SRF
-                </Button>
-              </Link>
+              <Button
+                size="sm"
+                className="gap-1.5 h-7 text-xs"
+                onClick={() => openSrf("new")}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                New SRF
+              </Button>
             </div>
             {children.isLoading ? (
               <div className="p-6 space-y-3">
@@ -853,6 +909,41 @@ export default function ContractWorkspace() {
           <ManpowerUtilisationTable contractId={id as number} />
         </TabsContent>
       </Tabs>
+
+      {/* The SRF record itself, over the top of this page. Deliberately a
+          plain portalled panel rather than a Dialog: the form is full of its
+          own dialogs, selects and popovers, and a second focus trap and
+          scroll lock wrapped around all of them fights every one. Mounted
+          only while open, so the record's realtime lock is released on close
+          exactly as it was when this was a page of its own. */}
+      {openSrfRecord != null &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="SRF record"
+            className="srf-record-overlay fixed inset-0 z-50 overflow-y-auto bg-background"
+          >
+            <ContractForm
+              key={String(openSrfRecord)}
+              embed={{
+                recordId: openSrfRecord,
+                parentId: id,
+                onClose: () => {
+                  // Always refetch: the record may have been edited or
+                  // deleted, and the table underneath is showing its row.
+                  children.refetch();
+                  showSrf(null, true);
+                },
+                // No unsaved-edits prompt here — this is the form moving
+                // itself onto a record it just created, not the user
+                // leaving the list.
+                onOpenRecord: (recordId) => showSrf(recordId, true),
+              }}
+            />
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

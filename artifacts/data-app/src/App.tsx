@@ -288,8 +288,15 @@ function AuthenticatedRouter() {
         <Route path="/" component={PersonalWorkspace} />
         <Route path="/dashboard" component={Dashboard} />
         <Route path="/contracts" component={ContractsList} />
-        <Route path="/contracts/new" component={ContractForm} />
-        <Route path="/contracts/:id/edit" component={ContractForm} />
+        {/* Rendered as children rather than `component`, since ContractForm
+            also takes an optional `embed` prop for ContractWorkspace's
+            overlay and so no longer matches wouter's RouteComponentProps. */}
+        <Route path="/contracts/new">
+          <ContractForm />
+        </Route>
+        <Route path="/contracts/:id/edit">
+          <ContractForm />
+        </Route>
         <Route path="/contracts/:id" component={ContractWorkspace} />
         <Route path="/board" component={Board} />
         <Route path="/workflow" component={DigitalWorkflow} />

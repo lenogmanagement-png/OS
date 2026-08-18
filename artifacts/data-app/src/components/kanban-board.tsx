@@ -79,12 +79,17 @@ export default function KanbanBoard({
   showParent,
   isLoading,
   emptyMessage = "No SRF records in this stage.",
+  onOpenRecord,
 }: {
   records: SrfRecord[];
   parentMap?: Map<number, ParentContract>;
   showParent?: boolean;
   isLoading?: boolean;
   emptyMessage?: string;
+  // When the host wants to open records itself (ContractWorkspace opens them
+  // in an overlay so this board keeps its search/section/job-type filters),
+  // cards call this instead of navigating away.
+  onOpenRecord?: (id: number) => void;
 }) {
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [search, setSearch] = useState("");
@@ -288,6 +293,11 @@ export default function KanbanBoard({
                                 ? parentMap?.get(r.parentContractId)
                                 : null
                             }
+                            onOpen={
+                              onOpenRecord
+                                ? () => onOpenRecord(r.id)
+                                : undefined
+                            }
                           />
                         ))}
                         {hasMore && (
@@ -322,44 +332,48 @@ export default function KanbanBoard({
 function KanbanCard({
   record: r,
   parent,
+  onOpen,
 }: {
   record: SrfRecord;
   parent?: ParentContract | null;
+  onOpen?: () => void;
 }) {
-  return (
-    <Link href={`/contracts/${r.id}/edit`}>
-      <div className="bg-card border rounded-lg p-3 hover:shadow-md hover:border-primary/40 transition-all cursor-pointer">
-        <div className="flex items-start justify-between gap-2">
-          <span className="font-semibold text-xs text-primary truncate">
-            {r.srfReference || r.quotationNo || `#${r.id}`}
-          </span>
-          {r.paymentStatus && (
-            <Badge
-              variant="outline"
-              className={`text-[9px] px-1 py-0 shrink-0 ${PAYMENT_COLORS[r.paymentStatus] ?? PAYMENT_FALLBACK_COLOR}`}
-            >
-              {r.paymentStatus}
-            </Badge>
-          )}
-        </div>
-        {parent && (
-          <p className="text-[10px] text-muted-foreground mt-0.5 truncate">
-            {parent.ctrNumber || parent.contractName || `#${parent.id}`}
-          </p>
+  const card = (
+    <div
+      onClick={onOpen}
+      className="bg-card border rounded-lg p-3 hover:shadow-md hover:border-primary/40 transition-all cursor-pointer"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <span className="font-semibold text-xs text-primary truncate">
+          {r.srfReference || r.quotationNo || `#${r.id}`}
+        </span>
+        {r.paymentStatus && (
+          <Badge
+            variant="outline"
+            className={`text-[9px] px-1 py-0 shrink-0 ${PAYMENT_COLORS[r.paymentStatus] ?? PAYMENT_FALLBACK_COLOR}`}
+          >
+            {r.paymentStatus}
+          </Badge>
         )}
-        <p className="text-[11px] text-muted-foreground mt-1 line-clamp-2">
-          {r.description || "No description"}
-        </p>
-        <div className="flex items-center justify-between mt-2 pt-2 border-t border-border/50">
-          <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-            <FileText className="w-2.5 h-2.5" />
-            {r.section || "—"}
-          </span>
-          <span className="text-[10px] font-medium tabular-nums">
-            {r.invoiceAmount != null ? formatMYR(r.invoiceAmount) : "—"}
-          </span>
-        </div>
       </div>
-    </Link>
+      {parent && (
+        <p className="text-[10px] text-muted-foreground mt-0.5 truncate">
+          {parent.ctrNumber || parent.contractName || `#${parent.id}`}
+        </p>
+      )}
+      <p className="text-[11px] text-muted-foreground mt-1 line-clamp-2">
+        {r.description || "No description"}
+      </p>
+      <div className="flex items-center justify-between mt-2 pt-2 border-t border-border/50">
+        <span className="text-[10px] text-muted-foreground flex items-center gap-1">
+          <FileText className="w-2.5 h-2.5" />
+          {r.section || "—"}
+        </span>
+        <span className="text-[10px] font-medium tabular-nums">
+          {r.invoiceAmount != null ? formatMYR(r.invoiceAmount) : "—"}
+        </span>
+      </div>
+    </div>
   );
+  return onOpen ? card : <Link href={`/contracts/${r.id}/edit`}>{card}</Link>;
 }

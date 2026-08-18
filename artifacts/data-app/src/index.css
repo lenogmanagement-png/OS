@@ -301,6 +301,20 @@
     size: A4 portrait;
     margin: 8mm;
   }
+  /* ContractWorkspace opens an SRF over the top of its table rather than
+     navigating to it, so every print area inside the form now sits under a
+     fixed, scrolling element. Left alone that clips printed output to a
+     single viewport-sized page, and re-parents the `position: absolute`
+     areas below onto the overlay instead of the page box. Flattening it
+     here keeps printing from inside the overlay identical to printing from
+     the standalone /contracts/:id/edit page. */
+  .srf-record-overlay {
+    position: static !important;
+    inset: auto !important;
+    overflow: visible !important;
+    z-index: auto !important;
+    background: transparent !important;
+  }
   .quotation-print-area {
     position: absolute;
     top: 0;

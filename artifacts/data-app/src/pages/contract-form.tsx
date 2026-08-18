@@ -1174,7 +1174,7 @@ function Stage1({
   runningNumber,
   contractId,
   parentContractId,
-  setLocation,
+  onOpenRecord,
   setValue,
   parentManpower,
   sorPositions,
@@ -1192,7 +1192,7 @@ function Stage1({
   runningNumber?: string | null;
   contractId?: number;
   parentContractId?: number | null;
-  setLocation?: (path: string) => void;
+  onOpenRecord?: (id: number) => void;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
   parentManpower?: { id: number; name?: string | null; position: string }[];
   sorPositions?: string[];
@@ -1226,7 +1226,7 @@ function Stage1({
       if (!res.ok)
         throw new Error(body?.error || "Failed to open partial claim");
       toast({ title: `Partial claim ${body.runningNumber} created` });
-      setLocation?.(`/contracts/${body.id}/edit`);
+      onOpenRecord?.(body.id);
     } catch (err) {
       toast({
         title: "Failed to open partial claim",
@@ -3146,8 +3146,27 @@ function StageNav({
   );
 }
 
+// How a host renders this form inside its own page instead of on its own
+// route — see ContractWorkspace, which opens SRFs in a full-screen overlay so
+// the SRF table underneath keeps its filters, sort and scroll position. When
+// `embed` is absent the form behaves exactly as the /contracts/:id/edit and
+// /contracts/new routes always have: it reads the record from the URL and
+// navigates on its own.
+export type ContractFormEmbed = {
+  // Which record to show, independent of the route.
+  recordId: number | "new";
+  // Parent for a new child SRF; ignored for an existing record.
+  parentId?: number | null;
+  // Every way out of the form — the back/close button and a successful
+  // delete. The host decides what closing lands on.
+  onClose: (reason: "back" | "deleted") => void;
+  // Swap onto a different record without closing — after the first save of a
+  // new record, and after a partial claim spawns one.
+  onOpenRecord: (id: number) => void;
+};
+
 // ─── Main Component ────────────────────────────────────────────────────────────
-export default function ContractForm() {
+export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
   const params = useParams();
   const [, setLocation] = useLocation();
   const search = useSearch();
@@ -3155,10 +3174,37 @@ export default function ContractForm() {
   const qc = useQueryClient();
   const { user: currentUser } = useAuth();
 
-  const isNew = !params.id || params.id === "new" || params.id === "edit";
-  const id = isNew ? null : parseInt(params.id!);
+  const routeIsNew = !params.id || params.id === "new" || params.id === "edit";
+  const isNew = embed ? embed.recordId === "new" : routeIsNew;
+  const id = embed
+    ? embed.recordId === "new"
+      ? null
+      : embed.recordId
+    : routeIsNew
+      ? null
+      : parseInt(params.id!);
   const searchParams = new URLSearchParams(search);
-  const parentId = isNew ? searchParams.get("parentId") : null;
+  // Embedded, the host owns the URL — the parent comes down as a prop rather
+  // than out of a query string that belongs to the host's own page.
+  const parentId = !isNew
+    ? null
+    : embed
+      ? embed.parentId != null
+        ? String(embed.parentId)
+        : null
+      : searchParams.get("parentId");
+
+  // The single exit point. Embedded, leaving means closing the overlay; the
+  // host decides where that lands, and the page behind it never unmounted.
+  const exitTo = (path: string, reason: "back" | "deleted" = "back") => {
+    if (embed) embed.onClose(reason);
+    else setLocation(path);
+  };
+  // Point the form at another record, staying inside the overlay if embedded.
+  const openRecord = (recordId: number) => {
+    if (embed) embed.onOpenRecord(recordId);
+    else setLocation(`/contracts/${recordId}/edit`);
+  };
 
   // Live-edit awareness — this form holds react-hook-form state that the
   // person may be mid-edit on. The whole-record lock below guarantees
@@ -3585,7 +3631,7 @@ export default function ContractForm() {
         // The form now points at the newly created id, so the rest of the
         // stages can be filled in without losing place — same behaviour an
         // existing-record save already has, just extended to the first save.
-        setLocation(`/contracts/${savedId}/edit`);
+        openRecord(savedId);
         return;
       }
       // Existing record: stay on the edit page after saving, don't navigate away.
@@ -3602,8 +3648,8 @@ export default function ContractForm() {
       toast({ title: "Record deleted" });
       invalidate(qc);
       if (deletedParentId)
-        setLocation(`/contracts/${deletedParentId}#contract-records`);
-      else setLocation("/contracts");
+        exitTo(`/contracts/${deletedParentId}#contract-records`, "deleted");
+      else exitTo("/contracts", "deleted");
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
       if (message.includes("child records")) {
@@ -3668,18 +3714,24 @@ export default function ContractForm() {
         <div className="flex items-center gap-2.5">
           <button
             type="button"
+            title={embed ? "Close" : "Back"}
             onClick={() => {
               const backParentId =
-                record?.parentContractId ??
-                (isNew ? searchParams.get("parentId") : null);
+                record?.parentContractId ?? (isNew ? parentId : null);
               if (backParentId)
-                setLocation(`/contracts/${backParentId}#contract-records`);
-              else if (!isNew && id) setLocation(`/contracts/${id}`);
-              else setLocation("/contracts");
+                exitTo(`/contracts/${backParentId}#contract-records`);
+              else if (!isNew && id) exitTo(`/contracts/${id}`);
+              else exitTo("/contracts");
             }}
             className="p-1.5 rounded-lg hover:bg-muted transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" />
+            {/* Embedded there is nowhere to go "back" to — the page it came
+                from is still right there behind the overlay. */}
+            {embed ? (
+              <X className="w-4 h-4" />
+            ) : (
+              <ArrowLeft className="w-4 h-4" />
+            )}
           </button>
           <div>
             <h1 className="text-lg font-bold leading-none flex items-center gap-2">
@@ -3974,7 +4026,7 @@ export default function ContractForm() {
                       runningNumber={vals.runningNumber}
                       contractId={contractId}
                       parentContractId={vals.parentContractId}
-                      setLocation={setLocation}
+                      onOpenRecord={openRecord}
                       setValue={setValue}
                       parentManpower={parentManpower ?? []}
                       sorPositions={sorPositions}
