@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { db, signaturesTable, usersTable } from "@workspace/db";
 import { requireAuth, requireSuperAdmin } from "../middlewares/auth";
 import { uploadDir } from "../lib/paths";
+import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
 
@@ -71,6 +72,25 @@ const uploadOwnPng = multer({
  * with multer's own message — which is already the thing the client's toast
  * should say.
  */
+/**
+ * The uploaded image as base64, for the `data` column. Reading it straight
+ * back off disk keeps multer's diskStorage (and therefore the filename
+ * scheme, the size limit and the PNG check) exactly as it was — the database
+ * copy is an addition, not a replacement.
+ *
+ * A failure here must not fail the upload: the file is already written, so
+ * the worst case is the pre-existing behaviour of serving from disk alone.
+ */
+async function readAsBase64(fileName: string): Promise<string | null> {
+  try {
+    const buf = await fs.promises.readFile(path.join(UPLOAD_DIR, fileName));
+    return buf.toString("base64");
+  } catch (err) {
+    logger.warn({ err, fileName }, "Could not read signature for DB storage");
+    return null;
+  }
+}
+
 function acceptUpload(uploader: multer.Multer): RequestHandler {
   return (req, res, next) => {
     uploader.single("signature")(req, res, (err: unknown) => {
@@ -101,6 +121,8 @@ router.post(
       .from(signaturesTable)
       .where(eq(signaturesTable.userId, userId));
 
+    const data = await readAsBase64(req.file.filename);
+
     if (existing) {
       fs.unlink(path.join(UPLOAD_DIR, existing.fileName), () => {});
       const [updated] = await db
@@ -109,6 +131,7 @@ router.post(
           fileName: req.file.filename,
           originalName: req.file.originalname,
           mimeType: req.file.mimetype,
+          data,
           // Replacing an admin-uploaded signature with your own transfers
           // authorship — the profile page shows who the current image is from.
           uploadedBy: userId,
@@ -126,6 +149,7 @@ router.post(
         fileName: req.file.filename,
         originalName: req.file.originalname,
         mimeType: req.file.mimetype,
+        data,
         uploadedBy: userId,
       })
       .returning();
@@ -135,19 +159,23 @@ router.post(
 
 // Remove your own signature. Separate from the admin delete because that one
 // is addressed by signature id and gated on super admin.
-router.delete("/signatures/me", requireAuth, async (req, res): Promise<void> => {
-  const [row] = await db
-    .select()
-    .from(signaturesTable)
-    .where(eq(signaturesTable.userId, req.user!.id));
-  if (!row) {
-    res.status(404).json({ error: "No signature on file" });
-    return;
-  }
-  fs.unlink(path.join(UPLOAD_DIR, row.fileName), () => {});
-  await db.delete(signaturesTable).where(eq(signaturesTable.id, row.id));
-  res.sendStatus(204);
-});
+router.delete(
+  "/signatures/me",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const [row] = await db
+      .select()
+      .from(signaturesTable)
+      .where(eq(signaturesTable.userId, req.user!.id));
+    if (!row) {
+      res.status(404).json({ error: "No signature on file" });
+      return;
+    }
+    fs.unlink(path.join(UPLOAD_DIR, row.fileName), () => {});
+    await db.delete(signaturesTable).where(eq(signaturesTable.id, row.id));
+    res.sendStatus(204);
+  },
+);
 
 // List every signature on file, joined with the user it belongs to — the
 // admin page uses this to show who has one and who's still missing one.
@@ -207,6 +235,8 @@ router.post(
 
     // Replacing an existing signature — remove the old file from disk so
     // uploads don't accumulate orphaned images over time.
+    const data = await readAsBase64(req.file.filename);
+
     if (existing) {
       const oldPath = path.join(UPLOAD_DIR, existing.fileName);
       fs.unlink(oldPath, () => {});
@@ -216,6 +246,7 @@ router.post(
           fileName: req.file.filename,
           originalName: req.file.originalname,
           mimeType: req.file.mimetype,
+          data,
           uploadedBy: req.user!.id,
         })
         .where(eq(signaturesTable.userId, userId))
@@ -231,6 +262,7 @@ router.post(
         fileName: req.file.filename,
         originalName: req.file.originalname,
         mimeType: req.file.mimetype,
+        data,
         uploadedBy: req.user!.id,
       })
       .returning();
@@ -258,12 +290,37 @@ router.get(
       res.status(404).json({ error: "No signature on file for this user" });
       return;
     }
+    // The database copy first: it is the one that survives a redeploy.
+    if (row.data) {
+      const buf = Buffer.from(row.data, "base64");
+      res.setHeader("Content-Type", row.mimeType || "image/png");
+      res.setHeader("Content-Length", String(buf.length));
+      res.send(buf);
+      return;
+    }
+
+    // Uploaded before the column existed. Serve it off disk and copy it into
+    // the database on the way past, so it survives the next release without
+    // anyone having to re-upload it.
     const filePath = path.join(UPLOAD_DIR, row.fileName);
     if (!fs.existsSync(filePath)) {
       res.status(404).json({ error: "Signature file missing on disk" });
       return;
     }
-    res.sendFile(filePath);
+    try {
+      const buf = await fs.promises.readFile(filePath);
+      await db
+        .update(signaturesTable)
+        .set({ data: buf.toString("base64") })
+        .where(eq(signaturesTable.id, row.id));
+      res.setHeader("Content-Type", row.mimeType || "image/png");
+      res.setHeader("Content-Length", String(buf.length));
+      res.send(buf);
+    } catch (err) {
+      // Backfill is opportunistic — never let it stop the image being served.
+      logger.warn({ err, id: row.id }, "Could not backfill signature bytes");
+      res.sendFile(filePath);
+    }
   },
 );
 
