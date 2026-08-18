@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
 import { printArea } from "@/lib/print-utils";
@@ -27,6 +29,16 @@ const MYR = (n: number | null | undefined) =>
         maximumFractionDigits: 2,
       });
 
+const PX_PER_MM = 96 / 25.4;
+/* A4 minus the 8mm margins of `@page cwc-a4` in index.css. */
+const PAGE_WIDTH_PX = 194 * PX_PER_MM;
+const PAGE_HEIGHT_PX = 281 * PX_PER_MM;
+const PAGE_ASPECT = PAGE_HEIGHT_PX / PAGE_WIDTH_PX;
+/* Bounds on the width the sheet is laid out at before being scaled onto the
+   page. Below the lower bound the two-column field rows start to wrap badly. */
+const MIN_LAYOUT_WIDTH_PX = 520;
+const MAX_LAYOUT_WIDTH_PX = 820;
+
 function formatMYDate(value: string | null | undefined): string {
   if (!value) return "—";
   const d = new Date(value);
@@ -39,6 +51,65 @@ function formatMYDate(value: string | null | undefined): string {
 
 export function CWCCertificate({ contract }: { contract: CWCContract }) {
   const c = contract;
+  const printRef = useRef<HTMLDivElement>(null);
+
+  /* The printed copy is laid out at a chosen width and then scaled onto the
+     page with `zoom` (both driven by the CSS variables read in the
+     `.cwc-print-area` print rules in index.css).
+
+     Scaling the sheet to the page WIDTH alone is not enough: at its natural
+     820px the sheet is squatter than A4, so it filled the width but stopped
+     ~45mm short of the bottom. The width it is laid out at is therefore a
+     free variable — a narrower layout wraps more text, which makes the sheet
+     taller relative to its width — and this searches for the width whose
+     aspect ratio matches the page, so one scale factor fills the sheet in
+     both directions.
+
+     Measuring the real DOM rather than hard-coding the numbers is also what
+     keeps a long Description of Work on a single page: if the sheet is still
+     too tall at its widest, `zoom` falls back to being height-bound and the
+     content shrinks to fit instead of spilling onto a second sheet. */
+  const handlePrint = () => {
+    const el = printRef.current;
+    if (el) {
+      const heightAt = (w: number) => {
+        document.documentElement.style.setProperty(
+          "--cwc-print-width",
+          `${w}px`,
+        );
+        return el.getBoundingClientRect().height;
+      };
+
+      // h(w)/w falls as w grows, so "blown up to the full page width, does it
+      // still fit the page height?" is monotonic in w and a binary search
+      // converges on the narrowest — i.e. largest-printing — width that fits.
+      let lo = MIN_LAYOUT_WIDTH_PX;
+      let hi = MAX_LAYOUT_WIDTH_PX;
+      if (heightAt(lo) / lo <= PAGE_ASPECT) {
+        hi = lo; // fits even at the narrowest; no point searching
+      } else {
+        for (let i = 0; i < 10; i++) {
+          const mid = (lo + hi) / 2;
+          if (heightAt(mid) / mid <= PAGE_ASPECT) hi = mid;
+          else lo = mid;
+        }
+      }
+
+      const width = Math.round(hi);
+      const height = heightAt(width) || PAGE_HEIGHT_PX;
+      const zoom =
+        Math.min(PAGE_WIDTH_PX / width, PAGE_HEIGHT_PX / height) * 0.995;
+      // a hair under, so rounding can never overflow onto a second page
+      document.documentElement.style.setProperty(
+        "--cwc-print-zoom",
+        String(zoom),
+      );
+    }
+    // Same rule as the MCS: the document kind, then the SRF it belongs to.
+    // srfNo is "—" when the record has no reference; don't put that in a
+    // filename.
+    printArea("cwc", { fileName: srfNo !== "—" ? `CWC-${srfNo}` : "CWC" });
+  };
 
   const srfNo = c.srfReference || "—";
   const desc = c.description || "—";
@@ -67,7 +138,7 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
   ];
 
   const certContent = (
-    <div className="cwc-print-area bg-white text-black mx-auto max-w-[820px] p-6 print:p-0 print:max-w-none print:w-full [font-family:Arial,Helvetica,sans-serif] text-[13px] leading-tight">
+    <div className="bg-white text-black mx-auto w-full max-w-[820px] p-6 [font-family:Arial,Helvetica,sans-serif] text-[13px] leading-tight">
       {/* Header box */}
       <div className="flex border border-black">
         <div className="w-[160px] flex items-center justify-center border-r border-black p-2">
@@ -332,13 +403,37 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
             size="sm"
             variant="outline"
             className="h-7 text-xs gap-1"
-            onClick={() => printArea("cwc")}
+            onClick={handlePrint}
           >
             <Printer className="w-3.5 h-3.5" /> Print / Save PDF
           </Button>
         </div>
         <div className="p-4 bg-muted/50">{certContent}</div>
       </div>
+
+      {/* Portalled to be a direct child of <body>: the print rules hide
+          body's other children outright (`display: none`, not merely
+          `visibility: hidden`) so the app's own width can't make Chrome
+          shrink the whole page to fit the paper. Held at the design width
+          off-screen at the width handlePrint measures and prints it at. */}
+      {createPortal(
+        <div
+          ref={printRef}
+          className="cwc-print-area"
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            width: "var(--cwc-print-width, 820px)",
+            opacity: 0,
+            pointerEvents: "none",
+            zIndex: -1,
+          }}
+        >
+          {certContent}
+        </div>,
+        document.body,
+      )}
 
       <div className="bg-card border rounded-lg overflow-hidden">
         <div className="px-4 py-2.5 border-b bg-muted/30">

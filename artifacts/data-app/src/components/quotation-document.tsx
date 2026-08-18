@@ -185,7 +185,11 @@ export function QuotationDocument({
             size="sm"
             variant="outline"
             className="h-7 text-xs gap-1"
-            onClick={() => printArea("quotation")}
+            onClick={() =>
+              printArea("quotation", {
+                fileName: quotationNo || `Quotation-${srfReference ?? ""}`,
+              })
+            }
           >
             <Printer className="w-3.5 h-3.5" /> Print / Save PDF
           </Button>

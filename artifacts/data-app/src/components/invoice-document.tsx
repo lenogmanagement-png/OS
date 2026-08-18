@@ -183,7 +183,11 @@ export function InvoiceDocument({
             size="sm"
             variant="outline"
             className="h-7 text-xs gap-1"
-            onClick={() => printArea("invoice")}
+            onClick={() =>
+              printArea("invoice", {
+                fileName: invoiceNo || `Invoice-${srfReference ?? ""}`,
+              })
+            }
           >
             <Printer className="w-3.5 h-3.5" /> Print / Save PDF
           </Button>

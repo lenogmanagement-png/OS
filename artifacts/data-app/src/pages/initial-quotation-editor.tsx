@@ -409,7 +409,11 @@ export default function InitialQuotationEditor() {
         <Button
           size="sm"
           className="gap-1.5"
-          onClick={() => printArea("initial-quotation")}
+          onClick={() =>
+            printArea("initial-quotation", {
+              fileName: data.quotationNo || `Quotation-Draft-${data.id}`,
+            })
+          }
         >
           <Printer className="w-3.5 h-3.5" />
           Print / Save PDF

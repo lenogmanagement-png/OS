@@ -790,6 +790,7 @@ export default function MCSEditor({
         preparedPos: pb.position ?? "",
       }));
     }
+    return pb;
   };
 
   // Both Save and Sign write to a sheet row, so a sheet that has never been
@@ -821,10 +822,15 @@ export default function MCSEditor({
       const res = await fetch(`/api/mcs/${sid}/sign`, { method: "POST" });
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error || "Failed to sign the sheet");
-      applyPreparedBy(body);
+      const pb = applyPreparedBy(body);
+      // The position is a snapshot of the signer's profile taken by the
+      // server, so a blank one means the account itself has no job title on
+      // file — say so, otherwise the empty Position box looks like a bug.
       toast({
         title: "Signed",
-        description: "Your signature now appears in the Prepared By box.",
+        description: pb?.position
+          ? `Prepared By now reads ${pb.name} — ${pb.position}.`
+          : `Signed as ${pb?.name ?? "you"}, but your account has no position on file — a super admin sets it under Account Profiles. Type it into the Position box to fill it in for this sheet only.`,
       });
     } catch (err) {
       toast({
@@ -1588,6 +1594,60 @@ export default function MCSEditor({
       { label: "OT SUN/PH", field: "sunPh" },
     ];
 
+  // Signing is the sign-off on the finished claim, so the control sits beside
+  // "Accept Final Claim" at the bottom of the Final Claim card. That card only
+  // renders for a contract with a linked Schedule of Rates, so the toolbar
+  // still carries the control when there is no such card to hang it on —
+  // hence the size argument, which matches whichever row it lands in.
+  const signControl = (size: "sm" | "default") =>
+    signedBy ? (
+      <div className="flex items-center gap-2">
+        <span className="text-xs text-muted-foreground">
+          Signed by{" "}
+          <span className="font-medium text-foreground">{signedBy.name}</span>
+          {signedBy.position ? `, ${signedBy.position}` : ""}
+          {signedBy.signedAt
+            ? ` on ${new Date(signedBy.signedAt).toLocaleDateString("en-GB")}`
+            : ""}
+        </span>
+        {/* The server enforces this too — showing the button only to the
+            signer and super admins just avoids offering an action that would
+            come back 403. */}
+        {(currentUser?.id === signedBy.userId ||
+          currentUser?.role === "super_admin") && (
+          <Button
+            variant="ghost"
+            size={size}
+            onClick={unsignSheet}
+            disabled={signing}
+            className="gap-2 text-muted-foreground shrink-0"
+          >
+            {signing ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <X className="w-4 h-4" />
+            )}{" "}
+            Remove Signature
+          </Button>
+        )}
+      </div>
+    ) : (
+      <Button
+        variant="outline"
+        size={size}
+        onClick={signSheet}
+        disabled={signing}
+        className="gap-2 shrink-0"
+      >
+        {signing ? (
+          <Loader2 className="w-4 h-4 animate-spin" />
+        ) : (
+          <PenLine className="w-4 h-4" />
+        )}{" "}
+        Sign as Prepared By
+      </Button>
+    );
+
   return (
     <div className="border border-border rounded-xl overflow-hidden bg-card">
       {/* Header with tabs */}
@@ -2163,52 +2223,7 @@ export default function MCSEditor({
               <Button variant="outline" onClick={addPage} className="gap-2">
                 <Plus className="w-4 h-4" /> Add Page
               </Button>
-              {signedBy ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">
-                    Signed by{" "}
-                    <span className="font-medium text-foreground">
-                      {signedBy.name}
-                    </span>
-                    {signedBy.signedAt
-                      ? ` on ${new Date(signedBy.signedAt).toLocaleDateString("en-GB")}`
-                      : ""}
-                  </span>
-                  {/* The server enforces this too — showing the button only to
-                      the signer and super admins just avoids offering an
-                      action that would come back 403. */}
-                  {(currentUser?.id === signedBy.userId ||
-                    currentUser?.role === "super_admin") && (
-                    <Button
-                      variant="ghost"
-                      onClick={unsignSheet}
-                      disabled={signing}
-                      className="gap-2 text-muted-foreground"
-                    >
-                      {signing ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <X className="w-4 h-4" />
-                      )}{" "}
-                      Remove Signature
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                <Button
-                  variant="outline"
-                  onClick={signSheet}
-                  disabled={signing}
-                  className="gap-2"
-                >
-                  {signing ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <PenLine className="w-4 h-4" />
-                  )}{" "}
-                  Sign as Prepared By
-                </Button>
-              )}
+              {!sorContractId && signControl("default")}
               {pageCount > 1 && lastPageIsEmpty && (
                 <Button
                   variant="ghost"
@@ -2225,7 +2240,12 @@ export default function MCSEditor({
               </Button>
               <Button
                 variant="outline"
-                onClick={() => printArea("mcs")}
+                onClick={() =>
+                  printArea("mcs", {
+                    isolate: true,
+                    fileName: meta.srfNo ? `MCS-${meta.srfNo}` : "MCS",
+                  })
+                }
                 className="gap-2"
               >
                 <Printer className="w-4 h-4" /> Print / Save PDF
@@ -3096,27 +3116,25 @@ export default function MCSEditor({
                         </tr>
                       </tfoot>
                     </table>
-                    <div className="flex items-center justify-between mt-2 gap-2">
-                      <p className="text-[11px] text-muted-foreground">
-                        This is the only place the Final Claim Amount can be
-                        edited. Accept it to reflect this exact total (including
-                        any manual count overrides above) in Stage 5.
-                      </p>
-                      <Button
-                        size="sm"
-                        onClick={acceptClaim}
-                        disabled={
-                          acceptingClaim || !sheetId || claimRows.length === 0
-                        }
-                        className="gap-2 shrink-0"
-                      >
-                        {acceptingClaim ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <CheckCircle className="w-4 h-4" />
-                        )}{" "}
-                        Accept Final Claim
-                      </Button>
+                    <div className="flex items-center justify-end mt-2 gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
+                        {signControl("sm")}
+                        <Button
+                          size="sm"
+                          onClick={acceptClaim}
+                          disabled={
+                            acceptingClaim || !sheetId || claimRows.length === 0
+                          }
+                          className="gap-2 shrink-0"
+                        >
+                          {acceptingClaim ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <CheckCircle className="w-4 h-4" />
+                          )}{" "}
+                          Accept Final Claim
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 )}

@@ -24,12 +24,103 @@ export type PrintAreaKind =
   | "ppe-inspection"
   | "site-inspection";
 
-export function printArea(kind: PrintAreaKind) {
+/**
+ * Takes everything that is not the print area out of the page layout, by
+ * walking from the print area up to <body> and hiding each ancestor's other
+ * children inline.
+ *
+ * The `visibility: hidden` rules in index.css are not enough on their own: a
+ * hidden box still occupies its space, so the document stays as wide as the
+ * sidebar plus whatever page is open, and Chrome shrinks the WHOLE page to
+ * fit the paper — the document along with it. That is what forces an operator
+ * to type a magic scale (129%, 148%) into the print dialog to undo it.
+ *
+ * The ancestors are flattened as well as emptied, because their padding,
+ * max-width and flex layout would otherwise keep insetting the sheet. Every
+ * touched node's `style` attribute is captured verbatim and put back when
+ * printing ends.
+ *
+ * Documents that are portalled to be a direct child of <body> (the CWC, the
+ * toolbox and PPE forms) already get this from a CSS rule and don't need it.
+ */
+function isolateForPrint(selector: string): () => void {
+  const el = document.querySelector<HTMLElement>(selector);
+  if (!el) return () => {};
+
+  const saved: Array<[HTMLElement, string | null]> = [];
+  const remember = (node: HTMLElement) =>
+    saved.push([node, node.getAttribute("style")]);
+
+  let node: HTMLElement = el;
+  while (node.parentElement && node !== document.body) {
+    const parent = node.parentElement;
+    for (const sibling of Array.from(parent.children)) {
+      if (sibling === node || !(sibling instanceof HTMLElement)) continue;
+      remember(sibling);
+      sibling.style.display = "none";
+    }
+    remember(parent);
+    parent.style.display = "block";
+    parent.style.padding = "0";
+    parent.style.margin = "0";
+    parent.style.maxWidth = "none";
+    parent.style.width = "auto";
+    parent.style.overflow = "visible";
+    node = parent;
+  }
+
+  return () => {
+    // Innermost last: restoring in reverse leaves the DOM exactly as found.
+    for (let i = saved.length - 1; i >= 0; i--) {
+      const entry = saved[i];
+      if (!entry) continue;
+      const [target, style] = entry;
+      if (style === null) target.removeAttribute("style");
+      else target.setAttribute("style", style);
+    }
+  };
+}
+
+/**
+ * Characters that are illegal in a filename on Windows or macOS, plus the
+ * runs of whitespace a document number picks up when it is typed by hand.
+ * Chrome would substitute its own character for these; doing it here keeps
+ * the saved name predictable across browsers.
+ */
+function asFileName(name: string): string {
+  return name
+    .replace(/[\\/:*?"<>|]+/g, "-")
+    .replace(/\s+/g, " ")
+    .replace(/^[-\s.]+|[-\s.]+$/g, "")
+    .trim();
+}
+
+export function printArea(
+  kind: PrintAreaKind,
+  opts?: { isolate?: boolean; fileName?: string | null },
+) {
   const className = `printing-${kind}`;
   const body = document.body;
   body.classList.add(className);
 
-  const cleanup = () => body.classList.remove(className);
+  const restore = opts?.isolate
+    ? isolateForPrint(`.${kind}-print-area`)
+    : null;
+
+  // Every browser seeds the "Save as PDF" filename from document.title, and
+  // there is no other API for it — so naming the saved file means retitling
+  // the tab for as long as the print dialog is open, then putting the real
+  // title back. A blank/whitespace-only number is left alone rather than
+  // saving a file called "-": better the app's own title than a broken name.
+  const previousTitle = document.title;
+  const fileName = opts?.fileName ? asFileName(opts.fileName) : "";
+  if (fileName) document.title = fileName;
+
+  const cleanup = () => {
+    body.classList.remove(className);
+    restore?.();
+    if (fileName) document.title = previousTitle;
+  };
 
   // `afterprint` fires once the print dialog closes (print or cancel) in
   // every major browser. The timeout is a safety net only, in case a browser

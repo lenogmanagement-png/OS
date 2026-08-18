@@ -263,13 +263,43 @@
   body.printing-toolbox-meeting .toolbox-meeting-print-area, body.printing-toolbox-meeting .toolbox-meeting-print-area * { visibility: visible !important; }
   body.printing-ppe-inspection .ppe-inspection-print-area, body.printing-ppe-inspection .ppe-inspection-print-area * { visibility: visible !important; }
   body.printing-site-inspection .site-inspection-print-area, body.printing-site-inspection .site-inspection-print-area * { visibility: visible !important; }
+  /* The CWC is a fixed-layout, single-sheet form, so it prints as an exact
+     A4 page rather than relying on the browser's shrink-to-fit.
+
+     Two things used to force the operator to punch in a manual scale (148%)
+     in the print dialog. First, the rest of the app was only
+     `visibility: hidden` — hidden boxes still take up layout, so the
+     document stayed as wide as the sidebar + contract form and Chrome
+     shrank the WHOLE page to fit the paper, the certificate along with it.
+     Siblings are therefore removed with `display: none` (which works
+     because the certificate is portalled to be a direct child of <body>,
+     same as the toolbox/PPE forms below).
+
+     Second, the sheet's own width is wider than A4's printable area, so it
+     is laid out at a width that is chosen by measuring the real DOM just
+     before printing (see handlePrint in CWCCertificate) and then scaled with
+     `zoom` onto the page box. Both come in as custom properties, because the
+     width that makes the sheet fill an A4 page in BOTH directions depends on
+     how much the text wraps, which only the browser can tell us. The values
+     below are the fallbacks used if that measurement never ran. */
+  body.printing-cwc > *:not(.cwc-print-area) {
+    display: none !important;
+  }
   .cwc-print-area {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
+    page: cwc-a4;
+    position: static !important;
+    opacity: 1 !important;
+    z-index: auto !important;
+    pointer-events: auto !important;
+    width: var(--cwc-print-width, 820px) !important;
+    margin: 0 auto !important;
+    zoom: var(--cwc-print-zoom, 0.875);
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+  @page cwc-a4 {
+    size: A4 portrait;
+    margin: 8mm;
   }
   .quotation-print-area {
     position: absolute;
@@ -406,21 +436,49 @@
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+  /* This document is wide (31 day columns), so it prints landscape
+     regardless of the portrait page CWC/Quotation use. Falls back to the
+     default @page rule (portrait) in browsers that don't support the CSS
+     `page` property — still usable, just not landscape.
+
+     It prints in normal flow rather than absolutely positioned, because it
+     is one printed sheet per six workers and an absolutely positioned box is
+     never fragmented across pages — everything after the first sheet was
+     being silently dropped. Its siblings can't be removed by a CSS rule the
+     way the portalled forms below do it (this area is the live editor, deep
+     inside the app, and duplicating it into a portal would mean a second
+     copy of every input on the grid), so printArea("mcs", {isolate: true})
+     clears them from the DOM instead — see isolateForPrint in print-utils.
+
+     MAGNIFICATION: the sheet is always laid out at 1/scale of the page width
+     and scaled by `zoom`, so it lands at exactly the page width whatever the
+     scale is. What --mcs-print-scale actually controls is how big everything
+     on it comes out: at 0.86 the sheet is laid out at ~1260px wide and
+     everything prints at 86% of its CSS px size.
+
+     It is the one dial to turn if the sheet stops fitting, and it has been
+     calibrated against real prints: 1.29 (the scale operators used to type
+     into the print dialog by hand) ran about a fifth of a page past the
+     bottom once the sheet was allowed to paginate properly — it was
+     previously absolutely positioned, which silently clipped the overflow
+     rather than showing it — and 1.04 was still over, by less. 0.86 is that
+     second measurement carried through: printed height scales close to
+     linearly with this number, so a sheet running N% over needs it divided
+     by 1 + N/100. Raise it to print larger, lower it to fit more on. */
   .mcs-print-area {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
+    page: mcs-a4;
+    position: static !important;
+    --mcs-print-scale: 0.86;
+    /* 286mm, not the full 287mm page box, so rounding can never overflow
+       the width and trigger the browser's shrink-to-fit after all. */
+    width: calc(286mm / var(--mcs-print-scale)) !important;
+    zoom: var(--mcs-print-scale);
+    margin: 0 auto !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
-    /* This document is wide (31 day columns), print it landscape regardless
-       of the default page orientation used by CWC/Quotation. Falls back to
-       the default @page rule (portrait) in browsers that don't support the
-       CSS `page` property — still usable, just not landscape. */
-    page: mcs-landscape;
   }
-  @page mcs-landscape {
-    size: landscape;
+  @page mcs-a4 {
+    size: A4 landscape;
     margin: 5mm;
   }
   .print\:hidden { display: none !important; }
