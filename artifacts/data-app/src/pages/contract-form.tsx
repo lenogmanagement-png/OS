@@ -1909,7 +1909,7 @@ function Stage2({
     if (quotationDate) return;
     if (!quotationNo || !quotationValue) return;
     setValue("quotationDate", new Date().toISOString().split("T")[0], {
-      shouldDirty: true,
+      shouldDirty: false,
     });
   }, [quotationNo, quotationValue, quotationDate, setValue]);
 
@@ -2606,7 +2606,7 @@ function Stage6({
   useEffect(() => {
     if (!setValue || isSupportServices) return;
     if (mcsClaimValue == null) return;
-    setValue("invoiceAmount", mcsClaimValue, { shouldDirty: true });
+    setValue("invoiceAmount", mcsClaimValue, { shouldDirty: false });
   }, [mcsClaimValue, setValue, isSupportServices]);
 
   // The invoice is effectively "drafted" the moment there's an actual
@@ -2618,7 +2618,7 @@ function Stage6({
     if (invoiceDate) return;
     if (mcsClaimValue == null) return;
     setValue("invoiceDate", new Date().toISOString().split("T")[0], {
-      shouldDirty: true,
+      shouldDirty: false,
     });
   }, [mcsClaimValue, invoiceDate, setValue, isSupportServices]);
 
@@ -3235,7 +3235,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
   const exitTo = (path: string, reason: "back" | "deleted" = "back") => {
     if (
       reason === "back" &&
-      isDirty &&
+      hasUnsavedEdits &&
       !confirm(
         "This record has changes that haven't been saved. Leave without saving them?",
       )
@@ -3395,11 +3395,19 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     reset,
     setValue,
     getValues,
-    formState: { errors, isSubmitting, isDirty },
+    formState: { errors, isSubmitting, dirtyFields },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: EMPTY,
   });
+
+  // What counts as an unsaved change, for the exit guard above. Not
+  // `isDirty`: react-hook-form derives that by deep-comparing the whole form
+  // against the values it was last reset to, so every field the app fills in
+  // for you — scStatus, invoice amount and date, quotation date — flipped it
+  // on load, before anyone had touched anything. dirtyFields only carries
+  // writes that asked to be marked dirty, which are the user-driven ones.
+  const hasUnsavedEdits = Object.keys(dirtyFields).length > 0;
 
   const initializedFor = useRef<number | null | "new">(null);
 
@@ -3569,15 +3577,20 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
   const erpDateVal = watch("erpDate");
   const paymentStatusVal = watch("paymentStatus");
 
+  // shouldDirty is false on every derivation below: the app is filling these
+  // in for you, not recording an edit you made. Marking them dirty made the
+  // form claim unsaved changes the moment a record was opened — this one in
+  // particular fires on load for any record whose stored scStatus disagrees
+  // with its SC date, which is most imported rows.
   useEffect(() => {
     setValue("scStatus", scSubmissionDateVal ? "Submitted" : "Yet to Submit", {
-      shouldDirty: true,
+      shouldDirty: false,
     });
   }, [scSubmissionDateVal, setValue]);
 
   useEffect(() => {
     if (erpDateVal && !paymentStatusVal) {
-      setValue("paymentStatus", "Sent for Payment", { shouldDirty: true });
+      setValue("paymentStatus", "Sent for Payment", { shouldDirty: false });
     }
   }, [erpDateVal, paymentStatusVal, setValue]);
 
@@ -3653,14 +3666,14 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
   // Same protection for the browser's own exits — tab close, reload, or a
   // link out of the app — which never reach exitTo.
   useEffect(() => {
-    if (!isDirty) return;
+    if (!hasUnsavedEdits) return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [isDirty]);
+  }, [hasUnsavedEdits]);
 
   const onSubmit = async (data: FormValues) => {
     try {
@@ -3695,6 +3708,11 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
         if (files.length > 0) await uploadFiles(savedId, files, cat);
       }
       setPendingByCategory({});
+      // Re-baseline on what was just saved. react-hook-form measures "dirty"
+      // against the values the form was last reset to, so without this every
+      // edit stayed marked as unsaved for the rest of the session and the
+      // exit guard fired on a record that was already safely on the server.
+      reset(data);
       toast({ title: isNew ? "Record created" : "Record saved" });
       invalidate(qc);
       if (isNew) {
