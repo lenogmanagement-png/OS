@@ -3196,7 +3196,18 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
 
   // The single exit point. Embedded, leaving means closing the overlay; the
   // host decides where that lands, and the page behind it never unmounted.
+  // Nothing here autosaves, and leaving discards whatever was typed — which
+  // is easy to do by accident now that closing is a single click on top of
+  // the page you came from, so an unsaved form asks first.
   const exitTo = (path: string, reason: "back" | "deleted" = "back") => {
+    if (
+      reason === "back" &&
+      isDirty &&
+      !confirm(
+        "This record has changes that haven't been saved. Leave without saving them?",
+      )
+    )
+      return;
     if (embed) embed.onClose(reason);
     else setLocation(path);
   };
@@ -3351,7 +3362,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     reset,
     setValue,
     getValues,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: EMPTY,
@@ -3457,7 +3468,14 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
       setActiveStage(
         s >= 1 && s <= TOTAL_STAGES
           ? s
-          : detectCurrentStage({ ...vals, sorType: parentContract?.sorType }),
+          : detectCurrentStage({
+              ...vals,
+              // Same rule as effectiveSorType below: the parent's type for an
+              // SRF, the record's own for a master contract.
+              sorType: vals.parentContractId
+                ? parentContract?.sorType
+                : vals.sorType,
+            }),
       );
     }
   }, [record, isNew, id, reset, parentContract?.sorType]);
@@ -3552,13 +3570,21 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
 
   const vals = watch();
   const isParentRecord = !vals.parentContractId;
-  // sorType lives on the parent contract, not on the SRF's own fields, so
-  // `vals` alone never has it — merged in here once so every stage-related
-  // computation below sees it (needed for Stage 4's Support Services
-  // exception, see srf-stages.ts).
+  // Which Schedule of Rates this record actually runs on. An SRF inherits it
+  // from the contract it hangs off — it is not on the SRF's own fields — but
+  // a master contract carries its own, in the Stage 1 field right above.
+  // Reading only the parent meant a master contract's own edit page fell back
+  // to Fixed SoR everywhere (quotation table, MCS, invoice, stage detection)
+  // however its Schedule of Rate Type was set, since a master has no parent
+  // to read from: the setting saved fine but nothing downstream honoured it.
+  const effectiveSorType = isParentRecord
+    ? (vals.sorType ?? null)
+    : (parentContract?.sorType ?? null);
+  // Merged in once so every stage-related computation below sees it (needed
+  // for Stage 4's Support Services exception, see srf-stages.ts).
   const stageVals = useMemo(
-    () => ({ ...vals, sorType: parentContract?.sorType }),
-    [vals, parentContract?.sorType],
+    () => ({ ...vals, sorType: effectiveSorType }),
+    [vals, effectiveSorType],
   );
   const stageStatuses = useMemo<StageStatus[]>(() => {
     const statuses: StageStatus[] = [];
@@ -3590,6 +3616,18 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     onPendingFilesChange: (files) =>
       setPendingByCategory((prev) => ({ ...prev, [cat]: files })),
   });
+
+  // Same protection for the browser's own exits — tab close, reload, or a
+  // link out of the app — which never reach exitTo.
+  useEffect(() => {
+    if (!isDirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isDirty]);
 
   const onSubmit = async (data: FormValues) => {
     try {
@@ -4063,7 +4101,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                     setValue={setValue}
                     sorPositions={sorPositions}
                     parentManpower={parentManpower ?? []}
-                    sorType={parentContract?.sorType}
+                    sorType={effectiveSorType}
                   />
                 )}
                 {activeStage === 3 && <Stage3 register={register} />}
@@ -4082,7 +4120,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                       id={id ?? undefined}
                       mcsDocStatus={vals.mcsDocStatus}
                       setValue={setValue}
-                      sorType={parentContract?.sorType}
+                      sorType={effectiveSorType}
                     />
                     <Stage5CWC record={buildCwcRecord(vals)} />
                   </div>
@@ -4107,7 +4145,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                     invoiceStatus={vals.invoiceStatus}
                     invoiceRevision={vals.invoiceRevision}
                     invoiceRevisionHistory={vals.invoiceRevisionHistory}
-                    sorType={parentContract?.sorType}
+                    sorType={effectiveSorType}
                     parentManpower={parentManpower ?? []}
                   />
                 )}

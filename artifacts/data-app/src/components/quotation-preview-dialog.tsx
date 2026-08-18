@@ -89,7 +89,9 @@ export function QuotationPreviewDialog({
             srfReference={record.srfReference}
             description={record.description}
             quotationAttention={record.quotationAttention}
-            sorType={parentQuery.data?.sorType}
+            // A master contract has no parent to inherit from — fall back to
+            // its own type rather than silently rendering as Fixed SoR.
+            sorType={parentQuery.data?.sorType ?? record.sorType}
           />
         )}
       </DialogContent>
