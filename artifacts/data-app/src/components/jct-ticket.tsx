@@ -1,8 +1,10 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Printer } from "lucide-react";
+import { Printer, PenLine, Loader2, X } from "lucide-react";
 import { printArea } from "@/lib/print-utils";
+import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth-provider";
 import {
   useGetProposalsByContract,
@@ -10,7 +12,6 @@ import {
 } from "@workspace/api-client-react";
 import lenogHeader from "@/assets/lenog-header.jpg";
 import contractorStamp from "@/assets/contractor-stamp.png";
-import contractorSignature from "@/assets/contractor-signature.png";
 
 /**
  * Job Completion Ticket — the Direct SoR contracts' equivalent of the CWC.
@@ -153,10 +154,91 @@ function DateBoxes({ value }: { value: string | null | undefined }) {
   );
 }
 
+/** The stored "Prepared By" signature on one SRF's ticket, or null. */
+type JctSignature = {
+  contractId: number;
+  signedByUserId: number;
+  signedByName: string;
+  signedByPosition: string | null;
+  signedAt: string;
+};
+
 export function JCTTicket({ contract }: { contract: JCTContract }) {
   const c = contract;
   const { user } = useAuth();
+  const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
+  const [signing, setSigning] = useState(false);
+
+  // Who signed the ticket's Prepared By box. Same model as the MCS sheet's:
+  // the server takes the signer from the session and snapshots their name and
+  // position, so nothing here can sign as anyone else, and the ticket keeps
+  // reading what it said on the day it was signed.
+  const { data: signature, refetch: refetchSignature } =
+    useQuery<JctSignature | null>({
+      queryKey: ["jct-signature", c.contractId],
+      queryFn: async () => {
+        const res = await fetch(`/api/contracts/${c.contractId}/jct-signature`);
+        if (!res.ok) throw new Error("Failed to load the JCT signature");
+        return res.json();
+      },
+      enabled: !!c.contractId,
+    });
+
+  const signTicket = async () => {
+    if (!c.contractId) return;
+    setSigning(true);
+    try {
+      const res = await fetch(`/api/contracts/${c.contractId}/jct-signature`, {
+        method: "POST",
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error || "Failed to sign the ticket");
+      await refetchSignature();
+      // A blank position means the account itself has no job title on file —
+      // say so, otherwise the empty Position line looks like a bug.
+      toast({
+        title: "Signed",
+        description: body?.signedByPosition
+          ? `Prepared By now reads ${body.signedByName} — ${body.signedByPosition}.`
+          : `Signed as ${body?.signedByName ?? "you"}, but your account has no position on file — a super admin sets it under Account Profiles.`,
+      });
+    } catch (err) {
+      toast({
+        title: "Couldn't sign",
+        description: err instanceof Error ? err.message : "Failed to sign",
+        variant: "destructive",
+      });
+    } finally {
+      setSigning(false);
+    }
+  };
+
+  const unsignTicket = async () => {
+    if (!c.contractId) return;
+    setSigning(true);
+    try {
+      const res = await fetch(`/api/contracts/${c.contractId}/jct-signature`, {
+        method: "DELETE",
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok)
+        throw new Error(body?.error || "Failed to remove the signature");
+      await refetchSignature();
+      toast({
+        title: "Signature removed",
+        description: "The Prepared By box is blank again.",
+      });
+    } catch (err) {
+      toast({
+        title: "Couldn't remove signature",
+        description: err instanceof Error ? err.message : "Failed to remove",
+        variant: "destructive",
+      });
+    } finally {
+      setSigning(false);
+    }
+  };
 
   // The accepted Final Claim, as the invoice line items it was synced into —
   // one row per Direct SoR rate line, which is exactly what the ticket's
@@ -232,8 +314,9 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
 
   const jctNo = jctNumber(c.runningNumber);
   const completionDate = c.tsFromWorker ?? c.dateEnd ?? null;
-  const preparedName = user ? `${user.firstName} ${user.lastName}` : "";
-  const preparedPosition = user?.position ?? "";
+  // The day the ticket was raised: the signing date once signed, so a
+  // reprint months later still shows the date it was actually issued.
+  const jctDate = signature ? formatMYDate(signature.signedAt) : todayStr();
 
   /* Same fit-to-A4 machinery as the CWC: the sheet is laid out at a width
      chosen by measuring the real DOM, then scaled onto the page with `zoom`,
@@ -299,7 +382,7 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
             <td className={label}>Location/Area</td>
             <td className={value}>{c.subLocation || c.plant || ""}</td>
             <td className={label}>JCT Date</td>
-            <td className={value}>{todayStr()}</td>
+            <td className={value}>{jctDate}</td>
           </tr>
           <tr>
             <td className={label}>Contract Title</td>
@@ -498,16 +581,18 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
           <tr>
             <td className="border border-black px-1.5 pt-1 pb-1.5 align-bottom">
               <div className="h-12 flex items-end">
-                <img
-                  src={contractorSignature}
-                  alt="Signature"
-                  className="h-11 object-contain"
-                />
+                {signature && (
+                  <img
+                    src={`/api/signatures/user/${signature.signedByUserId}/file`}
+                    alt="Signature"
+                    className="h-11 object-contain"
+                  />
+                )}
               </div>
               <div className="border-t border-black pt-0.5">
-                <p>Name: {preparedName}</p>
-                <p>Position: {preparedPosition}</p>
-                <p>Date: {todayStr()}</p>
+                <p>Name: {signature?.signedByName ?? ""}</p>
+                <p>Position: {signature?.signedByPosition ?? ""}</p>
+                <p>Date: {signature ? formatMYDate(signature.signedAt) : ""}</p>
               </div>
             </td>
             <td className="border border-black px-1.5 pt-1 pb-1.5 align-bottom">
@@ -537,16 +622,67 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
   return (
     <div className="space-y-4">
       <div className="bg-card border rounded-lg overflow-hidden">
-        <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center justify-between">
+        <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center justify-between gap-2 flex-wrap">
           <h3 className="text-sm font-semibold">Job Completion Ticket (JCT)</h3>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7 text-xs gap-1"
-            onClick={handlePrint}
-          >
-            <Printer className="w-3.5 h-3.5" /> Print / Save PDF
-          </Button>
+          <div className="flex items-center gap-2">
+            {signature ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">
+                  Signed by{" "}
+                  <span className="font-medium text-foreground">
+                    {signature.signedByName}
+                  </span>
+                  {signature.signedByPosition
+                    ? `, ${signature.signedByPosition}`
+                    : ""}
+                  {` on ${formatMYDate(signature.signedAt)}`}
+                </span>
+                {/* The server enforces this too — showing the button only to
+                    the signer and super admins just avoids offering an action
+                    that would come back 403. */}
+                {(user?.id === signature.signedByUserId ||
+                  user?.role === "super_admin") && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-xs gap-1 text-muted-foreground"
+                    onClick={unsignTicket}
+                    disabled={signing}
+                  >
+                    {signing ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <X className="w-3.5 h-3.5" />
+                    )}{" "}
+                    Remove Signature
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs gap-1"
+                onClick={signTicket}
+                disabled={signing || !c.contractId}
+              >
+                {signing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <PenLine className="w-3.5 h-3.5" />
+                )}{" "}
+                Sign as Prepared By
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs gap-1"
+              onClick={handlePrint}
+            >
+              <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+            </Button>
+          </div>
         </div>
         <div className="p-4 bg-muted/50">{ticketContent}</div>
       </div>

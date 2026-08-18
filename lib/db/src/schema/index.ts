@@ -27,6 +27,7 @@ export * from "./loginLogs";
 export * from "./supportServicesSor";
 export * from "./directSor";
 export * from "./signatures";
+export * from "./jctSignatures";
 export * from "./quotationRunningNumbers";
 export * from "./manpowerPersonalDetails";
 export * from "./initialQuotations";
