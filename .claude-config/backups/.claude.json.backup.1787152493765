@@ -44,7 +44,7 @@
     "rename-conversation": 11,
     "custom-commands": 11
   },
-  "promptQueueUseCount": 75,
+  "promptQueueUseCount": 79,
   "cachedGrowthBookFeatures": {
     "tengu_umber_kestrel": true,
     "tengu_scratch": false,
@@ -1196,8 +1196,8 @@
   "hasSeenAutoDefaultNotice": true,
   "skillUsage": {
     "dataviz": {
-      "usageCount": 1,
-      "lastUsedAt": 1787098089515
+      "usageCount": 2,
+      "lastUsedAt": 1787152214277
     }
   },
   "autoModeEnvSetup": {

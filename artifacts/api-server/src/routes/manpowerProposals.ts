@@ -1,6 +1,12 @@
 import { Router, type IRouter } from "express";
 import { eq, and } from "drizzle-orm";
-import { db, manpowerProposalsTable, contractsTable } from "@workspace/db";
+import {
+  db,
+  manpowerProposalsTable,
+  contractsTable,
+  mcsSheets,
+  timesheetEntries,
+} from "@workspace/db";
 
 const router: IRouter = Router();
 
@@ -88,6 +94,202 @@ function computeProposal(row: Record<string, any>): Record<string, any> {
     isViable,
   };
 }
+
+/**
+ * Manhours per child SRF, derived from that SRF's INVOICE line items.
+ *
+ * The invoice is the source rather than the quotation because it is what was
+ * actually worked and billed; a quotation is only ever an estimate. Direct
+ * SoR is the exception — see MCS_DAY_COLUMN, where the timesheet is a truer
+ * record than the invoice line is.
+ *
+ * Which of the three calculations applies is decided by the master
+ * contract's SoR type, since that is where it is set.
+ *
+ * Conversion, per the rule the business gave:
+ *   Day   → 8 hours          (one working day)
+ *   Month → 26 × 8 = 208     (a working month, not a calendar one)
+ *   Hours → as stated        (hourly and both OT rate types already ARE hours,
+ *                             so OT lands on top of the normal hours rather
+ *                             than replacing them)
+ * Each line is then multiplied by `qty`, which is the pax count on that line.
+ *
+ * A line with an unrecognised `durationUnit` contributes nothing rather than
+ * being guessed at — a wrong manhour figure is worse than a visibly low one.
+ *
+ * Returned per SRF, not per month: the caller already knows each SRF's dates
+ * and section and buckets them itself, so the same numbers stay consistent
+ * with every other chart on the analysis page.
+ */
+const HOURS_PER_DAY = 8;
+const DAYS_PER_MONTH = 26;
+/** Hours one person is assumed to work in a full month. */
+const HOURS_PER_MONTH = DAYS_PER_MONTH * HOURS_PER_DAY;
+
+/**
+ * Support Services SoR bills labour as money, not as time, so its manhours
+ * have to be worked backwards out of the amounts.
+ *
+ * Per worker, per SRF:
+ *   Basic Salary  — a monthly wage. The worker is assumed to have worked the
+ *                   full month, so it contributes HOURS_PER_MONTH per pax per
+ *                   month regardless of the amount.
+ *   OT lines      — an amount in RM. Hours = amount ÷ (hourly rate ×
+ *                   multiplier), where the hourly rate is the ordinary rate
+ *                   of pay: monthly salary ÷ 26 ÷ 8.
+ *   Everything else (management fee, statutory contribution, training
+ *                   allocation) is cost, not labour time, and contributes
+ *                   nothing.
+ *
+ * With no Basic Salary line there is no rate to divide by, so that worker's
+ * OT contributes nothing rather than a division by zero.
+ */
+/**
+ * Direct SoR manhours come from the Manpower Control Sheet, not the invoice
+ * lines — the MCS is the day-by-day record of who actually turned up.
+ *
+ * Every entry carries three columns per day of the period:
+ *   dayNNormal — normal hours, where a full working day is stored as 8
+ *   dayNOt     — weekday overtime hours
+ *   dayNSunPh  — Sunday / public-holiday overtime hours
+ *
+ * Manhours are the sum of all three. Normal hours are used directly rather
+ * than counting whole working days and multiplying by 8: they are already
+ * hours, and a half day worked would otherwise round away to nothing.
+ */
+const MCS_DAY_COLUMN = /^day\d{1,2}(Normal|Ot|SunPh)$/;
+
+const SS_BASIC_SALARY = "Basic Salary";
+const SS_OT_MULTIPLIERS: Record<string, number> = {
+  "Normal OT Hours": 1.5,
+  "Sun/PH OT Hours": 2.0,
+};
+
+router.get("/contracts/:id/manhours", async (req, res): Promise<void> => {
+  const parentId = parseInt(getRawId(req));
+  if (isNaN(parentId)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+
+  // The SoR type lives on the master contract and decides which of the two
+  // calculations applies to every SRF beneath it.
+  const [parent] = await db
+    .select({ sorType: contractsTable.sorType })
+    .from(contractsTable)
+    .where(eq(contractsTable.id, parentId));
+  const isSupportServices = parent?.sorType === "Support Services SoR";
+
+  const rows = await db
+    .select({
+      srfId: contractsTable.id,
+      workerName: manpowerProposalsTable.workerName,
+      rateType: manpowerProposalsTable.rateType,
+      qty: manpowerProposalsTable.qty,
+      duration: manpowerProposalsTable.duration,
+      durationUnit: manpowerProposalsTable.durationUnit,
+      unitPrice: manpowerProposalsTable.unitPrice,
+    })
+    .from(contractsTable)
+    .innerJoin(
+      manpowerProposalsTable,
+      eq(manpowerProposalsTable.contractId, contractsTable.id),
+    )
+    .where(
+      and(
+        eq(contractsTable.parentContractId, parentId),
+        eq(manpowerProposalsTable.category, "invoice"),
+      ),
+    );
+
+  const bySrf = new Map<number, number>();
+  const add = (srfId: number, hours: number) => {
+    if (hours > 0) bySrf.set(srfId, (bySrf.get(srfId) ?? 0) + hours);
+  };
+
+  if (parent?.sorType === "Direct SoR") {
+    const entries = await db
+      .select({ srfId: contractsTable.id, entry: timesheetEntries })
+      .from(contractsTable)
+      .innerJoin(mcsSheets, eq(mcsSheets.contractId, contractsTable.id))
+      .innerJoin(timesheetEntries, eq(timesheetEntries.mcsSheetId, mcsSheets.id))
+      .where(eq(contractsTable.parentContractId, parentId));
+
+    for (const { srfId, entry } of entries) {
+      let hours = 0;
+      for (const [col, value] of Object.entries(entry)) {
+        if (!MCS_DAY_COLUMN.test(col)) continue;
+        hours += Number(value) || 0;
+      }
+      add(srfId, hours);
+    }
+  } else if (isSupportServices) {
+    // Grouped per SRF per worker, because the OT lines can only be converted
+    // using the rate implied by that same worker's Basic Salary line.
+    const groups = new Map<string, typeof rows>();
+    for (const r of rows) {
+      const key = `${r.srfId}::${(r.workerName ?? "").trim().toLowerCase()}`;
+      const g = groups.get(key) ?? [];
+      g.push(r);
+      groups.set(key, g);
+    }
+
+    for (const group of groups.values()) {
+      const srfId = group[0].srfId;
+      const amountOf = (r: (typeof rows)[number]) =>
+        (Number(r.qty) || 0) * (Number(r.duration) || 0) * (Number(r.unitPrice) || 0);
+
+      let salaryRateSum = 0;
+      let salaryLines = 0;
+      for (const r of group) {
+        if (r.rateType !== SS_BASIC_SALARY) continue;
+        const pax = Number(r.qty) || 1;
+        const months = Number(r.duration) || 0;
+        if (months <= 0) continue;
+        // Full month assumed, however much or little was actually billed.
+        add(srfId, pax * months * HOURS_PER_MONTH);
+        // Reduced to one person for one month, which is what the wage rate
+        // is. Averaged, not summed: a worker with two Basic Salary lines on
+        // one SRF has the same wage rate, not twice the wage rate, and
+        // summing would have halved every OT figure derived from it.
+        salaryRateSum += amountOf(r) / pax / months;
+        salaryLines++;
+      }
+
+      const hourlyRate =
+        salaryLines > 0 ? salaryRateSum / salaryLines / HOURS_PER_MONTH : 0;
+      if (hourlyRate <= 0) continue;
+      for (const r of group) {
+        const multiplier = SS_OT_MULTIPLIERS[r.rateType ?? ""];
+        if (!multiplier) continue;
+        add(srfId, amountOf(r) / (hourlyRate * multiplier));
+      }
+    }
+  } else {
+    for (const r of rows) {
+      const qty = Number(r.qty) || 0;
+      const duration = Number(r.duration) || 0;
+      if (!qty || !duration) continue;
+      const perUnit =
+        r.durationUnit === "Day"
+          ? HOURS_PER_DAY
+          : r.durationUnit === "Month"
+            ? HOURS_PER_MONTH
+            : r.durationUnit === "Hours"
+              ? 1
+              : 0;
+      if (!perUnit) continue;
+      add(r.srfId, qty * duration * perUnit);
+    }
+  }
+
+  res.json(
+    [...bySrf].map(([srfId, hours]) => ({
+      srfId,
+      hours: Math.round(hours * 100) / 100,
+    })),
+  );
+});
 
 // List proposals for a contract
 router.get("/contracts/:id/proposals", async (req, res): Promise<void> => {

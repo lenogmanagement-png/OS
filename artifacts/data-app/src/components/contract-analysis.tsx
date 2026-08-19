@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ResponsiveContainer,
   Tooltip,
@@ -24,6 +24,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+} from "@/components/ui/dropdown-menu";
+import { useQuery } from "@tanstack/react-query";
+import { listContractManhours } from "@/lib/contract-manhours-api";
 import { srfStatus, type SrfStatus } from "@/lib/srf-stages";
 
 const ALL = "__all__";
@@ -36,6 +44,43 @@ const COLORS = [
   "hsl(var(--chart-5))",
   "hsl(var(--primary))",
 ];
+
+/**
+ * Line colours for the manhour chart, one per section.
+ *
+ * Not the `--chart-N` tokens above: run through the palette validator, that
+ * set fails the lightness band on its yellow and drops below 3:1 contrast on
+ * white, which for a 2px line (far thinner than a bar) is the difference
+ * between readable and not. These are the same five hues re-stepped until
+ * every check passes — lightness band, chroma floor, colour-vision
+ * separation, normal-vision separation and contrast — in BOTH modes, plus a
+ * sixth hue so the usual six sections each get their own.
+ *
+ * Dark is a separate validated set, not a lightened copy of light.
+ *
+ * Order is fixed and assigned by section NAME, never by rank or by position
+ * in the filtered list, so filtering to two sections leaves those two the
+ * colour they already had.
+ */
+const SERIES_COLORS_LIGHT = [
+  "#1773cf",
+  "#e23670",
+  "#b88d0a",
+  "#1a936b",
+  "#a542d7",
+  "#d45911",
+];
+const SERIES_COLORS_DARK = [
+  "#3e94ea",
+  "#e64c7f",
+  "#9c7911",
+  "#29a37a",
+  "#b164d8",
+  "#e76a23",
+];
+
+/** The combined "all sections" line, when no section filter is applied. */
+const COMBINED_KEY = "All sections";
 
 const STATUS_COLORS: Record<SrfStatus, string> = {
   Ongoing: "#eab308",
@@ -88,6 +133,30 @@ const monthLabel = (key: string): string => {
 // Representative date for a record when a single anchor is needed.
 const refDate = (r: any): string | null =>
   r.dateStart ?? r.srfDate ?? r.poDate ?? r.invoiceDate ?? r.createdAt ?? null;
+
+/**
+ * Which of the two validated colour sets to draw with.
+ *
+ * The app toggles dark mode by putting `.dark` on <html>, so that is what is
+ * observed. A MutationObserver rather than a one-off read: switching theme
+ * has to repaint the lines, and nothing else re-renders this component.
+ */
+function useSeriesColors(): string[] {
+  const [dark, setDark] = useState(
+    () =>
+      typeof document !== "undefined" &&
+      document.documentElement.classList.contains("dark"),
+  );
+  useEffect(() => {
+    const el = document.documentElement;
+    const sync = () => setDark(el.classList.contains("dark"));
+    const obs = new MutationObserver(sync);
+    obs.observe(el, { attributes: true, attributeFilter: ["class"] });
+    sync();
+    return () => obs.disconnect();
+  }, []);
+  return dark ? SERIES_COLORS_DARK : SERIES_COLORS_LIGHT;
+}
 
 function ChartCard({
   title,
@@ -169,12 +238,220 @@ function MiniCounter({ label, value }: { label: string; value: number }) {
   );
 }
 
+const HOURS = (n: number) =>
+  Math.round(n).toLocaleString("en-MY") + " h";
+
+/**
+ * Manhours per month, from the invoice (or the MCS, for Direct SoR).
+ *
+ * One line when no section is picked, one line per section when some are.
+ * A line rather than bars because the question is the shape of the trend
+ * over time, not the comparison of individual months.
+ */
+function ManhourChart({
+  rows,
+  series,
+  grandTotal,
+  sectionOptions,
+  selected,
+  onSelectedChange,
+  colorFor,
+  axisProps,
+}: {
+  rows: Record<string, any>[];
+  /** Positional row key + the name to display for it — see the dataKey note. */
+  series: { key: string; name: string }[];
+  grandTotal: number;
+  sectionOptions: string[];
+  selected: string[];
+  onSelectedChange: (v: string[]) => void;
+  colorFor: (name: string) => string;
+  axisProps: Record<string, any>;
+}) {
+  const [showTable, setShowTable] = useState(false);
+  const toggle = (name: string) =>
+    onSelectedChange(
+      selected.includes(name)
+        ? selected.filter((s) => s !== name)
+        : [...selected, name],
+    );
+
+  return (
+    <div className="bg-card border rounded-lg overflow-hidden">
+      <div className="px-4 py-2.5 border-b bg-muted/30 flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h3 className="text-sm font-semibold">Manhours per Month</h3>
+          <p className="text-[11px] text-muted-foreground mt-0.5">
+            From the invoiced work · 1 day = 8 h, 1 month = 26 days · OT counts
+            on top
+            {grandTotal > 0 && ` · ${HOURS(grandTotal)} total`}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className={`h-8 rounded-md border px-2.5 text-xs ${
+                  selected.length > 0
+                    ? "border-primary/50 text-primary"
+                    : "border-border text-muted-foreground"
+                }`}
+                disabled={sectionOptions.length === 0}
+              >
+                {selected.length === 0
+                  ? "All sections"
+                  : `${selected.length} section${selected.length === 1 ? "" : "s"}`}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56 p-2">
+              <p className="text-[10px] text-muted-foreground px-1 pb-1.5">
+                Pick sections to split the line. None picked shows one combined
+                line.
+              </p>
+              {sectionOptions.map((name) => (
+                <label
+                  key={name}
+                  className="flex items-center gap-2 px-1 py-1 text-xs cursor-pointer rounded hover:bg-muted"
+                >
+                  <Checkbox
+                    checked={selected.includes(name)}
+                    onCheckedChange={() => toggle(name)}
+                  />
+                  <span
+                    className="w-2.5 h-2.5 rounded-sm shrink-0"
+                    style={{ background: colorFor(name) }}
+                  />
+                  <span className="truncate">{name}</span>
+                </label>
+              ))}
+              {selected.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onSelectedChange([])}
+                  className="mt-1.5 w-full text-[11px] text-muted-foreground hover:text-foreground text-left px-1"
+                >
+                  Clear — show combined
+                </button>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {/* The table is the non-visual reading of the same numbers. */}
+          <button
+            type="button"
+            onClick={() => setShowTable((v) => !v)}
+            className="h-8 rounded-md border border-border px-2.5 text-xs text-muted-foreground hover:text-foreground"
+          >
+            {showTable ? "Chart" : "Table"}
+          </button>
+        </div>
+      </div>
+
+      <div className="p-4">
+        {rows.length === 0 ? (
+          <EmptyChart height={280} />
+        ) : showTable ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b">
+                  <th className="text-left py-1.5 pr-3 font-medium text-muted-foreground">
+                    Month
+                  </th>
+                  {series.map((sn) => (
+                    <th
+                      key={sn.key}
+                      className="text-right py-1.5 pl-3 font-medium text-muted-foreground whitespace-nowrap"
+                    >
+                      {sn.name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.month} className="border-b last:border-0">
+                    <td className="py-1.5 pr-3">{row.month}</td>
+                    {series.map((sn) => (
+                      <td
+                        key={sn.key}
+                        className="py-1.5 pl-3 text-right tabular-nums"
+                      >
+                        {HOURS(row[sn.key] ?? 0)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <ResponsiveContainer width="100%" height={280}>
+            <LineChart data={rows} margin={{ left: 8, right: 16, top: 8 }}>
+              <CartesianGrid
+                strokeDasharray="3 3"
+                stroke="hsl(var(--border))"
+                vertical={false}
+              />
+              <XAxis dataKey="month" {...axisProps} />
+              <YAxis
+                {...axisProps}
+                width={56}
+                tickFormatter={(v: number) => v.toLocaleString("en-MY")}
+                label={{
+                  value: "Manhours",
+                  angle: -90,
+                  position: "insideLeft",
+                  style: {
+                    fontSize: 11,
+                    fill: "hsl(var(--muted-foreground))",
+                  },
+                }}
+              />
+              <Tooltip
+                cursor={{ stroke: "hsl(var(--border))", strokeWidth: 1 }}
+                formatter={(v: any) => HOURS(Number(v))}
+                contentStyle={{
+                  background: "hsl(var(--card))",
+                  border: "1px solid hsl(var(--border))",
+                  borderRadius: 8,
+                  fontSize: 12,
+                }}
+              />
+              {/* One series names itself in the title; a legend box would be
+                  noise. Two or more always get one, so identity is never
+                  carried by colour alone. */}
+              {series.length > 1 && <Legend wrapperStyle={{ fontSize: 11 }} />}
+              {series.map((sn) => (
+                <Line
+                  key={sn.key}
+                  type="monotone"
+                  dataKey={sn.key}
+                  name={sn.name}
+                  stroke={colorFor(sn.name)}
+                  strokeWidth={2}
+                  dot={{ r: 4, strokeWidth: 2 }}
+                  activeDot={{ r: 5 }}
+                  isAnimationActive={false}
+                />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function ContractAnalysis({
   records,
+  contractId,
   acv,
   acvTopups,
 }: {
   records: any[];
+  /** Master contract — manhours are fetched for all of its SRFs at once. */
+  contractId?: number;
   acv?: number | null;
   acvTopups?: { amount: number; date: string; note: string | null }[] | null;
 }) {
@@ -185,6 +462,10 @@ export default function ContractAnalysis({
   const [status, setStatus] = useState<string>(ALL);
   const [fromDate, setFromDate] = useState<string>("");
   const [toDate, setToDate] = useState<string>("");
+  // Sections picked for the manhour chart. Empty = no filter = one combined
+  // line, which is the default view.
+  const [manhourSections, setManhourSections] = useState<string[]>([]);
+  const seriesColors = useSeriesColors();
 
   // ── Filter option lists ──────────────────────────────────────────────
   const locationOptions = useMemo(
@@ -414,6 +695,106 @@ export default function ContractAnalysis({
     });
     return { rows, jts };
   }, [base, year, month]);
+
+  // ── Manhours per month, from the invoice ─────────────────────────────
+  // Fetched once for the whole contract and joined to the SRFs already on
+  // this page, so the chart obeys every filter above it without the server
+  // needing to know about any of them.
+  const { data: manhourRows } = useQuery({
+    queryKey: ["contract-manhours", contractId],
+    queryFn: () => listContractManhours(contractId as number),
+    enabled: !!contractId,
+  });
+
+  const manhourBySrf = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const r of manhourRows ?? []) m.set(r.srfId, r.hours);
+    return m;
+  }, [manhourRows]);
+
+  // Every section that has manhours behind it, across ALL records — not just
+  // the ones surviving the filters above. Two reasons: the picker shouldn't
+  // drop an option out from under a selection when an unrelated filter
+  // changes, and this list is what colour is keyed to (below).
+  const manhourSectionOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of records) {
+      if (r.section && (manhourBySrf.get(r.id) ?? 0) > 0) set.add(r.section);
+    }
+    return Array.from(set).sort();
+  }, [records, manhourBySrf]);
+
+  // Colour follows the section itself — its position in the full sorted list
+  // — never its position among whatever is currently selected or filtered.
+  // Keying it off the filtered list meant changing the Status filter could
+  // repaint every line.
+  const colorForSection = (name: string) =>
+    name === COMBINED_KEY
+      ? seriesColors[0]
+      : seriesColors[
+          Math.max(0, manhourSectionOptions.indexOf(name)) % seriesColors.length
+        ];
+
+  const manhoursMonthly = useMemo(() => {
+    const inScope = base.filter((r) => inPeriod(refDate(r)));
+    // The user's selection as given. Deliberately NOT narrowed to sections
+    // that still have rows after filtering: a picked section that filters to
+    // nothing must stay on the chart as a zero line, or dropping the last one
+    // would silently swap the view back to the combined line.
+    const picked = manhourSections;
+    const names = picked.length > 0 ? picked : [COMBINED_KEY];
+
+    // Recharts reads a dataKey as a property PATH, so a section named
+    // "Sect.1" would be looked up as row["Sect"]["1"] and plot nothing.
+    // Rows are therefore keyed positionally and the real name travels
+    // separately, as the series' display name.
+    const series = names.map((name, i) => ({ key: `s${i}`, name }));
+    const keyByName = new Map(series.map((x) => [x.name, x.key]));
+
+    const totals = new Map<string, Map<string, number>>(); // month -> key -> hours
+    for (const r of inScope) {
+      const hours = manhourBySrf.get(r.id) ?? 0;
+      if (hours <= 0) continue;
+      const mk = monthKey(refDate(r));
+      if (!mk) continue;
+      // With sections picked, an SRF outside them is left out entirely
+      // rather than folded into an "other" line — the filter is meant to
+      // isolate, not to reshuffle.
+      const key =
+        picked.length > 0
+          ? r.section
+            ? keyByName.get(r.section)
+            : undefined
+          : keyByName.get(COMBINED_KEY);
+      if (!key) continue;
+      const row = totals.get(mk) ?? new Map<string, number>();
+      row.set(key, (row.get(key) ?? 0) + hours);
+      totals.set(mk, row);
+    }
+
+    const months = Array.from(totals.keys()).sort();
+    const rows = months.map((mk) => {
+      const row: Record<string, any> = { month: monthLabel(mk) };
+      // Every series gets a value in every month, so a gap reads as a real
+      // zero rather than breaking the line.
+      for (const sn of series) row[sn.key] = totals.get(mk)?.get(sn.key) ?? 0;
+      return row;
+    });
+    const grandTotal = rows.reduce(
+      (sum, row) => sum + series.reduce((a, sn) => a + (row[sn.key] ?? 0), 0),
+      0,
+    );
+    return { rows, series, grandTotal };
+  }, [
+    base,
+    year,
+    month,
+    fromDate,
+    toDate,
+    manhourBySrf,
+    manhourSections,
+    manhourSectionOptions,
+  ]);
 
   // ── Chart 3: PO Received vs Invoiced per month ───────────────────────
   const poVsInvoice = useMemo(() => {
@@ -1041,6 +1422,19 @@ export default function ContractAnalysis({
           )}
         </ChartCard>
       </div>
+
+      {/* Manhours — full width: it is a time series with up to six lines and
+          reads badly squeezed into a third of the row. */}
+      <ManhourChart
+        rows={manhoursMonthly.rows}
+        series={manhoursMonthly.series}
+        grandTotal={manhoursMonthly.grandTotal}
+        sectionOptions={manhourSectionOptions}
+        selected={manhourSections}
+        onSelectedChange={setManhourSections}
+        colorFor={colorForSection}
+        axisProps={axisProps}
+      />
 
       {/* Charts */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

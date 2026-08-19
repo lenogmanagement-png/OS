@@ -678,7 +678,9 @@ function DescriptionCell({
    running right now" (pale yellow). Anything else
    falls back to the plain zebra striping. ──────────────────────────── */
 const CANCELLED_TINT = "bg-red-400/70 dark:bg-red-500/35";
-const CLOSURE_TINT = "bg-rose-100 dark:bg-rose-500/20";
+// Orange, a shade deeper than the Pending Invoice card's orange-400 so the
+// two remain tellable apart — see the note on the Pending Closure card.
+const CLOSURE_TINT = "bg-orange-100 dark:bg-orange-500/20";
 const ONGOING_TINT = "bg-yellow-100 dark:bg-yellow-400/15";
 
 // Local calendar day, not toISOString() — that's UTC, which flips the
@@ -1760,8 +1762,8 @@ export default function SrfList({
           label="Pending Closure"
           hint="Job is past its end date but SRF submission isn't Complete"
           value={summary.closure}
-          accent="bg-rose-400"
-          tone="text-rose-700 dark:text-rose-300"
+          accent="bg-orange-600"
+          tone="text-orange-700 dark:text-orange-300"
           active={statusFilter === "closure"}
           onClick={() => toggleStatusFilter("closure")}
         />

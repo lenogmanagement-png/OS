@@ -670,6 +670,7 @@ export default function ContractWorkspace() {
                 ) : (
                   <ContractAnalysis
                     records={children.data as any[]}
+                    contractId={id as number}
                     acv={c.acv}
                     acvTopups={c.acvTopups}
                   />
