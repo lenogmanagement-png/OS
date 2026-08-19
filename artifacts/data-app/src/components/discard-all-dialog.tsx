@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AlertTriangle, Loader2, Trash2 } from "lucide-react";
+import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/hooks/use-toast";
 
 export function DiscardAllDialog({
@@ -21,6 +22,7 @@ export function DiscardAllDialog({
   open,
   onOpenChange,
   onDiscarded,
+  restoreEndpoint,
 }: {
   endpoint: string; // e.g. `/api/contracts/${id}/manpower`
   itemLabel: string; // e.g. "manpower record" / "Schedule of Rate entry"
@@ -29,6 +31,12 @@ export function DiscardAllDialog({
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onDiscarded: () => void;
+  /**
+   * Where to POST to put the batch back. Supplied only where discarding is
+   * reversible (manpower); without it the dialog behaves exactly as before,
+   * warning that the delete is permanent and offering no undo.
+   */
+  restoreEndpoint?: string;
 }) {
   const { toast } = useToast();
   const [confirmText, setConfirmText] = useState("");
@@ -50,8 +58,21 @@ export function DiscardAllDialog({
         throw new Error(message);
       }
       const body = await res.json();
+      const n = body.deleted ?? 0;
       toast({
-        title: `${body.deleted ?? 0} ${itemLabel}${(body.deleted ?? 0) === 1 ? "" : "s"} discarded`,
+        title: `${n} ${itemLabel}${n === 1 ? "" : "s"} discarded`,
+        description: restoreEndpoint
+          ? "Changed your mind? Undo puts them straight back."
+          : undefined,
+        action:
+          restoreEndpoint && n > 0 ? (
+            <ToastAction
+              altText="Undo the discard"
+              onClick={() => handleRestore(body.discardedAt)}
+            >
+              Undo
+            </ToastAction>
+          ) : undefined,
       });
       onOpenChange(false);
       setConfirmText("");
@@ -64,6 +85,29 @@ export function DiscardAllDialog({
       });
     } finally {
       setDeleting(false);
+    }
+  }
+
+  async function handleRestore(discardedAt?: string) {
+    if (!restoreEndpoint) return;
+    try {
+      const res = await fetch(restoreEndpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ discardedAt }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error || `Request failed (${res.status})`);
+      toast({
+        title: `${body.restored ?? 0} ${itemLabel}${(body.restored ?? 0) === 1 ? "" : "s"} restored`,
+      });
+      onDiscarded();
+    } catch (err) {
+      toast({
+        title: "Could not undo the discard",
+        description: err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      });
     }
   }
 
@@ -81,13 +125,16 @@ export function DiscardAllDialog({
             <AlertTriangle className="w-5 h-5" /> Discard All {itemLabel}s
           </DialogTitle>
           <DialogDescription>
-            This permanently deletes{" "}
+            {restoreEndpoint ? "This removes " : "This permanently deletes "}
             <span className="font-semibold text-foreground">
               all {count} {itemLabel}
               {count === 1 ? "" : "s"}
             </span>{" "}
-            under this contract. This cannot be undone. The contract itself is
-            not deleted.
+            under this contract.{" "}
+            {restoreEndpoint
+              ? "They are hidden rather than deleted, so this can be undone."
+              : "This cannot be undone."}{" "}
+            The contract itself is not deleted.
           </DialogDescription>
         </DialogHeader>
 

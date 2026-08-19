@@ -16,6 +16,12 @@ export type CWCContract = {
   poNo?: string | null;
   invoiceAmount?: number | null;
   mcsClaimValue?: number | null;
+  /**
+   * Support Services SoR total from the Stage 4 job completion claim. Those
+   * contracts have no MCS, so `mcsClaimValue` is always null for them and
+   * this is the equivalent figure — the claim IS their final claim.
+   */
+  claimTotal?: number | null;
   quotationValue?: number | null;
   contractorName?: string | null;
 };
@@ -116,14 +122,19 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
   const dateComplete = formatMYDate(c.tsFromWorker ?? c.dateEnd);
   const ctrNo = c.ctrNumber || "—";
   const poNo = c.poNo || "—";
+  // Claim first, whichever kind of claim this contract has: the MCS Final
+  // Claim for every other SoR type, the Stage 4 job completion claim for
+  // Support Services. Then the invoice, then the quotation.
   const finalValue =
     c.mcsClaimValue != null
       ? MYR(c.mcsClaimValue)
-      : c.invoiceAmount != null
-        ? MYR(c.invoiceAmount)
-        : c.quotationValue != null
-          ? MYR(c.quotationValue)
-          : "—";
+      : c.claimTotal != null
+        ? MYR(c.claimTotal)
+        : c.invoiceAmount != null
+          ? MYR(c.invoiceAmount)
+          : c.quotationValue != null
+            ? MYR(c.quotationValue)
+            : "—";
   const contractor = c.contractorName || "—";
   const blank = (v: string) => (v === "—" ? "" : v);
 
@@ -491,7 +502,7 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
             </p>
             <p className="font-medium">{finalValue}</p>
             <p className="text-[10px] text-muted-foreground">
-              Source: Invoice Amount → Quotation Value
+              Source: Final Claim → Invoice Amount → Quotation Value
             </p>
           </div>
         </div>

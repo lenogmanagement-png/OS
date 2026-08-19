@@ -70,7 +70,7 @@ router.get("/hrms/linking/suggestions", async (_req, res): Promise<void> => {
       FROM manpower mp
       JOIN employees e ON mp.name IS NOT NULL
                       AND lower(trim(e.full_name)) = lower(trim(mp.name))
-      WHERE mp.employee_id IS NULL
+      WHERE mp.employee_id IS NULL AND mp.discarded_at IS NULL
     )
     SELECT * FROM candidates ORDER BY confidence DESC, target, target_name
   `);
@@ -89,8 +89,9 @@ router.get("/hrms/linking/status", async (_req, res): Promise<void> => {
         (SELECT count(*)::int FROM hse_manpower WHERE nric IS NULL OR trim(nric) = '')      AS hse_without_nric,
         (SELECT count(*)::int FROM manpower_users)                                          AS mu_total,
         (SELECT count(*)::int FROM manpower_users WHERE employee_id IS NOT NULL)            AS mu_linked,
-        (SELECT count(*)::int FROM manpower)                                                AS mp_total,
-        (SELECT count(*)::int FROM manpower WHERE employee_id IS NOT NULL)                  AS mp_linked
+        (SELECT count(*)::int FROM manpower WHERE discarded_at IS NULL)                     AS mp_total,
+        (SELECT count(*)::int FROM manpower
+          WHERE employee_id IS NOT NULL AND discarded_at IS NULL)                           AS mp_linked
     `),
   );
   res.json(counts);

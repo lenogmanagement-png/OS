@@ -169,7 +169,7 @@ router.post("/admin/manpower-users", async (req, res): Promise<void> => {
     .select()
     .from(manpowerTable)
     .where(eq(manpowerTable.id, parsed.data.linkedManpowerId));
-  if (!record) {
+  if (!record || record.discardedAt) {
     res
       .status(400)
       .json({ error: "That Active Manpower record doesn't exist" });
@@ -331,7 +331,11 @@ router.patch(
         .select()
         .from(manpowerTable)
         .where(eq(manpowerTable.id, parsed.data.linkedManpowerId));
-      if (!record || record.contractId !== existing.attachedContractId) {
+      if (
+        !record ||
+        record.discardedAt ||
+        record.contractId !== existing.attachedContractId
+      ) {
         res.status(400).json({
           error:
             "That record doesn't belong to this account's attached contract",

@@ -3,7 +3,7 @@ import { useParams, useLocation, useSearch } from "wouter";
 import { useForm, Controller, useFieldArray, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth-provider";
 import { useContractRealtime, type RealtimeUser } from "@/lib/realtime";
@@ -28,6 +28,8 @@ import {
 import { CWCCertificate, type CWCContract } from "@/components/cwc-certificate";
 import { JCTTicket, type JCTContract } from "@/components/jct-ticket";
 import MCSEditor from "@/components/mcs-editor";
+import { SupportServicesClaim } from "@/components/support-services-claim";
+import { getClaim } from "@/lib/support-services-claim-api";
 import ProposalTable from "@/components/proposal-table";
 import { QuotationDocument } from "@/components/quotation-document";
 import { InvoiceDocument } from "@/components/invoice-document";
@@ -2314,6 +2316,8 @@ function Stage5({
   srfDateStart,
   srfDateEnd,
   srfType,
+  srfReference,
+  invoiceStatus,
 }: {
   register: Register;
   control: Control;
@@ -2323,6 +2327,10 @@ function Stage5({
   mcsDocStatus?: string | null;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
   sorType?: string | null;
+  /** Printed on the Payroll Summary head; Support Services only. */
+  srfReference?: string | null;
+  /** Blocks the claim's "Send to invoice" once the invoice is approved. */
+  invoiceStatus?: string | null;
   // Stage 1's job period and SRF type — they set the MCS's default month
   // and date range instead of it opening on the current month.
   srfDateStart?: string | null;
@@ -2452,6 +2460,20 @@ function Stage5({
           />
         </div>
       )}
+
+      {/* What Support Services gets instead of the MCS: the job completion
+          claim (prefilled from the quoted manpower) and the Payroll Summary
+          Report generated from it. This is what gives them per-line invoice
+          figures, which they had no source for before. */}
+      {isSupportServices && id && (
+        <div className="sm:col-span-2">
+          <SupportServicesClaim
+            contractId={id}
+            invoiceLocked={invoiceStatus === "Approved" && !canAmendContract(user)}
+            srfReference={srfReference}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -2498,8 +2520,10 @@ function buildJctRecord(
 
 function buildCwcRecord(
   record: FormValues & { mcsClaimValue?: number | null },
+  claimTotal?: number | null,
 ): CWCContract {
   return {
+    claimTotal: claimTotal ?? null,
     srfReference: record.srfReference,
     description: record.description,
     dateEnd: record.dateEnd,
@@ -3675,6 +3699,41 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
   const effectiveSorType = isParentRecord
     ? (vals.sorType ?? null)
     : (parentContract?.sorType ?? null);
+  /**
+   * Support Services SoR total from the Stage 4 job completion claim.
+   *
+   * These contracts have no Manpower Control Sheet, so `mcsClaimValue` — the
+   * figure that drives the CWC's Final Value and Invoice Amount for every
+   * other SoR type — is always null for them. The claim is their equivalent,
+   * so it is read here and fed into both, keeping the two paths symmetrical.
+   */
+  const isSupportServicesRecord =
+    effectiveSorType === "Support Services SoR" && !isParentRecord && !!id;
+  // Same key and same fetcher as the Stage 4 claim table, so the two share
+  // one cache entry: editing a quantity there refreshes the figures here.
+  const { data: supportServicesClaim } = useQuery({
+    queryKey: ["ss-claim", id],
+    queryFn: () => getClaim(id!),
+    enabled: isSupportServicesRecord,
+  });
+  const supportServicesClaimTotal = isSupportServicesRecord
+    ? (supportServicesClaim?.total ?? null)
+    : null;
+
+  // Invoice Amount follows the claim, exactly as it follows the MCS Final
+  // Claim elsewhere. Never overwrites a figure someone typed higher than
+  // nothing — it only writes when the claim actually has a total.
+  useEffect(() => {
+    if (!isSupportServicesRecord) return;
+    if (supportServicesClaimTotal == null) return;
+    setValue("invoiceAmount", supportServicesClaimTotal, { shouldDirty: false });
+    if (!vals.invoiceDate && supportServicesClaimTotal > 0) {
+      setValue("invoiceDate", new Date().toISOString().split("T")[0], {
+        shouldDirty: false,
+      });
+    }
+  }, [isSupportServicesRecord, supportServicesClaimTotal, setValue, vals.invoiceDate]);
+
   // Merged in once so every stage-related computation below sees it (needed
   // for Stage 4's Support Services exception, see srf-stages.ts).
   const stageVals = useMemo(
@@ -4224,6 +4283,8 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                       srfDateStart={vals.dateStart}
                       srfDateEnd={vals.dateEnd}
                       srfType={vals.type}
+                      srfReference={vals.srfReference}
+                      invoiceStatus={vals.invoiceStatus}
                     />
                     {effectiveSorType === "Direct SoR" ? (
                       <div className="sm:col-span-2 mt-4">
@@ -4236,7 +4297,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                         />
                       </div>
                     ) : (
-                      <Stage5CWC record={buildCwcRecord(vals)} />
+                      <Stage5CWC record={buildCwcRecord(vals, supportServicesClaimTotal)} />
                     )}
                   </div>
                 )}

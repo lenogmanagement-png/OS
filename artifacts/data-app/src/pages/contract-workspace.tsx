@@ -16,7 +16,7 @@ import {
   useDeleteSor,
 } from "@workspace/api-client-react";
 import type { Contract } from "@workspace/api-client-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ChevronDown,
@@ -27,6 +27,8 @@ import {
   Users,
   ListChecks,
   Trash2,
+  Undo2,
+  Loader2,
   Pencil,
   X,
   Check,
@@ -1041,6 +1043,47 @@ function ManpowerTable({
   const updateM = useUpdateManpower();
   const deleteM = useDeleteManpower();
 
+  // Discarding manpower is reversible (the rows are hidden, not deleted), so
+  // the toolbar carries a standing undo for as long as a discarded batch
+  // exists — the toast's own Undo only lives as long as the toast.
+  const { data: discardedInfo } = useQuery({
+    queryKey: ["manpower-discarded", contractId],
+    queryFn: async () => {
+      const r = await fetch(`/api/contracts/${contractId}/manpower/discarded`, {
+        credentials: "include",
+      });
+      if (!r.ok) return { discardedAt: null as string | null, count: 0 };
+      return r.json() as Promise<{ discardedAt: string | null; count: number }>;
+    },
+  });
+
+  const restoreManpower = useMutation({
+    mutationFn: async () => {
+      const r = await fetch(`/api/contracts/${contractId}/manpower/restore`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ discardedAt: discardedInfo?.discardedAt }),
+      });
+      const body = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(body?.error || `Request failed (${r.status})`);
+      return body as { restored: number };
+    },
+    onSuccess: (b) => {
+      qc.invalidateQueries({ queryKey: ["manpower", contractId] });
+      qc.invalidateQueries({ queryKey: ["manpower-discarded", contractId] });
+      toast({
+        title: `${b.restored} manpower record${b.restored === 1 ? "" : "s"} restored`,
+      });
+    },
+    onError: (e: unknown) =>
+      toast({
+        title: "Could not undo the discard",
+        description: e instanceof Error ? e.message : undefined,
+        variant: "destructive",
+      }),
+  });
+
   const emptyRow = {
     name: "",
     position: "",
@@ -1544,6 +1587,25 @@ function ManpowerTable({
                 <Trash2 className="w-3.5 h-3.5" /> Discard All
               </Button>
             )}
+            {/* The toast's Undo disappears with the toast; this keeps the
+                last discard recoverable for as long as it stays discarded. */}
+            {(discardedInfo?.count ?? 0) > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5 h-7 text-xs border-amber-500/50 text-amber-700 hover:bg-amber-500/10 dark:text-amber-400"
+                disabled={restoreManpower.isPending}
+                onClick={() => restoreManpower.mutate()}
+                title="Put the last discarded batch back on the list"
+              >
+                {restoreManpower.isPending ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Undo2 className="w-3.5 h-3.5" />
+                )}
+                Undo discard ({discardedInfo!.count})
+              </Button>
+            )}
             {!adding && (
               <Button
                 size="sm"
@@ -1565,14 +1627,16 @@ function ManpowerTable({
         />
         <DiscardAllDialog
           endpoint={`/api/contracts/${contractId}/manpower`}
+          restoreEndpoint={`/api/contracts/${contractId}/manpower/restore`}
           itemLabel="manpower record"
           count={data.length}
           confirmWord="DELETE"
           open={discardOpen}
           onOpenChange={setDiscardOpen}
-          onDiscarded={() =>
-            qc.invalidateQueries({ queryKey: ["manpower", contractId] })
-          }
+          onDiscarded={() => {
+            qc.invalidateQueries({ queryKey: ["manpower", contractId] });
+            qc.invalidateQueries({ queryKey: ["manpower-discarded", contractId] });
+          }}
         />
         {personalDetailsFor && (
           <ManpowerPersonalDetailsDialog

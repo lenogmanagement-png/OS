@@ -42,6 +42,21 @@ export const manpowerTable = pgTable("manpower", {
   profitMargin: numeric("profit_margin", { precision: 10, scale: 4 }), // "Total Profit" — Claim Rate minus Total Cost
   status: text("status").notNull().default("Active"), // "Active" | "Inactive"
 
+  /**
+   * Set when "Discard All" removes the contract's manpower.
+   *
+   * Discarding used to be a hard DELETE, which left nothing to undo. It is
+   * now a soft, reversible hide: nullable and additive, so every existing
+   * row stays active, and the ids survive — anything pointing at a manpower
+   * record (a Manpower Account's `linkedManpowerId`, an employee link) still
+   * resolves after a restore, which a delete-and-reinsert could not promise.
+   *
+   * Every row in one discard gets the SAME timestamp, and that shared value
+   * is what identifies the batch to restore — so an undo brings back exactly
+   * the rows that action removed, never an older discard as well.
+   */
+  discardedAt: timestamp("discarded_at", { withTimezone: true }),
+
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -55,6 +70,9 @@ export const insertManpowerSchema = createInsertSchema(manpowerTable).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
+  // Written only by the discard/restore endpoints — never from a create or
+  // update body, which would let a normal edit hide a record.
+  discardedAt: true,
 });
 
 export type InsertManpower = z.infer<typeof insertManpowerSchema>;
