@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Response } from "express";
-import { eq, desc, sql } from "drizzle-orm";
+import { eq, desc, sql, isNull, isNotNull } from "drizzle-orm";
 import { db, hseManpowerTable, insertHseManpowerSchema } from "@workspace/db";
 import { requireOperationOrSuperAdmin } from "../middlewares/auth";
 import { logger } from "../lib/logger";
@@ -35,9 +35,23 @@ async function ensureTable(res: Response): Promise<boolean> {
   }
 }
 
-router.get("/hse/manpower", async (_req, res): Promise<void> => {
+// The roster means the *active* roster: archived people are excluded unless
+// asked for by name, so nothing that stopped being the user's concern can
+// quietly go on counting towards readiness.
+router.get("/hse/manpower", async (req, res): Promise<void> => {
   if (!(await ensureTable(res))) return;
-  const rows = await db.select().from(hseManpowerTable).orderBy(desc(hseManpowerTable.createdAt));
+  const archived = String(req.query.archived ?? "");
+  const scope =
+    archived === "1" || archived === "true"
+      ? isNotNull(hseManpowerTable.archivedAt)
+      : archived === "all"
+        ? undefined
+        : isNull(hseManpowerTable.archivedAt);
+  const rows = await db
+    .select()
+    .from(hseManpowerTable)
+    .where(scope)
+    .orderBy(desc(hseManpowerTable.createdAt));
   res.json(rows.map(withPimsValidity));
 });
 
@@ -95,6 +109,33 @@ router.patch("/hse/manpower/:id", async (req, res): Promise<void> => {
     .returning();
   res.json(withPimsValidity(updated));
 });
+
+/**
+ * Archive and unarchive. These are the only writers of `archivedAt` — the
+ * insert schema omits it — so a create or update body can never flip a
+ * record out of the roster as a side effect.
+ */
+async function setArchived(req: any, res: Response, value: Date | null): Promise<void> {
+  if (!(await ensureTable(res))) return;
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [updated] = await db
+    .update(hseManpowerTable)
+    .set({ archivedAt: value })
+    .where(eq(hseManpowerTable.id, id))
+    .returning();
+  if (!updated) {
+    res.status(404).json({ error: "Record not found" });
+    return;
+  }
+  res.json(withPimsValidity(updated));
+}
+
+router.post("/hse/manpower/:id/archive", (req, res) => setArchived(req, res, new Date()));
+router.post("/hse/manpower/:id/unarchive", (req, res) => setArchived(req, res, null));
 
 router.delete("/hse/manpower/:id", async (req, res): Promise<void> => {
   if (!(await ensureTable(res))) return;

@@ -3,7 +3,7 @@ import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Pencil, Trash2, ShieldAlert, Users, UserCheck, Timer, AlertTriangle, FileText, Upload } from "lucide-react";
+import { Plus, Pencil, Archive, ArchiveRestore, ShieldAlert, Users, UserCheck, Timer, AlertTriangle, FileText, Upload, Search, X, LayoutDashboard, Table2, CalendarClock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/auth-provider";
 import { HseImportDialog } from "@/components/hse-import-dialog";
@@ -12,13 +12,30 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/searchable-select";
 import {
   SectionHeader,
   ReportCard,
+  ChartCard,
   KpiRow,
   KpiTile,
   StatusBadge,
+  ReportTabsList,
+  ReportTab,
+  DataTable,
 } from "@/components/report-ui";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RTooltip,
+  Legend,
+  ResponsiveContainer,
+} from "recharts";
+import { STATUS_COLORS, useIsDark, tooltipStyle, gridStyle, axisTick } from "@/lib/chart-palette";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
@@ -26,7 +43,8 @@ import {
   listHseManpower,
   createHseManpower,
   updateHseManpower,
-  deleteHseManpower,
+  archiveHseManpower,
+  unarchiveHseManpower,
   getExpiryStatus,
   SPECIFICATION_LABEL,
   type HseManpower,
@@ -85,8 +103,8 @@ const EMPTY_FORM: FormValues = {
 function ValidityCell({ date }: { date: string | null }) {
   const status: ExpiryStatus = getExpiryStatus(date);
   return (
-    <div className="flex flex-col gap-1 items-start">
-      <span className="text-xs tabular-nums">{date ?? "—"}</span>
+    <div className="flex flex-col gap-1 items-center">
+      <span className="text-[11px] tabular-nums">{date ?? "—"}</span>
       <StatusBadge
         status={
           date == null
@@ -100,6 +118,95 @@ function ValidityCell({ date }: { date: string | null }) {
       />
     </div>
   );
+}
+
+type RosterStatus = "valid" | "expiring_soon" | "expired" | "incomplete";
+
+/**
+ * Status colours for the dashboard's stacked bars, taken from the reserved
+ * status run in chart-palette — never the categorical hues.
+ *
+ * The stack order is worst-first (expired, incomplete, expiring, valid) and
+ * that order is load-bearing: with expired and expiring adjacent the pair
+ * scores ΔE 6.1 under deuteranopia, inside the band that needs secondary
+ * encoding. Separating them with the neutral lifts the worst adjacent pair
+ * to ΔE 11.8 light / 9.8 dark. The neutral is deliberately low-chroma —
+ * "incomplete" is an absence of data and should read grey. Light steps sit
+ * below 3:1 on the card surface, so every chart here ships a legend and a
+ * table view rather than relying on the fill alone.
+ */
+const STATUS_STACK = [
+  { key: "expired", label: "Expired", status: "critical" },
+  { key: "incomplete", label: "Incomplete", status: "neutral" },
+  { key: "expiring_soon", label: "Expiring soon", status: "warning" },
+  { key: "valid", label: "Valid", status: "good" },
+] as const satisfies readonly { key: RosterStatus; label: string; status: keyof typeof STATUS_COLORS }[];
+
+function useStatusStackColors(): Record<RosterStatus, string> {
+  const dark = useIsDark();
+  const out = {} as Record<RosterStatus, string>;
+  for (const s of STATUS_STACK) out[s.key] = STATUS_COLORS[s.status][dark ? "dark" : "light"];
+  return out;
+}
+
+/**
+ * Cell and row washes for the register. The same reserved status colours as
+ * the charts, dropped to a low alpha so a fill sits behind text without
+ * fighting it — and always alongside the date or word that says the same
+ * thing, never colour on its own.
+ */
+type CellState = RosterStatus | "missing" | "not_required";
+
+function useStatusTints() {
+  const dark = useIsDark();
+  const pick = (k: keyof typeof STATUS_COLORS) => STATUS_COLORS[k][dark ? "dark" : "light"];
+  const cellAlpha = dark ? "33" : "2b";
+  const rowAlpha = dark ? "1f" : "17";
+  return {
+    cell(state: CellState): string | undefined {
+      switch (state) {
+        case "expired":
+        case "missing":
+          return `${pick("critical")}${cellAlpha}`;
+        case "expiring_soon":
+          return `${pick("warning")}${cellAlpha}`;
+        case "valid":
+          return `${pick("good")}${cellAlpha}`;
+        case "incomplete":
+          return `${pick("neutral")}${cellAlpha}`;
+        default:
+          return undefined;
+      }
+    },
+    /** Only the two states that demand attention wash the whole row. */
+    row(state: RosterStatus): string | undefined {
+      if (state === "expired") return `${pick("critical")}${rowAlpha}`;
+      if (state === "expiring_soon") return `${pick("warning")}${rowAlpha}`;
+      return undefined;
+    },
+  };
+}
+
+/** What a single certificate cell is saying, fill included. */
+function certState(date: string | null, applicable: boolean): CellState {
+  if (!date) return applicable ? "missing" : "not_required";
+  const st = getExpiryStatus(date);
+  return st === "not_applicable" ? "incomplete" : st;
+}
+
+const emptyTally = (): Record<RosterStatus, number> =>
+  ({ valid: 0, expiring_soon: 0, expired: 0, incomplete: 0 });
+
+/**
+ * The one reading of a record's readiness — used by the KPI counts, by the
+ * tiles-as-filters, and by the table filter, so a tile's number can never
+ * disagree with the rows it shows. No PIMS validity at all counts as
+ * incomplete, same as a date the expiry check can't classify.
+ */
+function rosterStatus(r: HseManpower): RosterStatus {
+  if (r.pimsValidity == null) return "incomplete";
+  const s = getExpiryStatus(r.pimsValidity);
+  return s === "not_applicable" ? "incomplete" : s;
 }
 
 type CertKey = Extract<keyof HseManpower, `${string}Validity`>;
@@ -135,20 +242,77 @@ const CERT_COLUMNS: { key: CertKey; label: string; requiredFor?: HseSpecificatio
 function CertCell({ date, applicable }: { date: string | null; applicable: boolean }) {
   if (!date) {
     return applicable
-      ? <span className="text-[11px] text-destructive">Missing</span>
-      : <span className="text-[11px] text-muted-foreground/40">—</span>;
+      ? <span className="text-[10px] text-destructive">Missing</span>
+      : <span className="text-[10px] text-muted-foreground/40">—</span>;
   }
   const status = getExpiryStatus(date);
   return (
     <span
       className={cn(
-        "text-[11px] tabular-nums whitespace-nowrap",
+        "text-[10px] tabular-nums whitespace-nowrap",
         status === "expired" && "text-destructive font-medium",
         status === "expiring_soon" && "text-amber-600 font-medium",
       )}
     >
       {date}
     </span>
+  );
+}
+
+type ContractOption = { id: number; ctrNumber: string | null; description: string | null };
+
+async function fetchContractOptions(): Promise<ContractOption[]> {
+  const res = await fetch("/api/contracts", { credentials: "include" });
+  if (!res.ok) throw new Error(`Request failed (${res.status})`);
+  return res.json();
+}
+
+/**
+ * Contract picker for "attached to". The column is still free text (see the
+ * schema comment on `contractAttachedTo`) — this only stops people typing the
+ * CTR number differently every time by picking it from Contract Management
+ * instead. Historic hand-typed values are kept as an option of their own so
+ * editing an old record doesn't silently blank the field.
+ */
+function ContractAttachedToField({ control }: { control: ReturnType<typeof useForm<FormValues>>["control"] }) {
+  const { data: contracts } = useQuery({
+    queryKey: ["hse-manpower-contract-options"],
+    queryFn: fetchContractOptions,
+  });
+
+  return (
+    <div className="space-y-1.5">
+      <Label>Contract attached to</Label>
+      <Controller
+        control={control}
+        name="contractAttachedTo"
+        render={({ field }) => {
+          const current = field.value ?? "";
+          // Deduped by CTR number: the stored value is the CTR string, so two
+          // contract rows sharing one CTR are the same choice here.
+          const seen = new Set<string>();
+          const options = (contracts ?? [])
+            .map((c) => ({
+              value: c.ctrNumber || `#${c.id}`,
+              label: `${c.ctrNumber || `#${c.id}`}${c.description ? ` — ${c.description}` : ""}`,
+            }))
+            .filter((o) => !seen.has(o.value) && seen.add(o.value));
+          if (current && !options.some((o) => o.value === current)) {
+            options.unshift({ value: current, label: `${current} (not in contract list)` });
+          }
+          return (
+            <SearchableSelect
+              value={current}
+              onChange={field.onChange}
+              options={options}
+              placeholder="Select a contract…"
+              searchPlaceholder="Search by CTR number or description…"
+              emptyText="No matching contract."
+            />
+          );
+        }}
+      />
+    </div>
   );
 }
 
@@ -171,7 +335,7 @@ function ManpowerFormFields({ register, watch, control, errors }: { register: Re
       {field("Full name", "name")}
       {field("NRIC", "nric")}
       {field("Phone number", "phone")}
-      {field("Contract attached to", "contractAttachedTo")}
+      <ContractAttachedToField control={control} />
       {field("Position", "position")}
 
       <div className="space-y-1.5">
@@ -211,6 +375,165 @@ function ManpowerFormFields({ register, watch, control, errors }: { register: Re
   );
 }
 
+/** Whole days from today to `date`; negative once it has passed. */
+function daysUntil(date: string): number {
+  const d = new Date(date + "T00:00:00");
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((d.getTime() - today.getTime()) / 86_400_000);
+}
+
+/** Stacked status bar, shared by both dashboard charts. */
+function StatusBars({
+  data,
+  colors,
+  height,
+}: {
+  data: ({ label: string } & Record<RosterStatus, number>)[];
+  colors: Record<RosterStatus, string>;
+  height: number;
+}) {
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <BarChart data={data} layout="vertical" margin={{ top: 4, right: 12, bottom: 0, left: 4 }}>
+        <CartesianGrid {...gridStyle} horizontal={false} />
+        <XAxis type="number" allowDecimals={false} tick={axisTick} />
+        <YAxis type="category" dataKey="label" width={132} tick={axisTick} />
+        <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+        <Legend wrapperStyle={{ fontSize: 10 }} />
+        {STATUS_STACK.map((seg, i) => (
+          <Bar
+            key={seg.key}
+            dataKey={seg.key}
+            name={seg.label}
+            stackId="s"
+            fill={colors[seg.key]}
+            /* 2px surface gap between segments — the secondary encoding the
+               expired/expiring pair needs under colour-vision deficiency. */
+            stroke="hsl(var(--card))"
+            strokeWidth={2}
+            barSize={14}
+            radius={i === STATUS_STACK.length - 1 ? [0, 4, 4, 0] : undefined}
+          />
+        ))}
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+/**
+ * The dashboard tab: where the roster stands, and what falls over next.
+ * It reads the same filtered set the register does, so switching tabs never
+ * changes which people are being described.
+ */
+function ManpowerDashboard({ records }: { records: HseManpower[] }) {
+  const colors = useStatusStackColors();
+
+  // Readiness per contract. Unassigned people are their own row rather than
+  // dropped — an unattached person is exactly the kind of gap this is for.
+  const byContract = (() => {
+    const map = new Map<string, Record<RosterStatus, number>>();
+    for (const r of records) {
+      const key = r.contractAttachedTo || "Unassigned";
+      if (!map.has(key)) map.set(key, emptyTally());
+      map.get(key)![rosterStatus(r)]++;
+    }
+    return Array.from(map, ([label, t]) => ({ label, ...t, total: t.valid + t.expiring_soon + t.expired + t.incomplete }))
+      .sort((a, b) => b.total - a.total);
+  })();
+
+  // Coverage per certificate, counted only over the people that
+  // specification actually obliges — a certificate nobody needs would
+  // otherwise read as a wall of "missing".
+  const byCert = CERT_COLUMNS.map((c) => {
+    const t = emptyTally();
+    let required = 0;
+    for (const r of records) {
+      if (c.requiredFor && !c.requiredFor.includes(r.specification)) continue;
+      required++;
+      const d = r[c.key];
+      if (!d) t.incomplete++;
+      else {
+        const st = getExpiryStatus(d);
+        t[st === "not_applicable" ? "incomplete" : st]++;
+      }
+    }
+    return { label: c.label, ...t, required };
+  });
+
+  // Every certificate date coming due, soonest first — the actionable list.
+  const upcoming = records
+    .flatMap((r) =>
+      CERT_COLUMNS.filter((c) => !c.requiredFor || c.requiredFor.includes(r.specification))
+        .map((c) => ({ r, c, date: r[c.key] }))
+        .filter((x): x is { r: HseManpower; c: (typeof CERT_COLUMNS)[number]; date: string } => !!x.date)
+        .map((x) => ({ ...x, days: daysUntil(x.date) })),
+    )
+    .filter((x) => x.days <= 90)
+    .sort((a, b) => a.days - b.days);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ChartCard
+          title="Readiness by contract"
+          height={Math.max(180, byContract.length * 34 + 46)}
+          table={
+            <DataTable
+              cols={["Contract", "Valid", "Expiring", "Expired", "Incomplete"]}
+              rows={byContract.map((c) => [c.label, c.valid, c.expiring_soon, c.expired, c.incomplete])}
+              empty="No manpower in this scope."
+            />
+          }
+        >
+          <StatusBars data={byContract} colors={colors} height={Math.max(180, byContract.length * 34 + 46)} />
+        </ChartCard>
+
+        <ChartCard
+          title="Certificate coverage"
+          height={Math.max(180, byCert.length * 34 + 46)}
+          aside={
+            <p className="text-[10px] text-muted-foreground mb-2">
+              Counted only over the people whose specification requires that certificate.
+            </p>
+          }
+          table={
+            <DataTable
+              cols={["Certificate", "Required of", "Valid", "Expiring", "Expired", "Missing"]}
+              rows={byCert.map((c) => [c.label, c.required, c.valid, c.expiring_soon, c.expired, c.incomplete])}
+              empty="No manpower in this scope."
+            />
+          }
+        >
+          <StatusBars data={byCert} colors={colors} height={Math.max(180, byCert.length * 34 + 46)} />
+        </ChartCard>
+      </div>
+
+      <ReportCard
+        title={
+          <span className="flex items-center gap-1.5">
+            <CalendarClock className="w-3.5 h-3.5" /> Due within 90 days
+          </span>
+        }
+        bodyClassName="max-h-[420px] overflow-auto"
+      >
+        <DataTable
+          cols={["Person", "Contract", "Certificate", "Expires", "Days", "State"]}
+          rows={upcoming.map((x) => [
+            x.r.name,
+            x.r.contractAttachedTo || "—",
+            x.c.label,
+            x.date,
+            x.days,
+            <StatusBadge status={x.days < 0 ? "Expired" : "Expiring"} />,
+          ])}
+          empty="Nothing expires in the next 90 days."
+        />
+      </ReportCard>
+    </div>
+  );
+}
+
 export default function HseManpowerPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -218,8 +541,17 @@ export default function HseManpowerPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<HseManpower | null>(null);
+  const [search, setSearch] = useState("");
+  const [contractFilter, setContractFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<RosterStatus | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const [tab, setTab] = useState("dashboard");
+  const tints = useStatusTints();
 
-  const { data: records, isLoading } = useQuery({ queryKey: ["hse-manpower"], queryFn: listHseManpower });
+  const { data: records, isLoading } = useQuery({
+    queryKey: ["hse-manpower", showArchived ? "archived" : "active"],
+    queryFn: () => listHseManpower(showArchived),
+  });
 
   const { register, control, handleSubmit, watch, reset, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -240,10 +572,18 @@ export default function HseManpowerPage() {
     onError: (err: unknown) => toast({ title: "Failed to update", description: String(err), variant: "destructive" }),
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: (id: number) => deleteHseManpower(id),
-    onSuccess: () => { invalidate(); toast({ title: "Record removed" }); },
-    onError: (err: unknown) => toast({ title: "Failed to remove", description: String(err), variant: "destructive" }),
+  // Archiving is a reversible hide, not a delete: the record keeps its
+  // certificate history and comes back untouched from the archived view.
+  const archiveMutation = useMutation({
+    mutationFn: (id: number) => archiveHseManpower(id),
+    onSuccess: () => { invalidate(); toast({ title: "Manpower archived", description: "Find them under Archived to restore." }); },
+    onError: (err: unknown) => toast({ title: "Failed to archive", description: String(err), variant: "destructive" }),
+  });
+
+  const unarchiveMutation = useMutation({
+    mutationFn: (id: number) => unarchiveHseManpower(id),
+    onSuccess: () => { invalidate(); toast({ title: "Manpower restored to the roster" }); },
+    onError: (err: unknown) => toast({ title: "Failed to restore", description: String(err), variant: "destructive" }),
   });
 
   function openCreate() {
@@ -269,15 +609,64 @@ export default function HseManpowerPage() {
     else createMutation.mutate(values);
   }
 
+  /** Every contract on the roster, so the filter can only offer real choices. */
+  const contractOptions = Array.from(
+    new Set((records ?? []).map((r) => r.contractAttachedTo).filter((c): c is string => !!c)),
+  ).sort();
+
+  // Name search and contract narrow the roster first; the KPI tiles count
+  // what's left, so their numbers describe the scope on screen rather than
+  // the whole table. The status filter is applied after counting — a tile
+  // must keep showing its own total once you've clicked it.
+  const scoped = (records ?? []).filter((r) => {
+    const q = search.trim().toLowerCase();
+    if (q && !r.name.toLowerCase().includes(q)) return false;
+    if (contractFilter !== "all" && r.contractAttachedTo !== contractFilter) return false;
+    return true;
+  });
+
   /** Roster readiness, counted from the PIMS validity the server computes. */
-  const counts = (records ?? []).reduce(
+  const counts = scoped.reduce(
     (acc, r) => {
-      const s = r.pimsValidity == null ? "incomplete" : getExpiryStatus(r.pimsValidity);
-      acc[s === "not_applicable" ? "incomplete" : s]++;
+      acc[rosterStatus(r)]++;
       return acc;
     },
-    { valid: 0, expiring_soon: 0, expired: 0, incomplete: 0 } as Record<string, number>,
+    { valid: 0, expiring_soon: 0, expired: 0, incomplete: 0 } as Record<RosterStatus, number>,
   );
+
+  // Whatever needs attention floats: expired first, then expiring soon, then
+  // everyone else. Within a rank the nearest date leads, so the row at the
+  // top is always the most overdue one.
+  const RANK: Record<RosterStatus, number> = { expired: 0, expiring_soon: 1, incomplete: 2, valid: 2 };
+  const visible = (statusFilter ? scoped.filter((r) => rosterStatus(r) === statusFilter) : scoped)
+    .slice()
+    .sort((a, b) => {
+      const d = RANK[rosterStatus(a)] - RANK[rosterStatus(b)];
+      if (d !== 0) return d;
+      if (a.pimsValidity !== b.pimsValidity) {
+        if (a.pimsValidity == null) return 1;
+        if (b.pimsValidity == null) return -1;
+        return a.pimsValidity < b.pimsValidity ? -1 : 1;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  const filtersActive = search.trim() !== "" || contractFilter !== "all" || statusFilter !== null;
+
+  function clearFilters() {
+    setSearch("");
+    setContractFilter("all");
+    setStatusFilter(null);
+  }
+
+  /**
+   * A tile is a filter on the register, so clicking one on the dashboard
+   * takes you to the rows it counted rather than silently filtering a table
+   * you can't see.
+   */
+  function pickStatus(next: RosterStatus | null) {
+    setStatusFilter((cur) => (next !== null && cur === next ? null : next));
+    if (next !== null) setTab("register");
+  }
 
   return (
     <div className="p-6 space-y-5 max-w-[1700px] mx-auto">
@@ -286,9 +675,6 @@ export default function HseManpowerPage() {
         <h1 className="font-display text-[22px] font-bold uppercase tracking-[0.16em] leading-none">
           Manpower Plant Entry Monitoring
         </h1>
-        <span className="text-[11px] text-muted-foreground">
-          HSE registry of manpower certification and access validity.
-        </span>
         {/* The import button lives outside the Dialog: inside a DialogTrigger
             asChild it would be a second child and blow up React.Children.only. */}
         <div className="ml-auto flex items-center gap-2">
@@ -323,10 +709,12 @@ export default function HseManpowerPage() {
       <KpiRow cols={5}>
         <KpiTile
           label="Total Personnel"
-          value={records?.length ?? 0}
-          sub="On the HSE roster"
+          value={scoped.length}
+          sub={statusFilter ? "Show all statuses" : "On the HSE roster"}
           accent="teal"
           icon={<Users className="w-3.5 h-3.5" />}
+          onClick={() => pickStatus(null)}
+          active={statusFilter === null}
         />
         <KpiTile
           label="Valid"
@@ -334,6 +722,8 @@ export default function HseManpowerPage() {
           sub="Beyond 30 days"
           accent="green"
           icon={<UserCheck className="w-3.5 h-3.5" />}
+          onClick={() => pickStatus("valid")}
+          active={statusFilter === "valid"}
         />
         <KpiTile
           label="Expiring Soon"
@@ -341,6 +731,8 @@ export default function HseManpowerPage() {
           sub="Within 30 days"
           accent="amber"
           icon={<Timer className="w-3.5 h-3.5" />}
+          onClick={() => pickStatus("expiring_soon")}
+          active={statusFilter === "expiring_soon"}
         />
         <KpiTile
           label="Expired"
@@ -348,6 +740,8 @@ export default function HseManpowerPage() {
           sub="Immediate renewal"
           accent="red"
           icon={<AlertTriangle className="w-3.5 h-3.5" />}
+          onClick={() => pickStatus("expired")}
+          active={statusFilter === "expired"}
         />
         <KpiTile
           label="Incomplete"
@@ -355,36 +749,99 @@ export default function HseManpowerPage() {
           sub="Missing a certificate"
           accent="orange"
           icon={<FileText className="w-3.5 h-3.5" />}
+          onClick={() => pickStatus("incomplete")}
+          active={statusFilter === "incomplete"}
         />
       </KpiRow>
 
-      <ReportCard title="Manpower Register" bodyClassName="overflow-x-auto -mx-4 px-4">
-        <Table>
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="relative w-full sm:w-72">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search manpower name…"
+            className="h-9 pl-8"
+          />
+        </div>
+        <Select value={contractFilter} onValueChange={setContractFilter}>
+          <SelectTrigger className="h-9 w-full sm:w-64">
+            <SelectValue placeholder="All contracts" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All contracts</SelectItem>
+            {contractOptions.map((c) => (
+              <SelectItem key={c} value={c}>{c}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          variant={showArchived ? "default" : "outline"}
+          size="sm"
+          className="h-9 gap-1.5 text-xs"
+          onClick={() => setShowArchived((v) => !v)}
+          title="Archived people are off the roster until restored"
+        >
+          <Archive className="w-3.5 h-3.5" /> {showArchived ? "Viewing archived" : "Archived"}
+        </Button>
+        {filtersActive && (
+          <>
+            <span className="text-xs text-muted-foreground">
+              {visible.length} of {records?.length ?? 0} shown
+            </span>
+            <Button variant="ghost" size="sm" onClick={clearFilters} className="h-9 gap-1 text-xs">
+              <X className="w-3.5 h-3.5" /> Clear filters
+            </Button>
+          </>
+        )}
+      </div>
+
+      <Tabs value={tab} onValueChange={setTab}>
+        <ReportTabsList>
+          <ReportTab value="dashboard" icon={<LayoutDashboard className="w-3.5 h-3.5" />}>
+            Dashboard
+          </ReportTab>
+          <ReportTab value="register" icon={<Table2 className="w-3.5 h-3.5" />}>
+            Manpower Register
+          </ReportTab>
+        </ReportTabsList>
+
+        <TabsContent value="dashboard" className="mt-4">
+          <ManpowerDashboard records={visible} />
+        </TabsContent>
+
+        <TabsContent value="register" className="mt-4">
+
+      <ReportCard
+        title="Manpower Register"
+        bodyClassName="-mx-4 px-4 [&>div]:max-h-[62vh] [&>div]:overflow-auto"
+      >
+        <Table className="text-[13px] [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border">
           <TableHeader>
             {/* Two header rows: at sixteen columns the certificate dates need
                 telling apart, and which five feed PIMS is the distinction
                 that actually matters when reading a row. */}
             <TableRow>
-              <TableHead rowSpan={2} className="sticky left-0 bg-card z-10 min-w-[150px]">Name</TableHead>
-              <TableHead rowSpan={2}>NRIC</TableHead>
-              <TableHead rowSpan={2}>Position</TableHead>
-              <TableHead rowSpan={2}>Contract</TableHead>
-              <TableHead rowSpan={2}>Specification</TableHead>
-              <TableHead rowSpan={2}>PIMS validity</TableHead>
-              <TableHead colSpan={5} className="text-center border-l text-[10px] uppercase tracking-wide">
+              <TableHead rowSpan={2} className="sticky left-0 top-0 bg-card z-30 shadow-[inset_0_-1px_0_hsl(var(--border))] min-w-[150px]">Name</TableHead>
+              <TableHead rowSpan={2} className="sticky top-0 bg-card z-20 shadow-[inset_0_-1px_0_hsl(var(--border))] text-center">NRIC</TableHead>
+              <TableHead rowSpan={2} className="sticky top-0 bg-card z-20 shadow-[inset_0_-1px_0_hsl(var(--border))] text-center">Position</TableHead>
+              <TableHead rowSpan={2} className="sticky top-0 bg-card z-20 shadow-[inset_0_-1px_0_hsl(var(--border))] text-center">Contract</TableHead>
+              <TableHead rowSpan={2} className="sticky top-0 bg-card z-20 shadow-[inset_0_-1px_0_hsl(var(--border))] text-center">Specification</TableHead>
+              <TableHead rowSpan={2} className="sticky top-0 bg-card z-20 shadow-[inset_0_-1px_0_hsl(var(--border))] text-center">PIMS validity</TableHead>
+              <TableHead colSpan={5} className="sticky top-0 bg-card z-20 shadow-[inset_0_-1px_0_hsl(var(--border))] text-center border-l text-[9px] uppercase tracking-wide">
                 PIMS inputs
               </TableHead>
-              <TableHead colSpan={5} className="text-center border-l text-[10px] uppercase tracking-wide">
+              <TableHead colSpan={5} className="sticky top-0 bg-card z-20 shadow-[inset_0_-1px_0_hsl(var(--border))] text-center border-l text-[9px] uppercase tracking-wide">
                 Independent certificates
               </TableHead>
-              <TableHead rowSpan={2} className="w-20 border-l"></TableHead>
+              <TableHead rowSpan={2} className="sticky top-0 bg-card z-20 shadow-[inset_0_-1px_0_hsl(var(--border))] w-20 border-l"></TableHead>
             </TableRow>
             <TableRow>
               {CERT_COLUMNS.map((c, i) => (
                 <TableHead
                   key={c.key}
                   className={cn(
-                    "text-[10px] whitespace-nowrap",
+                    "sticky top-10 bg-card z-20 shadow-[inset_0_-1px_0_hsl(var(--border))] text-[9px] text-center whitespace-nowrap",
                     (i === 0 || i === 5) && "border-l",
                   )}
                 >
@@ -395,45 +852,83 @@ export default function HseManpowerPage() {
           </TableHeader>
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={17} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
-            {!isLoading && records?.length === 0 && (
-              <TableRow><TableCell colSpan={17} className="text-center text-muted-foreground py-8">No manpower registered yet.</TableCell></TableRow>
-            )}
-            {records?.map((r) => (
-              <TableRow key={r.id} className="group">
-                <TableCell className="font-medium sticky left-0 bg-card group-hover:bg-muted/50 z-10">{r.name}</TableCell>
-                <TableCell className="whitespace-nowrap">{r.nric}</TableCell>
-                <TableCell>{r.position}</TableCell>
-                <TableCell>{r.contractAttachedTo || "—"}</TableCell>
-                <TableCell className="whitespace-nowrap">{SPECIFICATION_LABEL[r.specification]}</TableCell>
-                <TableCell><ValidityCell date={r.pimsValidity} /></TableCell>
-                {CERT_COLUMNS.map((c, i) => (
-                  <TableCell key={c.key} className={cn((i === 0 || i === 5) && "border-l")}>
-                    <CertCell
-                      date={r[c.key]}
-                      applicable={!c.requiredFor || c.requiredFor.includes(r.specification)}
-                    />
-                  </TableCell>
-                ))}
-                <TableCell className="border-l">
-                  <div className="flex gap-1">
-                    <Button size="icon" variant="ghost" onClick={() => openEdit(r)}><Pencil className="h-3.5 w-3.5" /></Button>
-                    <Button size="icon" variant="ghost" onClick={() => deleteMutation.mutate(r.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                  </div>
+            {!isLoading && visible.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={17} className="text-center text-muted-foreground py-8">
+                  {filtersActive ? "No manpower matches these filters." : "No manpower registered yet."}
                 </TableCell>
               </TableRow>
-            ))}
+            )}
+            {visible.map((r) => {
+              const rs = rosterStatus(r);
+              const rowBg = tints.row(rs);
+              // The sticky Name column paints its own background or the rows
+              // would scroll through it, so it needs the row wash explicitly
+              // rather than inheriting it from the <tr>.
+              const stickyBg = rowBg
+                ? `linear-gradient(${rowBg}, ${rowBg}), hsl(var(--card))`
+                : "hsl(var(--card))";
+              return (
+                <TableRow key={r.id} className="group" style={rowBg ? { background: rowBg } : undefined}>
+                  <TableCell
+                    className="font-medium sticky left-0 z-10 shadow-[inset_-1px_0_0_hsl(var(--border))]"
+                    style={{ background: stickyBg }}
+                  >
+                    {r.name}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-center">{r.nric}</TableCell>
+                  <TableCell className="text-center">{r.position}</TableCell>
+                  <TableCell className="text-center">{r.contractAttachedTo || "—"}</TableCell>
+                  <TableCell className="whitespace-nowrap text-center">{SPECIFICATION_LABEL[r.specification]}</TableCell>
+                  <TableCell className="text-center" style={{ background: tints.cell(rs) }}>
+                    <ValidityCell date={r.pimsValidity} />
+                  </TableCell>
+                  {CERT_COLUMNS.map((c, i) => {
+                    const applicable = !c.requiredFor || c.requiredFor.includes(r.specification);
+                    return (
+                      <TableCell
+                        key={c.key}
+                        className={cn("text-center", (i === 0 || i === 5) && "border-l")}
+                        style={{ background: tints.cell(certState(r[c.key], applicable)) }}
+                      >
+                        <CertCell date={r[c.key]} applicable={applicable} />
+                      </TableCell>
+                    );
+                  })}
+                  <TableCell className="border-l">
+                    <div className="flex gap-1 justify-center">
+                      <Button size="icon" variant="ghost" title="Edit" onClick={() => openEdit(r)}>
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      {showArchived ? (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          title="Restore to the roster"
+                          onClick={() => unarchiveMutation.mutate(r.id)}
+                        >
+                          <ArchiveRestore className="h-3.5 w-3.5" />
+                        </Button>
+                      ) : (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          title="Archive — hides them from the roster, reversibly"
+                          onClick={() => archiveMutation.mutate(r.id)}
+                        >
+                          <Archive className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </ReportCard>
-
-      <p className="text-[10px] text-muted-foreground">
-        PIMS validity is the earliest of the five base certificates and is never
-        stored — it is recomputed on every read. Anyone missing any of the five
-        has no PIMS validity at all, shown as "Incomplete" rather than as a date.
-        In the certificate columns a red date is expired, amber expires within
-        30 days, "Missing" means the specification requires it and it is blank,
-        and a grey dash means that specification does not require it.
-      </p>
+        </TabsContent>
+      </Tabs>
 
       {canImportHse(user?.role) && (
         <HseImportDialog

@@ -22,11 +22,12 @@ export interface HseManpower {
   shocValidity: string | null;
 
   pimsValidity: string | null; // derived server-side, earliest of the five PIMS fields
+  archivedAt: string | null;   // set = off the active roster, reversibly
   createdAt: string;
   updatedAt: string;
 }
 
-export type InsertHseManpower = Omit<HseManpower, "id" | "pimsValidity" | "createdAt" | "updatedAt">;
+export type InsertHseManpower = Omit<HseManpower, "id" | "pimsValidity" | "archivedAt" | "createdAt" | "updatedAt">;
 
 class HseApiError extends Error {
   status: number;
@@ -53,8 +54,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export function listHseManpower() {
-  return request<HseManpower[]>("/api/hse/manpower");
+/** Active roster by default; pass `true` for the archived list instead. */
+export function listHseManpower(archived = false) {
+  return request<HseManpower[]>(`/api/hse/manpower${archived ? "?archived=1" : ""}`);
+}
+
+export function archiveHseManpower(id: number) {
+  return request<HseManpower>(`/api/hse/manpower/${id}/archive`, { method: "POST" });
+}
+
+export function unarchiveHseManpower(id: number) {
+  return request<HseManpower>(`/api/hse/manpower/${id}/unarchive`, { method: "POST" });
 }
 
 export function createHseManpower(input: InsertHseManpower) {

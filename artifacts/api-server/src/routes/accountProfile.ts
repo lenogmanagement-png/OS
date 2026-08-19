@@ -95,6 +95,7 @@ async function buildProfile(user: PublicUser) {
 
     signature: signature
       ? {
+          id: signature.id,
           originalName: signature.originalName,
           mimeType: signature.mimeType,
           uploadedAt: signature.updatedAt,

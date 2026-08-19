@@ -63,6 +63,8 @@ export function KpiTile({
   sub,
   accent = "teal",
   icon,
+  onClick,
+  active = false,
 }: {
   label: string;
   value: ReactNode;
@@ -70,11 +72,27 @@ export function KpiTile({
   accent?: AccentKey;
   /** Optional glyph, shown in a tinted square beside the label. */
   icon?: ReactNode;
+  /** Makes the tile a button — used where a KPI doubles as a filter. */
+  onClick?: () => void;
+  /** Draws the tile as the filter currently in force. Needs `onClick`. */
+  active?: boolean;
 }) {
   const accents = useAccents();
   const color = accents[accent];
+  const Tag = onClick ? "button" : "div";
   return (
-    <div className="relative overflow-hidden bg-card border rounded-lg px-3.5 py-3.5 shadow-sm transition-shadow hover:shadow-md">
+    <Tag
+      {...(onClick
+        ? { type: "button" as const, onClick, "aria-pressed": active }
+        : {})}
+      className={cn(
+        "relative overflow-hidden bg-card border rounded-lg px-3.5 py-3.5 shadow-sm transition-shadow hover:shadow-md",
+        onClick &&
+          "text-left w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        active && "shadow-md",
+      )}
+      style={active ? { borderColor: color, background: `${color}0f` } : undefined}
+    >
       <span
         className="absolute inset-x-0 top-0 h-[3px]"
         style={{ background: color }}
@@ -101,7 +119,7 @@ export function KpiTile({
         {value}
       </p>
       {sub && <p className="text-[10px] text-muted-foreground mt-1">{sub}</p>}
-    </div>
+    </Tag>
   );
 }
 

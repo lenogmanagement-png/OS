@@ -16,7 +16,6 @@ import {
   HardHat,
   CalendarX,
   Clock,
-  PenTool,
   LogOut,
   ShieldAlert,
   ClipboardList,
@@ -25,6 +24,7 @@ import {
   Settings,
   Contact,
   RefreshCw,
+  Network,
   Hash,
   Sparkles,
   Users,
@@ -67,6 +67,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { NotificationBell } from "@/components/notification-bell";
 import { GlobalSearch } from "@/components/global-search";
 import { useTheme } from "@/components/theme-provider";
 import logoUrl from "@assets/logo_lenog_1783142058982.jpeg";
@@ -260,8 +261,8 @@ const ADMIN_ITEMS: NavItem[] = [
   { href: "/admin/ai-assistant", label: "AI Assistant", icon: Sparkles },
   { href: "/admin/users", label: "Users", icon: ShieldCheck },
   { href: "/admin/account-profiles", label: "Account Profiles", icon: IdCard },
+  { href: "/admin/process-ownership", label: "Process Ownership", icon: Network },
   { href: "/admin/login-monitoring", label: "Login Monitoring", icon: Clock },
-  { href: "/admin/signatures", label: "Signature Depository", icon: PenTool },
 ];
 
 const HRMS_ITEMS: NavItem[] = [
@@ -451,15 +452,12 @@ function ExpandedNavGroup({
   // decided there too, from the page being loaded.
   //
   // The same rule applies one level down, and this is the shared owner for
-  // it: opening a sub-module closes its siblings within this module. Seeded
-  // with whichever sub-module holds the page being loaded, and `null` once
-  // the user shuts the open one.
-  const [openNested, setOpenNested] = useState<string | null>(
-    () =>
-      items.find(
-        (item) => item.items?.length && containsActive(item, isActive),
-      )?.label ?? null,
-  );
+  // it: opening a sub-module closes its siblings within this module.
+  //
+  // Starts at `null` — every sub-module shut. It used to open whichever one
+  // held the current page; the nav now always starts fully collapsed, so the
+  // list reads as a short index rather than opening pre-expanded.
+  const [openNested, setOpenNested] = useState<string | null>(null);
   const isCard = variant === "card";
 
   return (
@@ -741,17 +739,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
   // Accordion: one module open at a time, so opening a second one shuts the
   // first instead of pushing the nav past the bottom of the viewport. Held
   // here rather than inside each group because only a shared owner can close
-  // a sibling. `null` means every module is shut, which is a state the user
-  // can reach by clicking the open module's own header.
+  // a sibling.
   //
-  // Seeded with whichever module contains the page being loaded, so landing
-  // straight on a deep URL doesn't hide it behind a closed dropdown.
-  const [openNavGroup, setOpenNavGroup] = useState<string | null>(
-    () =>
-      visibleNavGroups.find((g) =>
-        g.items.some((item) => containsActive(item, isActive)),
-      )?.label ?? null,
-  );
+  // Starts at `null` — every module shut, sub-modules included. It used to
+  // open whichever module held the page being loaded; the nav now always
+  // starts collapsed, so the sidebar opens as a one-screen index of modules
+  // regardless of which URL you land on. The active page is still marked
+  // once you open its module.
+  const [openNavGroup, setOpenNavGroup] = useState<string | null>(null);
 
   return (
     <SidebarProvider
@@ -845,6 +840,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
               <GlobalSearch />
             </div>
             <div className="flex-1 basis-0 min-w-0 flex items-center justify-end gap-1">
+            <NotificationBell />
             <button
               onClick={handleRefreshAll}
               disabled={refreshing}

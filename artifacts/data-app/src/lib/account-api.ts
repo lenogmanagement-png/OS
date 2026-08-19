@@ -33,6 +33,7 @@ export interface AccountProfile {
   effectiveModules: ModuleKey[];
 
   signature: {
+    id: number;
     originalName: string;
     mimeType: string | null;
     uploadedAt: string;

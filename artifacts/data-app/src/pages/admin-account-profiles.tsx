@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { IdCard, Search, Save, X, PenTool, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { IdCard, Search, Save, X, PenTool, RefreshCw, Upload, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -51,6 +51,88 @@ function fmtDate(iso: string): string {
   });
 }
 
+/**
+ * A person's signature, managed in place.
+ *
+ * This was its own admin page (Signature Depository) until it folded in
+ * here: it listed the same approved accounts this table already lists, only
+ * to answer "does this person have a signature". Keeping it beside the rest
+ * of their particulars means one list to keep in sync instead of two. The
+ * endpoints are unchanged — /api/admin/signatures still does the work.
+ */
+function SignatureCell({
+  profile,
+  busy,
+  onUpload,
+  onRemove,
+}: {
+  profile: AccountProfile;
+  busy: boolean;
+  onUpload: (file: File) => void;
+  onRemove: () => void;
+}) {
+  const input = useRef<HTMLInputElement | null>(null);
+  return (
+    <div className="flex items-center gap-2">
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) onUpload(file);
+          e.target.value = "";
+        }}
+      />
+      {profile.signature ? (
+        <>
+          <span
+            className="w-16 h-8 shrink-0 border border-border rounded bg-white flex items-center justify-center overflow-hidden"
+            title={profile.signature.originalName}
+          >
+            <img
+              src={`/api/signatures/user/${profile.id}/file`}
+              alt={`${profile.firstName} ${profile.lastName}'s signature`}
+              className="max-w-full max-h-full object-contain"
+            />
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 px-1.5 text-[11px]"
+            disabled={busy}
+            onClick={() => input.current?.click()}
+          >
+            Replace
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 px-1.5 text-[11px] text-destructive hover:text-destructive"
+            disabled={busy}
+            onClick={onRemove}
+            title="Remove signature"
+          >
+            <Trash2 className="w-3 h-3" />
+          </Button>
+        </>
+      ) : (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7 gap-1.5 text-[11px]"
+          disabled={busy}
+          onClick={() => input.current?.click()}
+        >
+          <Upload className="w-3 h-3" />
+          {busy ? "Uploading…" : "Upload"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export default function AdminAccountProfiles() {
   const [profiles, setProfiles] = useState<AccountProfile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,6 +146,7 @@ export default function AdminAccountProfiles() {
   const [altEmail, setAltEmail] = useState("");
   const [position, setPosition] = useState("");
   const [managerId, setManagerId] = useState<string>(NO_MANAGER);
+  const [signatureBusyFor, setSignatureBusyFor] = useState<number | null>(null);
 
   async function load() {
     setLoading(true);
@@ -147,6 +230,43 @@ export default function AdminAccountProfiles() {
         })),
     [profiles, editing],
   );
+
+  async function uploadSignature(userId: number, file: File) {
+    setSignatureBusyFor(userId);
+    try {
+      const form = new FormData();
+      form.append("userId", String(userId));
+      form.append("signature", file);
+      const res = await fetch("/api/admin/signatures", { method: "POST", body: form });
+      if (!res.ok) throw new Error("Upload failed");
+      toast({ title: "Signature uploaded" });
+      await load();
+    } catch {
+      toast({ title: "Failed to upload signature", variant: "destructive" });
+    } finally {
+      setSignatureBusyFor(null);
+    }
+  }
+
+  async function removeSignature(userId: number, signatureId: number, name: string) {
+    if (
+      !confirm(
+        `Remove ${name}'s signature? They'll need it re-uploaded before it can be used again.`,
+      )
+    )
+      return;
+    setSignatureBusyFor(userId);
+    try {
+      const res = await fetch(`/api/admin/signatures/${signatureId}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Delete failed");
+      toast({ title: "Signature removed" });
+      await load();
+    } catch {
+      toast({ title: "Failed to remove signature", variant: "destructive" });
+    } finally {
+      setSignatureBusyFor(null);
+    }
+  }
 
   const incomplete = profiles.filter(
     (p) => !p.position || !p.reportingManager,
@@ -287,15 +407,19 @@ export default function AdminAccountProfiles() {
                       )}
                     </td>
                     <td className="px-3 py-2">
-                      {p.signature ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                          <PenTool className="w-3 h-3" /> On file
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-muted-foreground italic">
-                          None
-                        </span>
-                      )}
+                      <SignatureCell
+                        profile={p}
+                        busy={signatureBusyFor === p.id}
+                        onUpload={(file) => uploadSignature(p.id, file)}
+                        onRemove={() =>
+                          p.signature &&
+                          removeSignature(
+                            p.id,
+                            p.signature.id,
+                            `${p.firstName} ${p.lastName}`,
+                          )
+                        }
+                      />
                     </td>
                     <td className="px-3 py-2 text-xs whitespace-nowrap">
                       <div>{fmtDate(p.createdAt)}</div>

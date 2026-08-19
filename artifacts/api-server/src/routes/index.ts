@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import healthRouter from "./health";
 import authRouter from "./auth";
 import adminUsersRouter from "./adminUsers";
+import processOwnershipRouter from "./processOwnership";
 import accountProfileRouter from "./accountProfile";
 import searchRouter from "./search";
 import contractsRouter from "./contracts";
@@ -87,6 +88,7 @@ router.use(toolboxAttendanceRouter);
 // (adminUsersRouter layers requireSuperAdmin on top of this internally.)
 router.use(requireAuth);
 router.use(adminUsersRouter);
+router.use(processOwnershipRouter);
 router.use(accountProfileRouter);
 router.use(searchRouter);
 router.use(contractsRouter);

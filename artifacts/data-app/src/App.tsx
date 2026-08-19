@@ -33,6 +33,7 @@ import AccountStatus from "@/pages/account-status";
 import ResetPassword from "@/pages/reset-password";
 import AdminUsers from "@/pages/admin-users";
 import AdminAccountProfiles from "@/pages/admin-account-profiles";
+import AdminProcessOwnership from "@/pages/admin-process-ownership";
 import AccountProfilePage from "@/pages/account-profile";
 import AdminManpowerUsers from "@/pages/admin-manpower-users";
 import AdminLeaveCancellations from "@/pages/admin-leave-cancellations";
@@ -61,7 +62,6 @@ import OpenActionItemsPage from "@/pages/open-action-items";
 import QuotationRunningNumbers from "@/pages/quotation-running-numbers";
 import InitialQuotation from "@/pages/initial-quotation";
 import InitialQuotationEditor from "@/pages/initial-quotation-editor";
-import SignatureDepository from "@/pages/signature-depository";
 import AiAssistant from "@/pages/ai-assistant";
 import HrmsEmployees from "@/pages/hrms-employees";
 import HrmsTraining from "@/pages/hrms-training";
@@ -323,6 +323,9 @@ function AuthenticatedRouter() {
         <Route path="/admin/account-profiles">
           <SuperAdminRoute component={AdminAccountProfiles} />
         </Route>
+        <Route path="/admin/process-ownership">
+          <SuperAdminRoute component={AdminProcessOwnership} />
+        </Route>
         <Route path="/admin/manpower-users">
           <SuperAdminRoute component={AdminManpowerUsers} />
         </Route>
@@ -338,8 +341,10 @@ function AuthenticatedRouter() {
         <Route path="/admin/login-monitoring">
           <SuperAdminRoute component={LoginMonitoring} />
         </Route>
+        {/* Signature Depository folded into Account Profiles — the old
+            path redirects so bookmarks and links don't 404. */}
         <Route path="/admin/signatures">
-          <SuperAdminRoute component={SignatureDepository} />
+          <Redirect to="/admin/account-profiles" />
         </Route>
         <Route path="/hrms/employees">
           <ModuleRoute moduleKey="hrms" component={HrmsEmployees} />

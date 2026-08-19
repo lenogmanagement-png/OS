@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Activity, Building2, MapPin, Clock, Plus } from "lucide-react";
+import { Activity, Building2, MapPin, Clock, Plus, Search, X, LayoutDashboard, Table2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,9 +25,25 @@ import { useToast } from "@/hooks/use-toast";
 import {
   SectionHeader,
   ReportCard,
+  ChartCard,
+  DataTable,
   KpiRow,
   KpiTile,
+  ReportTabsList,
+  ReportTab,
 } from "@/components/report-ui";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RTooltip,
+  Legend,
+  ResponsiveContainer,
+} from "recharts";
+import { useChartPalette, tooltipStyle, gridStyle, axisTick } from "@/lib/chart-palette";
 import {
   listSafeManhoursContracts,
   listSafeManhoursEntries,
@@ -310,6 +326,152 @@ function AddContractDialog({ open, onOpenChange }: { open: boolean; onOpenChange
   );
 }
 
+/**
+ * The dashboard tab. It reads the same filtered rows and the same grid year
+ * as the table, so switching tabs never changes which contracts are being
+ * described — only how.
+ *
+ * Both charts use the first three slots of the validated categorical run
+ * (teal / orange / blue), assigned to workforce type in fixed order and
+ * never cycled. That run carries a documented contrast warning on a light
+ * surface, which is why every chart here ships a legend and a table view.
+ */
+function SafeManhoursDashboard({
+  rows,
+  entryMap,
+  year,
+}: {
+  rows: GridRow[];
+  entryMap: Map<string, number>;
+  year: number;
+}) {
+  const palette = useChartPalette();
+
+  const byMonth = MONTH_LABELS.map((label, i) => {
+    const month = i + 1;
+    const cell: Record<string, number | string> = { label };
+    for (const w of WORKFORCE_TYPES) {
+      cell[w] = rows.reduce(
+        (sum, r) => sum + (entryMap.get(`${r.key}-${year}-${month}-${w}`) ?? 0),
+        0,
+      );
+    }
+    return cell as { label: string } & Record<WorkforceType, number>;
+  });
+
+  const byContract = rows
+    .map((r) => {
+      const cell = { label: r.title } as { label: string; total: number } & Record<WorkforceType, number>;
+      let total = 0;
+      for (const w of WORKFORCE_TYPES) {
+        const v = MONTH_LABELS.reduce(
+          (sum, _, i) => sum + (entryMap.get(`${r.key}-${year}-${i + 1}-${w}`) ?? 0),
+          0,
+        );
+        cell[w] = v;
+        total += v;
+      }
+      cell.total = total;
+      return cell;
+    })
+    .filter((c) => c.total > 0)
+    .sort((a, b) => b.total - a.total);
+
+  // Only the top ten are plotted; the table view behind the toggle carries
+  // every contract, so nothing is silently dropped.
+  const TOP = 10;
+  const plotted = byContract.slice(0, TOP);
+
+  const seriesBars = WORKFORCE_TYPES.map((w, i) => (
+    <Bar
+      key={w}
+      dataKey={w}
+      name={WORKFORCE_LABELS[w]}
+      stackId="w"
+      fill={palette[i]}
+      stroke="hsl(var(--card))"
+      strokeWidth={2}
+      radius={i === WORKFORCE_TYPES.length - 1 ? [3, 3, 0, 0] : undefined}
+    />
+  ));
+
+  return (
+    <div className="space-y-4">
+      <ChartCard
+        title={`Manhours by month — ${year}`}
+        height={260}
+        table={
+          <DataTable
+            cols={["Month", ...WORKFORCE_TYPES.map((w) => WORKFORCE_LABELS[w]), "Total"]}
+            rows={byMonth.map((m) => [
+              m.label,
+              ...WORKFORCE_TYPES.map((w) => m[w].toLocaleString()),
+              WORKFORCE_TYPES.reduce((s, w) => s + m[w], 0).toLocaleString(),
+            ])}
+          />
+        }
+      >
+        <ResponsiveContainer width="100%" height={260}>
+          <BarChart data={byMonth} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+            <CartesianGrid {...gridStyle} vertical={false} />
+            <XAxis dataKey="label" tick={axisTick} />
+            <YAxis tick={axisTick} width={54} />
+            <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+            <Legend wrapperStyle={{ fontSize: 10 }} />
+            {seriesBars}
+          </BarChart>
+        </ResponsiveContainer>
+      </ChartCard>
+
+      <ChartCard
+        title={`Manhours by contract — ${year}`}
+        height={Math.max(200, plotted.length * 32 + 50)}
+        aside={
+          byContract.length > TOP ? (
+            <p className="text-[10px] text-muted-foreground mb-2">
+              Top {TOP} of {byContract.length} contracts with hours this year — the table view lists them all.
+            </p>
+          ) : undefined
+        }
+        table={
+          <DataTable
+            cols={["Contract", ...WORKFORCE_TYPES.map((w) => WORKFORCE_LABELS[w]), "Total"]}
+            rows={byContract.map((c) => [
+              c.label,
+              ...WORKFORCE_TYPES.map((w) => c[w].toLocaleString()),
+              c.total.toLocaleString(),
+            ])}
+            empty="No manhours recorded for this year."
+          />
+        }
+      >
+        <ResponsiveContainer width="100%" height={Math.max(200, plotted.length * 32 + 50)}>
+          <BarChart data={plotted} layout="vertical" margin={{ top: 4, right: 12, bottom: 0, left: 4 }}>
+            <CartesianGrid {...gridStyle} horizontal={false} />
+            <XAxis type="number" tick={axisTick} />
+            <YAxis type="category" dataKey="label" width={168} tick={axisTick} />
+            <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+            <Legend wrapperStyle={{ fontSize: 10 }} />
+            {WORKFORCE_TYPES.map((w, i) => (
+              <Bar
+                key={w}
+                dataKey={w}
+                name={WORKFORCE_LABELS[w]}
+                stackId="w"
+                fill={palette[i]}
+                stroke="hsl(var(--card))"
+                strokeWidth={2}
+                barSize={14}
+                radius={i === WORKFORCE_TYPES.length - 1 ? [0, 3, 3, 0] : undefined}
+              />
+            ))}
+          </BarChart>
+        </ResponsiveContainer>
+      </ChartCard>
+    </div>
+  );
+}
+
 export default function SafeManhoursPage() {
   const { user } = useAuth();
   const canEditStatus = user?.role === "super_admin" || user?.role === "hse_super_admin";
@@ -318,6 +480,8 @@ export default function SafeManhoursPage() {
   const [rangeFrom, setRangeFrom] = useState({ year: new Date().getFullYear(), month: 1 });
   const [rangeTo, setRangeTo] = useState({ year: new Date().getFullYear(), month: new Date().getMonth() + 1 });
   const [addOpen, setAddOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [tab, setTab] = useState("dashboard");
 
   const { data: contracts, isLoading: loadingContracts } = useQuery({ queryKey: ["safe-manhours-contracts"], queryFn: listSafeManhoursContracts });
   const { data: entries, isLoading: loadingEntries } = useQuery({ queryKey: ["safe-manhours-entries"], queryFn: listSafeManhoursEntries });
@@ -334,7 +498,7 @@ export default function SafeManhoursPage() {
     return map;
   }, [entries]);
 
-  const rows: GridRow[] = useMemo(() => {
+  const allRows: GridRow[] = useMemo(() => {
     const metaByContract = new Map<number, SafeManhoursProject>();
     const standalone: SafeManhoursProject[] = [];
     (projects ?? []).forEach((p) => {
@@ -372,6 +536,19 @@ export default function SafeManhoursPage() {
       return a.title.localeCompare(b.title);
     });
   }, [contracts, projects]);
+
+  // Contract search runs over everything that identifies a line — title,
+  // CTR number/plant in the subtitle, and the location fields entered here —
+  // so people can find a row by whichever of those they remember.
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return allRows;
+    return allRows.filter((r) =>
+      [r.title, r.subtitle, r.meta?.location, r.meta?.subLocation, r.contract?.ctrNumber]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q)),
+    );
+  }, [allRows, search]);
 
   const monthTotals = useMemo(() => {
     return MONTH_LABELS.map((_, i) => {
@@ -486,13 +663,60 @@ export default function SafeManhoursPage() {
             <SelectContent>{yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
           </Select>
         </label>
+
+        <label className="flex flex-col gap-1 flex-1 min-w-[220px]">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Search contract
+          </span>
+          <span className="relative">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Contract, CTR number, plant or location…"
+              className="h-8 pl-8 text-xs"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                title="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </span>
+        </label>
+
+        {search && (
+          <span className="text-xs text-muted-foreground pb-1.5">
+            {rows.length} of {allRows.length} contracts
+          </span>
+        )}
       </div>
+
+      <Tabs value={tab} onValueChange={setTab}>
+        <ReportTabsList>
+          <ReportTab value="dashboard" icon={<LayoutDashboard className="w-3.5 h-3.5" />}>
+            Dashboard
+          </ReportTab>
+          <ReportTab value="grid" icon={<Table2 className="w-3.5 h-3.5" />}>
+            Manhour Grid
+          </ReportTab>
+        </ReportTabsList>
+
+        <TabsContent value="dashboard" className="mt-4">
+          <SafeManhoursDashboard rows={rows} entryMap={entryMap} year={year} />
+        </TabsContent>
+
+        <TabsContent value="grid" className="mt-4 space-y-4">
 
       <ReportCard
         title={`Monthly Grid — ${year}`}
         bodyClassName="overflow-x-auto -mx-4 px-4"
       >
-        <table className="w-full text-sm">
+        <table className="w-full text-sm border-collapse [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border">
           <thead>
             <tr className="font-display text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
               <th className="text-left p-2 sticky left-0 z-10 bg-muted border-b-2 min-w-[200px]">Contract</th>
@@ -510,7 +734,11 @@ export default function SafeManhoursPage() {
               <tr><td colSpan={COLUMN_COUNT} className="text-center text-muted-foreground py-8">Loading...</td></tr>
             )}
             {!loadingContracts && rows.length === 0 && (
-              <tr><td colSpan={COLUMN_COUNT} className="text-center text-muted-foreground py-8">No contracts found.</td></tr>
+              <tr>
+                <td colSpan={COLUMN_COUNT} className="text-center text-muted-foreground py-8">
+                  {search ? `No contract matches "${search}".` : "No contracts found."}
+                </td>
+              </tr>
             )}
             {rows.map((row) => {
               const status = row.meta?.projectStatus ?? "ongoing";
@@ -600,6 +828,8 @@ export default function SafeManhoursPage() {
         one are read-only. Project status is editable by HSE super admins only;
         everyone else sees it as a badge.
       </p>
+        </TabsContent>
+      </Tabs>
 
       <AddContractDialog open={addOpen} onOpenChange={setAddOpen} />
     </div>

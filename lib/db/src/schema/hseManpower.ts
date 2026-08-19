@@ -51,6 +51,13 @@ export const hseManpowerTable = pgTable("hse_manpower", {
   wahValidity: date("wah_validity"),
   shocValidity: date("shoc_validity"),
 
+  /**
+   * Set when the person leaves the roster's scope. Additive and nullable so
+   * every existing row stays active — archiving is a reversible hide, not a
+   * delete, and the certificate history is kept for audit either way.
+   */
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
@@ -58,7 +65,7 @@ export const hseManpowerTable = pgTable("hse_manpower", {
 const specificationEnum = z.enum(["plant_entry", "wah", "confined_space", "all"]);
 
 export const insertHseManpowerSchema = createInsertSchema(hseManpowerTable)
-  .omit({ id: true, createdAt: true, updatedAt: true })
+  .omit({ id: true, createdAt: true, updatedAt: true, archivedAt: true })
   .extend({ specification: specificationEnum })
   .superRefine((val, ctx) => {
     const requireDate = (field: keyof typeof val, label: string) => {
