@@ -1,8 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ClipboardList, RefreshCw, Loader2, Trash2, FileSpreadsheet } from "lucide-react";
+import {
+  ClipboardList,
+  RefreshCw,
+  Loader2,
+  Trash2,
+  FileSpreadsheet,
+  Calculator,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
@@ -14,12 +22,15 @@ import {
   type ClaimLine,
 } from "@/lib/support-services-claim-api";
 import { SupportServicesPayrollSummary } from "@/components/support-services-payroll-summary";
+import { DiscardAllDialog } from "@/components/discard-all-dialog";
 
 /** Error text without the "Error: " prefix `String(err)` would prepend. */
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const money = (n: number) =>
   n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * Quantity cell with its own draft state.
@@ -56,8 +67,112 @@ function QtyCell({
         }
         if (n !== line.unitQty) onCommit(n);
       }}
-      className="h-7 w-24 text-right text-xs tabular-nums px-1.5"
+      className="h-7 w-20 text-right text-xs tabular-nums px-1.5"
     />
+  );
+}
+
+/**
+ * The quotation table's calculators, in one shell.
+ *
+ * All three follow the same shape — a base figure taken from the worker's
+ * Basic Salary line, a couple of derived rates shown for the arithmetic to be
+ * checkable, one number typed in, one amount applied — so they are written
+ * once here rather than three times as proposal-table.tsx has them.
+ */
+function ClaimCalculatorButton({
+  title,
+  tooltip,
+  base,
+  derived,
+  inputLabel,
+  inputStep,
+  inputPlaceholder,
+  initialInput = "",
+  compute,
+  resultLabel,
+  emptyNote,
+  onApply,
+}: {
+  title: string;
+  tooltip: string;
+  /** The figure everything derives from; 0 means "nothing to calculate from". */
+  base: { label: string; value: number };
+  derived?: { label: string; value: number }[];
+  inputLabel: string;
+  inputStep: string;
+  inputPlaceholder: string;
+  initialInput?: string;
+  compute: (input: number) => number;
+  resultLabel: string;
+  emptyNote: string;
+  onApply: (amount: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState(initialInput);
+
+  const input = Number(value) || 0;
+  const amount = compute(input);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-primary transition-colors shrink-0"
+          title={tooltip}
+        >
+          <Calculator className="w-3.5 h-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 text-xs space-y-2" align="end">
+        <p className="font-semibold text-sm">{title}</p>
+        {base.value === 0 ? (
+          <p className="text-muted-foreground">{emptyNote}</p>
+        ) : (
+          <>
+            <div className="flex justify-between text-muted-foreground">
+              <span>{base.label}</span>
+              <span className="tabular-nums">{base.value.toFixed(2)}</span>
+            </div>
+            {(derived ?? []).map((d) => (
+              <div key={d.label} className="flex justify-between text-muted-foreground">
+                <span>{d.label}</span>
+                <span className="tabular-nums">{d.value.toFixed(2)}</span>
+              </div>
+            ))}
+            <div className="pt-1 space-y-1">
+              <label className="text-muted-foreground">{inputLabel}</label>
+              <Input
+                type="number"
+                step={inputStep}
+                autoFocus
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                className="h-7 text-xs"
+                placeholder={inputPlaceholder}
+              />
+            </div>
+            <div className="flex justify-between font-semibold pt-1 border-t">
+              <span>{resultLabel}</span>
+              <span className="tabular-nums">{amount.toFixed(2)}</span>
+            </div>
+            <Button
+              size="sm"
+              className="w-full h-7 text-xs mt-1"
+              disabled={input <= 0}
+              onClick={() => {
+                onApply(amount);
+                setOpen(false);
+                setValue(initialInput);
+              }}
+            >
+              Apply to claim line
+            </Button>
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -75,13 +190,17 @@ export function SupportServicesClaim({
   contractId,
   invoiceLocked,
   srfReference,
+  parentManpower,
 }: {
   contractId: number;
   invoiceLocked?: boolean;
   srfReference?: string | null;
+  /** Parent contract roster — the prorate calculator's source of full monthly salary. */
+  parentManpower?: { name?: string | null; position: string; salary?: number | null }[];
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const [discardOpen, setDiscardOpen] = useState(false);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["ss-claim", contractId],
@@ -129,7 +248,7 @@ export function SupportServicesClaim({
       qc.invalidateQueries({ queryKey: ["proposals"] });
       qc.invalidateQueries();
       toast({
-        title: "Invoice updated",
+        title: "Payroll summary approved",
         description: `${r.lines} invoice line${r.lines === 1 ? "" : "s"}, MYR ${money(r.invoiceAmount)}.`,
       });
     },
@@ -148,6 +267,129 @@ export function SupportServicesClaim({
     if (last && last.worker === w) last.lines.push(l);
     else groups.push({ worker: w, lines: [l] });
   }
+
+  /**
+   * Height of exactly the first two workers, measured rather than guessed:
+   * a worker's block is however many rate lines were quoted for them, so no
+   * fixed pixel value fits two people on every claim. Re-measured whenever
+   * the claim changes; left uncapped while two or fewer people are on it.
+   */
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [maxHeight, setMaxHeight] = useState<number>();
+  useLayoutEffect(() => {
+    const table = tableRef.current;
+    if (!table || groups.length <= 2) {
+      setMaxHeight(undefined);
+      return;
+    }
+    const starts = table.querySelectorAll<HTMLTableRowElement>("tr[data-worker-start]");
+    const head = table.querySelector("thead")?.getBoundingClientRect().height ?? 0;
+    if (starts.length < 3) return;
+    const top = starts[0].getBoundingClientRect().top;
+    const cut = starts[2].getBoundingClientRect().top;
+    setMaxHeight(Math.round(head + (cut - top)));
+  }, [lines, groups.length]);
+
+  /** The worker's Basic Salary claim line — what OT and statutory derive from. */
+  const basicSalaryOf = (siblings: ClaimLine[]) =>
+    Number(siblings.find((s) => s.rateType === "Basic Salary")?.unitQty) || 0;
+
+  /**
+   * Full monthly salary for the prorate calculator, taken from the parent
+   * contract's roster so it survives a prorated figure being written onto the
+   * line — prorating an already-prorated number compounds silently. Falls
+   * back to the line's own figure for people who aren't on the roster.
+   */
+  const fullMonthlySalary = (l: ClaimLine) => {
+    const person = (parentManpower ?? []).find(
+      (m) => m.name === l.workerName && m.position === l.parentPosition,
+    );
+    const fromRoster = Number(person?.salary);
+    return Number.isFinite(fromRoster) && fromRoster > 0 ? fromRoster : l.unitQty || 0;
+  };
+
+  /**
+   * Apply a calculated total cost. The claim stores what the quotation stores
+   * in `duration`, and the quotation's OT/statutory calculators pair that with
+   * a RM1 unit price — so dividing by the line's own rate is a no-op on those
+   * lines, and keeps Total Price equal to the figure shown in the calculator
+   * on the rare line that carries a real rate instead.
+   */
+  const applyCost = (l: ClaimLine, cost: number) =>
+    setQty.mutate({ id: l.id, qty: round2(l.unitPrice > 0 ? cost / l.unitPrice : cost) });
+
+  /** Basic Salary keeps its own unit price, so the money goes in as the qty. */
+  const applyAmount = (l: ClaimLine, amount: number) =>
+    setQty.mutate({ id: l.id, qty: round2(amount) });
+
+  /** The calculator that belongs to this rate type, if any. */
+  const calculatorFor = (l: ClaimLine, siblings: ClaimLine[]) => {
+    if (l.rateType === "Normal OT Hours" || l.rateType === "Sun/PH OT Hours") {
+      const salary = basicSalaryOf(siblings);
+      const hourly = salary / 26 / 8;
+      const multiplier = l.rateType === "Sun/PH OT Hours" ? 2.0 : 1.5;
+      const otRate = hourly * multiplier;
+      return (
+        <ClaimCalculatorButton
+          title={`${l.rateType} Calculator`}
+          tooltip="OT calculator"
+          base={{ label: "Basic Salary", value: salary }}
+          derived={[
+            { label: "Hourly Rate (÷26÷8)", value: hourly },
+            { label: `OT Rate (×${multiplier})`, value: otRate },
+          ]}
+          inputLabel="Hours Needed"
+          inputStep="0.5"
+          inputPlaceholder="e.g. 10"
+          compute={(h) => h * otRate}
+          resultLabel="Total Cost"
+          emptyNote="No Basic Salary line on this claim for this person yet — add that line first so the OT rate can be derived from it."
+          onApply={(cost) => applyCost(l, cost)}
+        />
+      );
+    }
+    if (l.rateType === "Statutory Contribution") {
+      const salary = basicSalaryOf(siblings);
+      return (
+        <ClaimCalculatorButton
+          title="Statutory Contribution Calculator"
+          tooltip="Statutory contribution calculator"
+          base={{ label: "Basic Salary", value: salary }}
+          inputLabel="Statutory Contribution (%)"
+          inputStep="0.1"
+          inputPlaceholder="15"
+          initialInput="15"
+          compute={(p) => salary * (p / 100)}
+          resultLabel="Total Cost"
+          emptyNote="No Basic Salary line on this claim for this person yet — add that line first so the contribution can be calculated from it."
+          onApply={(cost) => applyCost(l, cost)}
+        />
+      );
+    }
+    if (l.rateType === "Basic Salary") {
+      const monthly = fullMonthlySalary(l);
+      const daily = monthly / 26;
+      return (
+        <ClaimCalculatorButton
+          title="Prorated Basic Salary"
+          tooltip="Prorated basic salary calculator"
+          base={{ label: "Monthly Basic Salary", value: monthly }}
+          derived={[
+            { label: "Daily Rate (÷26)", value: daily },
+            { label: "Hourly Rate (÷8)", value: daily / 8 },
+          ]}
+          inputLabel="Days Worked This Month"
+          inputStep="0.5"
+          inputPlaceholder="e.g. 18"
+          compute={(d) => daily * d}
+          resultLabel="Prorated Salary"
+          emptyNote="No monthly basic salary on record for this person — set the salary on their manpower record, or type the full month into this line first, so the daily rate can be derived from it."
+          onApply={(amount) => applyAmount(l, amount)}
+        />
+      );
+    }
+    return null;
+  };
 
   return (
     <div className="space-y-4">
@@ -179,35 +421,33 @@ export function SupportServicesClaim({
             <Button
               type="button"
               size="sm"
-              className="h-8 gap-1.5 text-xs"
-              disabled={sync.isPending || lines.length === 0 || invoiceLocked}
-              title={
-                invoiceLocked
-                  ? "The invoice is approved and locked"
-                  : "Write these figures to the invoice line items and Invoice Amount"
-              }
-              onClick={() => sync.mutate()}
+              variant="outline"
+              className="h-8 gap-1.5 text-xs text-destructive hover:text-destructive"
+              disabled={lines.length === 0}
+              title="Discard every line on this claim"
+              onClick={() => setDiscardOpen(true)}
             >
-              {sync.isPending ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-              )}
-              Send to invoice
+              <Trash2 className="w-3.5 h-3.5" />
+              Discard all
             </Button>
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs border-collapse [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border">
+        {/* Two workers tall, scrolling on its own so a long claim doesn't push
+            the rest of the stage off screen. Header and total row stay put. */}
+        <div className="overflow-auto overscroll-contain" style={{ maxHeight }}>
+          <table
+            ref={tableRef}
+            className="w-full text-xs border-collapse [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border"
+          >
             <thead>
-              <tr className="bg-muted/60 font-display text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
-                <th className="px-2 py-2 text-left min-w-[150px]">Name</th>
-                <th className="px-2 py-2 text-left min-w-[130px]">Position</th>
+              <tr className="font-display text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-muted [&_th]:shadow-[inset_0_-1px_0_hsl(var(--border))]">
+                <th className="px-2 py-2 text-left w-px whitespace-nowrap">Name</th>
+                <th className="px-2 py-2 text-left w-px whitespace-nowrap">Position</th>
                 <th className="px-2 py-2 text-left min-w-[150px]">Item</th>
                 <th className="px-2 py-2 text-left w-20">Code</th>
                 <th className="px-2 py-2 text-right w-28">Contract Rate</th>
-                <th className="px-2 py-2 text-right w-28">Unit Qty</th>
+                <th className="px-2 py-2 text-right w-32">Unit Qty</th>
                 <th className="px-2 py-2 text-left w-16">Unit</th>
                 <th className="px-2 py-2 text-right w-32">Total Price</th>
                 <th className="px-2 py-2 w-10" />
@@ -237,13 +477,23 @@ export function SupportServicesClaim({
               )}
               {groups.map((g) =>
                 g.lines.map((l, i) => (
-                  <tr key={l.id} className="hover:bg-muted/30">
+                  <tr
+                    key={l.id}
+                    className="hover:bg-muted/30"
+                    {...(i === 0 ? { "data-worker-start": "" } : {})}
+                  >
                     {i === 0 && (
                       <>
-                        <td rowSpan={g.lines.length} className="px-2 py-1.5 align-top font-medium">
+                        <td
+                          rowSpan={g.lines.length}
+                          className="px-2 py-1.5 align-top font-medium whitespace-nowrap"
+                        >
                           {g.worker}
                         </td>
-                        <td rowSpan={g.lines.length} className="px-2 py-1.5 align-top text-muted-foreground">
+                        <td
+                          rowSpan={g.lines.length}
+                          className="px-2 py-1.5 align-top text-muted-foreground whitespace-nowrap"
+                        >
                           {l.parentPosition}
                         </td>
                       </>
@@ -251,12 +501,15 @@ export function SupportServicesClaim({
                     <td className="px-2 py-1.5">{l.rateType}</td>
                     <td className="px-2 py-1.5 text-muted-foreground">{l.itemCode || "—"}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{money(l.unitPrice)}</td>
-                    <td className="px-2 py-1.5 text-right">
-                      <QtyCell
-                        line={l}
-                        disabled={setQty.isPending}
-                        onCommit={(qty) => setQty.mutate({ id: l.id, qty })}
-                      />
+                    <td className="px-2 py-1.5">
+                      <div className="flex items-center justify-end gap-1">
+                        <QtyCell
+                          line={l}
+                          disabled={setQty.isPending}
+                          onCommit={(qty) => setQty.mutate({ id: l.id, qty })}
+                        />
+                        {calculatorFor(l, g.lines)}
+                      </div>
                     </td>
                     <td className="px-2 py-1.5 text-muted-foreground">{l.durationUnit || "—"}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums font-medium">
@@ -278,9 +531,30 @@ export function SupportServicesClaim({
             </tbody>
             {lines.length > 0 && (
               <tfoot>
-                <tr className="bg-muted font-semibold">
-                  <td colSpan={7} className="px-2 py-2 text-right">
-                    Claim Total
+                <tr className="font-semibold [&_td]:sticky [&_td]:bottom-0 [&_td]:z-10 [&_td]:bg-muted [&_td]:shadow-[inset_0_1px_0_hsl(var(--border))]">
+                  <td colSpan={7} className="px-2 py-2">
+                    <div className="flex items-center justify-end gap-3">
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-7 gap-1.5 text-xs print:hidden"
+                        disabled={sync.isPending || invoiceLocked}
+                        title={
+                          invoiceLocked
+                            ? "The invoice is approved and locked"
+                            : "Approve the payroll summary and write these lines to the invoice"
+                        }
+                        onClick={() => sync.mutate()}
+                      >
+                        {sync.isPending ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                        )}
+                        Approve Payroll Summary
+                      </Button>
+                      <span>Claim Total</span>
+                    </div>
                   </td>
                   <td className={cn("px-2 py-2 text-right tabular-nums")}>
                     MYR {money(data?.total ?? 0)}
@@ -294,6 +568,16 @@ export function SupportServicesClaim({
       </div>
 
       <SupportServicesPayrollSummary contractId={contractId} srfReference={srfReference} />
+
+      <DiscardAllDialog
+        endpoint={`/api/contracts/${contractId}/support-services-claim`}
+        itemLabel="claim line"
+        count={lines.length}
+        confirmWord="DELETE"
+        open={discardOpen}
+        onOpenChange={setDiscardOpen}
+        onDiscarded={invalidate}
+      />
     </div>
   );
 }

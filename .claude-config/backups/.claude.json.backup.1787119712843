@@ -1,5 +1,5 @@
 {
-  "numStartups": 12,
+  "numStartups": 13,
   "installMethod": "global",
   "customApiKeyResponses": {
     "approved": [],
@@ -35,7 +35,7 @@
     "no-flicker": 3,
     "dynamic-workflows": 12,
     "workflow-size-prompting-ambient": 3,
-    "guest-passes": 9,
+    "guest-passes": 12,
     "agents-view-multiclauding": 8,
     "color-when-multi-clauding": 4,
     "artifact-duplicate": 6,
@@ -44,7 +44,7 @@
     "rename-conversation": 11,
     "custom-commands": 11
   },
-  "promptQueueUseCount": 60,
+  "promptQueueUseCount": 62,
   "cachedGrowthBookFeatures": {
     "tengu_worktree_mode": true,
     "tengu_copper_bollard": false,
@@ -863,7 +863,7 @@
   "hasResetAutoModeOptInForDefaultOffer": true,
   "migrationVersion": 13,
   "userID": "4fac87915a2a7cdc687fc51f57cdccef3bd108c8b00f546b204ed9a37596ca04",
-  "changelogLastFetched": 1787015413032,
+  "changelogLastFetched": 1787119401389,
   "oauthAccount": {
     "accountUuid": "34b2624d-ab6d-4b74-a39b-36efd7146bac",
     "emailAddress": "jasonng12493@gmail.com",
@@ -877,16 +877,30 @@
     "claudeCodeTrialDurationDays": null,
     "seatTier": null,
     "displayName": "Jason Ng",
-    "profileFetchedAt": 1787015412994,
+    "profileFetchedAt": 1787119401696,
     "organizationRole": "admin",
     "workspaceRole": null,
     "organizationName": "jasonng12493@gmail.com's Organization",
     "organizationType": "claude_max",
     "organizationRateLimitTier": "default_claude_max_5x",
-    "userRateLimitTier": null
+    "userRateLimitTier": null,
+    "fullName": "Jason Ng"
   },
   "claudeCodeFirstTokenDate": "2026-04-16T23:55:43.556644Z",
   "clientDataCacheSlots": {
+    "bi1-26abdc14a5b812e5": {
+      "data": {
+        "cedar_lagoon": {
+          "claude-fable": true,
+          "claude-mythos": true
+        },
+        "cedar_basin": "2026-08-31"
+      },
+      "at": 1787119402118,
+      "entrypoint": "cli",
+      "model": "claude-opus-5",
+      "org": "ad03503f-246d-48ae-9dba-4d1b4a16c544"
+    },
     "bi1-167ee2bb90e5f948": {
       "data": {
         "cedar_lagoon": {
@@ -952,7 +966,7 @@
       "hasClaudeMdExternalIncludesApproved": false,
       "hasClaudeMdExternalIncludesWarningShown": false,
       "lastGracefulShutdown": false,
-      "lastVersionBase": "2.1.234",
+      "lastVersionBase": "2.1.235",
       "hasUnseenTeamArtifacts": false,
       "exampleFiles": [
         "index.ts",
@@ -1095,7 +1109,7 @@
     }
   },
   "cachedGrowthBookFeaturesAt": 1787097630900,
-  "lastReleaseNotesSeen": "2.1.234",
+  "lastReleaseNotesSeen": "2.1.235",
   "announcementImpressions": {
     "fable-5-promo-2-4-max": 5,
     "opus-5-launch": 3
@@ -1104,7 +1118,7 @@
   "groveConfigCache": {
     "34b2624d-ab6d-4b74-a39b-36efd7146bac": {
       "grove_enabled": true,
-      "timestamp": 1787015413444
+      "timestamp": 1787119401689
     }
   },
   "penguinModeOrgEnabled": true,
@@ -1125,13 +1139,13 @@
       "limit": 3,
       "share_link": "https://claude.ai/referral/uc3DrYGL6Q",
       "terms_url": "https://support.claude.com/en/articles/13456702-claude-code-and-cowork-guest-passes",
-      "timestamp": 1787015413653
+      "timestamp": 1787119402727
     }
   },
   "officialMarketplaceAutoInstallAttempted": true,
   "officialMarketplaceAutoInstalled": true,
   "fullscreenUpsellSeenCount": 3,
-  "closedIssuesLastChecked": 1787015412884,
+  "closedIssuesLastChecked": 1787119401883,
   "tipLifetimeShownCounts": {
     "artifact-publish-plan": 2,
     "new-user-warmup": 3,
@@ -1160,7 +1174,7 @@
     "no-flicker": 1,
     "dynamic-workflows": 4,
     "workflow-size-prompting-ambient": 1,
-    "guest-passes": 3,
+    "guest-passes": 4,
     "agents-view-multiclauding": 5,
     "color-when-multi-clauding": 1,
     "artifact-duplicate": 1,
@@ -1176,7 +1190,7 @@
   "hasSeenAutoModeEntryWarning": true,
   "remoteControlUpsellSeenCount": 3,
   "feedbackSurveyState": {
-    "lastShownTime": 1786931659624
+    "lastShownTime": 1787112211528
   },
   "hasSeenAutoDefaultNotice": true,
   "skillUsage": {

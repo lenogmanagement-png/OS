@@ -2318,6 +2318,7 @@ function Stage5({
   srfType,
   srfReference,
   invoiceStatus,
+  parentManpower,
 }: {
   register: Register;
   control: Control;
@@ -2325,6 +2326,8 @@ function Stage5({
   parentContractId?: number | null;
   id?: number;
   mcsDocStatus?: string | null;
+  /** Parent roster — the claim's prorate calculator reads monthly salary from it. */
+  parentManpower?: { name?: string | null; position: string; salary?: number | null }[];
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
   sorType?: string | null;
   /** Printed on the Payroll Summary head; Support Services only. */
@@ -2471,6 +2474,7 @@ function Stage5({
             contractId={id}
             invoiceLocked={invoiceStatus === "Approved" && !canAmendContract(user)}
             srfReference={srfReference}
+            parentManpower={parentManpower}
           />
         </div>
       )}
@@ -4285,6 +4289,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                       srfType={vals.type}
                       srfReference={vals.srfReference}
                       invoiceStatus={vals.invoiceStatus}
+                      parentManpower={parentManpower ?? []}
                     />
                     {effectiveSorType === "Direct SoR" ? (
                       <div className="sm:col-span-2 mt-4">

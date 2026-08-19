@@ -243,6 +243,30 @@ router.patch("/support-services-claim/:lineId", async (req, res): Promise<void> 
   });
 });
 
+/**
+ * Discard the whole claim for an SRF.
+ *
+ * Deliberately claim-only: the invoice lines it may already have produced are
+ * the invoice's, and payroll figures typed against these workers stay put, so
+ * rebuilding from the quotation lands on the same rows as before.
+ */
+router.delete("/contracts/:id/support-services-claim", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  if (!(await tablesReady(res))) return;
+  if (!(await loadSupportServicesContract(id, res))) return;
+
+  const deleted = await db
+    .delete(supportServicesClaimLinesTable)
+    .where(eq(supportServicesClaimLinesTable.contractId, id))
+    .returning({ id: supportServicesClaimLinesTable.id });
+
+  res.json({ deleted: deleted.length });
+});
+
 router.delete("/support-services-claim/:lineId", async (req, res): Promise<void> => {
   const lineId = Number(req.params.lineId);
   if (!Number.isInteger(lineId)) {
@@ -445,9 +469,13 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
     const emplyrEis = num(p?.emplyrEis);
     const hrdf = num(p?.hrdf);
 
+    // The report shows employer contributions only — the employee side, PCB,
+    // CP38, Zakat and HRDF were dropped from it, so nothing of theirs is
+    // allowed to move these two derived figures either. The columns are still
+    // stored and still round-trip through PUT; they simply do not report.
     const gross = totSal + additionsTotal - deductionsTotal;
-    const nettWages = gross - empEpf - empSocso - empEis - pcb - cp38 - zakat;
-    const totalCost = gross + emplyrEpf + emplyrSocso + emplyrEis + hrdf;
+    const nettWages = gross;
+    const totalCost = gross + emplyrEpf + emplyrSocso + emplyrEis;
 
     const r2 = (n: number) => parseFloat(n.toFixed(2));
     return {

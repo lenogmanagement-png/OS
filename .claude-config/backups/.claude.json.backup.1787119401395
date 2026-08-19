@@ -44,7 +44,7 @@
     "rename-conversation": 11,
     "custom-commands": 11
   },
-  "promptQueueUseCount": 61,
+  "promptQueueUseCount": 62,
   "cachedGrowthBookFeatures": {
     "tengu_worktree_mode": true,
     "tengu_copper_bollard": false,
@@ -1176,7 +1176,7 @@
   "hasSeenAutoModeEntryWarning": true,
   "remoteControlUpsellSeenCount": 3,
   "feedbackSurveyState": {
-    "lastShownTime": 1786931659624
+    "lastShownTime": 1787112211528
   },
   "hasSeenAutoDefaultNotice": true,
   "skillUsage": {

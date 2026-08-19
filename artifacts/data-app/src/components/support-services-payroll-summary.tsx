@@ -134,14 +134,17 @@ const draftOf = (r: PayrollRow): Draft => ({
  * total salary and the two OT amounts are read from the claim on every
  * render and are read-only here, so the report can never disagree with the
  * claim it summarises. Everything payroll owns and the claim cannot know —
- * employee code, statutory contributions on both sides, HRDF, and any manual
- * addition or deduction — is editable in place.
+ * employee code, employer statutory contributions, and any manual addition or
+ * deduction — is editable in place.
  *
- * Nett Wages and Total Cost are computed, never typed:
- *   nett  = gross − employee EPF/SOCSO/EIS − PCB − CP38 − Zakat
- *   total = gross + employer EPF/SOCSO/EIS + HRDF
- * where gross = total salary + additions − deductions. Both formulas were
- * checked against the sample report before being written down.
+ * The employee-side statutory columns, PCB, CP38, Zakat and HRDF were dropped
+ * from the report: this SRF-level summary is about what the job costs, not
+ * what a payslip nets. Their columns still exist on the row and still
+ * round-trip through the save, so nothing typed before was lost — they simply
+ * no longer show, and no longer enter either derived figure:
+ *   nett  = gross
+ *   total = gross + employer EPF/SOCSO/EIS
+ * where gross = total salary + additions − deductions.
  */
 export function SupportServicesPayrollSummary({
   contractId,
@@ -245,19 +248,11 @@ export function SupportServicesPayrollSummary({
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[80px]")}>Amount</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[120px]")}>Deductions</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[80px]")}>Amount</th>
-              <th colSpan={3} className={cn(FRAME, "px-1.5 py-0.5 text-center font-bold")}>Employee</th>
-              <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[60px]")}>PCB</th>
-              <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[60px]")}>CP38</th>
-              <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[60px]")}>Zakat</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[90px]")}>Nett Wages</th>
               <th colSpan={3} className={cn(FRAME, "px-1.5 py-0.5 text-center font-bold")}>Employer</th>
-              <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[70px]")}>HRDF</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[90px]")}>Total Cost</th>
             </tr>
             <tr className="bg-[color:var(--pr-rule)]/[0.08]">
-              <th className={cn(FRAME, "px-1.5 py-1 min-w-[75px]")}>Emp EPF</th>
-              <th className={cn(FRAME, "px-1.5 py-1 min-w-[85px]")}>Emp SOCSO</th>
-              <th className={cn(FRAME, "px-1.5 py-1 min-w-[70px]")}>Emp EIS</th>
               <th className={cn(FRAME, "px-1.5 py-1 min-w-[85px]")}>Emplyr EPF</th>
               <th className={cn(FRAME, "px-1.5 py-1 min-w-[95px]")}>Emplyr SOCSO</th>
               <th className={cn(FRAME, "px-1.5 py-1 min-w-[80px]")}>Emplyr EIS</th>
@@ -421,24 +416,10 @@ export function SupportServicesPayrollSummary({
                         {/* ── Statutory columns: one cell per worker ── */}
                         {i === 0 && (
                           <>
-                            {(
-                              [
-                                ["empEpf", r.empEpf],
-                                ["empSocso", r.empSocso],
-                                ["empEis", r.empEis],
-                                ["pcb", r.pcb],
-                                ["cp38", r.cp38],
-                                ["zakat", r.zakat],
-                              ] as const
-                            ).map(([key, val]) => (
-                              <td key={key} rowSpan={span} className={cn(FRAME, "px-0.5 py-1")}>
-                                <NumCell value={val} onCommit={(n) => patch(r, { [key]: n } as Partial<Draft>)} />
-                              </td>
-                            ))}
                             <td
                               rowSpan={span}
                               className={cn(FRAME, "px-1.5 py-1 text-right tabular-nums font-medium bg-muted/30")}
-                              title="Gross − employee EPF/SOCSO/EIS − PCB − CP38 − Zakat"
+                              title="Total salary + additions − deductions"
                             >
                               {money(r.nettWages)}
                             </td>
@@ -447,7 +428,6 @@ export function SupportServicesPayrollSummary({
                                 ["emplyrEpf", r.emplyrEpf],
                                 ["emplyrSocso", r.emplyrSocso],
                                 ["emplyrEis", r.emplyrEis],
-                                ["hrdf", r.hrdf],
                               ] as const
                             ).map(([key, val]) => (
                               <td key={key} rowSpan={span} className={cn(FRAME, "px-0.5 py-1")}>
@@ -457,7 +437,7 @@ export function SupportServicesPayrollSummary({
                             <td
                               rowSpan={span}
                               className={cn(FRAME, "px-1.5 py-1 text-right tabular-nums font-semibold bg-muted/30")}
-                              title="Gross + employer EPF/SOCSO/EIS + HRDF"
+                              title="Gross + employer EPF/SOCSO/EIS"
                             >
                               {money(r.totalCost)}
                             </td>
@@ -487,7 +467,7 @@ export function SupportServicesPayrollSummary({
                 {money(totals.deductionsTotal ?? 0)}
               </td>
               {(
-                ["empEpf", "empSocso", "empEis", "pcb", "cp38", "zakat", "nettWages", "emplyrEpf", "emplyrSocso", "emplyrEis", "hrdf", "totalCost"] as const
+                ["nettWages", "emplyrEpf", "emplyrSocso", "emplyrEis", "totalCost"] as const
               ).map((k) => (
                 <td key={k} className={cn(FRAME, "px-1.5 py-1.5 text-right tabular-nums font-semibold")}>
                   {money(totals[k] ?? 0)}
@@ -495,8 +475,8 @@ export function SupportServicesPayrollSummary({
               ))}
             </tr>
             <tr className={cn("border-t-2", TOTAL_RULE)}>
-              <td colSpan={19} className={cn(FRAME, "px-1.5 py-1.5 text-right font-bold text-[color:var(--pr-total)]")}>
-                Total Cost + HRDF Amount :
+              <td colSpan={12} className={cn(FRAME, "px-1.5 py-1.5 text-right font-bold text-[color:var(--pr-total)]")}>
+                Total Cost Amount :
               </td>
               <td className={cn(FRAME, "px-1.5 py-1.5 text-right tabular-nums font-bold")}>
                 {money(totals.totalCost ?? 0)}
