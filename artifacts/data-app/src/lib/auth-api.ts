@@ -4,7 +4,8 @@ export type Department =
   | "Finance"
   | "Project"
   | "Sales"
-  | "Technical";
+  | "Technical"
+  | "Human Resource";
 // Mirrors USER_ROLES in the API. Neither departmental super admin is a
 // scoped-down super admin: "hr_super_admin" confers HRMS access and
 // salary-band visibility, "hse_super_admin" confers HSE access and the right

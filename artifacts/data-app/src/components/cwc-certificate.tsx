@@ -5,7 +5,11 @@ import { Printer } from "lucide-react";
 import { printArea } from "@/lib/print-utils";
 import petronasLogo from "@/assets/petronas-logo.png";
 import contractorStamp from "@/assets/contractor-stamp.png";
-import contractorSignature from "@/assets/contractor-signature.png";
+import {
+  SIGNATORY_NAME,
+  SIGNATORY_TITLE,
+} from "@/lib/document-signatory";
+import { SignatureMark } from "@/components/signature-mark";
 
 export type CWCContract = {
   srfReference?: string | null;
@@ -258,38 +262,40 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
             set forth in the said contract.
           </p>
 
-          <div className="mt-5 grid grid-cols-2 gap-8 items-end">
-            <div className="flex flex-col items-center">
-              <div className="h-24 w-full flex items-center justify-center">
-                <img
-                  src={contractorStamp}
-                  alt="Contractor's Stamp"
-                  className="h-24 object-contain"
-                />
-              </div>
+          <div className="grid grid-cols-2 gap-8 items-end">
+            {/* The stamp sits ABOVE the caption but out of flow, so this
+                column contributes only the caption's own height. In flow it
+                was a 96px box, and since the sheet is scaled to fit one A4
+                page, that height pushed everything above it — the "And in
+                accordance with…" paragraph in particular — upward to make
+                room. Out of flow it simply overlaps whatever is above it,
+                which is how a stamp lands on a printed form anyway.
+                mix-blend-multiply keeps that text readable underneath. */}
+            <div className="relative flex flex-col items-center">
+              <img
+                src={contractorStamp}
+                alt="Contractor's Stamp"
+                className="absolute bottom-full left-1/2 -translate-x-1/2 -translate-y-2 h-24 object-contain mix-blend-multiply pointer-events-none"
+              />
               <p className="font-bold text-[12px]">CONTRACTOR'S STAMP</p>
             </div>
             <div className="space-y-4">
               <div className="flex items-end gap-2">
                 <span className="whitespace-nowrap">Signature:</span>
                 <span className="border-b border-black flex-1 relative">
-                  <img
-                    src={contractorSignature}
-                    alt="Signature"
-                    className="absolute bottom-0 left-2 h-14 object-contain"
-                  />
+                  <SignatureMark className="absolute -bottom-4 left-2" />
                 </span>
               </div>
               <div className="flex items-end gap-2">
                 <span className="whitespace-nowrap">Name:</span>
                 <span className="border-b border-black flex-1 px-1 font-semibold">
-                  JASON NG
+                  {SIGNATORY_NAME.toUpperCase()}
                 </span>
               </div>
               <div className="flex items-end gap-2">
                 <span className="whitespace-nowrap">Title:</span>
                 <span className="border-b border-black flex-1 px-1 font-semibold">
-                  MANAGER
+                  {SIGNATORY_TITLE}
                 </span>
               </div>
               <div className="flex items-end gap-2">

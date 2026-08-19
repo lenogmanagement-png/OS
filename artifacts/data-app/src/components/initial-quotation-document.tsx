@@ -1,5 +1,6 @@
 import lenogHeader from "@/assets/lenog-header.jpg";
-import contractorSignature from "@/assets/contractor-signature.png";
+import { SIGNATORY_NAME } from "@/lib/document-signatory";
+import { SignatureMark } from "@/components/signature-mark";
 import type {
   InitialQuotation,
   InitialQuotationLineItem,
@@ -215,14 +216,10 @@ export function InitialQuotationDocument({
           <div>
             <p>Yours Faithfully,</p>
             <div className="relative h-16">
-              <img
-                src={contractorSignature}
-                alt="Signature"
-                className="absolute bottom-0 left-0 h-14 object-contain"
-              />
+              <SignatureMark className="absolute bottom-0 left-0" />
             </div>
             <p className="border-t border-black pt-1 inline-block min-w-[180px]">
-              Jason Ng
+              {SIGNATORY_NAME}
             </p>
           </div>
           <div>

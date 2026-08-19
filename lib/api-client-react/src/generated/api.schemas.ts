@@ -33,6 +33,8 @@ export interface Contract {
   contractorName?: string | null;
   /** @nullable */
   client?: string | null;
+  /** @nullable */
+  clientAddress?: string | null;
   quotationNo: string;
   /** @nullable */
   quotationValue?: number | null;
@@ -201,6 +203,8 @@ export interface ContractBody {
   contractorName?: string | null;
   /** @nullable */
   client?: string | null;
+  /** @nullable */
+  clientAddress?: string | null;
   quotationNo?: string;
   /** @nullable */
   quotationValue?: number | null;

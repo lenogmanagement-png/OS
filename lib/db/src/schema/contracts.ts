@@ -24,6 +24,20 @@ export const contractsTable = pgTable("contracts", {
   requester: text("requester"),
   contractorName: text("contractor_name"),
   client: text("client"),
+  /**
+   * The client's postal address, as it should print on the Quotation, the
+   * Invoice and the CWC. Free text, one address line per newline — a
+   * textarea, not structured fields, because it is only ever reproduced
+   * verbatim on a document and never queried or sorted on.
+   *
+   * Additive and nullable: the documents fall back to the address they used
+   * to hard-code, so every existing contract prints exactly as before until
+   * someone fills this in.
+   *
+   * Lives on the master contract only. SRFs inherit it through their parent,
+   * the same way Plant and Client already do.
+   */
+  clientAddress: text("client_address"),
   // Contract owners (parent contracts only) — [{ name, contact, email }]
   contractOwners: jsonb("contract_owners").$type<
     { name: string; contact: string; email: string }[] | null

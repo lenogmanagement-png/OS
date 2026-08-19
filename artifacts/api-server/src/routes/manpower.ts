@@ -1,6 +1,13 @@
 import { Router, type IRouter } from "express";
 import { eq, and, isNull, isNotNull, desc } from "drizzle-orm";
-import { db, manpowerTable, ageFromNric } from "@workspace/db";
+import {
+  db,
+  manpowerTable,
+  employeesTable,
+  manpowerPersonalDetailsTable,
+  ageFromNric,
+  ageFrom,
+} from "@workspace/db";
 
 const router: IRouter = Router();
 
@@ -15,17 +22,86 @@ const toNumOrNull = (v: unknown): number | null =>
 // float precision loss) — convert them to real numbers before they ever
 // reach the frontend, otherwise arithmetic like Claim Rate (item rate +
 // markup) silently does string concatenation instead of addition.
-function computeManpower(row: typeof manpowerTable.$inferSelect) {
+function computeManpower(
+  row: typeof manpowerTable.$inferSelect,
+  linked?: LinkedIdentity,
+) {
+  // The same IC gets recorded in three different places, and the NRIC / Age
+  // column has to show it wherever the user actually typed it:
+  //   1. `manpower.nric` — the column the Active Manpower row edits directly.
+  //   2. the linked `employees` row — what the HRMS link is for; the schema
+  //      comment on `manpower.employeeId` already says reads should prefer
+  //      the joined employee and fall back to the local column.
+  //   3. `manpower_personal_details.ic_passport_no` — the Personal Details
+  //      dialog's "IC / Passport No" field.
+  // Own value first so an edit made here always wins over an inherited one.
+  const nric = firstFilled(
+    row.nric,
+    linked?.employeeNric,
+    linked?.icPassportNo,
+  );
   return {
     ...row,
-    // Derived on every read, never stored — see ageFromNric.
-    age: ageFromNric(row.nric),
+    nric,
+    // Derived on every read, never stored — see ageFromNric. A linked
+    // employee has a real date of birth, which beats guessing the century
+    // from an IC, so it is only used when the IC can't be read (a passport
+    // number, for instance).
+    age: ageFromNric(nric) ?? ageFrom(linked?.employeeDob ?? null),
     contractItemRate: toNumOrNull(row.contractItemRate),
     claimMarkup: toNumOrNull(row.claimMarkup),
     salary: toNumOrNull(row.salary),
     basicCosting: toNumOrNull(row.basicCosting),
     profitMargin: toNumOrNull(row.profitMargin),
   };
+}
+
+type LinkedIdentity = {
+  employeeNric: string | null;
+  employeeDob: string | null;
+  icPassportNo: string | null;
+};
+
+const firstFilled = (...vals: (string | null | undefined)[]): string | null => {
+  for (const v of vals) if (v != null && String(v).trim() !== "") return v;
+  return null;
+};
+
+/**
+ * The identity columns a manpower row can inherit, keyed by manpower id.
+ *
+ * Deliberately narrow: `manpower_personal_details` holds bank details and
+ * emergency contacts that the Active Manpower list has no business fetching
+ * (see the comment on that table), so only the one IC column is read.
+ */
+async function linkedIdentities(
+  contractId: number,
+): Promise<Map<number, LinkedIdentity>> {
+  const rows = await db
+    .select({
+      id: manpowerTable.id,
+      employeeNric: employeesTable.nric,
+      employeeDob: employeesTable.dateOfBirth,
+      icPassportNo: manpowerPersonalDetailsTable.icPassportNo,
+    })
+    .from(manpowerTable)
+    .leftJoin(employeesTable, eq(employeesTable.id, manpowerTable.employeeId))
+    .leftJoin(
+      manpowerPersonalDetailsTable,
+      eq(manpowerPersonalDetailsTable.manpowerId, manpowerTable.id),
+    )
+    .where(eq(manpowerTable.contractId, contractId));
+
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      {
+        employeeNric: r.employeeNric,
+        employeeDob: r.employeeDob,
+        icPassportNo: r.icPassportNo,
+      },
+    ]),
+  );
 }
 
 // List manpower for a contract
@@ -45,7 +121,8 @@ router.get("/contracts/:id/manpower", async (req, res): Promise<void> => {
       ),
     )
     .orderBy(manpowerTable.createdAt);
-  res.json(rows.map(computeManpower));
+  const linked = await linkedIdentities(contractId);
+  res.json(rows.map((r) => computeManpower(r, linked.get(r.id))));
 });
 
 // Create manpower record

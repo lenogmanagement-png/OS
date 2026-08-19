@@ -12,6 +12,16 @@ import { cn } from "@/lib/utils";
 import { listNotifications } from "@/lib/process-ownership-api";
 
 /**
+ * Roughly four items tall, then it scrolls.
+ *
+ * A height rather than a count, because the items aren't a fixed size — a
+ * long title wraps to two lines. The value is four average items; a list of
+ * unusually tall ones will show the fourth part-cut, which is a fair cue
+ * that there is more below.
+ */
+const ITEM_LIST_MAX_H = "max-h-[15.5rem] overflow-y-auto";
+
+/**
  * Outstanding actions for the modules the signed-in user owns.
  *
  * The list is derived server-side on every read, so there is nothing to mark
@@ -37,7 +47,11 @@ export function NotificationBell() {
       <DropdownMenuTrigger asChild>
         <button
           className="relative p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-          title={items.length ? `${items.length} item${items.length === 1 ? "" : "s"} need attention` : "Nothing needs attention"}
+          title={
+            items.length
+              ? `${items.length} item${items.length === 1 ? "" : "s"} need attention`
+              : "Nothing needs attention"
+          }
         >
           <Bell className="h-3.5 w-3.5" />
           {items.length > 0 && (
@@ -53,7 +67,12 @@ export function NotificationBell() {
           )}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-80 max-h-[70vh] overflow-y-auto">
+      {/* The panel itself doesn't scroll — the header stays put and only the
+          list below it moves. See ITEM_LIST_MAX_H for the cut-off. */}
+      <DropdownMenuContent
+        align="end"
+        className="w-80 max-h-[70vh] overflow-hidden"
+      >
         <DropdownMenuLabel className="text-xs">
           Action needed
           {data && (
@@ -70,41 +89,47 @@ export function NotificationBell() {
             Nothing needs your attention.
           </p>
         )}
-        {items.map((i) => {
-          const body = (
-            <span className="flex items-start gap-2">
-              {i.severity === "critical" ? (
-                <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-destructive" />
-              ) : (
-                <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-600" />
-              )}
-              <span className="min-w-0">
-                <span className="block text-[11px] font-medium leading-snug">{i.title}</span>
-                <span className="block text-[10px] text-muted-foreground leading-snug">{i.detail}</span>
-                <span className="block text-[9px] uppercase tracking-wide text-muted-foreground mt-0.5">
-                  {i.moduleLabel}
-                  {!i.href && " · needs a super admin"}
+        <div className={items.length > 0 ? ITEM_LIST_MAX_H : undefined}>
+          {items.map((i) => {
+            const body = (
+              <span className="flex items-start gap-2">
+                {i.severity === "critical" ? (
+                  <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-destructive" />
+                ) : (
+                  <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-600" />
+                )}
+                <span className="min-w-0">
+                  <span className="block text-[11px] font-medium leading-snug">
+                    {i.title}
+                  </span>
+                  <span className="block text-[10px] text-muted-foreground leading-snug">
+                    {i.detail}
+                  </span>
+                  <span className="block text-[9px] uppercase tracking-wide text-muted-foreground mt-0.5">
+                    {i.moduleLabel}
+                    {!i.href && " · needs a super admin"}
+                  </span>
                 </span>
               </span>
-            </span>
-          );
-          // No href means the page that fixes it is super-admin-only and this
-          // viewer isn't one — still worth telling them, but a link they'd
-          // bounce off is worse than none.
-          return i.href ? (
-            <Link
-              key={i.id}
-              href={i.href}
-              className="block px-2 py-2 rounded-sm hover:bg-muted focus:bg-muted outline-none"
-            >
-              {body}
-            </Link>
-          ) : (
-            <div key={i.id} className="block px-2 py-2 rounded-sm">
-              {body}
-            </div>
-          );
-        })}
+            );
+            // No href means the page that fixes it is super-admin-only and this
+            // viewer isn't one — still worth telling them, but a link they'd
+            // bounce off is worse than none.
+            return i.href ? (
+              <Link
+                key={i.id}
+                href={i.href}
+                className="block px-2 py-2 rounded-sm hover:bg-muted focus:bg-muted outline-none"
+              >
+                {body}
+              </Link>
+            ) : (
+              <div key={i.id} className="block px-2 py-2 rounded-sm">
+                {body}
+              </div>
+            );
+          })}
+        </div>
       </DropdownMenuContent>
     </DropdownMenu>
   );

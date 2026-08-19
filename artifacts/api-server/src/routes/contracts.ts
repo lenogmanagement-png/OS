@@ -3,12 +3,15 @@ import {
   eq,
   ilike,
   and,
+  or,
   sql,
   desc,
   isNotNull,
+  isNull,
   ne,
   inArray,
 } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import {
   db,
   contractsTable,
@@ -324,6 +327,59 @@ router.get("/contracts/:id/children", async (req, res): Promise<void> => {
   res.json(ListContractsResponse.parse(rows.map(computeFields)));
 });
 
+/**
+ * The fields an SRF does not own — it inherits them from its parent contract,
+ * and the parent is the only place they can be edited.
+ *
+ * The CTR Code is the one the parent has registered against the Section the
+ * SRF is tagged with. Plant and Client are simply the parent's own.
+ *
+ * An SRF's `ctrNumber` is not a value of its own — the client assigns one CTR
+ * Code per section/department, and the SRF inherits whichever applies. The
+ * form used to copy that code once, when the Section was picked, and never
+ * again; so correcting a code on the parent (sections are edited by removing
+ * and re-adding them) left every SRF already tagged with that section holding
+ * the old code. Deriving it here on every write makes the parent the single
+ * source of truth, and means a stale value posted by an out-of-date client
+ * cannot win either.
+ *
+ * Returns null when there is nothing to derive from — no section chosen, or
+ * the section is not one the parent has registered (a renamed or removed
+ * one). Callers leave the stored value alone in that case rather than
+ * blanking it: ctrNumber is required, and a rename should not wipe it.
+ */
+async function inheritedFromParent(
+  parentContractId: number,
+  section: string | null | undefined,
+): Promise<{ ctrNumber?: string; plant?: string; client?: string }> {
+  const [parent] = await db
+    .select({
+      sections: contractsTable.sectionsV2,
+      plant: contractsTable.plant,
+      client: contractsTable.client,
+    })
+    .from(contractsTable)
+    .where(eq(contractsTable.id, parentContractId));
+  if (!parent) return {};
+
+  const out: { ctrNumber?: string; plant?: string; client?: string } = {};
+
+  const matched = section
+    ? (parent.sections ?? []).find((s) => s?.name === section)
+    : undefined;
+  const code = matched?.ctrCode?.trim();
+  if (code) out.ctrNumber = code;
+
+  // Plant and Client are shown as locked, read-only fields on an SRF ("Locked
+  // — follows the parent contract's Plant"), so they are mirrored here too.
+  // Only when the parent actually has a value: an empty parent field should
+  // not wipe whatever a child already carries.
+  if (parent.plant?.trim()) out.plant = parent.plant;
+  if (parent.client?.trim()) out.client = parent.client;
+
+  return out;
+}
+
 router.post("/contracts", async (req, res): Promise<void> => {
   if (!req.body.quotationNo) {
     req.body.quotationNo = "";
@@ -352,6 +408,15 @@ router.post("/contracts", async (req, res): Promise<void> => {
     return;
   }
   const body = parsed.data as Record<string, unknown>;
+  if (body["parentContractId"]) {
+    Object.assign(
+      body,
+      await inheritedFromParent(
+        Number(body["parentContractId"]),
+        body["section"] as string | null,
+      ),
+    );
+  }
   const [row] = await db
     .insert(contractsTable)
     .values(body as any)
@@ -540,6 +605,21 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     patch.scSubmissionDate = todayStr();
     next.scSubmissionDate = patch.scSubmissionDate as string;
   }
+  // Everything this SRF inherits from its parent — CTR Code (via Section),
+  // Plant, Client. Sits with expectedPayment below because all of them are
+  // values the record inherits rather than holds in its own right.
+  if (next.parentContractId) {
+    const inherited = await inheritedFromParent(
+      next.parentContractId,
+      next.section,
+    );
+    for (const [field, value] of Object.entries(inherited)) {
+      if (value !== (next as Record<string, unknown>)[field]) {
+        patch[field] = value;
+        (next as Record<string, unknown>)[field] = value;
+      }
+    }
+  }
   // Derived expected payment = ERP date + parent contract's payment term (SRF only)
   if (next.parentContractId && next.erpDate) {
     const [parent] = await db
@@ -560,6 +640,61 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
   if (!row) {
     res.status(404).json({ error: "Record not found" });
     return;
+  }
+  // Editing a parent contract re-stamps whatever its SRFs inherit. Without
+  // this an SRF only picked up a correction the next time someone opened and
+  // saved it, which is why values drifted silently: the list, the search,
+  // the quotation and the invoice all read the stored value, and nothing
+  // ever went back to fix it.
+  if (!row.parentContractId) {
+    // Only rows that would actually change get written — an untouched value
+    // shouldn't bump every SRF's updatedAt. isNull is needed because `ne`
+    // never matches a NULL column.
+    const stale = (col: PgColumn, value: string) =>
+      or(isNull(col), ne(col, value));
+
+    if ("sectionsV2" in patch) {
+      for (const sec of row.sectionsV2 ?? []) {
+        const code = sec?.ctrCode?.trim();
+        if (!sec?.name || !code) continue;
+        await db
+          .update(contractsTable)
+          .set({ ctrNumber: code, updatedAt: new Date() })
+          .where(
+            and(
+              eq(contractsTable.parentContractId, row.id),
+              eq(contractsTable.section, sec.name),
+              stale(contractsTable.ctrNumber, code),
+            ),
+          );
+      }
+    }
+    // Plant and Client are locked to the parent on every SRF, so a change
+    // here has to reach them the same way the CTR Code does. The form
+    // already re-syncs these when an SRF is opened, but the stored value is
+    // what the SRF list and global search read, and that was never updated.
+    if ("plant" in patch && row.plant?.trim()) {
+      await db
+        .update(contractsTable)
+        .set({ plant: row.plant, updatedAt: new Date() })
+        .where(
+          and(
+            eq(contractsTable.parentContractId, row.id),
+            stale(contractsTable.plant, row.plant),
+          ),
+        );
+    }
+    if ("client" in patch && row.client?.trim()) {
+      await db
+        .update(contractsTable)
+        .set({ client: row.client, updatedAt: new Date() })
+        .where(
+          and(
+            eq(contractsTable.parentContractId, row.id),
+            stale(contractsTable.client, row.client),
+          ),
+        );
+    }
   }
   const isSrfU = !!row.parentContractId;
   await logActivity({

@@ -88,7 +88,14 @@ const MODULES: { key: ModuleKey; label: string }[] = [
   { key: "hrms", label: "HRMS" },
 ];
 
-const DEPARTMENTS = ["Operation", "Finance", "Project", "Sales", "Technical"];
+const DEPARTMENTS = [
+  "Operation",
+  "Finance",
+  "Project",
+  "Sales",
+  "Technical",
+  "Human Resource",
+];
 
 const STATUS_TABS: { value: UserStatus | "all"; label: string }[] = [
   { value: "pending", label: "Pending" },
@@ -613,49 +620,55 @@ function DirectoryCard({
       onClick={onClick}
       className="w-full text-left bg-card border border-border rounded-lg p-4 hover:border-primary/50 transition-colors"
     >
+      {/* Only the name row is indented beside the avatar. Position, email
+          and department sit below it at the card's own left edge rather
+          than in the avatar's column, so they line up with each other and
+          get the full card width instead of 40px less. */}
       <div className="flex items-start gap-3">
         <div className="w-10 h-10 rounded-full bg-emerald-500/15 text-emerald-600 flex items-center justify-center font-semibold text-sm shrink-0">
           {initialsOf(user)}
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <p className="font-semibold text-sm truncate">
-              {user.firstName} {user.lastName}
-            </p>
-            {external && (
-              <Badge variant="outline" className="text-[10px]">
-                External
-              </Badge>
-            )}
-            {user.role === "super_admin" && (
-              <Badge className="text-[10px]">Super Admin</Badge>
-            )}
-            {showStatus && (
-              <Badge
-                variant={statusBadgeVariant(user.status)}
-                className="text-[10px] capitalize"
-              >
-                {user.status}
-              </Badge>
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-            <Briefcase className="w-3 h-3 shrink-0" />
-            {user.position || "—"}
+        <div className="min-w-0 flex-1 flex items-center gap-2 flex-wrap">
+          <p className="font-semibold text-sm truncate">
+            {user.firstName} {user.lastName}
           </p>
-          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1 truncate">
-            <Mail className="w-3 h-3 shrink-0" />
-            {user.email}
-          </p>
-          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
-            <Building2 className="w-3 h-3 shrink-0" />
+          {external && (
+            <Badge variant="outline" className="text-[10px]">
+              External
+            </Badge>
+          )}
+          {user.role === "super_admin" && (
+            <Badge className="text-[10px]">Super Admin</Badge>
+          )}
+          {showStatus && (
+            <Badge
+              variant={statusBadgeVariant(user.status)}
+              className="text-[10px] capitalize"
+            >
+              {user.status}
+            </Badge>
+          )}
+        </div>
+      </div>
+      <div className="mt-2 space-y-1 min-w-0">
+        <p className="text-xs text-muted-foreground flex items-center gap-1">
+          <Briefcase className="w-3 h-3 shrink-0" />
+          <span className="truncate">{user.position || "—"}</span>
+        </p>
+        <p className="text-xs text-muted-foreground flex items-center gap-1">
+          <Mail className="w-3 h-3 shrink-0" />
+          <span className="truncate">{user.email}</span>
+        </p>
+        <p className="text-xs text-muted-foreground flex items-center gap-1">
+          <Building2 className="w-3 h-3 shrink-0" />
+          <span className="truncate">
             {external
               ? "External"
               : `Department — ${user.department ?? "—"}${
                   user.subDepartment ? ` · ${user.subDepartment}` : ""
                 }`}
-          </p>
-        </div>
+          </span>
+        </p>
       </div>
     </button>
   );

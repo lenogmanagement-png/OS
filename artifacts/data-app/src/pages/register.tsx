@@ -34,6 +34,7 @@ const DEPARTMENTS: Department[] = [
   "Project",
   "Sales",
   "Technical",
+  "Human Resource",
 ];
 
 export default function Register() {

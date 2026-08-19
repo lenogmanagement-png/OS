@@ -2,7 +2,7 @@ import { pgTable, text, serial, integer, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 // companyType: "lenog" | "other"
-// department (lenog only): "Operation" | "Finance" | "Project" | "Sales" | "Technical"
+// department (lenog only): "Operation" | "Finance" | "Project" | "Sales" | "Technical" | "Human Resource"
 // role: "super_admin" | "hr_super_admin" | "hse_super_admin" | "user"
 // status: "pending" | "approved" | "rejected"
 export const usersTable = pgTable("users", {

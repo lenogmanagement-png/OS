@@ -75,6 +75,7 @@ const DEPARTMENTS = [
   "Project",
   "Sales",
   "Technical",
+  "Human Resource",
 ] as const;
 
 const registerSchema = z

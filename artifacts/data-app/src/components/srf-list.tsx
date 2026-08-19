@@ -713,8 +713,10 @@ function stickyTint(row: ChildRecord, idx: number): string {
 }
 
 /* ── Pipeline status — the same reading of the record the summary cards
-   above the table count with. The first three are mutually exclusive
-   steps: MCS & CWC, then the invoice, then the service confirmation.
+   above the table count with. Closure and SC split on the same signal
+   (srfSubmission === "Complete"), so a record sits in exactly one of them:
+   not complete and past its end date is Pending Closure, complete with no
+   service confirmation date is Pending SC.
    Cancelled records drop out of all of them. ───────────────────────── */
 function isMcsDone(row: ChildRecord): boolean {
   return row.mcsDocStatus === "Approved" || row.mcsDocStatus === "Signed";
@@ -750,7 +752,12 @@ const STATUS_PREDICATES: Record<StatusFilter, (r: ChildRecord) => boolean> = {
     r.dateEnd < todayIso(),
   invoice: (r) =>
     !r.cancelled && isMcsDone(r) && isCwcDone(r) && !isInvoiceDone(r),
-  sc: (r) => !r.cancelled && isInvoiceDone(r) && !isScDone(r),
+  // The SRF submission is done and the only thing still outstanding is the
+  // service confirmation date. Keyed off srfSubmission rather than the
+  // invoice: an SRF can be submitted complete without the invoice having
+  // been finalised, and it is still waiting on the SC either way.
+  sc: (r) =>
+    !r.cancelled && r.srfSubmission === "Complete" && !isScDone(r),
   ongoing: (r) => isOngoing(r),
 };
 
@@ -1769,7 +1776,7 @@ export default function SrfList({
         />
         <SummaryCard
           label="Pending SC"
-          hint="Invoiced, service confirmation not submitted yet"
+          hint="SRF submission is Complete, service confirmation has no date yet"
           value={summary.sc}
           accent="bg-sky-400"
           tone="text-sky-700 dark:text-sky-300"

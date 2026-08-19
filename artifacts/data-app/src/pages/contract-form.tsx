@@ -77,6 +77,7 @@ const schema = z.object({
   requester: z.string().optional().nullable(),
   contractorName: z.string().optional().nullable(),
   client: z.string().optional().nullable(),
+  clientAddress: z.string().optional().nullable(),
   subLocation: z.string().optional().nullable(),
   quotationNo: z.string().optional().nullable(),
   quotationValue: z.coerce.number().optional().nullable(),
@@ -258,6 +259,7 @@ const EMPTY: FormValues = {
   ctrNumber: "",
   requester: "",
   contractorName: "",
+  clientAddress: "",
   subLocation: "",
   quotationNo: "",
   quotationValue: null,
@@ -3649,6 +3651,35 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     }
   }, [isNew, parentId, record?.parentContractId, parentContract, setValue]);
 
+  // Stage 1's CTR Code follows the Section, always — not just at the moment
+  // the Section is picked. It used to be copied once in the Section select's
+  // onChange and then left alone, so an SRF kept whatever code was current
+  // when it was tagged; correcting a code on the parent afterwards never
+  // reached it. Re-deriving here means opening the SRF shows the right code
+  // straight away, and the server derives it again on write.
+  const sectionVal = watch("section");
+  useEffect(() => {
+    if (isNew ? !parentId : !record?.parentContractId) return;
+    if (!parentContract || !sectionVal) return;
+    const matched = (parentContract.sectionsV2 ?? []).find(
+      (s) => s?.name === sectionVal,
+    );
+    const code = matched?.ctrCode?.trim();
+    // No match means a renamed or removed section — leave the stored code
+    // alone rather than blanking a required field.
+    if (code && code !== getValues("ctrNumber")) {
+      setValue("ctrNumber", code, { shouldDirty: false });
+    }
+  }, [
+    isNew,
+    parentId,
+    record?.parentContractId,
+    parentContract,
+    sectionVal,
+    setValue,
+    getValues,
+  ]);
+
   // Stage 9 — SC Submission Date auto-ticks as its date fills in, and the
   // Sent for Payment Date auto-sets both Expected Payment Date (server-
   // derived elsewhere from paymentTermDays) and the status once entered.
@@ -4081,6 +4112,22 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                 register={register}
                 placeholder="e.g. PETRONAS"
               />
+              {/* Printed verbatim on the Quotation, Invoice and CWC issued
+                  under this contract, one line per newline — hence a tall
+                  textarea rather than a single input. */}
+              <F label="Client Address" col2={true}>
+                <Textarea
+                  className="text-sm resize-y min-h-[7.5rem]"
+                  rows={5}
+                  {...register("clientAddress")}
+                  placeholder={"e.g.\nKawasan Perindustrian Rancha-Rancha,\nP.O. Box 80079,\n87010, Federal Territory Labuan"}
+                />
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Appears on the Quotation, Invoice and CWC for every SRF
+                  under this contract. Leave blank to keep the default
+                  PC Methanol address.
+                </p>
+              </F>
               <div>
                 <Inp
                   label="CTR Number"

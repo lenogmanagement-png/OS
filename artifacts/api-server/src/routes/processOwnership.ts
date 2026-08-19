@@ -6,6 +6,7 @@ import {
   usersTable,
   hseManpowerTable,
   contractsTable,
+  manpowerTable,
   manpowerLeaveApplicationsTable,
   manpowerOvertimeRequestsTable,
   hrmsTrainingRecordsTable,
@@ -153,6 +154,117 @@ type ProbeItem = Omit<NotificationItem, "href"> & { href: string; superAdminOnly
 
 const EXPIRING_SOON_DAYS = 30;
 
+/** How close to month end before "no PO for next month" is worth raising. */
+const NEXT_MONTH_PO_WARNING_DAYS = 10;
+
+/**
+ * Today in the server's local timezone, not UTC.
+ *
+ * `toISOString()` would be UTC, and these probes compare against dates that
+ * were entered as local calendar days — on a UTC server that is a whole day
+ * out for eight hours of every Malaysian day, which at a month boundary
+ * moves the alert into the wrong month entirely.
+ */
+function todayLocalIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Whole days from today to the last day of this month (0 on the last day). */
+function daysLeftInMonth(): number {
+  const d = new Date();
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  return lastDay - d.getDate();
+}
+
+function monthKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/**
+ * Active manpower with no PO raised for this month / next month.
+ *
+ * Mirrors the PO/SRF tracker in the Active Manpower tab
+ * (manpower-po-srf-tracking.tsx), including its one real limitation:
+ * coverage is matched by NAME, because Stage 1's Manpower Details table
+ * stores only the selected person's name on the SRF. (`monthlyManpowerIds`
+ * exists but nothing ever writes it.) A month belongs to whichever of
+ * `dateStart` / `srfDate` is set, same as the tracker.
+ *
+ * Matching is scoped per parent contract, so two contracts that happen to
+ * have a same-named worker can't cover for each other.
+ *
+ * Roster rows with no name are skipped rather than counted as uncovered:
+ * they cannot be matched to an SRF by name at all, so counting them would
+ * raise a permanent alert nobody can clear — the exact failure mode that
+ * kept this module silent before.
+ */
+async function monthlyPoCoverage(): Promise<{
+  missingCurrent: number;
+  missingNext: number;
+}> {
+  const now = new Date();
+  const currentKey = monthKey(now);
+  const nextKey = monthKey(new Date(now.getFullYear(), now.getMonth() + 1, 1));
+
+  const roster = await db
+    .select({
+      contractId: manpowerTable.contractId,
+      name: manpowerTable.name,
+    })
+    .from(manpowerTable)
+    .where(
+      and(
+        isNull(manpowerTable.discardedAt),
+        eq(manpowerTable.status, "Active"),
+      ),
+    );
+
+  const srfs = await db
+    .select({
+      parentContractId: contractsTable.parentContractId,
+      manpowerRows: contractsTable.manpowerRows,
+      dateStart: contractsTable.dateStart,
+      srfDate: contractsTable.srfDate,
+      poNo: contractsTable.poNo,
+    })
+    .from(contractsTable)
+    .where(
+      and(
+        isNotNull(contractsTable.parentContractId),
+        eq(contractsTable.type, "Monthly Manpower"),
+        eq(contractsTable.cancelled, false),
+      ),
+    );
+
+  // "contractId|month|name" for every person an SRF *with a PO* covers.
+  const covered = new Set<string>();
+  for (const srf of srfs) {
+    if (!srf.poNo?.trim() || srf.parentContractId == null) continue;
+    const raw = srf.dateStart || srf.srfDate;
+    if (!raw) continue;
+    const d = new Date(raw);
+    if (isNaN(d.getTime())) continue;
+    const mk = monthKey(d);
+    if (mk !== currentKey && mk !== nextKey) continue;
+    for (const row of srf.manpowerRows ?? []) {
+      const name = (row?.name || "").trim().toLowerCase();
+      if (name) covered.add(`${srf.parentContractId}|${mk}|${name}`);
+    }
+  }
+
+  let missingCurrent = 0;
+  let missingNext = 0;
+  for (const person of roster) {
+    const name = (person.name || "").trim().toLowerCase();
+    if (!name) continue;
+    if (!covered.has(`${person.contractId}|${currentKey}|${name}`))
+      missingCurrent++;
+    if (!covered.has(`${person.contractId}|${nextKey}|${name}`)) missingNext++;
+  }
+  return { missingCurrent, missingNext };
+}
+
 /**
  * Action-needed probes, one per module.
  *
@@ -232,22 +344,89 @@ const PROBES: Partial<Record<ModuleKey, () => Promise<ProbeItem[]>>> = {
   },
 
   /*
-   * contract_management has no probe yet, deliberately.
+   * Three rules, given by the business — see the note that used to stand
+   * here: the workflow-status columns (`quotation_review_status`,
+   * `quotation_submission_status`, `invoice_status`) are still unusable as
+   * probe inputs, sitting at their default on essentially every row because
+   * they shipped after the records did. None of the three below reads them.
    *
-   * The obvious candidates are all dead columns on live data: as of the
-   * check that produced this comment, `quotation_review_status` is "Pending"
-   * on 942 of 943 contracts, `quotation_submission_status` is "Pending" on
-   * all 943, and `invoice_status` is "Draft" on all 943 — those workflow
-   * fields shipped after the records did and were never backfilled. A probe
-   * over them would raise "935 quotations awaiting review" on day one, which
-   * trains people to ignore the bell.
-   *
-   * The real state lives in `payment_status` and in the stage logic in
-   * srf-stages.ts, which is computed client-side from field presence. Wiring
-   * a probe to either needs a rule from the business ("an SRF at stage N for
-   * more than X days"), not a guess. Until then this module is assignable
-   * and silent.
+   *   1. SRFs past their end date that were never submitted Complete.
+   *   2. Active manpower with no PO for NEXT month, once the current month
+   *      is nearly over.
+   *   3. Active manpower with no PO for the CURRENT month — the job is
+   *      already being worked with nothing raised against it.
    */
+  contract_management: async () => {
+    const items: ProbeItem[] = [];
+    const today = todayLocalIso();
+
+    // ── 1. Pending closure ──────────────────────────────────────────────
+    // The same reading as the "Pending Closure" card on the SRF list
+    // (STATUS_PREDICATES.closure in srf-list.tsx): the job's end date has
+    // passed but the SRF submission never reached Complete. isNull is
+    // needed alongside `ne` because an SRF that never had a submission
+    // status set has NULL there, and `ne` does not match NULL.
+    const [closure] = await db
+      .select({ n: count() })
+      .from(contractsTable)
+      .where(
+        and(
+          isNotNull(contractsTable.parentContractId),
+          eq(contractsTable.cancelled, false),
+          or(
+            isNull(contractsTable.srfSubmission),
+            ne(contractsTable.srfSubmission, "Complete"),
+          ),
+          isNotNull(contractsTable.dateEnd),
+          sql`${contractsTable.dateEnd} < ${today}`,
+        ),
+      );
+    if ((closure?.n ?? 0) > 0)
+      items.push({
+        id: "cm-pending-closure",
+        moduleKey: "contract_management",
+        moduleLabel: MODULE_LABELS.contract_management,
+        severity: "warning",
+        title: `${closure.n} SRF${closure.n === 1 ? "" : "s"} pending closure`,
+        detail:
+          "The job is past its end date but the SRF submission is not Complete.",
+        href: "/contracts",
+        count: closure.n,
+      });
+
+    // ── 2 & 3. Monthly manpower PO coverage ─────────────────────────────
+    const { missingCurrent, missingNext } = await monthlyPoCoverage();
+    const daysLeft = daysLeftInMonth();
+
+    if (missingCurrent > 0)
+      items.push({
+        id: "cm-manpower-no-po-current",
+        moduleKey: "contract_management",
+        moduleLabel: MODULE_LABELS.contract_management,
+        severity: "critical",
+        title: `${missingCurrent} active manpower ${missingCurrent === 1 ? "has" : "have"} no PO for this month`,
+        detail:
+          "They are on site this month with nothing raised to bill against. Raise the Monthly Manpower SRF and its PO now.",
+        href: "/contracts",
+        count: missingCurrent,
+      });
+
+    // Only worth raising once the month is nearly out — earlier than that
+    // there is still plenty of time and the alert is just noise.
+    if (daysLeft <= NEXT_MONTH_PO_WARNING_DAYS && missingNext > 0)
+      items.push({
+        id: "cm-manpower-no-po-next",
+        moduleKey: "contract_management",
+        moduleLabel: MODULE_LABELS.contract_management,
+        severity: "warning",
+        title: `${missingNext} active manpower ${missingNext === 1 ? "has" : "have"} no PO for next month`,
+        detail: `${daysLeft} day${daysLeft === 1 ? "" : "s"} left in this month — raise next month's SRF and PO before it starts.`,
+        href: "/contracts",
+        count: missingNext,
+      });
+
+    return items;
+  },
 
   system: async () => {
     const items: ProbeItem[] = [];

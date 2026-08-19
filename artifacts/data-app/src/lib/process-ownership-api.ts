@@ -31,6 +31,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
 
 /** Modules with an action-needed probe behind them. */
 export const MODULES_WITH_ALERTS: ModuleKey[] = [
+  "contract_management",
   "hse",
   "system",
   "hr_administration",

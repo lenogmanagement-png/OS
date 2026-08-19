@@ -250,6 +250,9 @@ export function ManpowerImportDialog({
           claimRate != null && totalCost != null ? claimRate - totalCost : null;
         await createManpower(contractId, {
           name: row.name || null,
+          // Parsed from the template's NRIC column — the table's Age is read
+          // from this, so dropping it here left both cells blank on import.
+          nric: row.nric || null,
           position: row.position,
           attachedTo: row.attachedTo || null,
           reportingSection: row.reportingSection || null,
@@ -358,6 +361,7 @@ export function ManpowerImportDialog({
                     <tr>
                       <th className="text-left px-2 py-1.5">Row</th>
                       <th className="text-left px-2 py-1.5">Position</th>
+                      <th className="text-left px-2 py-1.5">NRIC</th>
                       <th className="text-left px-2 py-1.5">
                         Reporting Section
                       </th>
@@ -375,6 +379,7 @@ export function ManpowerImportDialog({
                           {r._row}
                         </td>
                         <td className="px-2 py-1.5">{r.position || "—"}</td>
+                        <td className="px-2 py-1.5">{r.nric || "—"}</td>
                         <td className="px-2 py-1.5">
                           {r.reportingSection || "—"}
                         </td>

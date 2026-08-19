@@ -2,7 +2,9 @@ import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
 import { printArea } from "@/lib/print-utils";
 import lenogHeader from "@/assets/lenog-header.jpg";
-import contractorSignature from "@/assets/contractor-signature.png";
+import { SIGNATORY_NAME } from "@/lib/document-signatory";
+import { SignatureMark } from "@/components/signature-mark";
+import { ClientAddress } from "@/components/client-address";
 import {
   useGetContract,
   useGetProposalsByContract,
@@ -122,6 +124,9 @@ export function InvoiceDocument({
     0,
   );
   const contractNo = parentContract?.ctrNumber || "";
+  // Address comes from the MASTER contract, not the SRF — one address per
+  // contract, shared by every SRF issued under it.
+  const clientAddress = parentContract?.clientAddress ?? null;
   const paymentTermDays = parentContract?.paymentTermDays ?? null;
   const dateStr = formatInvoiceDate(invoiceDate);
 
@@ -140,6 +145,7 @@ export function InvoiceDocument({
           quotationAttention={quotationAttention}
           description={description}
           contractNo={contractNo}
+          clientAddress={clientAddress}
           paymentTermDays={paymentTermDays}
           grandTotal={grandTotal}
           isSupportServices={isSupportServices}
@@ -163,6 +169,7 @@ export function InvoiceDocument({
               quotationAttention={quotationAttention}
               description={description}
               contractNo={contractNo}
+              clientAddress={clientAddress}
               paymentTermDays={paymentTermDays}
               grandTotal={grandTotal}
               isSupportServices={isSupportServices}
@@ -212,6 +219,7 @@ function InvoicePage({
   quotationAttention,
   description,
   contractNo,
+  clientAddress,
   paymentTermDays,
   grandTotal,
   isSupportServices,
@@ -228,6 +236,7 @@ function InvoicePage({
   quotationAttention?: string | null;
   description?: string | null;
   contractNo: string;
+  clientAddress?: string | null;
   paymentTermDays?: number | null;
   grandTotal: number;
   isSupportServices: boolean;
@@ -242,9 +251,7 @@ function InvoicePage({
       <div className="flex justify-between mt-3 gap-6">
         <div className="max-w-[55%]">
           <p className="font-bold">PETRONAS CHEMICALS METHANOL SDN BHD</p>
-          <p>Kawasan Perindustrian Rancha-Rancha,</p>
-          <p>P.O. Box 80079,</p>
-          <p>87010, Federal Territory Labuan</p>
+          <ClientAddress clientAddress={clientAddress} />
         </div>
         <table className="text-[12px]">
           <tbody>
@@ -402,18 +409,22 @@ function InvoicePage({
           </ol>
 
           <div className="grid grid-cols-2 gap-8 mt-4">
-            <div className="text-center">
-              <p className="text-left">Yours Faithfully,</p>
-              <div className="relative h-16">
-                <img
-                  src={contractorSignature}
-                  alt="Signature"
-                  className="absolute bottom-0 left-1/2 -translate-x-1/2 h-14 object-contain"
-                />
+            {/* Left-aligned as a block: the signature image and the name's
+                rule both start at the same edge as "Yours Faithfully,".
+                The column used to be text-center, which left the image and
+                the rule floating in the middle under a left-aligned label. */}
+            <div className="text-left">
+              <p>Yours Faithfully,</p>
+              {/* Signature and name are both centred on the rule: they share
+                  one inline-block that is exactly as wide as the rule, so
+                  centring inside it lines the image, the name and the line
+                  up with each other. The block itself stays flush left. */}
+              <div className="inline-block min-w-[180px] text-center">
+                <div className="relative h-16">
+                  <SignatureMark className="absolute bottom-0 left-1/2 -translate-x-1/2" />
+                </div>
+                <p className="border-t border-black pt-1">{SIGNATORY_NAME}</p>
               </div>
-              <p className="border-t border-black pt-1 inline-block min-w-[180px]">
-                Jason Ng
-              </p>
             </div>
             <div className="text-right">
               <p>Received by,</p>

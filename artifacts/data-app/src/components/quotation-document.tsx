@@ -2,9 +2,13 @@ import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
 import { printArea } from "@/lib/print-utils";
 import lenogHeader from "@/assets/lenog-header.jpg";
-import contractorSignature from "@/assets/contractor-signature.png";
+import { SIGNATORY_NAME } from "@/lib/document-signatory";
+import { SignatureMark } from "@/components/signature-mark";
+import { ClientAddress } from "@/components/client-address";
 import {
+  useGetContract,
   useGetProposalsByContract,
+  getGetContractQueryKey,
   getGetProposalsByContractQueryKey,
 } from "@workspace/api-client-react";
 
@@ -74,6 +78,16 @@ export function QuotationDocument({
   sorType,
   showWorkerNames = true,
 }: QuotationDocumentProps) {
+  // The Client Address lives on the MASTER contract, so it is fetched the
+  // same way the invoice document fetches its parent. Same query key, so
+  // this shares the cache entry the contract form has already loaded.
+  const { data: parentContract } = useGetContract(parentContractId as number, {
+    query: {
+      enabled: !!parentContractId,
+      queryKey: getGetContractQueryKey(parentContractId as number),
+    },
+  });
+
   const { data: proposals } = useGetProposalsByContract(
     contractId as number,
     { category: "quotation" },
@@ -129,6 +143,7 @@ export function QuotationDocument({
   // whichever Section was picked in Stage 1 — not the parent contract's own
   // (unrelated) ctrNumber. See Stage 1's Section select for where this gets set.
   const contractNo = ctrNumber || "";
+  const clientAddress = parentContract?.clientAddress ?? null;
   const dateStr = formatQuotationDate(quotationDate);
 
   const docContent = (
@@ -145,6 +160,7 @@ export function QuotationDocument({
           quotationAttention={quotationAttention}
           description={description}
           contractNo={contractNo}
+          clientAddress={clientAddress}
           grandTotal={grandTotal}
           isSupportServices={isSupportServices}
           isDirectSor={isDirectSor}
@@ -166,6 +182,7 @@ export function QuotationDocument({
               quotationAttention={quotationAttention}
               description={description}
               contractNo={contractNo}
+              clientAddress={clientAddress}
               grandTotal={grandTotal}
               isSupportServices={isSupportServices}
               isDirectSor={isDirectSor}
@@ -213,6 +230,7 @@ function QuotationPage({
   quotationAttention,
   description,
   contractNo,
+  clientAddress,
   grandTotal,
   isSupportServices,
   isDirectSor,
@@ -227,6 +245,7 @@ function QuotationPage({
   quotationAttention?: string | null;
   description?: string | null;
   contractNo: string;
+  clientAddress?: string | null;
   grandTotal: number;
   isSupportServices: boolean;
   isDirectSor: boolean;
@@ -245,9 +264,7 @@ function QuotationPage({
       <div className="flex justify-between mt-3 gap-6">
         <div className="max-w-[55%]">
           <p className="font-bold">PETRONAS CHEMICALS METHANOL SDN BHD</p>
-          <p>Kawasan Perindustrian Rancha-Rancha,</p>
-          <p>P.O. Box 80079,</p>
-          <p>87010, Federal Territory Labuan</p>
+          <ClientAddress clientAddress={clientAddress} />
         </div>
         <table className="text-[12px]">
           <tbody>
@@ -427,18 +444,22 @@ function QuotationPage({
           <div className="grid grid-cols-2 gap-8 mt-4">
             <div>
               <p>Yours Faithfully,</p>
-              <div className="relative h-16">
-                <img
-                  src={contractorSignature}
-                  alt="Signature"
-                  className="absolute bottom-0 left-0 h-14 object-contain"
-                />
+              {/* Signature and name are both centred on the rule: they share
+                  one inline-block that is exactly as wide as the rule, so
+                  centring inside it lines the image, the name and the line
+                  up with each other. The block itself stays flush left. */}
+              <div className="inline-block min-w-[180px] text-center">
+                <div className="relative h-16">
+                  <SignatureMark className="absolute bottom-0 left-1/2 -translate-x-1/2" />
+                </div>
+                <p className="border-t border-black pt-1">{SIGNATORY_NAME}</p>
               </div>
-              <p className="border-t border-black pt-1 inline-block min-w-[180px]">
-                Jason Ng
-              </p>
             </div>
-            <div>
+            {/* Right-aligned as a block, mirroring the left column: the
+                label and the signature rule both end at the column's right
+                edge. Without text-right the inline-block rule collapsed to
+                the left of the column instead. */}
+            <div className="text-right">
               <p>Received by,</p>
               <div className="h-16" />
               <p className="border-t border-black pt-1 inline-block min-w-[180px]">
