@@ -20,6 +20,7 @@ import {
   deleteClaimLine,
   syncClaimToInvoice,
   type ClaimLine,
+  type Statutory,
 } from "@/lib/support-services-claim-api";
 import { SupportServicesPayrollSummary } from "@/components/support-services-payroll-summary";
 import { DiscardAllDialog } from "@/components/discard-all-dialog";
@@ -31,6 +32,21 @@ const money = (n: number) =>
   n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+const pct = (rate: number) => `${parseFloat((rate * 100).toFixed(3))}%`;
+
+/**
+ * How a statutory figure was reached, in one line per component — shown on
+ * hover rather than in the table, which has no room for three more columns.
+ */
+const statutoryBreakdown = (st: Statutory) =>
+  [
+    `EPF ${pct(st.epfRate)} of Basic Salary ${money(st.basic)} = ${money(st.epf)}`,
+    `SOCSO ${pct(st.socsoRate)} of ${money(st.cappedWages)} (Basic + OT, capped at 6,000) = ${money(st.socso)}`,
+    `EIS ${pct(st.eisRate)} of ${money(st.cappedWages)} = ${money(st.eis)}`,
+    st.age != null ? `Age ${st.age}` : "Date of birth not on record — under-60 rates applied",
+    "Calculated from Basic Salary and OT; not editable here.",
+  ].join("\n");
 
 /**
  * Quantity cell with its own draft state.
@@ -348,24 +364,6 @@ export function SupportServicesClaim({
         />
       );
     }
-    if (l.rateType === "Statutory Contribution") {
-      const salary = basicSalaryOf(siblings);
-      return (
-        <ClaimCalculatorButton
-          title="Statutory Contribution Calculator"
-          tooltip="Statutory contribution calculator"
-          base={{ label: "Basic Salary", value: salary }}
-          inputLabel="Statutory Contribution (%)"
-          inputStep="0.1"
-          inputPlaceholder="15"
-          initialInput="15"
-          compute={(p) => salary * (p / 100)}
-          resultLabel="Total Cost"
-          emptyNote="No Basic Salary line on this claim for this person yet — add that line first so the contribution can be calculated from it."
-          onApply={(cost) => applyCost(l, cost)}
-        />
-      );
-    }
     if (l.rateType === "Basic Salary") {
       const monthly = fullMonthlySalary(l);
       const daily = monthly / 26;
@@ -400,7 +398,9 @@ export function SupportServicesClaim({
             Job Completion Claim
           </span>
           <span className="text-[11px] text-muted-foreground">
-            Prefilled from the quoted manpower — fill in the quantity actually claimed.
+            Prefilled from the quoted manpower — fill in the quantity actually
+            claimed. Statutory Contribution calculates itself from Basic Salary
+            and OT.
           </span>
           <div className="ml-auto flex items-center gap-2">
             <Button
@@ -503,12 +503,23 @@ export function SupportServicesClaim({
                     <td className="px-2 py-1.5 text-right tabular-nums">{money(l.unitPrice)}</td>
                     <td className="px-2 py-1.5">
                       <div className="flex items-center justify-end gap-1">
-                        <QtyCell
-                          line={l}
-                          disabled={setQty.isPending}
-                          onCommit={(qty) => setQty.mutate({ id: l.id, qty })}
-                        />
-                        {calculatorFor(l, g.lines)}
+                        {l.statutory ? (
+                          <span
+                            className="tabular-nums text-muted-foreground cursor-help underline decoration-dotted underline-offset-2"
+                            title={statutoryBreakdown(l.statutory)}
+                          >
+                            {money(l.unitQty)}
+                          </span>
+                        ) : (
+                          <>
+                            <QtyCell
+                              line={l}
+                              disabled={setQty.isPending}
+                              onCommit={(qty) => setQty.mutate({ id: l.id, qty })}
+                            />
+                            {calculatorFor(l, g.lines)}
+                          </>
+                        )}
                       </div>
                     </td>
                     <td className="px-2 py-1.5 text-muted-foreground">{l.durationUnit || "—"}</td>

@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, and, isNull, isNotNull, desc } from "drizzle-orm";
-import { db, manpowerTable } from "@workspace/db";
+import { db, manpowerTable, ageFromNric } from "@workspace/db";
 
 const router: IRouter = Router();
 
@@ -18,6 +18,8 @@ const toNumOrNull = (v: unknown): number | null =>
 function computeManpower(row: typeof manpowerTable.$inferSelect) {
   return {
     ...row,
+    // Derived on every read, never stored — see ageFromNric.
+    age: ageFromNric(row.nric),
     contractItemRate: toNumOrNull(row.contractItemRate),
     claimMarkup: toNumOrNull(row.claimMarkup),
     salary: toNumOrNull(row.salary),

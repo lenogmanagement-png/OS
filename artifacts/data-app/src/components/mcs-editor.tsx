@@ -708,21 +708,7 @@ export default function MCSEditor({
   // `workers` is always padded to a whole number of pages, so its length is
   // the page count — no separate state to keep in sync with the grid.
   const pageCount = pagesFor(workers.length);
-  const lastPageIsEmpty = workers
-    .slice((pageCount - 1) * WORKERS_PER_PAGE)
-    .every((w) => !w.workerName.trim());
-
   const addPage = () => setWorkers((prev) => [...prev, ...emptyWorkers(1)]);
-
-  // Only offered while the last page has no named worker, so this can never
-  // discard entered data — and unnamed rows are skipped by saveSheet, so
-  // there is nothing on the server to delete either.
-  const removeLastPage = () =>
-    setWorkers((prev) => {
-      const pages = pagesFor(prev.length);
-      if (pages <= 1) return prev;
-      return prev.slice(0, (pages - 1) * WORKERS_PER_PAGE);
-    });
 
   const setWorkerSor = (idx: number, value: string) => {
     setWorkers((prev) =>
@@ -1640,6 +1626,57 @@ export default function MCSEditor({
     );
   };
 
+  /**
+   * Delete a whole page — any page, not only an empty last one.
+   *
+   * Saved rows have to go from the server too: `saveSheet` only upserts the
+   * workers it can still see, so dropping a saved row from local state alone
+   * would leave its entry on the sheet and it would reappear on the next
+   * load. That is why removing a page used to be offered only while the last
+   * one was blank; deleting the entries first is what lifts that restriction.
+   */
+  const deletePage = async (pageIdx: number) => {
+    const start = pageIdx * WORKERS_PER_PAGE;
+    const slice = workers.slice(start, start + WORKERS_PER_PAGE);
+    const named = slice.filter((w) => w.workerName.trim());
+    if (
+      named.length > 0 &&
+      !window.confirm(
+        `Delete page ${pageIdx + 1}? ${named.length} worker${
+          named.length === 1 ? "" : "s"
+        } on it will be removed from this sheet.`,
+      )
+    )
+      return;
+
+    try {
+      for (const w of slice) {
+        if (w.id && sheetId)
+          await fetch(`/api/mcs/${sheetId}/entries/${w.id}`, {
+            method: "DELETE",
+          });
+      }
+      if (contractId)
+        await qc.invalidateQueries({
+          queryKey: getGetContractQueryKey(contractId),
+        });
+      setWorkers((prev) => {
+        if (pagesFor(prev.length) <= 1) return prev;
+        return [
+          ...prev.slice(0, start),
+          ...prev.slice(start + WORKERS_PER_PAGE),
+        ];
+      });
+      toast({ title: `Page ${pageIdx + 1} deleted` });
+    } catch {
+      toast({
+        title: "Error",
+        description: "Failed to delete the page",
+        variant: "destructive",
+      });
+    }
+  };
+
   const updateWorkerField = (
     idx: number,
     field: "workerName" | "position" | "qty",
@@ -2379,16 +2416,6 @@ export default function MCSEditor({
                 <Plus className="w-4 h-4" /> Add Page
               </Button>
               {!sorContractId && signControl("default")}
-              {pageCount > 1 && lastPageIsEmpty && (
-                <Button
-                  variant="ghost"
-                  onClick={removeLastPage}
-                  className="gap-2 text-muted-foreground"
-                  title={`Remove the empty page ${pageCount}`}
-                >
-                  <Trash2 className="w-4 h-4" /> Remove Page {pageCount}
-                </Button>
-              )}
               <div className="flex-1" />
               <Button variant="outline" onClick={exportExcel} className="gap-2">
                 <FileSpreadsheet className="w-4 h-4" /> Export Excel
@@ -2428,7 +2455,11 @@ export default function MCSEditor({
               </Button>
             </div>
 
-            {/* One page per six workers — add more with "Add Page" above. */}
+            {/* One page per six workers — add more with "Add Page" above.
+                The sheet scrolls inside its own box so the toolbar above it
+                stays reachable; print has to undo that, or everything past
+                the visible window would be clipped off the paper. */}
+            <div className="max-h-[75vh] overflow-auto overscroll-contain print:max-h-none print:overflow-visible">
             <div className="mcs-print-area">
               {Array.from({ length: pageCount }, (_, pageIdx) => {
                 const start = pageIdx * WORKERS_PER_PAGE;
@@ -2463,6 +2494,17 @@ export default function MCSEditor({
                       <span className="text-xs text-muted-foreground">
                         Workers {start + 1}–{start + WORKERS_PER_PAGE}
                       </span>
+                      {pageCount > 1 && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => deletePage(pageIdx)}
+                          className="h-6 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive"
+                          title={`Delete page ${pageIdx + 1}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete page
+                        </Button>
+                      )}
                     </div>
 
                     {/* The printed template — Daily Manpower Timesheet */}
@@ -2970,6 +3012,7 @@ export default function MCSEditor({
                   </div>
                 );
               })}
+            </div>
             </div>
 
             {/* Claim Summary — cross-referenced with Schedule of Rates */}

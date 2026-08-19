@@ -3,6 +3,26 @@
  * Hand-written client, same shape as the other post-spec modules.
  */
 
+/**
+ * Employer statutory contributions for one worker, calculated on the server
+ * from that worker's Basic Salary and OT. Carried alongside the figure so the
+ * UI can show how it was reached instead of asserting a number.
+ */
+export interface Statutory {
+  epf: number;
+  socso: number;
+  eis: number;
+  total: number;
+  basic: number;
+  ot: number;
+  /** Basic + OT after the RM6,000 SOCSO/EIS wage ceiling. */
+  cappedWages: number;
+  epfRate: number;
+  socsoRate: number;
+  eisRate: number;
+  age: number | null;
+}
+
 export interface ClaimLine {
   id: number;
   contractId: number;
@@ -15,6 +35,8 @@ export interface ClaimLine {
   durationUnit: string | null;
   sortOrder: number;
   totalPrice: number;
+  /** Present on the Statutory Contribution line only, which is derived. */
+  statutory?: Statutory | null;
 }
 
 export interface PayrollAdjustment {
@@ -47,8 +69,10 @@ export interface PayrollRow {
   hrdf: number;
   /** Derived: gross − employee statutory. */
   nettWages: number;
-  /** Derived: gross + employer statutory + HRDF. */
+  /** Derived: gross + employer statutory. */
   totalCost: number;
+  /** How the employer contributions above were arrived at. */
+  statutory?: Statutory;
 }
 
 export type PayrollTotals = Record<string, number>;

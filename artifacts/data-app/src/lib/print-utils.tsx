@@ -23,7 +23,8 @@ export type PrintAreaKind =
   | "expense-claim"
   | "toolbox-meeting"
   | "ppe-inspection"
-  | "site-inspection";
+  | "site-inspection"
+  | "payroll-summary";
 
 /**
  * Takes everything that is not the print area out of the page layout, by

@@ -25,6 +25,15 @@ export const manpowerTable = pgTable("manpower", {
   contractId: integer("contract_id").notNull(),
 
   name: text("name"), // worker's actual name
+
+  /**
+   * Malaysian IC number. Additive and nullable — every existing row simply
+   * has none. Age is NOT stored beside it: the first six digits of an IC are
+   * the date of birth, so a stored age would be a number that silently goes
+   * stale every birthday (the same mistake `employees.age` was corrected for).
+   * It is computed on read by `ageFromNric` instead.
+   */
+  nric: text("nric"),
   position: text("position").notNull(), // worker's actual job title/role
   attachedTo: text("attached_to"), // project / site / client the worker is attached to
   reportingSection: text("reporting_section"),
@@ -77,3 +86,36 @@ export const insertManpowerSchema = createInsertSchema(manpowerTable).omit({
 
 export type InsertManpower = z.infer<typeof insertManpowerSchema>;
 export type Manpower = typeof manpowerTable.$inferSelect;
+
+/**
+ * Age from a Malaysian IC number, whose first six digits are YYMMDD.
+ *
+ * The two-digit year is read as this century when that would not put the
+ * birth date in the future, and as the last century otherwise — the same rule
+ * an IC is read by in practice, and good until someone turns 100. Returns
+ * null for anything that isn't a usable IC (blank, too short, impossible
+ * date), so callers can fall back rather than act on a wrong number.
+ *
+ * Mirrored client-side in contract-workspace.tsx, which shows the age live
+ * while an IC is being typed, before there is anything to read back.
+ */
+export function ageFromNric(nric: string | null | undefined): number | null {
+  if (!nric) return null;
+  const digits = nric.replace(/\D/g, "");
+  if (digits.length < 6) return null;
+
+  const yy = Number(digits.slice(0, 2));
+  const mm = Number(digits.slice(2, 4));
+  const dd = Number(digits.slice(4, 6));
+  if (!mm || mm > 12 || !dd || dd > 31) return null;
+
+  const now = new Date();
+  const year = yy <= now.getFullYear() % 100 ? 2000 + yy : 1900 + yy;
+  const dob = new Date(year, mm - 1, dd);
+  if (dob.getMonth() !== mm - 1 || dob.getDate() !== dd) return null;
+
+  let age = now.getFullYear() - year;
+  const monthsApart = now.getMonth() - (mm - 1);
+  if (monthsApart < 0 || (monthsApart === 0 && now.getDate() < dd)) age--;
+  return age >= 0 && age < 150 ? age : null;
+}

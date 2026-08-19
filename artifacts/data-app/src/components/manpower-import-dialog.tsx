@@ -46,6 +46,9 @@ const TEMPLATE_COLUMNS = [
     example: "Electrical Technician",
     isDate: false,
   },
+  // Age is read from this on every render — never imported as its own column,
+  // which would go stale the next birthday.
+  { key: "nric", label: "NRIC", example: "900101-14-5678", isDate: false },
   {
     key: "attachedTo",
     label: "Attached To",

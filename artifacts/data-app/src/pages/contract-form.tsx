@@ -1596,8 +1596,12 @@ function ManpowerRowsField({
   return (
     <F label="Manpower Details" col2={true}>
       <div className="border border-border rounded-lg overflow-hidden">
+        {/* Scrolls on its own rather than with the page: a long roster used to
+            push every field below it out of reach. The header row stays put,
+            and the "+ Add Manpower" bar sits outside the scroll. */}
+        <div className="max-h-[50vh] overflow-auto overscroll-contain">
         <table className="w-full text-sm">
-          <thead className="bg-muted/50">
+          <thead className="bg-muted/50 [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-muted">
             <tr>
               <th
                 className={`px-3 py-1.5 text-left text-xs font-medium text-muted-foreground ${isMonthly ? "w-[30%]" : "w-[45%]"}`}
@@ -1691,6 +1695,7 @@ function ManpowerRowsField({
             ))}
           </tbody>
         </table>
+        </div>
         <div className="px-3 py-2 border-t border-border bg-muted/20">
           <Button
             type="button"

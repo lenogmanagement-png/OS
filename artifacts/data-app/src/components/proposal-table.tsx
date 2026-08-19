@@ -1,4 +1,11 @@
-import { useState, useMemo, Fragment, useEffect, useRef } from "react";
+import {
+  useState,
+  useMemo,
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -27,6 +34,17 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+
+/**
+ * Support Services rate types whose figure is money, not time.
+ *
+ * They are quoted per hour, but the OT calculator writes the month's total
+ * cost against a RM1 unit price — so "Hours" describes neither what is typed
+ * into the line nor what reaches the invoice. Mirrors `unitFor()` in
+ * `routes/supportServicesClaims.ts`, which does the same for the claim.
+ */
+const MONTHLY_MONEY_RATES = ["Normal OT Hours", "Sun/PH OT Hours"];
+const MONTHLY_MONEY_UNIT = "RM/Month";
 
 interface ProposalTableProps {
   contractId: number;
@@ -322,6 +340,15 @@ export default function ProposalTable({
   const { toast } = useToast();
   const category = variant;
   const isSupportServices = sorType === "Support Services SoR";
+  // Support Services lines hold a quantity of units (a salary, an OT cost, a
+  // headcount), never a length of time — "Duration" reads as the wrong thing
+  // entirely on that SoR.
+  const durationLabel = isSupportServices ? "Unit Qty" : "Duration";
+  /** Unit as displayed, overriding what an older row happens to store. */
+  const unitOf = (row: any) =>
+    isSupportServices && MONTHLY_MONEY_RATES.includes(row.rateType)
+      ? MONTHLY_MONEY_UNIT
+      : row.durationUnit || "";
   const isDirectSor = sorType === "Direct SoR";
 
   const { data: proposals, isLoading: proposalsLoading } =
@@ -425,6 +452,33 @@ export default function ProposalTable({
     }
     return Array.from(map.entries());
   }, [data]);
+
+  /**
+   * Height of exactly the first two position/worker blocks, so the line items
+   * scroll on their own instead of pushing the rest of the stage off screen —
+   * the same window the Stage 4 job completion claim uses.
+   *
+   * Measured rather than guessed: a block is however many rate lines it holds,
+   * so no fixed pixel value fits two of them on every quotation. Left uncapped
+   * while two or fewer blocks are on the table.
+   */
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [maxHeight, setMaxHeight] = useState<number>();
+  useLayoutEffect(() => {
+    const table = tableRef.current;
+    if (!table || grouped.length <= 2) {
+      setMaxHeight(undefined);
+      return;
+    }
+    const starts = table.querySelectorAll<HTMLTableRowElement>(
+      "tr[data-group-start]",
+    );
+    const head = table.querySelector("thead")?.getBoundingClientRect().height ?? 0;
+    if (starts.length < 3) return;
+    const top = starts[0].getBoundingClientRect().top;
+    const cut = starts[2].getBoundingClientRect().top;
+    setMaxHeight(Math.round(head + (cut - top)));
+  }, [grouped, editingId, addingLineFor]);
 
   // Total for onTotalChange callback (ref-guarded to avoid loop on parent re-render)
   const total = useMemo(() => {
@@ -675,14 +729,14 @@ export default function ProposalTable({
         unitQty: 0,
         unitPrice: rateRow.normalOtRate,
         itemCode: rateRow.normalOtCode || "",
-        durationUnit: "Hours",
+        durationUnit: MONTHLY_MONEY_UNIT,
       },
       {
         rateType: "Sun/PH OT Hours",
         unitQty: 0,
         unitPrice: rateRow.sunPhOtRate,
         itemCode: rateRow.sunPhOtCode || "",
-        durationUnit: "Hours",
+        durationUnit: MONTHLY_MONEY_UNIT,
       },
       {
         rateType: "Monthly Training Allocation",
@@ -857,7 +911,7 @@ export default function ProposalTable({
       });
       setDurEditId(null);
     } catch {
-      toast({ title: "Duration update failed", variant: "destructive" });
+      toast({ title: `${durationLabel} update failed`, variant: "destructive" });
     }
   };
 
@@ -874,7 +928,7 @@ export default function ProposalTable({
         data: {
           duration: String(totalCost),
           unitPrice: "1",
-          durationUnit: "",
+          durationUnit: MONTHLY_MONEY_UNIT,
         },
       });
       qc.invalidateQueries({
@@ -1054,41 +1108,44 @@ export default function ProposalTable({
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
+        <div className="overflow-auto overscroll-contain" style={{ maxHeight }}>
+          <table ref={tableRef} className="w-full text-xs">
             <thead>
               <tr className="border-b border-border">
-                <th className="text-left px-3 py-2 font-semibold text-primary-foreground bg-primary w-10">
+                <th className="text-left px-3 py-2 font-semibold text-primary-foreground bg-primary sticky top-0 z-10 w-10">
                   Item
                 </th>
-                <th className="text-left px-3 py-2 font-semibold text-primary-foreground bg-primary w-24">
+                <th className="text-left px-3 py-2 font-semibold text-primary-foreground bg-primary sticky top-0 z-10 w-24">
                   Code
                 </th>
-                <th className="text-left px-3 py-2 font-semibold text-primary-foreground bg-primary">
+                <th className="text-left px-3 py-2 font-semibold text-primary-foreground bg-primary sticky top-0 z-10">
                   Description
                 </th>
-                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary w-14">
+                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary sticky top-0 z-10 w-14">
                   Qty
                 </th>
-                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary w-16">
+                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary sticky top-0 z-10 w-16">
                   UOM
                 </th>
-                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary w-28">
-                  Duration
+                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary sticky top-0 z-10 w-28">
+                  {durationLabel}
                 </th>
-                <th className="text-right px-3 py-2 font-semibold text-primary-foreground bg-primary w-24">
+                <th className="text-right px-3 py-2 font-semibold text-primary-foreground bg-primary sticky top-0 z-10 w-24">
                   Unit Price (RM)
                 </th>
-                <th className="text-right px-3 py-2 font-semibold text-primary-foreground bg-primary w-24">
+                <th className="text-right px-3 py-2 font-semibold text-primary-foreground bg-primary sticky top-0 z-10 w-24">
                   Total (RM)
                 </th>
-                <th className="px-3 py-2 w-16 bg-primary"></th>
+                <th className="px-3 py-2 w-16 bg-primary sticky top-0 z-10"></th>
               </tr>
             </thead>
             <tbody>
               {grouped.map(([parent, rows]) => (
                 <Fragment key={parent}>
-                  <tr className="border-b border-border/60 bg-sky-50/30">
+                  <tr
+                    data-group-start=""
+                    className="border-b border-border/60 bg-sky-50/30"
+                  >
                     <td
                       className="px-3 py-1.5 font-bold text-primary text-[11px]"
                       colSpan={8}
@@ -1183,7 +1240,7 @@ export default function ProposalTable({
                             <div className="col-span-1">
                               {formNumber(
                                 "duration",
-                                "Dur",
+                                isSupportServices ? "Unit Qty" : "Dur",
                                 editForm,
                                 setEditForm,
                               )}
@@ -1205,6 +1262,9 @@ export default function ProposalTable({
                                   <SelectItem value="Day">Day</SelectItem>
                                   <SelectItem value="Month">Month</SelectItem>
                                   <SelectItem value="Hours">Hours</SelectItem>
+                                  <SelectItem value={MONTHLY_MONEY_UNIT}>
+                                    {MONTHLY_MONEY_UNIT}
+                                  </SelectItem>
                                 </SelectContent>
                               </Select>
                             </div>
@@ -1308,10 +1368,10 @@ export default function ProposalTable({
                                 <span
                                   className="cursor-pointer hover:bg-primary/10 rounded px-1.5 py-0.5 inline-block tabular-nums"
                                   onClick={() => startDurEdit(row)}
-                                  title="Click to edit duration"
+                                  title={`Click to edit ${durationLabel.toLowerCase()}`}
                                 >
                                   {row.duration != null
-                                    ? `${numCell(row.duration)} ${row.durationUnit || ""}`
+                                    ? `${numCell(row.duration)} ${unitOf(row)}`
                                     : "—"}
                                 </span>
                                 {(row.rateType === "Normal OT Hours" ||
@@ -1447,7 +1507,7 @@ export default function ProposalTable({
                           <div className="col-span-1">
                             {formNumber(
                               "duration",
-                              "Dur",
+                              isSupportServices ? "Unit Qty" : "Dur",
                               editForm,
                               setEditForm,
                             )}
@@ -1466,6 +1526,9 @@ export default function ProposalTable({
                                 <SelectItem value="Day">Day</SelectItem>
                                 <SelectItem value="Month">Month</SelectItem>
                                 <SelectItem value="Hours">Hours</SelectItem>
+                                <SelectItem value={MONTHLY_MONEY_UNIT}>
+                                  {MONTHLY_MONEY_UNIT}
+                                </SelectItem>
                               </SelectContent>
                             </Select>
                           </div>

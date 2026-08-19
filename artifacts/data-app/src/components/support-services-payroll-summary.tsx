@@ -4,15 +4,34 @@ import { Plus, X, Loader2, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { printArea } from "@/lib/print-utils";
 import {
   getPayrollSummary,
   savePayrollRow,
   type PayrollRow,
   type PayrollAdjustment,
+  type Statutory,
 } from "@/lib/support-services-claim-api";
 
 const money = (n: number) =>
   n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const pct = (rate: number) => `${parseFloat((rate * 100).toFixed(3))}%`;
+
+/** Hover text explaining one derived contribution. */
+const explain = (st: Statutory | undefined, which: "epf" | "socso" | "eis") => {
+  if (!st) return undefined;
+  const age =
+    st.age != null
+      ? `Age ${st.age}.`
+      : "Date of birth not on record — under-60 rates applied.";
+  if (which === "epf")
+    return `EPF ${pct(st.epfRate)} of Basic Salary ${money(st.basic)}. 13%, or 12% above RM5,000 a month, or 4% from age 60. ${age}`;
+  const base = `${money(st.cappedWages)} (Basic ${money(st.basic)} + OT ${money(st.ot)}, capped at RM6,000)`;
+  return which === "socso"
+    ? `SOCSO ${pct(st.socsoRate)} of ${base}. 1.75%, or 1.25% from age 60. ${age}`
+    : `EIS ${pct(st.eisRate)} of ${base}. ${age}`;
+};
 
 /**
  * The report's two rule colours, taken from the source document
@@ -134,8 +153,14 @@ const draftOf = (r: PayrollRow): Draft => ({
  * total salary and the two OT amounts are read from the claim on every
  * render and are read-only here, so the report can never disagree with the
  * claim it summarises. Everything payroll owns and the claim cannot know —
- * employee code, employer statutory contributions, and any manual addition or
- * deduction — is editable in place.
+ * manual additions and deductions — is editable in place. Employer EPF, SOCSO
+ * and EIS are **calculated, not typed**: EPF is 13% of Basic Salary (12% above
+ * RM5,000 a month, 4% from age 60), SOCSO is 1.75% of Basic + OT capped at
+ * RM6,000 (1.25% from age 60) and EIS is 0.2% of that same capped base. Age
+ * comes from the worker's employee record; without one, the under-60 rates
+ * apply. The same rules drive the claim's Statutory Contribution line, so the
+ * two documents cannot disagree. (Employee code was dropped from the report as well; the
+ * column is still stored and still round-trips through the save.)
  *
  * The employee-side statutory columns, PCB, CP38, Zakat and HRDF were dropped
  * from the report: this SRF-level summary is about what the job costs, not
@@ -201,7 +226,7 @@ export function SupportServicesPayrollSummary({
 
   return (
     <div
-      className="border rounded-lg bg-card overflow-hidden print:border-0"
+      className="payroll-summary-print-area border rounded-lg bg-card overflow-hidden print:border-0 print:overflow-visible"
       style={
         {
           // Blue frame / orange totals, per the source report. Two steps each
@@ -229,19 +254,25 @@ export function SupportServicesPayrollSummary({
           type="button"
           size="sm"
           variant="ghost"
-          onClick={() => window.print()}
+          onClick={() =>
+            printArea("payroll-summary", {
+              isolate: true,
+              fileName: srfReference
+                ? `Payroll-Summary-${srfReference}`
+                : "Payroll-Summary",
+            })
+          }
           className="absolute right-3 top-2 h-7 gap-1.5 text-[10px] print:hidden"
         >
           <Printer className="w-3 h-3" /> Print
         </Button>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto print:overflow-visible">
         <table className="w-full border-collapse text-[11px] [&_th]:border [&_td]:border">
           <thead>
             <tr className="bg-[color:var(--pr-rule)]/[0.08]">
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 w-10")}>No</th>
-              <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[90px]")}>Code</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[180px] text-left")}>Emp. Name</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[90px]")}>Tot Sal</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[120px]")}>Additions</th>
@@ -298,13 +329,6 @@ export function SupportServicesPayrollSummary({
                           <>
                             <td rowSpan={span} className={cn(FRAME, "px-1.5 py-1 text-center tabular-nums")}>
                               {r.no}
-                            </td>
-                            <td rowSpan={span} className={cn(FRAME, "px-0.5 py-1")}>
-                              <TextCell
-                                value={r.empCode}
-                                placeholder="Code"
-                                onCommit={(v) => patch(r, { empCode: v })}
-                              />
                             </td>
                             <td rowSpan={span} className={cn(FRAME, "px-1.5 py-1")}>
                               <span className="font-medium">{r.workerName}</span>
@@ -425,13 +449,21 @@ export function SupportServicesPayrollSummary({
                             </td>
                             {(
                               [
-                                ["emplyrEpf", r.emplyrEpf],
-                                ["emplyrSocso", r.emplyrSocso],
-                                ["emplyrEis", r.emplyrEis],
+                                ["epf", r.emplyrEpf],
+                                ["socso", r.emplyrSocso],
+                                ["eis", r.emplyrEis],
                               ] as const
-                            ).map(([key, val]) => (
-                              <td key={key} rowSpan={span} className={cn(FRAME, "px-0.5 py-1")}>
-                                <NumCell value={val} onCommit={(n) => patch(r, { [key]: n } as Partial<Draft>)} />
+                            ).map(([which, val]) => (
+                              <td
+                                key={which}
+                                rowSpan={span}
+                                className={cn(
+                                  FRAME,
+                                  "px-1.5 py-1 text-right tabular-nums bg-muted/30 cursor-help",
+                                )}
+                                title={explain(r.statutory, which)}
+                              >
+                                {money(val)}
                               </td>
                             ))}
                             <td
@@ -452,7 +484,7 @@ export function SupportServicesPayrollSummary({
 
           <tfoot>
             <tr className={cn("border-t-2", TOTAL_RULE)}>
-              <td colSpan={3} className={cn(FRAME, "px-1.5 py-1.5 text-right font-bold text-[color:var(--pr-total)]")}>
+              <td colSpan={2} className={cn(FRAME, "px-1.5 py-1.5 text-right font-bold text-[color:var(--pr-total)]")}>
                 Total:
               </td>
               <td className={cn(FRAME, "px-1.5 py-1.5 text-right tabular-nums font-semibold")}>
@@ -475,7 +507,7 @@ export function SupportServicesPayrollSummary({
               ))}
             </tr>
             <tr className={cn("border-t-2", TOTAL_RULE)}>
-              <td colSpan={12} className={cn(FRAME, "px-1.5 py-1.5 text-right font-bold text-[color:var(--pr-total)]")}>
+              <td colSpan={11} className={cn(FRAME, "px-1.5 py-1.5 text-right font-bold text-[color:var(--pr-total)]")}>
                 Total Cost Amount :
               </td>
               <td className={cn(FRAME, "px-1.5 py-1.5 text-right tabular-nums font-bold")}>

@@ -1,8 +1,12 @@
 import { Router, type IRouter, type Response } from "express";
-import { eq, and, asc, sql } from "drizzle-orm";
+import { eq, and, asc, sql, isNull } from "drizzle-orm";
 import {
   db,
   contractsTable,
+  manpowerTable,
+  employeesTable,
+  ageFrom,
+  ageFromNric,
   manpowerProposalsTable,
   supportServicesClaimLinesTable,
   supportServicesPayrollLinesTable,
@@ -31,6 +35,120 @@ const num = (v: unknown): number => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 };
+
+const round2 = (n: number) => parseFloat(n.toFixed(2));
+
+/* ── Employer statutory contributions ──────────────────────────────────── */
+
+/**
+ * The rates, exactly as payroll states them:
+ *
+ *   EPF   — on Basic Salary only. 13%, or 12% where the monthly salary is
+ *           above RM5,000, or 4% from age 60.
+ *   SOCSO — on Basic Salary + OT, capped at a RM6,000 wage ceiling.
+ *           1.75%, or 1.25% from age 60.
+ *   EIS   — same capped base as SOCSO, 0.2% flat.
+ *
+ * Age comes from the worker's `employees` record through the contract's
+ * manpower roster; where it cannot be resolved the under-60 rates apply,
+ * which is the same answer as before ages were consulted at all.
+ */
+const EPF_RATE = 0.13;
+const EPF_RATE_ABOVE_THRESHOLD = 0.12;
+const EPF_RATE_SENIOR = 0.04;
+const EPF_SALARY_THRESHOLD = 5000;
+const SOCSO_RATE = 0.0175;
+const SOCSO_RATE_SENIOR = 0.0125;
+const EIS_RATE = 0.002;
+const SOCSO_EIS_CEILING = 6000;
+const SENIOR_AGE = 60;
+
+export type Statutory = {
+  epf: number;
+  socso: number;
+  eis: number;
+  total: number;
+  /** What went into it, so the UI can explain the figure rather than assert it. */
+  basic: number;
+  ot: number;
+  /** Basic + OT after the RM6,000 ceiling — the SOCSO and EIS base. */
+  cappedWages: number;
+  epfRate: number;
+  socsoRate: number;
+  eisRate: number;
+  age: number | null;
+};
+
+function statutoryFor(basic: number, ot: number, age: number | null): Statutory {
+  const senior = age != null && age >= SENIOR_AGE;
+  const epfRate = senior
+    ? EPF_RATE_SENIOR
+    : basic > EPF_SALARY_THRESHOLD
+      ? EPF_RATE_ABOVE_THRESHOLD
+      : EPF_RATE;
+  const socsoRate = senior ? SOCSO_RATE_SENIOR : SOCSO_RATE;
+  const cappedWages = Math.min(basic + ot, SOCSO_EIS_CEILING);
+
+  const epf = round2(basic * epfRate);
+  const socso = round2(cappedWages * socsoRate);
+  const eis = round2(cappedWages * EIS_RATE);
+  return {
+    epf,
+    socso,
+    eis,
+    total: round2(epf + socso + eis),
+    basic: round2(basic),
+    ot: round2(ot),
+    cappedWages: round2(cappedWages),
+    epfRate,
+    socsoRate,
+    eisRate: EIS_RATE,
+    age,
+  };
+}
+
+const workerKey = (name: string | null | undefined) =>
+  (name ?? "").trim().toLowerCase();
+
+/**
+ * Age per worker, keyed by name.
+ *
+ * The roster lives on the master contract, not the SRF. Age comes from the
+ * IC number on the Active Manpower record — that is where it is maintained
+ * and where the table shows it — falling back to a linked `employees` date of
+ * birth for rows that have no IC yet. A worker with neither comes back null
+ * and is treated as under 60.
+ */
+async function agesByWorker(contract: {
+  id: number;
+  parentContractId: number | null;
+}): Promise<Map<string, number | null>> {
+  const rosterContractId = contract.parentContractId ?? contract.id;
+  const rows = await db
+    .select({
+      name: manpowerTable.name,
+      nric: manpowerTable.nric,
+      dateOfBirth: employeesTable.dateOfBirth,
+    })
+    .from(manpowerTable)
+    .leftJoin(employeesTable, eq(manpowerTable.employeeId, employeesTable.id))
+    .where(
+      and(
+        eq(manpowerTable.contractId, rosterContractId),
+        isNull(manpowerTable.discardedAt),
+      ),
+    );
+
+  const ages = new Map<string, number | null>();
+  for (const r of rows) {
+    if (!r.name) continue;
+    ages.set(
+      workerKey(r.name),
+      ageFromNric(r.nric) ?? ageFrom(r.dateOfBirth ?? null),
+    );
+  }
+  return ages;
+}
 
 /**
  * Which Schedule of Rates a record actually runs on.
@@ -96,18 +214,90 @@ async function tablesReady(res: Response): Promise<boolean> {
 const lineTotal = (l: { unitPrice: unknown; unitQty: unknown }): number =>
   num(l.unitPrice) * num(l.unitQty);
 
+/**
+ * The unit a rate type is *claimed* in, which is not always the one it was
+ * quoted in.
+ *
+ * OT is quoted per hour but claimed as money: the OT calculator writes the
+ * month's total cost against a RM1 unit price, so the "Hours" the quotation
+ * carries describes neither the figure on the claim nor the one that reaches
+ * the invoice. Applied on read as well as on insert, so claims built before
+ * this state the right unit too, without a data migration.
+ */
+const CLAIM_UNIT: Record<string, string> = {
+  "Normal OT Hours": "RM/Month",
+  "Sun/PH OT Hours": "RM/Month",
+};
+
+const unitFor = (rateType: string, quoted: string | null): string | null =>
+  CLAIM_UNIT[rateType] ?? quoted;
+
+const OT_RATE_TYPES = ["Normal OT Hours", "Sun/PH OT Hours"];
+const STATUTORY_RATE_TYPE = "Statutory Contribution";
+
+/**
+ * The claim as the client sees it.
+ *
+ * The Statutory Contribution line is **derived, not typed**: it is EPF +
+ * SOCSO + EIS on the Basic Salary and OT lines standing above it, recomputed
+ * on every read so it can never fall out of step with them. The stored
+ * quantity on that row is ignored; the figure that reaches the invoice is
+ * this one, because the invoice sync reads through here too.
+ */
 async function readClaim(contractId: number) {
-  const lines = await db
+  const [contract] = await db
+    .select({
+      id: contractsTable.id,
+      parentContractId: contractsTable.parentContractId,
+    })
+    .from(contractsTable)
+    .where(eq(contractsTable.id, contractId))
+    .limit(1);
+  const ages = contract ? await agesByWorker(contract) : new Map();
+
+  const rows = await db
     .select()
     .from(supportServicesClaimLinesTable)
     .where(eq(supportServicesClaimLinesTable.contractId, contractId))
     .orderBy(asc(supportServicesClaimLinesTable.sortOrder), asc(supportServicesClaimLinesTable.id));
-  return lines.map((l) => ({
+
+  const lines = rows.map((l) => ({
     ...l,
+    durationUnit: unitFor(l.rateType, l.durationUnit),
     unitPrice: num(l.unitPrice),
     unitQty: num(l.unitQty),
-    totalPrice: parseFloat(lineTotal(l).toFixed(2)),
+    totalPrice: round2(lineTotal(l)),
+    statutory: null as Statutory | null,
   }));
+
+  // One statutory figure per worker, from that worker's own lines.
+  const byWorker = new Map<string, typeof lines>();
+  for (const l of lines) {
+    const key = workerKey(l.workerName);
+    if (!byWorker.has(key)) byWorker.set(key, []);
+    byWorker.get(key)!.push(l);
+  }
+
+  for (const [key, group] of byWorker) {
+    const statutoryLine = group.find((l) => l.rateType === STATUTORY_RATE_TYPE);
+    if (!statutoryLine) continue;
+    const sum = (match: (l: (typeof lines)[number]) => boolean) =>
+      group.filter(match).reduce((s, l) => s + l.totalPrice, 0);
+    const st = statutoryFor(
+      sum((l) => l.rateType === "Basic Salary"),
+      sum((l) => OT_RATE_TYPES.includes(l.rateType)),
+      ages.get(key) ?? null,
+    );
+    statutoryLine.statutory = st;
+    statutoryLine.totalPrice = st.total;
+    // Same convention the calculators use: the money is the quantity, against
+    // whatever unit price the line carries (RM1 on a quoted statutory line).
+    statutoryLine.unitQty = round2(
+      statutoryLine.unitPrice > 0 ? st.total / statutoryLine.unitPrice : st.total,
+    );
+  }
+
+  return lines;
 }
 
 /* ── Claim ─────────────────────────────────────────────────────────────── */
@@ -186,7 +376,7 @@ router.post("/contracts/:id/support-services-claim/prefill", async (req, res): P
         // Quotation lines carry the quantity in `duration` (qty is the
         // "Pax" count and is always 1 for these).
         unitQty: String(num(q.duration)),
-        durationUnit: q.durationUnit ?? null,
+        durationUnit: unitFor(q.rateType ?? "", q.durationUnit ?? null),
         sortOrder: (rateIndex < 0 ? RATE_ORDER.length : rateIndex) + i * 10,
       };
     })
@@ -220,6 +410,17 @@ router.patch("/support-services-claim/:lineId", async (req, res): Promise<void> 
     return;
   }
 
+  // The Statutory Contribution line is computed from Basic Salary and OT on
+  // every read, so a quantity typed into it would be silently discarded —
+  // better to say so than to accept the edit and drop it.
+  if (existing.rateType === STATUTORY_RATE_TYPE) {
+    res.status(400).json({
+      error:
+        "Statutory Contribution is calculated from Basic Salary and OT — edit those lines instead.",
+    });
+    return;
+  }
+
   // Quantity is the only thing this endpoint writes. Position and rate come
   // from the quotation and are not the claim's to change.
   const raw = (req.body ?? {}).unitQty;
@@ -237,9 +438,10 @@ router.patch("/support-services-claim/:lineId", async (req, res): Promise<void> 
 
   res.json({
     ...updated,
+    durationUnit: unitFor(updated.rateType, updated.durationUnit),
     unitPrice: num(updated.unitPrice),
     unitQty: num(updated.unitQty),
-    totalPrice: parseFloat(lineTotal(updated).toFixed(2)),
+    totalPrice: round2(lineTotal(updated)),
   });
 });
 
@@ -418,9 +620,11 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
     return;
   }
   if (!(await tablesReady(res))) return;
-  if (!(await loadSupportServicesContract(id, res))) return;
+  const contract = await loadSupportServicesContract(id, res);
+  if (!contract) return;
 
   const claim = await readClaim(id);
+  const ages = await agesByWorker(contract);
   const stored = await db
     .select()
     .from(supportServicesPayrollLinesTable)
@@ -464,10 +668,16 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
     const pcb = num(p?.pcb);
     const cp38 = num(p?.cp38);
     const zakat = num(p?.zakat);
-    const emplyrEpf = num(p?.emplyrEpf);
-    const emplyrSocso = num(p?.emplyrSocso);
-    const emplyrEis = num(p?.emplyrEis);
     const hrdf = num(p?.hrdf);
+
+    // Employer EPF/SOCSO/EIS are calculated from this worker's own Basic
+    // Salary and OT, by the same rules that drive the claim's Statutory
+    // Contribution line — the two documents must never disagree, and neither
+    // is a place to type a contribution by hand.
+    const statutory = statutoryFor(totSal, ot15 + ot20, ages.get(workerKey(worker)) ?? null);
+    const emplyrEpf = statutory.epf;
+    const emplyrSocso = statutory.socso;
+    const emplyrEis = statutory.eis;
 
     // The report shows employer contributions only — the employee side, PCB,
     // CP38, Zakat and HRDF were dropped from it, so nothing of theirs is
@@ -492,6 +702,7 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
       deductionsTotal: r2(deductionsTotal),
       empEpf, empSocso, empEis, pcb, cp38, zakat,
       emplyrEpf, emplyrSocso, emplyrEis, hrdf,
+      statutory,
       nettWages: r2(nettWages),
       totalCost: r2(totalCost),
     };

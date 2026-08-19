@@ -132,6 +132,35 @@ const RMINT = (n: number | null | undefined) =>
 const PCT = (n: number | null | undefined) =>
   n == null ? "—" : (n * 100).toFixed(1) + "%";
 
+/**
+ * Age from a Malaysian IC, whose first six digits are YYMMDD.
+ *
+ * Mirrors `ageFromNric` in `lib/db/src/schema/manpower.ts` — the server sends
+ * the same figure back on every read, but the age has to move as the IC is
+ * being typed, before there is anything to read back. The two-digit year is
+ * this century unless that would put the birth date in the future.
+ */
+function ageFromNric(nric: string | null | undefined): number | null {
+  if (!nric) return null;
+  const digits = String(nric).replace(/\D/g, "");
+  if (digits.length < 6) return null;
+
+  const yy = Number(digits.slice(0, 2));
+  const mm = Number(digits.slice(2, 4));
+  const dd = Number(digits.slice(4, 6));
+  if (!mm || mm > 12 || !dd || dd > 31) return null;
+
+  const now = new Date();
+  const year = yy <= now.getFullYear() % 100 ? 2000 + yy : 1900 + yy;
+  const dob = new Date(year, mm - 1, dd);
+  if (dob.getMonth() !== mm - 1 || dob.getDate() !== dd) return null;
+
+  let age = now.getFullYear() - year;
+  const monthsApart = now.getMonth() - (mm - 1);
+  if (monthsApart < 0 || (monthsApart === 0 && now.getDate() < dd)) age--;
+  return age >= 0 && age < 150 ? age : null;
+}
+
 const formInput = (
   key: string,
   placeholder: string,
@@ -1086,6 +1115,7 @@ function ManpowerTable({
 
   const emptyRow = {
     name: "",
+    nric: "",
     position: "",
     attachedTo: "",
     reportingSection: "",
@@ -1163,6 +1193,7 @@ function ManpowerTable({
       claimRate != null && totalCost != null ? claimRate - totalCost : null;
     return {
       name: f.name || null,
+      nric: f.nric || null,
       position: f.position,
       attachedTo: f.attachedTo || null,
       reportingSection: f.reportingSection || null,
@@ -1202,6 +1233,7 @@ function ManpowerTable({
     setEditingId(row.id);
     setEditForm({
       name: row.name || "",
+      nric: row.nric || "",
       position: row.position || "",
       attachedTo: row.attachedTo || "",
       reportingSection: row.reportingSection || "",
@@ -1377,6 +1409,7 @@ function ManpowerTable({
       if (q) {
         const hay = [
           r.name,
+          r.nric,
           r.position,
           r.attachedTo,
           r.reportingSection,
@@ -1395,6 +1428,8 @@ function ManpowerTable({
   const ALL_COLUMNS: { key: string; label: string }[] = [
     { key: "name", label: "Name" },
     { key: "position", label: "Position" },
+    { key: "nric", label: "NRIC" },
+    { key: "age", label: "Age" },
     { key: "attachedTo", label: "Attached To" },
     { key: "reportingSection", label: "Reporting Section" },
     { key: "contractOwner", label: "Contract Owner" },
@@ -1709,6 +1744,15 @@ function ManpowerTable({
                 </div>
               )}
               <div className="space-y-0.5">
+                <Label className="text-[10px]">
+                  NRIC{" "}
+                  <span className="text-muted-foreground">
+                    ({ageFromNric(form.nric) ?? "—"} yrs)
+                  </span>
+                </Label>
+                {formInput("nric", "e.g. 900101-14-5678", form, setForm)}
+              </div>
+              <div className="space-y-0.5">
                 <Label className="text-[10px]">Basic Salary (RM)</Label>
                 {formInput("salary", "0.00", form, setForm, "number")}
               </div>
@@ -1778,6 +1822,11 @@ function ManpowerTable({
                   {(isColVisible("name") || isColVisible("position")) && (
                     <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
                       Name &amp; Position
+                    </th>
+                  )}
+                  {(isColVisible("nric") || isColVisible("age")) && (
+                    <th className="text-left px-3 py-2.5 font-semibold text-muted-foreground">
+                      NRIC / Age
                     </th>
                   )}
                   {(isColVisible("attachedTo") ||
@@ -1878,6 +1927,28 @@ function ManpowerTable({
                                     editForm,
                                     setEditForm,
                                   )}
+                                </div>
+                              )}
+                            </td>
+                          )}
+                          {(isColVisible("nric") || isColVisible("age")) && (
+                            <td className="px-3 py-2 space-y-1">
+                              {isColVisible("nric") && (
+                                <div>
+                                  {formInput(
+                                    "nric",
+                                    "NRIC",
+                                    editForm,
+                                    setEditForm,
+                                  )}
+                                </div>
+                              )}
+                              {isColVisible("age") && (
+                                <div
+                                  className="text-muted-foreground text-[11px]"
+                                  title="Read from the first six digits of the NRIC"
+                                >
+                                  {ageFromNric(editForm.nric) ?? "—"} yrs
                                 </div>
                               )}
                             </td>
@@ -2087,6 +2158,23 @@ function ManpowerTable({
                                 <span className="text-muted-foreground text-[11px]">
                                   ({row.position})
                                 </span>
+                              )}
+                            </td>
+                          )}
+                          {(isColVisible("nric") || isColVisible("age")) && (
+                            <td className="px-3 py-2 space-y-0.5">
+                              {isColVisible("nric") && (
+                                <div className="tabular-nums">
+                                  {row.nric || "—"}
+                                </div>
+                              )}
+                              {isColVisible("age") && (
+                                <div
+                                  className="text-muted-foreground text-[11px]"
+                                  title="Calculated from the NRIC — drives the EPF and SOCSO rates on Support Services claims"
+                                >
+                                  {ageFromNric(row.nric) ?? row.age ?? "—"} yrs
+                                </div>
                               )}
                             </td>
                           )}
