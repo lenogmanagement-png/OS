@@ -8,6 +8,30 @@
  * from that worker's Basic Salary and OT. Carried alongside the figure so the
  * UI can show how it was reached instead of asserting a number.
  */
+export interface ContributionBand {
+  /** Row number in the published contribution table, 1-based. */
+  no: number;
+  /** Top of the previous band — wages must exceed this to fall in here. */
+  from: number;
+  /** Top of this band; null on the final "exceeds RM6,000" row. */
+  upTo: number | null;
+  /** Employer's contribution in ringgit for wages in this band. */
+  employer: number;
+}
+
+/**
+ * How a stepped contribution is cited on screen: the published table's row
+ * number and the wage band it covers. SOCSO and EIS are looked up, not
+ * calculated, so showing a percentage here would misdescribe the figure.
+ */
+export const bandLabel = (band: ContributionBand | null) => {
+  if (!band) return "nil (no wages)";
+  const n = (v: number) => v.toLocaleString("en-MY");
+  return band.upTo === null
+    ? `band ${band.no} (above RM${n(band.from)})`
+    : `band ${band.no} (RM${n(band.from)}–RM${n(band.upTo)})`;
+};
+
 export interface Statutory {
   epf: number;
   socso: number;
@@ -17,9 +41,13 @@ export interface Statutory {
   ot: number;
   /** Basic + OT after the RM6,000 SOCSO/EIS wage ceiling. */
   cappedWages: number;
+  /** EPF is the only one of the three that is a percentage. */
   epfRate: number;
-  socsoRate: number;
-  eisRate: number;
+  /** SOCSO category: 1 under 60, 2 from 60 (no Invalidity Scheme). */
+  socsoCategory: 1 | 2;
+  /** SOCSO and EIS are read off stepped tables, not calculated as a rate. */
+  socsoBand: ContributionBand | null;
+  eisBand: ContributionBand | null;
   age: number | null;
 }
 

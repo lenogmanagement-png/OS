@@ -124,6 +124,18 @@ export const ListContractsResponseItem = zod.object({
       }),
     )
     .nullish(),
+  costListing: zod
+    .array(
+      zod.object({
+        name: zod.string(),
+        basicSalary: zod.number().nullish(),
+        epfSocsoEis: zod.number().nullish(),
+        ot: zod.number().nullish(),
+        transportation: zod.number().nullish(),
+        accommodation: zod.number().nullish(),
+      }),
+    )
+    .nullish(),
   sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
@@ -271,6 +283,18 @@ export const CreateContractBody = zod.object({
       }),
     )
     .nullish(),
+  costListing: zod
+    .array(
+      zod.object({
+        name: zod.string(),
+        basicSalary: zod.number().nullish(),
+        epfSocsoEis: zod.number().nullish(),
+        ot: zod.number().nullish(),
+        transportation: zod.number().nullish(),
+        accommodation: zod.number().nullish(),
+      }),
+    )
+    .nullish(),
   sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
@@ -413,6 +437,18 @@ export const GetContractResponse = zod.object({
         name: zod.string().nullish(),
         pax: zod.number().nullish(),
         otEstimation: zod.boolean(),
+      }),
+    )
+    .nullish(),
+  costListing: zod
+    .array(
+      zod.object({
+        name: zod.string(),
+        basicSalary: zod.number().nullish(),
+        epfSocsoEis: zod.number().nullish(),
+        ot: zod.number().nullish(),
+        transportation: zod.number().nullish(),
+        accommodation: zod.number().nullish(),
       }),
     )
     .nullish(),
@@ -565,6 +601,18 @@ export const UpdateContractBody = zod.object({
       }),
     )
     .nullish(),
+  costListing: zod
+    .array(
+      zod.object({
+        name: zod.string(),
+        basicSalary: zod.number().nullish(),
+        epfSocsoEis: zod.number().nullish(),
+        ot: zod.number().nullish(),
+        transportation: zod.number().nullish(),
+        accommodation: zod.number().nullish(),
+      }),
+    )
+    .nullish(),
   sorType: zod.string().nullish(),
   jobCompleted: zod.string().nullish(),
   tsFromWorker: zod.string().nullish(),
@@ -700,6 +748,18 @@ export const UpdateContractResponse = zod.object({
         name: zod.string().nullish(),
         pax: zod.number().nullish(),
         otEstimation: zod.boolean(),
+      }),
+    )
+    .nullish(),
+  costListing: zod
+    .array(
+      zod.object({
+        name: zod.string(),
+        basicSalary: zod.number().nullish(),
+        epfSocsoEis: zod.number().nullish(),
+        ot: zod.number().nullish(),
+        transportation: zod.number().nullish(),
+        accommodation: zod.number().nullish(),
       }),
     )
     .nullish(),
@@ -858,6 +918,18 @@ export const GetContractChildrenResponseItem = zod.object({
         name: zod.string().nullish(),
         pax: zod.number().nullish(),
         otEstimation: zod.boolean(),
+      }),
+    )
+    .nullish(),
+  costListing: zod
+    .array(
+      zod.object({
+        name: zod.string(),
+        basicSalary: zod.number().nullish(),
+        epfSocsoEis: zod.number().nullish(),
+        ot: zod.number().nullish(),
+        transportation: zod.number().nullish(),
+        accommodation: zod.number().nullish(),
       }),
     )
     .nullish(),

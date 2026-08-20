@@ -206,6 +206,25 @@ export const contractsTable = pgTable("contracts", {
   // Cost
   cost: numeric("cost", { precision: 18, scale: 2 }),
   miscCost: numeric("misc_cost", { precision: 10, scale: 4 }), // percentage e.g. 0.1 = 10%
+  // Per-person cost breakdown for Direct SoR SRFs, entered in Stage 4 just
+  // above the Manpower Control Sheet. One row per person registered in
+  // Stage 1's manpower list; `cost` above is the sum of every row's five
+  // figures, which is what Stage 5 then turns into Total Cost / Profit /
+  // Margin. Stored as jsonb for the same reason manpowerRows is: it's a
+  // small ordered list edited wholesale by one form, never queried by
+  // column. Direct SoR only — the other SoR types leave it null and keep
+  // typing `cost` in by hand.
+  costListing: jsonb("cost_listing").$type<
+    | {
+        name: string;
+        basicSalary: number | null;
+        epfSocsoEis: number | null;
+        ot: number | null;
+        transportation: number | null;
+        accommodation: number | null;
+      }[]
+    | null
+  >(),
 
   // Payment
   erpDate: text("erp_date"),

@@ -154,6 +154,20 @@ const schema = z.object({
     )
     .optional()
     .nullable(),
+  // Direct SoR per-person cost breakdown — see CostListingField.
+  costListing: z
+    .array(
+      z.object({
+        name: z.string(),
+        basicSalary: z.coerce.number().optional().nullable(),
+        epfSocsoEis: z.coerce.number().optional().nullable(),
+        ot: z.coerce.number().optional().nullable(),
+        transportation: z.coerce.number().optional().nullable(),
+        accommodation: z.coerce.number().optional().nullable(),
+      }),
+    )
+    .optional()
+    .nullable(),
   description: z.string().optional().nullable(),
   dateStart: z.string().optional().nullable(),
   dateEnd: z.string().optional().nullable(),
@@ -283,6 +297,7 @@ const EMPTY: FormValues = {
   manpowerDetails: "",
   otEstimation: false,
   manpowerRows: [],
+  costListing: [],
   quotationStatus: "Draft",
   quotationReviewStatus: "Pending",
   quotationSubmissionStatus: "Pending",
@@ -1714,6 +1729,254 @@ function ManpowerRowsField({
   );
 }
 
+// ─── Direct SoR cost listing ───────────────────────────────────────────────────
+// What it actually costs us to run this SRF, person by person. Only Direct SoR
+// contracts get this: their SRFs are priced off free-form rate lines rather
+// than a fixed rate card, so there is no other place the real payroll cost of
+// a job is captured. Every other SoR type still types Cost (MYR) in by hand on
+// the Invoice stage.
+//
+// Names come from Stage 1's registered manpower rather than being typed again
+// here — the same people the SRF was raised for are the people it costs — and
+// the sum of every row is what drives Cost (MYR) on Stage 5, and through it
+// Total Cost, Profit and Margin.
+export type CostListingRow = {
+  name: string;
+  basicSalary?: number | null;
+  epfSocsoEis?: number | null;
+  ot?: number | null;
+  transportation?: number | null;
+  accommodation?: number | null;
+};
+
+const COST_LISTING_COLUMNS: {
+  key: keyof Omit<CostListingRow, "name">;
+  label: string;
+}[] = [
+  { key: "basicSalary", label: "Basic Salary" },
+  { key: "epfSocsoEis", label: "EPF / SOCSO / EIS Total" },
+  { key: "ot", label: "OT" },
+  { key: "transportation", label: "Transportation Cost Total" },
+  { key: "accommodation", label: "Accommodation Cost Total" },
+];
+
+function costRowTotal(row: CostListingRow): number {
+  return COST_LISTING_COLUMNS.reduce(
+    (sum, c) => sum + (Number(row[c.key]) || 0),
+    0,
+  );
+}
+
+export function costListingTotal(rows: CostListingRow[] | null | undefined) {
+  if (!rows || rows.length === 0) return null;
+  return rows.reduce((sum, r) => sum + costRowTotal(r), 0);
+}
+
+const money = (n: number) =>
+  n.toLocaleString("en-MY", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+function CostListingField({
+  control,
+  setValue,
+  manpowerRows,
+}: {
+  control: Control;
+  setValue?: (name: keyof FormValues, value: any, options?: any) => void;
+  manpowerRows: {
+    position: string;
+    name?: string | null;
+    pax?: number | null;
+  }[];
+}) {
+  const rows: CostListingRow[] =
+    useWatch({ control, name: "costListing" as any }) ?? [];
+
+  // Stage 1 registers a position and, for Monthly Manpower, a person's name.
+  // Whichever of the two identifies the row is what this listing is keyed on,
+  // so a Daily Manpower SRF (position only, no name column in Stage 1) still
+  // has something to cost against.
+  const stage1Names = useMemo(() => {
+    const seen: string[] = [];
+    for (const r of manpowerRows) {
+      const label = (r.name || "").trim() || (r.position || "").trim();
+      if (label && !seen.includes(label)) seen.push(label);
+    }
+    return seen;
+  }, [manpowerRows]);
+
+  const total = rows.reduce((sum, r) => sum + costRowTotal(r), 0);
+
+  function write(next: CostListingRow[]) {
+    setValue?.("costListing" as any, next, { shouldDirty: true });
+  }
+  function updateRow(idx: number, patch: Partial<CostListingRow>) {
+    write(rows.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+  }
+  function removeRow(idx: number) {
+    write(rows.filter((_, i) => i !== idx));
+  }
+  function addRow() {
+    write([...rows, { name: "" }]);
+  }
+  // Pulls in every Stage 1 name that isn't already listed, leaving the rows
+  // already costed exactly as they are.
+  function addFromStage1() {
+    const missing = stage1Names.filter((n) => !rows.some((r) => r.name === n));
+    if (missing.length === 0) return;
+    write([...rows, ...missing.map((name) => ({ name }))]);
+  }
+
+  return (
+    <div className="sm:col-span-2">
+      <div className="flex items-end justify-between gap-3 mb-1">
+        <div>
+          <Label className="text-xs text-muted-foreground block">
+            Cost Listing
+          </Label>
+          <p className="text-[11px] text-muted-foreground">
+            Cost per person for this SRF. The total below becomes Cost (MYR) on
+            the Invoice stage, which drives Total Cost, Profit and Margin.
+          </p>
+        </div>
+      </div>
+      <div className="border border-border rounded-lg overflow-hidden">
+        <div className="max-h-[50vh] overflow-auto overscroll-contain">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50 [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-muted">
+              <tr>
+                <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground w-[24%]">
+                  Name
+                </th>
+                {COST_LISTING_COLUMNS.map((c) => (
+                  <th
+                    key={c.key}
+                    className="px-3 py-1.5 text-right text-xs font-medium text-muted-foreground"
+                  >
+                    {c.label}
+                  </th>
+                ))}
+                <th className="px-3 py-1.5 text-right text-xs font-medium text-muted-foreground w-[13%]">
+                  Row Total
+                </th>
+                <th className="px-2 py-1.5 w-8"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={COST_LISTING_COLUMNS.length + 3}
+                    className="px-3 py-3 text-center text-xs text-muted-foreground italic"
+                  >
+                    {stage1Names.length === 0
+                      ? "Register the manpower for this SRF in Stage 1 first, then add it here."
+                      : 'No cost added yet. Click "+ Add from Stage 1" below.'}
+                  </td>
+                </tr>
+              )}
+              {rows.map((row, idx) => (
+                <tr key={idx} className="border-t border-border">
+                  <td className="px-2 py-1.5">
+                    <SearchableSelect
+                      value={row.name ?? ""}
+                      onChange={(v) => updateRow(idx, { name: v })}
+                      options={(row.name && !stage1Names.includes(row.name)
+                        ? [row.name, ...stage1Names]
+                        : stage1Names
+                      ).map((n) => ({ value: n, label: n }))}
+                      placeholder="Select name…"
+                      searchPlaceholder="Search Stage 1 manpower…"
+                      emptyText="Nothing registered in Stage 1 yet."
+                    />
+                  </td>
+                  {COST_LISTING_COLUMNS.map((c) => (
+                    <td key={c.key} className="px-2 py-1.5">
+                      <Input
+                        className="h-8 text-sm text-right"
+                        type="number"
+                        step="0.01"
+                        value={row[c.key] ?? ""}
+                        onChange={(e) =>
+                          updateRow(idx, {
+                            [c.key]: e.target.value
+                              ? Number(e.target.value)
+                              : null,
+                          })
+                        }
+                        placeholder="0.00"
+                      />
+                    </td>
+                  ))}
+                  <td className="px-3 py-1.5 text-right text-sm font-medium tabular-nums">
+                    {money(costRowTotal(row))}
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => removeRow(idx)}
+                      className="text-muted-foreground hover:text-destructive transition-colors"
+                      title="Remove row"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            {rows.length > 0 && (
+              <tfoot>
+                <tr className="border-t-2 border-border bg-muted/30">
+                  <td className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Total Cost Listing
+                  </td>
+                  {COST_LISTING_COLUMNS.map((c) => (
+                    <td
+                      key={c.key}
+                      className="px-3 py-2 text-right text-xs tabular-nums text-muted-foreground"
+                    >
+                      {money(
+                        rows.reduce((sum, r) => sum + (Number(r[c.key]) || 0), 0),
+                      )}
+                    </td>
+                  ))}
+                  <td className="px-3 py-2 text-right text-sm font-bold tabular-nums">
+                    MYR {money(total)}
+                  </td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+        <div className="px-3 py-2 border-t border-border bg-muted/20 flex items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={addFromStage1}
+            disabled={stage1Names.length === 0}
+            className="h-7 text-xs"
+          >
+            + Add from Stage 1
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={addRow}
+            className="h-7 text-xs"
+          >
+            + Add Row
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function QuotationRevisionHistory({
   history,
   id,
@@ -2326,6 +2589,7 @@ function Stage5({
   srfReference,
   invoiceStatus,
   parentManpower,
+  manpowerRows,
 }: {
   register: Register;
   control: Control;
@@ -2346,8 +2610,15 @@ function Stage5({
   srfDateStart?: string | null;
   srfDateEnd?: string | null;
   srfType?: string | null;
+  /** Stage 1's registered manpower — the names the Direct SoR cost listing costs against. */
+  manpowerRows?: {
+    position: string;
+    name?: string | null;
+    pax?: number | null;
+  }[];
 }) {
   const isSupportServices = sorType === "Support Services SoR";
+  const isDirectSor = sorType === "Direct SoR";
   const sorContractId = parentContractId || contractId;
   const { user } = useAuth();
   const { toast } = useToast();
@@ -2453,6 +2724,18 @@ function Stage5({
             </Button>
           )}
         </div>
+      )}
+
+      {/* Direct SoR only, and deliberately above the Manpower Control Sheet:
+          the sheet is what we bill the client for the month, this is what
+          the same month costs us, and the two get read together when the
+          sheet is approved. Its total is carried to Cost (MYR) on Stage 5. */}
+      {isDirectSor && (
+        <CostListingField
+          control={control}
+          setValue={setValue}
+          manpowerRows={manpowerRows ?? []}
+        />
       )}
 
       {/* Embedded Manpower Control Sheet Editor — Support Services
@@ -2622,6 +2905,7 @@ function Stage6({
   description,
   quotationAttention,
   computed,
+  costFollowsListing,
   invoiceStatus,
   invoiceRevision,
   invoiceRevisionHistory,
@@ -2647,6 +2931,8 @@ function Stage6({
     profit: number | null;
     margin: number | null;
   };
+  /** Direct SoR with a Stage 4 cost listing — Cost is that listing's total, not a typed figure. */
+  costFollowsListing?: boolean;
   invoiceStatus?: string | null;
   invoiceRevision?: number | null;
   invoiceRevisionHistory?:
@@ -2829,14 +3115,43 @@ function Stage6({
             hint="Marks this stage complete"
           />
         </div>
-        <Inp
-          label="Cost (MYR)"
-          name="cost"
-          register={register}
-          type="number"
-          placeholder="0.00"
-          disabled={locked}
-        />
+        {costFollowsListing ? (
+          <F label="Cost (MYR)">
+            <Controller
+              name="cost"
+              control={control}
+              render={({ field }) => (
+                <Input
+                  className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+                  value={
+                    field.value == null
+                      ? ""
+                      : Number(field.value).toLocaleString("en-MY", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })
+                  }
+                  placeholder="0.00"
+                  readOnly
+                  disabled
+                />
+              )}
+            />
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Locked — totals the Cost Listing entered in Stage 4. Edit the
+              listing there to change it.
+            </p>
+          </F>
+        ) : (
+          <Inp
+            label="Cost (MYR)"
+            name="cost"
+            register={register}
+            type="number"
+            placeholder="0.00"
+            disabled={locked}
+          />
+        )}
         <Inp
           label="Misc Cost Rate (e.g. 0.10 = 10%)"
           name="miscCost"
@@ -3545,6 +3860,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
         manpowerDetails: record.manpowerDetails ?? "",
         otEstimation: record.otEstimation ?? false,
         manpowerRows: record.manpowerRows ?? [],
+        costListing: record.costListing ?? [],
         quotationStatus: record.quotationStatus ?? "Draft",
         quotationReviewStatus: record.quotationReviewStatus ?? "Pending",
         quotationSubmissionStatus:
@@ -3747,6 +4063,24 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
    * other SoR type — is always null for them. The claim is their equivalent,
    * so it is read here and fed into both, keeping the two paths symmetrical.
    */
+  // Direct SoR SRFs cost themselves from the Stage 4 cost listing instead of
+  // someone typing a figure in here, so Cost (MYR) follows that total — the
+  // same one-way sync Invoice Amount already has with the MCS Final Claim.
+  // Only once the listing actually has a row: an empty listing leaves Cost a
+  // normal editable field, so records raised before this existed don't lose
+  // the figure already on them.
+  const costListingSum = useMemo(
+    () => costListingTotal(vals.costListing as CostListingRow[] | null),
+    [vals.costListing],
+  );
+  const costFollowsListing =
+    effectiveSorType === "Direct SoR" && costListingSum != null;
+  useEffect(() => {
+    if (!costFollowsListing) return;
+    if (Number(vals.cost) === costListingSum) return;
+    setValue("cost", costListingSum, { shouldDirty: false });
+  }, [costFollowsListing, costListingSum, vals.cost, setValue]);
+
   const isSupportServicesRecord =
     effectiveSorType === "Support Services SoR" && !isParentRecord && !!id;
   // Same key and same fetcher as the Stage 4 claim table, so the two share
@@ -4342,6 +4676,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                       srfReference={vals.srfReference}
                       invoiceStatus={vals.invoiceStatus}
                       parentManpower={parentManpower ?? []}
+                      manpowerRows={vals.manpowerRows ?? []}
                     />
                     {effectiveSorType === "Direct SoR" ? (
                       <div className="sm:col-span-2 mt-4">
@@ -4375,6 +4710,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                     description={vals.description}
                     quotationAttention={vals.quotationAttention}
                     computed={computed}
+                    costFollowsListing={costFollowsListing}
                     invoiceStatus={vals.invoiceStatus}
                     invoiceRevision={vals.invoiceRevision}
                     invoiceRevisionHistory={vals.invoiceRevisionHistory}

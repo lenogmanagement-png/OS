@@ -19,6 +19,7 @@ import {
   updateClaimQty,
   deleteClaimLine,
   syncClaimToInvoice,
+  bandLabel,
   type ClaimLine,
   type Statutory,
 } from "@/lib/support-services-claim-api";
@@ -42,9 +43,9 @@ const pct = (rate: number) => `${parseFloat((rate * 100).toFixed(3))}%`;
 const statutoryBreakdown = (st: Statutory) =>
   [
     `EPF ${pct(st.epfRate)} of Basic Salary ${money(st.basic)} = ${money(st.epf)}`,
-    `SOCSO ${pct(st.socsoRate)} of ${money(st.cappedWages)} (Basic + OT, capped at 6,000) = ${money(st.socso)}`,
-    `EIS ${pct(st.eisRate)} of ${money(st.cappedWages)} = ${money(st.eis)}`,
-    st.age != null ? `Age ${st.age}` : "Date of birth not on record — under-60 rates applied",
+    `SOCSO Act 4 Category ${st.socsoCategory} ${bandLabel(st.socsoBand)} on ${money(st.cappedWages)} (Basic + OT, capped at 6,000) = ${money(st.socso)}`,
+    `EIS Act 800 ${bandLabel(st.eisBand)} on ${money(st.cappedWages)} = ${money(st.eis)}`,
+    st.age != null ? `Age ${st.age}` : "Date of birth not on record — under-60 basis applied",
     "Calculated from Basic Salary and OT; not editable here.",
   ].join("\n");
 

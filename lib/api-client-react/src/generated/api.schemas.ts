@@ -103,6 +103,16 @@ export interface Contract {
         otEstimation: boolean;
       }[]
     | null;
+  costListing?:
+    | {
+        name: string;
+        basicSalary?: number | null;
+        epfSocsoEis?: number | null;
+        ot?: number | null;
+        transportation?: number | null;
+        accommodation?: number | null;
+      }[]
+    | null;
   sorType?: string | null;
   /** @nullable */
   jobType?: string | null;
@@ -269,6 +279,16 @@ export interface ContractBody {
         name?: string | null;
         pax?: number | null;
         otEstimation: boolean;
+      }[]
+    | null;
+  costListing?:
+    | {
+        name: string;
+        basicSalary?: number | null;
+        epfSocsoEis?: number | null;
+        ot?: number | null;
+        transportation?: number | null;
+        accommodation?: number | null;
       }[]
     | null;
   sorType?: string | null;
