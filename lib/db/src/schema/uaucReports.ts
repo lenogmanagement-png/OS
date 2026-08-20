@@ -10,6 +10,7 @@ import {
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { hseLocationsTable } from "./hseReference";
+import { optionalDateInput } from "./fields";
 
 // This is a documentation record, transcribed from a physical UAUC form
 // into the system by whichever HSE user has it in hand. No submitter
@@ -110,6 +111,10 @@ export const insertUaucReportSchema = createInsertSchema(uaucReportsTable)
     status: z.enum(["open", "closed"]),
     classification: z.enum(UAUC_CLASSIFICATIONS).optional().nullable(),
     checklistCategory: z.string().optional().nullable(),
+    // The form sends "" for an open report, which reaches Postgres as an
+    // invalid date literal — see optionalDateInput. The superRefine below
+    // still catches a closed report with no date, since null is falsy too.
+    dateReportClosed: optionalDateInput,
   })
   .superRefine((val, ctx) => {
     if (val.status === "closed" && !val.dateReportClosed) {

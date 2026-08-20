@@ -2,6 +2,7 @@ import { pgTable, serial, integer, text, date, timestamp } from "drizzle-orm/pg-
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { hseLocationsTable } from "./hseReference";
+import { optionalDateInput } from "./fields";
 
 // Planned inspections of work activity on an actual ongoing contract —
 // distinct from UAUC, which logs unplanned, random events. contractId
@@ -103,6 +104,14 @@ export const insertInspectionScheduleSchema = createInsertSchema(inspectionSched
   .extend({
     type: z.enum(["audit", "routine"]),
     result: z.enum(["pass", "fail"]),
+    // The edit form sends "" for a due date that was never filled in — on a
+    // passing inspection that is every save. See optionalDateInput. The
+    // "required when Fail" check below is unaffected: null is falsy too.
+    correctiveActionDueDate: optionalDateInput,
+    preventiveActionDueDate: optionalDateInput,
+    // Not nullable in the table, so "" would reach Postgres as a bad date
+    // literal rather than a validation error the client can show.
+    inspectionDate: z.string().min(1, "Inspection date is required"),
   })
   .superRefine((val, ctx) => {
     // The PPE and Site inspection forms record their non-compliances per

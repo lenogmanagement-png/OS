@@ -1662,6 +1662,36 @@ export default function SrfList({
     [baseRows, statusFilter],
   );
 
+  /**
+   * The footer figures, keyed by column so the total row can be built from
+   * the same visible-column list the header and body use. The previous
+   * footer hard-coded its colSpans, which meant the Quotation Value and PO
+   * Value totals printed two columns to the left of the figures they were
+   * totalling, and hiding a column — or switching to the grouped view —
+   * shifted the whole row further out.
+   *
+   * PO No. has no sum, so it totals the only way a reference column can:
+   * how many of the listed SRFs actually have a PO raised against them.
+   */
+  const columnTotals = useMemo(() => {
+    const sum = (pick: (r: ChildRecord) => number | null | undefined) =>
+      filteredRows.reduce((n, r) => n + (pick(r) ?? 0), 0);
+    const invoiceAmount = sum((r) => r.invoiceAmount);
+    const totalCost = sum((r) => r.totalCost);
+    const withPo = filteredRows.filter((r) => (r.poNo ?? "").trim() !== "").length;
+    return {
+      quotationValue: MYR(sum((r) => r.quotationValue)),
+      poNo: `${withPo} of ${filteredRows.length}`,
+      poValue: MYR(sum((r) => r.poValue)),
+      invoiceAmount: MYR(invoiceAmount),
+      cost: MYR(sum((r) => r.cost)),
+      totalCost: MYR(totalCost),
+      margin:
+        invoiceAmount > 0 ? PCT((invoiceAmount - totalCost) / invoiceAmount) : "—",
+      profit: MYR(sum((r) => r.profit)),
+    } as Record<string, string>;
+  }, [filteredRows]);
+
   useEffect(() => {
     setScrollTop(0);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
@@ -3063,59 +3093,63 @@ export default function SrfList({
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-border bg-muted/30 font-semibold">
-                <td className="px-2 py-2 sticky left-0 bg-muted/30" colSpan={2}>
+                <td
+                  className="px-2 py-2 sticky left-0 bg-muted/30"
+                  colSpan={viewMode === "classic" ? 1 + beforeCols.length + 1 : 1}
+                >
                   Total ({filteredRows.length} of {records.length})
                 </td>
-                <td className="px-2 py-2 text-center tabular-nums">
-                  {MYR(
-                    filteredRows.reduce(
-                      (s, r) => s + (r.quotationValue ?? 0),
-                      0,
-                    ),
-                  )}
-                </td>
-                <td colSpan={2} />
-                <td className="px-2 py-2 text-center tabular-nums">
-                  {MYR(filteredRows.reduce((s, r) => s + (r.poValue ?? 0), 0))}
-                </td>
-                <td colSpan={17} />
-                <td className="px-2 py-2 text-center tabular-nums">
-                  {MYR(
-                    filteredRows.reduce(
-                      (s, r) => s + (r.invoiceAmount ?? 0),
-                      0,
-                    ),
-                  )}
-                </td>
-                <td />
-                <td className="px-2 py-2 text-center tabular-nums">
-                  {MYR(filteredRows.reduce((s, r) => s + (r.cost ?? 0), 0))}
-                </td>
-                <td />
-                <td className="px-2 py-2 text-center tabular-nums">
-                  {MYR(
-                    filteredRows.reduce((s, r) => s + (r.totalCost ?? 0), 0),
-                  )}
-                </td>
-                <td className="px-2 py-2 text-right tabular-nums text-emerald-700">
-                  {(() => {
-                    const totalInv = filteredRows.reduce(
-                      (s, r) => s + (r.invoiceAmount ?? 0),
-                      0,
-                    );
-                    const totalCost = filteredRows.reduce(
-                      (s, r) => s + (r.totalCost ?? 0),
-                      0,
-                    );
-                    return totalInv > 0
-                      ? PCT((totalInv - totalCost) / totalInv)
-                      : "—";
-                  })()}
-                </td>
-                <td className="px-2 py-2 text-center tabular-nums">
-                  {MYR(filteredRows.reduce((s, r) => s + (r.profit ?? 0), 0))}
-                </td>
-                <td colSpan={5} />
+                {viewMode === "classic"
+                  ? afterCols.map((col) => (
+                      <td
+                        key={String(col.key)}
+                        className={`px-2 py-2 tabular-nums ${
+                          col.align === "right" ? "text-right" : "text-center"
+                        } ${col.key === "margin" ? "text-emerald-700 dark:text-emerald-400" : ""}`}
+                      >
+                        {columnTotals[String(col.key)] ?? ""}
+                      </td>
+                    ))
+                  : GROUPS.map((g) => {
+                      // Mirrors GroupedCell: one td per group that has any
+                      // visible field, so the totals stay under their group
+                      // even when a field inside it is hidden.
+                      const visibleKeys = g.keys.filter(
+                        (k) => !hiddenColumns.has(k),
+                      );
+                      if (visibleKeys.length === 0) return null;
+                      const totalled = visibleKeys.filter(
+                        (k) => columnTotals[k] !== undefined,
+                      );
+                      return (
+                        <td key={g.title} className="px-0 py-1 align-top">
+                          <div className="flex flex-col gap-0.5">
+                            {totalled.map((k) => (
+                              <div key={k} className="px-2 leading-tight">
+                                <div className="text-[8px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+                                  {colFor(columns, k)?.label ?? k}
+                                </div>
+                                <div
+                                  className={`text-[11px] tabular-nums ${
+                                    k === "margin"
+                                      ? "text-emerald-700 dark:text-emerald-400"
+                                      : ""
+                                  }`}
+                                >
+                                  {columnTotals[k]}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </td>
+                      );
+                    })}
+                {viewMode === "grouped" &&
+                  STANDALONE_KEYS.filter((k) => !hiddenColumns.has(k)).map((k) => (
+                    <td key={k} className="px-2 py-2 text-center tabular-nums">
+                      {columnTotals[k] ?? ""}
+                    </td>
+                  ))}
               </tr>
             </tfoot>
           </table>

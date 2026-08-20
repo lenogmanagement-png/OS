@@ -10,6 +10,7 @@ import {
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { inspectionScheduleTable } from "./inspectionSchedule";
+import { optionalDateInput } from "./fields";
 
 /**
  * The site inspection form, hanging off an inspection_schedule row whose
@@ -124,6 +125,8 @@ export const insertSiteInspectionFindingSchema = createInsertSchema(
   .extend({
     finding: z.string().min(1, "Each finding needs a description"),
     status: z.enum(SITE_FINDING_STATUSES),
+    // A finding raised without a date — see optionalDateInput.
+    findingDate: optionalDateInput,
   });
 
 export type SiteInspectionItem = typeof siteInspectionItemsTable.$inferSelect;
