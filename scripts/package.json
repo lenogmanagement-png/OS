@@ -9,7 +9,8 @@
     "reset:password": "tsx ./src/reset-password.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "seed:hse-dev": "tsx ./src/seed-hse-dev.ts",
-    "seed:contracts-dev": "tsx ./src/seed-contracts-dev.ts"
+    "seed:contracts-dev": "tsx ./src/seed-contracts-dev.ts",
+    "db:sync": "tsx ./src/db-sync.ts"
   },
   "dependencies": {
     "@workspace/db": "workspace:*",

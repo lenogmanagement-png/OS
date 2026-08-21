@@ -35,6 +35,7 @@ import {
   IdCard,
   ChevronRight,
   MoreHorizontal,
+  FileSignature,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
@@ -141,10 +142,13 @@ const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
 
 /**
  * Was its own top-level module ("HR Administration") until it moved under
- * Contract Management, where the work it covers actually sits. Its items are
- * the leaves directly rather than nested behind the old "Contract Manpower
- * Management" heading: the nav renders one level of nesting, and that heading
- * was the module's only content, so it had nothing left to distinguish.
+ * Contract Management, where the work it covers actually sits.
+ *
+ * Down to a single item since the Manpower self-service portal was retired:
+ * Manpower Accounts, Leave Cancellations and OT Cancellations all
+ * administered that portal's accounts and requests, and went with it. Left as
+ * a group rather than flattened into a leaf because the module is expected to
+ * gain more HR documents alongside the offer letter.
  *
  * The `hr_administration` module gate still applies — see where this is
  * appended in the Layout below, not here.
@@ -154,16 +158,10 @@ const HR_CONTRACT_ADMINISTRATION: NavItem = {
   label: "HR Contract Administration",
   icon: HardHat,
   items: [
-    { href: "/admin/manpower-users", label: "Manpower Accounts", icon: HardHat },
     {
-      href: "/admin/leave-cancellations",
-      label: "Leave Cancellations",
-      icon: CalendarX,
-    },
-    {
-      href: "/admin/overtime-cancellations",
-      label: "OT Cancellations",
-      icon: Clock,
+      href: "/admin/offer-letters",
+      label: "Offer Letter Register",
+      icon: FileSignature,
     },
   ],
 };

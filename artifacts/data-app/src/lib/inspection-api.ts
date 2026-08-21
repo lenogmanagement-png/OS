@@ -96,6 +96,14 @@ export function updateInspection(id: number, input: Partial<InsertInspection>) {
   return request<InspectionRecord>(`/api/hse/inspections/${id}`, { method: "PATCH", body: JSON.stringify(input) });
 }
 
+// Server-side this sits behind requireHseSuperAdmin, so a non-super-admin
+// gets a 403 with a readable message even if the button somehow shows.
+// Deleting a register entry also removes its checklist, its findings and any
+// Open Action Item exported from it.
+export function deleteInspection(id: number) {
+  return request<{ ok: true }>(`/api/hse/inspections/${id}`, { method: "DELETE" });
+}
+
 // ─── PPE inspection checklist ─────────────────────────────────────────────
 
 export interface PpeInspectionItemRecord {

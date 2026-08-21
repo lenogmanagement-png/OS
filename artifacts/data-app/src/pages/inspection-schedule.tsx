@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
   Pencil,
+  Trash2,
   ClipboardCheck,
   HardHat,
   MapPinned,
@@ -33,12 +34,28 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
+import {
+  MultiSelectFilter,
+  matchesFilter,
+  NONE_VALUE,
+} from "@/components/multi-select-filter";
 import {
   listInspections,
   createInspection,
   updateInspection,
+  deleteInspection,
   INSPECTION_TYPES,
   ppeRefNo,
   siteRefNo,
@@ -114,6 +131,7 @@ export default function InspectionSchedulePage() {
   const [siteDetailFor, setSiteDetailFor] = useState<InspectionRecord | null>(null);
   const [chooserOpen, setChooserOpen] = useState(false);
   const [editing, setEditing] = useState<InspectionRecord | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<InspectionRecord | null>(null);
 
   const { data: inspections, isLoading } = useQuery({ queryKey: ["inspections"], queryFn: listInspections });
 
@@ -136,6 +154,25 @@ export default function InspectionSchedulePage() {
     onError: (err: unknown) => toast({ title: "Failed to update", description: String(err), variant: "destructive" }),
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (r: InspectionRecord) => deleteInspection(r.id),
+    onSuccess: () => {
+      invalidate();
+      // The action item exported on a fail goes with the inspection, so that
+      // list is refetched too rather than left showing a dead row.
+      queryClient.invalidateQueries({ queryKey: ["open-action-items"] });
+      setPendingDelete(null);
+      toast({ title: "Inspection deleted" });
+    },
+    onError: (err: unknown) => toast({ title: "Failed to delete", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
+  });
+
+  // Mirrors requireHseSuperAdmin on the server, which is what actually
+  // enforces this — the button is hidden for everyone else so a deletion
+  // they can't perform is never offered.
+  const canDelete =
+    user?.role === "super_admin" || user?.role === "hse_super_admin";
+
   function openEdit(r: InspectionRecord) {
     setEditing(r);
     reset(toFormValues(r));
@@ -150,11 +187,13 @@ export default function InspectionSchedulePage() {
   // Client-side over the loaded list, and the cards count the filtered set so
   // narrowing to a month or an inspection type restates the headline figures
   // for that slice.
+  // Each filter holds a list: empty means "no filter", so clearing one widens
+  // the register rather than emptying it. See matchesFilter.
   const [search, setSearch] = useState("");
-  const [monthFilter, setMonthFilter] = useState("__all__");
-  const [typeFilter, setTypeFilter] = useState("__all__");
-  const [resultFilter, setResultFilter] = useState("__all__");
-  const [caseFilter, setCaseFilter] = useState("__all__");
+  const [monthFilter, setMonthFilter] = useState<string[]>([]);
+  const [typeFilter, setTypeFilter] = useState<string[]>([]);
+  const [resultFilter, setResultFilter] = useState<string[]>([]);
+  const [caseFilter, setCaseFilter] = useState<string[]>([]);
 
   const all = inspections ?? [];
   const months = Array.from(
@@ -163,12 +202,12 @@ export default function InspectionSchedulePage() {
 
   const needle = search.trim().toLowerCase();
   const filtered = all.filter((r) => {
-    if (monthFilter !== "__all__" && !r.inspectionDate.startsWith(monthFilter)) return false;
-    if (typeFilter !== "__all__" && r.inspectionType !== typeFilter) return false;
-    if (resultFilter !== "__all__" && r.result !== resultFilter) return false;
-    // "none" is a real state here: a passed inspection opens no case at all.
-    if (caseFilter === "none" && r.caseStatus != null) return false;
-    if (caseFilter !== "__all__" && caseFilter !== "none" && r.caseStatus !== caseFilter) return false;
+    if (!matchesFilter(monthFilter, r.inspectionDate.slice(0, 7))) return false;
+    if (!matchesFilter(typeFilter, r.inspectionType)) return false;
+    if (!matchesFilter(resultFilter, r.result)) return false;
+    // "No case" is a real state here — a passed inspection opens no case at
+    // all — so it is an option like any other, keyed on NONE_VALUE.
+    if (!matchesFilter(caseFilter, r.caseStatus)) return false;
     if (!needle) return true;
     return [
       r.workActivity, r.finding, r.location, r.inspectedBy,
@@ -180,17 +219,17 @@ export default function InspectionSchedulePage() {
 
   const filtersActive =
     needle !== "" ||
-    monthFilter !== "__all__" ||
-    typeFilter !== "__all__" ||
-    resultFilter !== "__all__" ||
-    caseFilter !== "__all__";
+    monthFilter.length > 0 ||
+    typeFilter.length > 0 ||
+    resultFilter.length > 0 ||
+    caseFilter.length > 0;
 
   function clearFilters() {
     setSearch("");
-    setMonthFilter("__all__");
-    setTypeFilter("__all__");
-    setResultFilter("__all__");
-    setCaseFilter("__all__");
+    setMonthFilter([]);
+    setTypeFilter([]);
+    setResultFilter([]);
+    setCaseFilter([]);
   }
 
   const todayKey = new Date().toISOString().slice(0, 10);
@@ -350,37 +389,41 @@ export default function InspectionSchedulePage() {
             className="h-9 w-[270px] pl-8"
           />
         </div>
-        <Select value={monthFilter} onValueChange={setMonthFilter}>
-          <SelectTrigger className="h-9 w-[140px]"><SelectValue placeholder="Month" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All months</SelectItem>
-            {months.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={typeFilter} onValueChange={setTypeFilter}>
-          <SelectTrigger className="h-9 w-[210px]"><SelectValue placeholder="Inspection type" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All inspection types</SelectItem>
-            {INSPECTION_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={resultFilter} onValueChange={setResultFilter}>
-          <SelectTrigger className="h-9 w-[120px]"><SelectValue placeholder="Result" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All results</SelectItem>
-            <SelectItem value="pass">Pass</SelectItem>
-            <SelectItem value="fail">Fail</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={caseFilter} onValueChange={setCaseFilter}>
-          <SelectTrigger className="h-9 w-[140px]"><SelectValue placeholder="Case" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All cases</SelectItem>
-            <SelectItem value="open">Open</SelectItem>
-            <SelectItem value="closed">Closed</SelectItem>
-            <SelectItem value="none">No case</SelectItem>
-          </SelectContent>
-        </Select>
+        <MultiSelectFilter
+          label="Month"
+          className="h-9"
+          selected={monthFilter}
+          onChange={setMonthFilter}
+          options={months.map((m) => ({ value: m, label: m }))}
+        />
+        <MultiSelectFilter
+          label="Type"
+          className="h-9"
+          selected={typeFilter}
+          onChange={setTypeFilter}
+          options={INSPECTION_TYPES.map((t) => ({ value: t, label: t }))}
+        />
+        <MultiSelectFilter
+          label="Result"
+          className="h-9"
+          selected={resultFilter}
+          onChange={setResultFilter}
+          options={[
+            { value: "pass", label: "Pass" },
+            { value: "fail", label: "Fail" },
+          ]}
+        />
+        <MultiSelectFilter
+          label="Case"
+          className="h-9"
+          selected={caseFilter}
+          onChange={setCaseFilter}
+          options={[
+            { value: "open", label: "Open" },
+            { value: "closed", label: "Closed" },
+            { value: NONE_VALUE, label: "No case" },
+          ]}
+        />
         {filtersActive && (
           <Button variant="ghost" size="sm" onClick={clearFilters} className="gap-1 h-9">
             <X className="h-3.5 w-3.5" /> Clear
@@ -454,7 +497,7 @@ export default function InspectionSchedulePage() {
               <TableHead>Case</TableHead>
               <TableHead>Corrective due</TableHead>
               <TableHead>Preventive due</TableHead>
-              <TableHead className="w-16"></TableHead>
+              <TableHead className="w-24"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -508,6 +551,17 @@ export default function InspectionSchedulePage() {
                         <ListChecks className="h-3.5 w-3.5" />
                       </Button>
                     )}
+                    {canDelete && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => setPendingDelete(r)}
+                        title="Delete inspection"
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
                   </div>
                 </TableCell>
               </TableRow>
@@ -515,6 +569,51 @@ export default function InspectionSchedulePage() {
           </TableBody>
         </Table>
       </div>
+
+      {/* Deletion is permanent and takes the checklist, the findings and any
+          exported action item with it, so the confirmation names the exact
+          record rather than asking in general. */}
+      <AlertDialog
+        open={pendingDelete !== null}
+        onOpenChange={(o) => {
+          if (!o) setPendingDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this inspection?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete && (
+                <>
+                  <strong>{refNoOf(pendingDelete)}</strong> —{" "}
+                  <strong>{pendingDelete.inspectionType || "inspection"}</strong>{" "}
+                  on <strong>{pendingDelete.inspectionDate}</strong> will be
+                  removed permanently, along with its checklist answers, its
+                  findings and any Open Action Item raised from it. This can't
+                  be undone.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteMutation.isPending}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                // Keep the dialog up until the request settles, so a failure
+                // surfaces against the record it belongs to.
+                e.preventDefault();
+                if (pendingDelete) deleteMutation.mutate(pendingDelete);
+              }}
+              disabled={deleteMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteMutation.isPending ? "Deleting…" : "Delete inspection"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <PpeInspectionWizard
         open={ppeWizardOpen}

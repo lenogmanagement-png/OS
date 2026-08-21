@@ -1,10 +1,29 @@
 import { Router, type IRouter } from "express";
-import { eq, desc } from "drizzle-orm";
-import { db, inspectionScheduleTable, insertInspectionScheduleSchema, contractsTable, openActionItemsTable } from "@workspace/db";
+import fs from "fs";
+import path from "path";
+import { eq, and, desc } from "drizzle-orm";
+import {
+  db,
+  inspectionScheduleTable,
+  insertInspectionScheduleSchema,
+  contractsTable,
+  openActionItemsTable,
+  ppeInspectionManpowerTable,
+  ppeInspectionItemsTable,
+  siteInspectionFindingsTable,
+  siteInspectionFindingPhotosTable,
+} from "@workspace/db";
 import {
   requireOperationOrSuperAdmin,
   requireHseSuperAdmin,
 } from "../middlewares/auth";
+import { uploadDir } from "../lib/paths";
+
+// Same two directories the wizards upload into — resolved through uploadDir so
+// this agrees with ppeInspections.ts and siteInspections.ts wherever the
+// server was started from.
+const PPE_UPLOADS_DIR = uploadDir("uploads-ppe");
+const SITE_UPLOADS_DIR = uploadDir("uploads-site-inspection");
 
 const router: IRouter = Router();
 
@@ -180,7 +199,88 @@ router.patch(
   },
 );
 
-// No DELETE — same reasoning as UAUC, this carries pass/fail findings
-// and corrective/preventive action commitments, not disposable planning data.
+/**
+ * Removes a register entry whole. Like UAUC, an inspection is a documentation
+ * trail — it carries a pass/fail finding and corrective/preventive action
+ * commitments — so deletion is for genuine mistakes (a duplicate, a test row)
+ * rather than part of the workflow, and sits behind requireHseSuperAdmin on
+ * top of the module check the whole router already has.
+ */
+router.delete(
+  "/hse/inspections/:id",
+  requireHseSuperAdmin,
+  async (req, res): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+
+    // The checklist tables cascade off inspection_schedule, so their photo
+    // rows are gone the moment the register row is — read the file names
+    // first or nothing is left pointing at the files on disk.
+    const ppePhotos = await db
+      .select({ fileName: ppeInspectionItemsTable.photoFileName })
+      .from(ppeInspectionItemsTable)
+      .innerJoin(
+        ppeInspectionManpowerTable,
+        eq(ppeInspectionItemsTable.manpowerId, ppeInspectionManpowerTable.id),
+      )
+      .where(eq(ppeInspectionManpowerTable.inspectionId, id));
+    const sitePhotos = await db
+      .select({ fileName: siteInspectionFindingPhotosTable.fileName })
+      .from(siteInspectionFindingPhotosTable)
+      .innerJoin(
+        siteInspectionFindingsTable,
+        eq(
+          siteInspectionFindingPhotosTable.findingId,
+          siteInspectionFindingsTable.id,
+        ),
+      )
+      .where(eq(siteInspectionFindingsTable.inspectionId, id));
+
+    const [deleted] = await db
+      .delete(inspectionScheduleTable)
+      .where(eq(inspectionScheduleTable.id, id))
+      .returning();
+    if (!deleted) {
+      res.status(404).json({ error: "Record not found" });
+      return;
+    }
+
+    // open_action_items points at the inspection with a plain integer and no
+    // foreign key, so the item auto-exported on a fail has to be removed here
+    // or it would outlive the record it describes.
+    await db
+      .delete(openActionItemsTable)
+      .where(
+        and(
+          eq(openActionItemsTable.sourceType, "inspection"),
+          eq(openActionItemsTable.sourceInspectionId, id),
+        ),
+      );
+
+    removeUploads(PPE_UPLOADS_DIR, ppePhotos);
+    removeUploads(SITE_UPLOADS_DIR, sitePhotos);
+
+    res.json({ ok: true });
+  },
+);
+
+/**
+ * Best-effort cleanup of the snapshots behind a deleted inspection. The rows
+ * are already gone by the time this runs, so a failure here leaves an orphan
+ * file, not a broken record — it must not fail the request.
+ */
+function removeUploads(dir: string, rows: { fileName: string | null }[]): void {
+  for (const { fileName } of rows) {
+    if (!fileName) continue;
+    try {
+      fs.unlinkSync(path.join(dir, path.basename(fileName)));
+    } catch {
+      // Already gone, or never written — nothing to do either way.
+    }
+  }
+}
 
 export default router;

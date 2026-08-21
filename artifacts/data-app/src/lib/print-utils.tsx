@@ -24,7 +24,8 @@ export type PrintAreaKind =
   | "toolbox-meeting"
   | "ppe-inspection"
   | "site-inspection"
-  | "payroll-summary";
+  | "payroll-summary"
+  | "offer-letter";
 
 /**
  * Takes everything that is not the print area out of the page layout, by
@@ -145,4 +146,48 @@ export function printArea(
     () => window.clearTimeout(safetyTimeout),
     { once: true },
   );
+}
+
+/**
+ * Resolves once every image inside `selector` has finished loading and the
+ * web fonts have settled — or after `timeoutMs`, whichever comes first.
+ *
+ * A document that exists only for the duration of the print needs this. The
+ * offer letter is portalled in at opacity 0 the instant Download is clicked,
+ * so its letterhead JPEG is still in flight when Chrome snapshots the page
+ * and the header band prints blank — the `aspect-ratio` on the <img> keeps
+ * the space, which is why it reads as a missing letterhead rather than a
+ * shifted layout. Documents that live on screen don't need this: their
+ * images loaded long before anyone reached the button.
+ *
+ * A load error resolves as well: a broken image must not hold the dialog
+ * shut, and the timeout is the same bargain — print something rather than
+ * nothing if an asset never arrives.
+ */
+export function whenPrintAssetsReady(
+  selector: string,
+  timeoutMs = 5000,
+): Promise<void> {
+  const root = document.querySelector<HTMLElement>(selector);
+  if (!root) return Promise.resolve();
+
+  const pending: Array<Promise<unknown>> = Array.from(
+    root.querySelectorAll("img"),
+  )
+    .filter((img) => !img.complete || img.naturalWidth === 0)
+    .map(
+      (img) =>
+        new Promise<void>((resolve) => {
+          img.addEventListener("load", () => resolve(), { once: true });
+          img.addEventListener("error", () => resolve(), { once: true });
+        }),
+    );
+
+  if (document.fonts?.status === "loading") pending.push(document.fonts.ready);
+  if (pending.length === 0) return Promise.resolve();
+
+  return Promise.race([
+    Promise.all(pending).then(() => undefined),
+    new Promise<void>((resolve) => window.setTimeout(resolve, timeoutMs)),
+  ]);
 }

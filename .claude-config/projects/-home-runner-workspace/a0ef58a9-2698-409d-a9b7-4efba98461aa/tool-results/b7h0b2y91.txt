@@ -1,0 +1,599 @@
+598 artifacts/data-app/src/pages/inspection-schedule.tsx
+     1	import { useState } from "react";
+     2	import { useForm, Controller } from "react-hook-form";
+     3	import { zodResolver } from "@hookform/resolvers/zod";
+     4	import { z } from "zod";
+     5	import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+     6	import {
+     7	  Plus,
+     8	  Pencil,
+     9	  ClipboardCheck,
+    10	  HardHat,
+    11	  MapPinned,
+    12	  ListChecks,
+    13	  Upload,
+    14	  Search,
+    15	  X,
+    16	  CheckCircle2,
+    17	  XCircle,
+    18	  CircleDot,
+    19	  AlertOctagon,
+    20	} from "lucide-react";
+    21	import { Button } from "@/components/ui/button";
+    22	import { KpiRow, KpiTile } from "@/components/report-ui";
+    23	import { PpeInspectionWizard } from "@/components/ppe-inspection-wizard";
+    24	import { PpeInspectionDetail } from "@/components/ppe-inspection-detail";
+    25	import { SiteInspectionWizard } from "@/components/site-inspection-wizard";
+    26	import { SiteInspectionDetail } from "@/components/site-inspection-detail";
+    27	import { useAuth } from "@/components/auth-provider";
+    28	import { HseImportDialog } from "@/components/hse-import-dialog";
+    29	import { INSPECTION_IMPORT_COLUMNS, canImportHse } from "@/lib/hse-import-columns";
+    30	import { Input } from "@/components/ui/input";
+    31	import { Label } from "@/components/ui/label";
+    32	import { Textarea } from "@/components/ui/textarea";
+    33	import { Badge } from "@/components/ui/badge";
+    34	import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+    35	import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+    36	import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
+    37	import { useToast } from "@/hooks/use-toast";
+    38	import {
+    39	  listInspections,
+    40	  createInspection,
+    41	  updateInspection,
+    42	  INSPECTION_TYPES,
+    43	  ppeRefNo,
+    44	  siteRefNo,
+    45	  type InspectionRecord,
+    46	} from "@/lib/inspection-api";
+    47	
+    48	const formSchema = z.object({
+    49	  inspectionDate: z.string().min(1, "Required"),
+    50	  inspectionType: z.string().min(1, "Required"),
+    51	  inspectionTime: z.string().optional().nullable(),
+    52	  ledBy: z.string().optional().nullable(),
+    53	  workActivity: z.string().min(1, "Required"),
+    54	  location: z.string().optional().nullable(),
+    55	  inspectedBy: z.string().optional().nullable(),
+    56	  finding: z.string().min(1, "Required"),
+    57	  result: z.enum(["pass", "fail"]),
+    58	  correctiveActionImmediate: z.string().optional().nullable(),
+    59	  correctiveActionDueDate: z.string().optional().nullable(),
+    60	  preventiveAction: z.string().optional().nullable(),
+    61	  preventiveActionDueDate: z.string().optional().nullable(),
+    62	}).superRefine((val, ctx) => {
+    63	  if (val.result === "fail") {
+    64	    const need = (field: keyof typeof val, label: string) => {
+    65	      if (!val[field]) ctx.addIssue({ code: "custom", path: [field], message: `${label} is required` });
+    66	    };
+    67	    need("correctiveActionImmediate", "Corrective action");
+    68	    need("correctiveActionDueDate", "Corrective action due date");
+    69	    need("preventiveAction", "Preventive action");
+    70	    need("preventiveActionDueDate", "Preventive action due date");
+    71	  }
+    72	});
+    73	type FormValues = z.infer<typeof formSchema>;
+    74	
+    75	const EMPTY_FORM: FormValues = {
+    76	  inspectionDate: "", inspectionType: "", inspectionTime: "", ledBy: "",
+    77	  workActivity: "", location: "", inspectedBy: "",
+    78	  finding: "", result: "pass",
+    79	  correctiveActionImmediate: "", correctiveActionDueDate: "", preventiveAction: "", preventiveActionDueDate: "",
+    80	};
+    81	
+    82	function toFormValues(r: InspectionRecord): FormValues {
+    83	  return {
+    84	    inspectionDate: r.inspectionDate,
+    85	    inspectionType: r.inspectionType ?? "",
+    86	    inspectionTime: r.inspectionTime ?? "", ledBy: r.ledBy ?? "",
+    87	    workActivity: r.workActivity,
+    88	    location: r.location ?? "", inspectedBy: r.inspectedBy ?? "", finding: r.finding, result: r.result,
+    89	    correctiveActionImmediate: r.correctiveActionImmediate ?? "", correctiveActionDueDate: r.correctiveActionDueDate ?? "",
+    90	    preventiveAction: r.preventiveAction ?? "", preventiveActionDueDate: r.preventiveActionDueDate ?? "",
+    91	  };
+    92	}
+    93	
+    94	/**
+    95	 * Only the two typed forms have a controlled document behind them, so only
+    96	 * they carry a reference number — inventing one for the other types would
+    97	 * imply a form that does not exist.
+    98	 */
+    99	function refNoOf(r: InspectionRecord): string {
+   100	  if (r.inspectionType === "PPE Inspection") return ppeRefNo(r);
+   101	  if (r.inspectionType === "Site Inspection") return siteRefNo(r);
+   102	  return "—";
+   103	}
+   104	
+   105	export default function InspectionSchedulePage() {
+   106	  const queryClient = useQueryClient();
+   107	  const { toast } = useToast();
+   108	  const { user } = useAuth();
+   109	  const [importOpen, setImportOpen] = useState(false);
+   110	  const [dialogOpen, setDialogOpen] = useState(false);
+   111	  const [ppeWizardOpen, setPpeWizardOpen] = useState(false);
+   112	  const [ppeDetailFor, setPpeDetailFor] = useState<InspectionRecord | null>(null);
+   113	  const [siteWizardOpen, setSiteWizardOpen] = useState(false);
+   114	  const [siteDetailFor, setSiteDetailFor] = useState<InspectionRecord | null>(null);
+   115	  const [chooserOpen, setChooserOpen] = useState(false);
+   116	  const [editing, setEditing] = useState<InspectionRecord | null>(null);
+   117	
+   118	  const { data: inspections, isLoading } = useQuery({ queryKey: ["inspections"], queryFn: listInspections });
+   119	
+   120	  const { register, control, handleSubmit, watch, reset, formState: { errors } } = useForm<FormValues>({
+   121	    resolver: zodResolver(formSchema),
+   122	    defaultValues: EMPTY_FORM,
+   123	  });
+   124	  const result = watch("result");
+   125	
+   126	  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["inspections"] });
+   127	
+   128	  const createMutation = useMutation({
+   129	    mutationFn: (values: FormValues) => createInspection(values as any),
+   130	    onSuccess: () => { invalidate(); setDialogOpen(false); toast({ title: "Inspection recorded" }); },
+   131	    onError: (err: unknown) => toast({ title: "Failed to save", description: String(err), variant: "destructive" }),
+   132	  });
+   133	  const updateMutation = useMutation({
+   134	    mutationFn: (values: FormValues) => updateInspection(editing!.id, values as any),
+   135	    onSuccess: () => { invalidate(); setDialogOpen(false); toast({ title: "Inspection updated" }); },
+   136	    onError: (err: unknown) => toast({ title: "Failed to update", description: String(err), variant: "destructive" }),
+   137	  });
+   138	
+   139	  function openEdit(r: InspectionRecord) {
+   140	    setEditing(r);
+   141	    reset(toFormValues(r));
+   142	    setDialogOpen(true);
+   143	  }
+   144	  function onSubmit(values: FormValues) {
+   145	    if (editing) updateMutation.mutate(values);
+   146	    else createMutation.mutate(values);
+   147	  }
+   148	
+   149	  // ── Filters ──────────────────────────────────────────────────────────
+   150	  // Client-side over the loaded list, and the cards count the filtered set so
+   151	  // narrowing to a month or an inspection type restates the headline figures
+   152	  // for that slice.
+   153	  const [search, setSearch] = useState("");
+   154	  const [monthFilter, setMonthFilter] = useState("__all__");
+   155	  const [typeFilter, setTypeFilter] = useState("__all__");
+   156	  const [resultFilter, setResultFilter] = useState("__all__");
+   157	  const [caseFilter, setCaseFilter] = useState("__all__");
+   158	
+   159	  const all = inspections ?? [];
+   160	  const months = Array.from(
+   161	    new Set(all.map((r) => r.inspectionDate.slice(0, 7))),
+   162	  ).sort((a, b) => b.localeCompare(a));
+   163	
+   164	  const needle = search.trim().toLowerCase();
+   165	  const filtered = all.filter((r) => {
+   166	    if (monthFilter !== "__all__" && !r.inspectionDate.startsWith(monthFilter)) return false;
+   167	    if (typeFilter !== "__all__" && r.inspectionType !== typeFilter) return false;
+   168	    if (resultFilter !== "__all__" && r.result !== resultFilter) return false;
+   169	    // "none" is a real state here: a passed inspection opens no case at all.
+   170	    if (caseFilter === "none" && r.caseStatus != null) return false;
+   171	    if (caseFilter !== "__all__" && caseFilter !== "none" && r.caseStatus !== caseFilter) return false;
+   172	    if (!needle) return true;
+   173	    return [
+   174	      r.workActivity, r.finding, r.location, r.inspectedBy,
+   175	      r.correctiveActionImmediate, r.preventiveAction, refNoOf(r),
+   176	    ]
+   177	      .filter(Boolean)
+   178	      .some((v) => String(v).toLowerCase().includes(needle));
+   179	  });
+   180	
+   181	  const filtersActive =
+   182	    needle !== "" ||
+   183	    monthFilter !== "__all__" ||
+   184	    typeFilter !== "__all__" ||
+   185	    resultFilter !== "__all__" ||
+   186	    caseFilter !== "__all__";
+   187	
+   188	  function clearFilters() {
+   189	    setSearch("");
+   190	    setMonthFilter("__all__");
+   191	    setTypeFilter("__all__");
+   192	    setResultFilter("__all__");
+   193	    setCaseFilter("__all__");
+   194	  }
+   195	
+   196	  const todayKey = new Date().toISOString().slice(0, 10);
+   197	  const counts = {
+   198	    total: filtered.length,
+   199	    pass: filtered.filter((r) => r.result === "pass").length,
+   200	    fail: filtered.filter((r) => r.result === "fail").length,
+   201	    open: filtered.filter((r) => r.caseStatus === "open").length,
+   202	    closed: filtered.filter((r) => r.caseStatus === "closed").length,
+   203	    // Past its corrective due date with the case still open — the figure that
+   204	    // actually needs chasing, as opposed to the count of open cases.
+   205	    overdue: filtered.filter(
+   206	      (r) =>
+   207	        r.caseStatus === "open" &&
+   208	        r.correctiveActionDueDate != null &&
+   209	        r.correctiveActionDueDate < todayKey,
+   210	    ).length,
+   211	  };
+   212	
+   213	  return (
+   214	    <div className="p-6 space-y-6">
+   215	      <div className="flex items-center justify-between">
+   216	        <div>
+   217	          <h1 className="text-2xl font-semibold flex items-center gap-2"><ClipboardCheck className="h-5 w-5" /> Site Reporting Register</h1>
+   218	          <p className="text-muted-foreground">Site inspections recorded against ongoing work activity.</p>
+   219	        </div>
+   220	        <div className="flex items-center gap-2">
+   221	          {canImportHse(user?.role) && (
+   222	            <Button
+   223	              variant="outline"
+   224	              onClick={() => setImportOpen(true)}
+   225	              className="gap-1.5"
+   226	            >
+   227	              <Upload className="h-4 w-4" /> Import
+   228	            </Button>
+   229	          )}
+   230	          {/* One entry point that asks which form: both inspections are
+   231	              multi-page wizards whose finding and result are derived from
+   232	              their checklist, so there is nothing generic left to record. */}
+   233	          <Button onClick={() => setChooserOpen(true)} className="gap-1.5">
+   234	            <Plus className="h-4 w-4" /> Record inspection
+   235	          </Button>
+   236	          {/* Kept for editing an existing record — the two wizards create,
+   237	              this amends. It has no trigger of its own; the pencil opens it. */}
+   238	          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+   239	          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+   240	            <DialogHeader><DialogTitle>Edit inspection</DialogTitle></DialogHeader>
+   241	            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 py-2">
+   242	              <div className="grid grid-cols-2 gap-4">
+   243	                <div className="space-y-1.5">
+   244	                  <Label htmlFor="inspectionDate">Inspection date</Label>
+   245	                  <Input id="inspectionDate" type="date" {...register("inspectionDate")} />
+   246	                  {errors.inspectionDate && <p className="text-xs text-destructive">{errors.inspectionDate.message}</p>}
+   247	                </div>
+   248	                <div className="space-y-1.5">
+   249	                  <Label htmlFor="location">Location</Label>
+   250	                  <Input id="location" {...register("location")} />
+   251	                </div>
+   252	                <div className="space-y-1.5">
+   253	                  <Label htmlFor="inspectedBy">Inspected by</Label>
+   254	                  <Input id="inspectedBy" {...register("inspectedBy")} />
+   255	                </div>
+   256	                <div className="space-y-1.5">
+   257	                  <Label htmlFor="inspectionTime">Time</Label>
+   258	                  <Input id="inspectionTime" placeholder="e.g. 0800" {...register("inspectionTime")} />
+   259	                </div>
+   260	                <div className="space-y-1.5">
+   261	                  <Label htmlFor="ledBy">Led by</Label>
+   262	                  <Input id="ledBy" {...register("ledBy")} />
+   263	                </div>
+   264	              </div>
+   265	
+   266	              <div className="space-y-1.5">
+   267	                <Label>Inspection type</Label>
+   268	                <Controller control={control} name="inspectionType" render={({ field }) => (
+   269	                  <Select value={field.value} onValueChange={field.onChange}>
+   270	                    <SelectTrigger><SelectValue placeholder="Select inspection type" /></SelectTrigger>
+   271	                    <SelectContent>
+   272	                      {INSPECTION_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+   273	                    </SelectContent>
+   274	                  </Select>
+   275	                )} />
+   276	                {errors.inspectionType && <p className="text-xs text-destructive">{errors.inspectionType.message}</p>}
+   277	              </div>
+   278	
+   279	              <div className="space-y-1.5">
+   280	                <Label htmlFor="workActivity">Work activity inspected</Label>
+   281	                <Input id="workActivity" {...register("workActivity")} />
+   282	                {errors.workActivity && <p className="text-xs text-destructive">{errors.workActivity.message}</p>}
+   283	              </div>
+   284	
+   285	              <div className="space-y-1.5">
+   286	                <Label htmlFor="finding">Finding</Label>
+   287	                <Textarea id="finding" rows={2} {...register("finding")} />
+   288	                {errors.finding && <p className="text-xs text-destructive">{errors.finding.message}</p>}
+   289	              </div>
+   290	
+   291	              <div className="space-y-1.5">
+   292	                <Label>Result</Label>
+   293	                <Controller control={control} name="result" render={({ field }) => (
+   294	                  <Select value={field.value} onValueChange={field.onChange}>
+   295	                    <SelectTrigger><SelectValue /></SelectTrigger>
+   296	                    <SelectContent>
+   297	                      <SelectItem value="pass">Pass</SelectItem>
+   298	                      <SelectItem value="fail">Fail</SelectItem>
+   299	                    </SelectContent>
+   300	                  </Select>
+   301	                )} />
+   302	              </div>
+   303	
+   304	              {result === "fail" && (
+   305	                <div className="space-y-4 border-t pt-4">
+   306	                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Corrective and preventive action</p>
+   307	                  <div className="grid grid-cols-2 gap-4">
+   308	                    <div className="space-y-1.5 col-span-2">
+   309	                      <Label htmlFor="correctiveActionImmediate">Corrective action (immediate)</Label>
+   310	                      <Textarea id="correctiveActionImmediate" rows={2} {...register("correctiveActionImmediate")} />
+   311	                      {errors.correctiveActionImmediate && <p className="text-xs text-destructive">{errors.correctiveActionImmediate.message}</p>}
+   312	                    </div>
+   313	                    <div className="space-y-1.5">
+   314	                      <Label htmlFor="correctiveActionDueDate">Corrective action due date</Label>
+   315	                      <Input id="correctiveActionDueDate" type="date" {...register("correctiveActionDueDate")} />
+   316	                      {errors.correctiveActionDueDate && <p className="text-xs text-destructive">{errors.correctiveActionDueDate.message}</p>}
+   317	                    </div>
+   318	                    <div className="space-y-1.5 col-span-2">
+   319	                      <Label htmlFor="preventiveAction">Preventive action</Label>
+   320	                      <Textarea id="preventiveAction" rows={2} {...register("preventiveAction")} />
+   321	                      {errors.preventiveAction && <p className="text-xs text-destructive">{errors.preventiveAction.message}</p>}
+   322	                    </div>
+   323	                    <div className="space-y-1.5">
+   324	                      <Label htmlFor="preventiveActionDueDate">Preventive action due date</Label>
+   325	                      <Input id="preventiveActionDueDate" type="date" {...register("preventiveActionDueDate")} />
+   326	                      {errors.preventiveActionDueDate && <p className="text-xs text-destructive">{errors.preventiveActionDueDate.message}</p>}
+   327	                    </div>
+   328	                  </div>
+   329	                </div>
+   330	              )}
+   331	
+   332	              <DialogFooter>
+   333	                <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
+   334	                  {editing ? "Save changes" : "Record inspection"}
+   335	                </Button>
+   336	              </DialogFooter>
+   337	            </form>
+   338	          </DialogContent>
+   339	          </Dialog>
+   340	        </div>
+   341	      </div>
+   342	
+   343	      <div className="flex flex-wrap items-center gap-2">
+   344	        <div className="relative">
+   345	          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+   346	          <Input
+   347	            placeholder="Search activity, finding, inspector…"
+   348	            value={search}
+   349	            onChange={(e) => setSearch(e.target.value)}
+   350	            className="h-9 w-[270px] pl-8"
+   351	          />
+   352	        </div>
+   353	        <Select value={monthFilter} onValueChange={setMonthFilter}>
+   354	          <SelectTrigger className="h-9 w-[140px]"><SelectValue placeholder="Month" /></SelectTrigger>
+   355	          <SelectContent>
+   356	            <SelectItem value="__all__">All months</SelectItem>
+   357	            {months.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+   358	          </SelectContent>
+   359	        </Select>
+   360	        <Select value={typeFilter} onValueChange={setTypeFilter}>
+   361	          <SelectTrigger className="h-9 w-[210px]"><SelectValue placeholder="Inspection type" /></SelectTrigger>
+   362	          <SelectContent>
+   363	            <SelectItem value="__all__">All inspection types</SelectItem>
+   364	            {INSPECTION_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+   365	          </SelectContent>
+   366	        </Select>
+   367	        <Select value={resultFilter} onValueChange={setResultFilter}>
+   368	          <SelectTrigger className="h-9 w-[120px]"><SelectValue placeholder="Result" /></SelectTrigger>
+   369	          <SelectContent>
+   370	            <SelectItem value="__all__">All results</SelectItem>
+   371	            <SelectItem value="pass">Pass</SelectItem>
+   372	            <SelectItem value="fail">Fail</SelectItem>
+   373	          </SelectContent>
+   374	        </Select>
+   375	        <Select value={caseFilter} onValueChange={setCaseFilter}>
+   376	          <SelectTrigger className="h-9 w-[140px]"><SelectValue placeholder="Case" /></SelectTrigger>
+   377	          <SelectContent>
+   378	            <SelectItem value="__all__">All cases</SelectItem>
+   379	            <SelectItem value="open">Open</SelectItem>
+   380	            <SelectItem value="closed">Closed</SelectItem>
+   381	            <SelectItem value="none">No case</SelectItem>
+   382	          </SelectContent>
+   383	        </Select>
+   384	        {filtersActive && (
+   385	          <Button variant="ghost" size="sm" onClick={clearFilters} className="gap-1 h-9">
+   386	            <X className="h-3.5 w-3.5" /> Clear
+   387	          </Button>
+   388	        )}
+   389	        <span className="text-xs text-muted-foreground ml-auto">
+   390	          {filtered.length} of {all.length}
+   391	        </span>
+   392	      </div>
+   393	
+   394	      <KpiRow cols={6}>
+   395	        <KpiTile
+   396	          label="Total Inspections"
+   397	          value={counts.total}
+   398	          sub={filtersActive ? "Matching filters" : "All records"}
+   399	          accent="teal"
+   400	          icon={<ClipboardCheck className="w-3.5 h-3.5" />}
+   401	        />
+   402	        <KpiTile
+   403	          label="Pass"
+   404	          value={counts.pass}
+   405	          sub="Result"
+   406	          accent="green"
+   407	          icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+   408	        />
+   409	        <KpiTile
+   410	          label="Fail"
+   411	          value={counts.fail}
+   412	          sub="Result"
+   413	          accent="red"
+   414	          icon={<XCircle className="w-3.5 h-3.5" />}
+   415	        />
+   416	        <KpiTile
+   417	          label="Open Cases"
+   418	          value={counts.open}
+   419	          sub="Case status"
+   420	          accent="amber"
+   421	          icon={<CircleDot className="w-3.5 h-3.5" />}
+   422	        />
+   423	        <KpiTile
+   424	          label="Closed Cases"
+   425	          value={counts.closed}
+   426	          sub="Case status"
+   427	          accent="blue"
+   428	          icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+   429	        />
+   430	        <KpiTile
+   431	          label="Overdue Actions"
+   432	          value={counts.overdue}
+   433	          sub="Past corrective due date"
+   434	          accent="orange"
+   435	          icon={<AlertOctagon className="w-3.5 h-3.5" />}
+   436	        />
+   437	      </KpiRow>
+   438	
+   439	      {/* Twelve columns at the default size did not fit. Sizing and centring
+   440	          are set once on the wrapper — [&_th] / [&_td] reach every cell, so
+   441	          the alignment cannot drift as columns are added. */}
+   442	      <div className="border rounded-lg overflow-x-auto text-xs [&_th]:text-center [&_td]:text-center [&_th]:text-[11px] [&_td]:text-xs [&_th]:px-2 [&_td]:px-2 [&_td]:py-1.5">
+   443	        <Table>
+   444	          <TableHeader>
+   445	            <TableRow>
+   446	              <TableHead>Reference No</TableHead>
+   447	              <TableHead>Date</TableHead>
+   448	              <TableHead>Inspection type</TableHead>
+   449	              <TableHead>Work activity</TableHead>
+   450	              <TableHead>Location</TableHead>
+   451	              <TableHead>Inspected by</TableHead>
+   452	              <TableHead>Finding</TableHead>
+   453	              <TableHead>Result</TableHead>
+   454	              <TableHead>Case</TableHead>
+   455	              <TableHead>Corrective due</TableHead>
+   456	              <TableHead>Preventive due</TableHead>
+   457	              <TableHead className="w-16"></TableHead>
+   458	            </TableRow>
+   459	          </TableHeader>
+   460	          <TableBody>
+   461	            {isLoading && <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
+   462	            {!isLoading && all.length === 0 && (
+   463	              <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">No inspections recorded yet.</TableCell></TableRow>
+   464	            )}
+   465	            {!isLoading && all.length > 0 && filtered.length === 0 && (
+   466	              <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">No inspections match these filters.</TableCell></TableRow>
+   467	            )}
+   468	            {filtered.map((r) => (
+   469	              <TableRow key={r.id}>
+   470	                {/* Only PPE inspections carry a running number — it belongs to
+   471	                    their controlled form, and inventing one for the other
+   472	                    types would imply a document that does not exist. */}
+   473	                <TableCell className="whitespace-nowrap font-medium">{refNoOf(r)}</TableCell>
+   474	                <TableCell className="whitespace-nowrap">{r.inspectionDate}</TableCell>
+   475	                <TableCell className="whitespace-nowrap">{r.inspectionType || "—"}</TableCell>
+   476	                <TableCell>{r.workActivity}</TableCell>
+   477	                <TableCell>{r.location || "—"}</TableCell>
+   478	                <TableCell className="whitespace-nowrap">{r.inspectedBy || "—"}</TableCell>
+   479	                <TableCell className="max-w-[260px]">
+   480	                  <span className="line-clamp-2 text-center" title={r.finding}>{r.finding}</span>
+   481	                </TableCell>
+   482	                <TableCell><Badge variant={r.result === "pass" ? "default" : "destructive"} className="capitalize">{r.result}</Badge></TableCell>
+   483	                <TableCell>
+   484	                  {r.caseStatus ? <Badge variant={r.caseStatus === "open" ? "secondary" : "default"} className="capitalize">{r.caseStatus}</Badge> : <span className="text-xs text-muted-foreground">—</span>}
+   485	                </TableCell>
+   486	                <TableCell>{r.correctiveActionDueDate ?? "—"}</TableCell>
+   487	                <TableCell>{r.preventiveActionDueDate ?? "—"}</TableCell>
+   488	                <TableCell>
+   489	                  <div className="flex gap-1 justify-center">
+   490	                    <Button size="icon" variant="ghost" onClick={() => openEdit(r)}><Pencil className="h-3.5 w-3.5" /></Button>
+   491	                    {r.inspectionType === "PPE Inspection" && (
+   492	                      <Button
+   493	                        size="icon"
+   494	                        variant="ghost"
+   495	                        title="View PPE checklist"
+   496	                        onClick={() => setPpeDetailFor(r)}
+   497	                      >
+   498	                        <ListChecks className="h-3.5 w-3.5" />
+   499	                      </Button>
+   500	                    )}
+   501	                    {r.inspectionType === "Site Inspection" && (
+   502	                      <Button
+   503	                        size="icon"
+   504	                        variant="ghost"
+   505	                        title="View site inspection"
+   506	                        onClick={() => setSiteDetailFor(r)}
+   507	                      >
+   508	                        <ListChecks className="h-3.5 w-3.5" />
+   509	                      </Button>
+   510	                    )}
+   511	                  </div>
+   512	                </TableCell>
+   513	              </TableRow>
+   514	            ))}
+   515	          </TableBody>
+   516	        </Table>
+   517	      </div>
+   518	
+   519	      <PpeInspectionWizard
+   520	        open={ppeWizardOpen}
+   521	        onOpenChange={setPpeWizardOpen}
+   522	      />
+   523	
+   524	      <PpeInspectionDetail
+   525	        inspection={ppeDetailFor}
+   526	        onOpenChange={(v) => !v && setPpeDetailFor(null)}
+   527	      />
+   528	
+   529	      {/* Which form to fill in. Two options, so buttons rather than a
+   530	          dropdown — the choice is the whole dialog. */}
+   531	      <Dialog open={chooserOpen} onOpenChange={setChooserOpen}>
+   532	        <DialogContent className="max-w-md">
+   533	          <DialogHeader>
+   534	            <DialogTitle>Record inspection</DialogTitle>
+   535	          </DialogHeader>
+   536	          <div className="grid gap-3 py-2">
+   537	            <button
+   538	              type="button"
+   539	              onClick={() => {
+   540	                setChooserOpen(false);
+   541	                setPpeWizardOpen(true);
+   542	              }}
+   543	              className="flex items-start gap-3 rounded-md border p-3 text-left transition-colors hover:border-primary hover:bg-primary/[0.04]"
+   544	            >
+   545	              <HardHat className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+   546	              <span>
+   547	                <span className="block text-sm font-medium">PPE Inspection</span>
+   548	                <span className="block text-xs text-muted-foreground">
+   549	                  One checklist per person — name, NRIC and 22 items, with a
+   550	                  snapshot for each non-compliance.
+   551	                </span>
+   552	              </span>
+   553	            </button>
+   554	            <button
+   555	              type="button"
+   556	              onClick={() => {
+   557	                setChooserOpen(false);
+   558	                setSiteWizardOpen(true);
+   559	              }}
+   560	              className="flex items-start gap-3 rounded-md border p-3 text-left transition-colors hover:border-primary hover:bg-primary/[0.04]"
+   561	            >
+   562	              <MapPinned className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+   563	              <span>
+   564	                <span className="block text-sm font-medium">Site Inspection</span>
+   565	                <span className="block text-xs text-muted-foreground">
+   566	                  One worksite checklist, then the audit findings raised during
+   567	                  the visit.
+   568	                </span>
+   569	              </span>
+   570	            </button>
+   571	          </div>
+   572	        </DialogContent>
+   573	      </Dialog>
+   574	
+   575	      <SiteInspectionWizard open={siteWizardOpen} onOpenChange={setSiteWizardOpen} />
+   576	
+   577	      <SiteInspectionDetail
+   578	        inspection={siteDetailFor}
+   579	        onOpenChange={(v) => !v && setSiteDetailFor(null)}
+   580	      />
+   581	
+   582	      {canImportHse(user?.role) && (
+   583	        <HseImportDialog
+   584	          title="Import Inspections"
+   585	          description="Download the template, fill in one row per inspection, then upload it here. Rows are created one by one, so a bad row is skipped and reported rather than failing the file."
+   586	          fileName="Inspection_Schedule_Import_Template"
+   587	          columns={INSPECTION_IMPORT_COLUMNS}
+   588	          createRow={(v) => createInspection(v as any)}
+   589	          open={importOpen}
+   590	          onOpenChange={setImportOpen}
+   591	          onImported={() =>
+   592	            queryClient.invalidateQueries({ queryKey: ["inspections"] })
+   593	          }
+   594	        />
+   595	      )}
+   596	    </div>
+   597	  );
+   598	}

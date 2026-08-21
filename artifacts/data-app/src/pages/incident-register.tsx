@@ -50,6 +50,10 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import {
+  MultiSelectFilter,
+  matchesFilter,
+} from "@/components/multi-select-filter";
+import {
   listIncidents,
   createIncident,
   updateIncident,
@@ -240,10 +244,10 @@ export default function IncidentRegisterPage() {
   // nothing, and the KPI cards below read the *filtered* set — filter to a
   // month and the counts are that month's, which is the whole point of them.
   const [search, setSearch] = useState("");
-  const [monthFilter, setMonthFilter] = useState("__all__");
-  const [typeFilter, setTypeFilter] = useState("__all__");
-  const [severityFilter, setSeverityFilter] = useState("__all__");
-  const [statusFilter, setStatusFilter] = useState("__all__");
+  const [monthFilter, setMonthFilter] = useState<string[]>([]);
+  const [typeFilter, setTypeFilter] = useState<string[]>([]);
+  const [severityFilter, setSeverityFilter] = useState<string[]>([]);
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
 
   const all = incidents ?? [];
   const months = Array.from(
@@ -252,12 +256,12 @@ export default function IncidentRegisterPage() {
 
   const needle = search.trim().toLowerCase();
   const filtered = all.filter((r) => {
-    if (monthFilter !== "__all__" && !r.incidentDate.startsWith(monthFilter))
+    if (!matchesFilter(monthFilter, r.incidentDate.slice(0, 7)))
       return false;
-    if (typeFilter !== "__all__" && r.incidentType !== typeFilter) return false;
-    if (severityFilter !== "__all__" && r.severity !== severityFilter)
+    if (!matchesFilter(typeFilter, r.incidentType)) return false;
+    if (!matchesFilter(severityFilter, r.severity))
       return false;
-    if (statusFilter !== "__all__" && r.status !== statusFilter) return false;
+    if (!matchesFilter(statusFilter, r.status)) return false;
     if (!needle) return true;
     return [
       r.referenceNo,
@@ -276,17 +280,17 @@ export default function IncidentRegisterPage() {
 
   const filtersActive =
     needle !== "" ||
-    monthFilter !== "__all__" ||
-    typeFilter !== "__all__" ||
-    severityFilter !== "__all__" ||
-    statusFilter !== "__all__";
+    monthFilter.length > 0 ||
+    typeFilter.length > 0 ||
+    severityFilter.length > 0 ||
+    statusFilter.length > 0;
 
   function clearFilters() {
     setSearch("");
-    setMonthFilter("__all__");
-    setTypeFilter("__all__");
-    setSeverityFilter("__all__");
-    setStatusFilter("__all__");
+    setMonthFilter([]);
+    setTypeFilter([]);
+    setSeverityFilter([]);
+    setStatusFilter([]);
   }
 
   const counts = {
@@ -579,53 +583,44 @@ export default function IncidentRegisterPage() {
             className="h-9 w-[300px] pl-8"
           />
         </div>
-        <Select value={monthFilter} onValueChange={setMonthFilter}>
-          <SelectTrigger className="h-9 w-[150px]">
-            <SelectValue placeholder="Month" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All months</SelectItem>
-            {months.map((m) => (
-              <SelectItem key={m} value={m}>
-                {m}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={typeFilter} onValueChange={setTypeFilter}>
-          <SelectTrigger className="h-9 w-[210px]">
-            <SelectValue placeholder="Incident type" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All incident types</SelectItem>
-            {INCIDENT_TYPES.map((t) => (
-              <SelectItem key={t} value={t}>
-                {INCIDENT_TYPE_LABELS[t]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={severityFilter} onValueChange={setSeverityFilter}>
-          <SelectTrigger className="h-9 w-[140px]">
-            <SelectValue placeholder="Severity" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All severities</SelectItem>
-            <SelectItem value="low">Low</SelectItem>
-            <SelectItem value="medium">Medium</SelectItem>
-            <SelectItem value="high">High</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="h-9 w-[130px]">
-            <SelectValue placeholder="Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All statuses</SelectItem>
-            <SelectItem value="open">Open</SelectItem>
-            <SelectItem value="closed">Closed</SelectItem>
-          </SelectContent>
-        </Select>
+        <MultiSelectFilter
+          label="Month"
+          className="h-9"
+          selected={monthFilter}
+          onChange={setMonthFilter}
+          options={months.map((m) => ({ value: m, label: m }))}
+        />
+        <MultiSelectFilter
+          label="Type"
+          className="h-9"
+          selected={typeFilter}
+          onChange={setTypeFilter}
+          options={INCIDENT_TYPES.map((t) => ({
+            value: t,
+            label: INCIDENT_TYPE_LABELS[t],
+          }))}
+        />
+        <MultiSelectFilter
+          label="Severity"
+          className="h-9"
+          selected={severityFilter}
+          onChange={setSeverityFilter}
+          options={[
+            { value: "low", label: "Low" },
+            { value: "medium", label: "Medium" },
+            { value: "high", label: "High" },
+          ]}
+        />
+        <MultiSelectFilter
+          label="Status"
+          className="h-9"
+          selected={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: "open", label: "Open" },
+            { value: "closed", label: "Closed" },
+          ]}
+        />
         {filtersActive && (
           <Button variant="ghost" size="sm" onClick={clearFilters} className="gap-1 h-9">
             <X className="h-3.5 w-3.5" /> Clear

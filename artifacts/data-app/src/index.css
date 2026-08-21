@@ -265,6 +265,7 @@
   body.printing-ppe-inspection .ppe-inspection-print-area, body.printing-ppe-inspection .ppe-inspection-print-area * { visibility: visible !important; }
   body.printing-site-inspection .site-inspection-print-area, body.printing-site-inspection .site-inspection-print-area * { visibility: visible !important; }
   body.printing-payroll-summary .payroll-summary-print-area, body.printing-payroll-summary .payroll-summary-print-area * { visibility: visible !important; }
+  body.printing-offer-letter .offer-letter-print-area, body.printing-offer-letter .offer-letter-print-area * { visibility: visible !important; }
   /* The CWC is a fixed-layout, single-sheet form, so it prints as an exact
      A4 page rather than relying on the browser's shrink-to-fit.
 
@@ -425,6 +426,29 @@
     pointer-events: auto !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+  /* The offer letter is a controlled legal document that paginates itself:
+     each sheet is a 210mm box carrying its own letterhead and "Page N of M"
+     footer, so the page box takes no margin of its own — the margins are the
+     sheet's padding. It prints in normal flow (an absolutely positioned box
+     is never fragmented, and every sheet after the first would be dropped),
+     with siblings removed from layout so Chrome doesn't shrink-to-fit the
+     whole app around it. */
+  body.printing-offer-letter > *:not(.offer-letter-print-area) {
+    display: none !important;
+  }
+  .offer-letter-print-area {
+    page: offer-letter-a4;
+    position: static !important;
+    opacity: 1 !important;
+    z-index: auto !important;
+    pointer-events: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  @page offer-letter-a4 {
+    size: A4 portrait;
+    margin: 0;
   }
   .contract-dashboard-print-area {
     position: absolute !important;

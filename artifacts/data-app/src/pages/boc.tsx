@@ -31,6 +31,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogT
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import {
+  MultiSelectFilter,
+  matchesFilter,
+} from "@/components/multi-select-filter";
+import {
   listBocReports,
   createBocReport,
   updateBocReport,
@@ -145,11 +149,11 @@ export default function BocPage() {
 
   // ── Filters ──────────────────────────────────────────────────────────
   const [search, setSearch] = useState("");
-  const [monthFilter, setMonthFilter] = useState("__all__");
-  const [categoryFilter, setCategoryFilter] = useState("__all__");
-  const [rateFilter, setRateFilter] = useState("__all__");
-  const [behaviourFilter, setBehaviourFilter] = useState("__all__");
-  const [statusFilter, setStatusFilter] = useState("__all__");
+  const [monthFilter, setMonthFilter] = useState<string[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
+  const [rateFilter, setRateFilter] = useState<string[]>([]);
+  const [behaviourFilter, setBehaviourFilter] = useState<string[]>([]);
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
 
   const all = reports ?? [];
   const months = Array.from(new Set(all.map((r) => r.bocDate.slice(0, 7)))).sort(
@@ -161,11 +165,11 @@ export default function BocPage() {
 
   const needle = search.trim().toLowerCase();
   const filtered = all.filter((r) => {
-    if (monthFilter !== "__all__" && !r.bocDate.startsWith(monthFilter)) return false;
-    if (categoryFilter !== "__all__" && r.category !== categoryFilter) return false;
-    if (rateFilter !== "__all__" && r.rate !== rateFilter) return false;
-    if (behaviourFilter !== "__all__" && r.behaviour !== behaviourFilter) return false;
-    if (statusFilter !== "__all__" && caseOf(r) !== statusFilter) return false;
+    if (!matchesFilter(monthFilter, r.bocDate.slice(0, 7))) return false;
+    if (!matchesFilter(categoryFilter, r.category)) return false;
+    if (!matchesFilter(rateFilter, r.rate)) return false;
+    if (!matchesFilter(behaviourFilter, r.behaviour)) return false;
+    if (!matchesFilter(statusFilter, caseOf(r))) return false;
     if (!needle) return true;
     return [r.workerName, r.workerIc, r.location, r.area, r.unit, r.findings, r.action]
       .filter(Boolean)
@@ -174,19 +178,19 @@ export default function BocPage() {
 
   const filtersActive =
     needle !== "" ||
-    monthFilter !== "__all__" ||
-    categoryFilter !== "__all__" ||
-    rateFilter !== "__all__" ||
-    behaviourFilter !== "__all__" ||
-    statusFilter !== "__all__";
+    monthFilter.length > 0 ||
+    categoryFilter.length > 0 ||
+    rateFilter.length > 0 ||
+    behaviourFilter.length > 0 ||
+    statusFilter.length > 0;
 
   function clearFilters() {
     setSearch("");
-    setMonthFilter("__all__");
-    setCategoryFilter("__all__");
-    setRateFilter("__all__");
-    setBehaviourFilter("__all__");
-    setStatusFilter("__all__");
+    setMonthFilter([]);
+    setCategoryFilter([]);
+    setRateFilter([]);
+    setBehaviourFilter([]);
+    setStatusFilter([]);
   }
 
   const counts = {
@@ -285,43 +289,47 @@ export default function BocPage() {
             className="h-9 w-[260px] pl-8"
           />
         </div>
-        <Select value={monthFilter} onValueChange={setMonthFilter}>
-          <SelectTrigger className="h-9 w-[140px]"><SelectValue placeholder="Month" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All months</SelectItem>
-            {months.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-          <SelectTrigger className="h-9 w-[190px]"><SelectValue placeholder="Category" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All categories</SelectItem>
-            {BOC_CATEGORIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={rateFilter} onValueChange={setRateFilter}>
-          <SelectTrigger className="h-9 w-[130px]"><SelectValue placeholder="Rate" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All rates</SelectItem>
-            {BOC_RATES.map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={behaviourFilter} onValueChange={setBehaviourFilter}>
-          <SelectTrigger className="h-9 w-[140px]"><SelectValue placeholder="Behaviour" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All behaviours</SelectItem>
-            <SelectItem value="desired">Desired</SelectItem>
-            <SelectItem value="undesired">Undesired</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="h-9 w-[130px]"><SelectValue placeholder="Case" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All cases</SelectItem>
-            <SelectItem value="open">Open</SelectItem>
-            <SelectItem value="closed">Closed</SelectItem>
-          </SelectContent>
-        </Select>
+        <MultiSelectFilter
+          label="Month"
+          className="h-9"
+          selected={monthFilter}
+          onChange={setMonthFilter}
+          options={months.map((m) => ({ value: m, label: m }))}
+        />
+        <MultiSelectFilter
+          label="Category"
+          className="h-9"
+          selected={categoryFilter}
+          onChange={setCategoryFilter}
+          options={BOC_CATEGORIES.map((c) => ({ value: c, label: c }))}
+        />
+        <MultiSelectFilter
+          label="Rate"
+          className="h-9"
+          selected={rateFilter}
+          onChange={setRateFilter}
+          options={BOC_RATES.map((r) => ({ value: r, label: r }))}
+        />
+        <MultiSelectFilter
+          label="Behaviour"
+          className="h-9"
+          selected={behaviourFilter}
+          onChange={setBehaviourFilter}
+          options={[
+            { value: "desired", label: "Desired" },
+            { value: "undesired", label: "Undesired" },
+          ]}
+        />
+        <MultiSelectFilter
+          label="Case"
+          className="h-9"
+          selected={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: "open", label: "Open" },
+            { value: "closed", label: "Closed" },
+          ]}
+        />
         {filtersActive && (
           <Button variant="ghost" size="sm" onClick={clearFilters} className="gap-1 h-9">
             <X className="h-3.5 w-3.5" /> Clear

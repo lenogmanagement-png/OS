@@ -35,6 +35,7 @@ This repo backs a **deployed system holding real data** — staff accounts, HSE 
 
 - **Never reset, rotate, or otherwise modify user passwords, and never write to `users` on the deployed system.** Report credential exposures; do not act on them.
 - Confirm before running `drizzle-kit push`, any history rewrite (`git filter-repo`), or any force-push.
+- `pnpm --filter @workspace/scripts run db:sync` is the guarded alternative: it diffs the Drizzle schema against the live database and runs `push` **only** when every pending change is additive (new tables, new nullable/defaulted columns). Anything that would drop a table or column — which is what a rename or a retype looks like to `drizzle-kit` — is reported and left unapplied for a human. A `Stop` hook in `.claude/settings.json` runs it at the end of each turn, so a new table reaches the database before the feature is tested rather than failing with `relation "..." does not exist`. It never applies a destructive diff, so the confirmation rule above still stands for those.
 - Schema *comment* edits are safe and need no push.
 - Prefer additive columns over in-place type changes — see the `sectionsV2` comment in `lib/db/src/schema/contracts.ts` for why that precedent exists.
 

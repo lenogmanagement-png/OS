@@ -39,6 +39,10 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
+import {
+  MultiSelectFilter,
+  matchesFilter,
+} from "@/components/multi-select-filter";
 import { KpiRow, KpiTile } from "@/components/report-ui";
 import { SearchableSelect } from "@/components/searchable-select";
 import {
@@ -167,11 +171,11 @@ export default function UaucPage() {
   // filtered set — filter to a month and the headline figures are that
   // month's, which is what makes them worth having above the table.
   const [search, setSearch] = useState("");
-  const [monthFilter, setMonthFilter] = useState("__all__");
-  const [typeFilter, setTypeFilter] = useState("__all__");
-  const [caseFilter, setCaseFilter] = useState("__all__");
-  const [gapFilter, setGapFilter] = useState("__all__");
-  const [statusFilter, setStatusFilter] = useState("__all__");
+  const [monthFilter, setMonthFilter] = useState<string[]>([]);
+  const [typeFilter, setTypeFilter] = useState<string[]>([]);
+  const [caseFilter, setCaseFilter] = useState<string[]>([]);
+  const [gapFilter, setGapFilter] = useState<string[]>([]);
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
 
   const months = Array.from(
     new Set(all.map((r) => r.observationDate.slice(0, 7))),
@@ -179,12 +183,11 @@ export default function UaucPage() {
 
   const needle = search.trim().toLowerCase();
   const filtered = all.filter((r) => {
-    if (monthFilter !== "__all__" && !r.observationDate.startsWith(monthFilter))
-      return false;
-    if (typeFilter !== "__all__" && r.classification !== typeFilter) return false;
-    if (caseFilter !== "__all__" && r.caseSpecific !== caseFilter) return false;
-    if (gapFilter !== "__all__" && r.gaps !== gapFilter) return false;
-    if (statusFilter !== "__all__" && r.status !== statusFilter) return false;
+    if (!matchesFilter(monthFilter, r.observationDate.slice(0, 7))) return false;
+    if (!matchesFilter(typeFilter, r.classification)) return false;
+    if (!matchesFilter(caseFilter, r.caseSpecific)) return false;
+    if (!matchesFilter(gapFilter, r.gaps)) return false;
+    if (!matchesFilter(statusFilter, r.status)) return false;
     if (!needle) return true;
     return [
       r.reporter,
@@ -200,19 +203,19 @@ export default function UaucPage() {
 
   const filtersActive =
     needle !== "" ||
-    monthFilter !== "__all__" ||
-    typeFilter !== "__all__" ||
-    caseFilter !== "__all__" ||
-    gapFilter !== "__all__" ||
-    statusFilter !== "__all__";
+    monthFilter.length > 0 ||
+    typeFilter.length > 0 ||
+    caseFilter.length > 0 ||
+    gapFilter.length > 0 ||
+    statusFilter.length > 0;
 
   function clearFilters() {
     setSearch("");
-    setMonthFilter("__all__");
-    setTypeFilter("__all__");
-    setCaseFilter("__all__");
-    setGapFilter("__all__");
-    setStatusFilter("__all__");
+    setMonthFilter([]);
+    setTypeFilter([]);
+    setCaseFilter([]);
+    setGapFilter([]);
+    setStatusFilter([]);
   }
 
   const counts = {
@@ -404,44 +407,47 @@ export default function UaucPage() {
             className="h-9 w-[280px] pl-8"
           />
         </div>
-        <Select value={monthFilter} onValueChange={setMonthFilter}>
-          <SelectTrigger className="h-9 w-[140px]"><SelectValue placeholder="Month" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All months</SelectItem>
-            {months.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={typeFilter} onValueChange={setTypeFilter}>
-          <SelectTrigger className="h-9 w-[190px]"><SelectValue placeholder="Type" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All observation types</SelectItem>
-            {UAUC_OBSERVATION_TYPES.map((t) => (
-              <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={caseFilter} onValueChange={setCaseFilter}>
-          <SelectTrigger className="h-9 w-[180px]"><SelectValue placeholder="Case specific" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All cases</SelectItem>
-            {UAUC_CASE_SPECIFICS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={gapFilter} onValueChange={setGapFilter}>
-          <SelectTrigger className="h-9 w-[180px]"><SelectValue placeholder="Gaps" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All gaps</SelectItem>
-            {UAUC_GAPS.map((g) => <SelectItem key={g} value={g}>{g}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="h-9 w-[130px]"><SelectValue placeholder="Status" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">All statuses</SelectItem>
-            <SelectItem value="open">Open</SelectItem>
-            <SelectItem value="closed">Closed</SelectItem>
-          </SelectContent>
-        </Select>
+        <MultiSelectFilter
+          label="Month"
+          className="h-9"
+          selected={monthFilter}
+          onChange={setMonthFilter}
+          options={months.map((m) => ({ value: m, label: m }))}
+        />
+        <MultiSelectFilter
+          label="Type"
+          className="h-9"
+          selected={typeFilter}
+          onChange={setTypeFilter}
+          options={UAUC_OBSERVATION_TYPES.map((t) => ({
+            value: t.value,
+            label: t.label,
+          }))}
+        />
+        <MultiSelectFilter
+          label="Case specific"
+          className="h-9"
+          selected={caseFilter}
+          onChange={setCaseFilter}
+          options={UAUC_CASE_SPECIFICS.map((c) => ({ value: c, label: c }))}
+        />
+        <MultiSelectFilter
+          label="Gaps"
+          className="h-9"
+          selected={gapFilter}
+          onChange={setGapFilter}
+          options={UAUC_GAPS.map((g) => ({ value: g, label: g }))}
+        />
+        <MultiSelectFilter
+          label="Status"
+          className="h-9"
+          selected={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: "open", label: "Open" },
+            { value: "closed", label: "Closed" },
+          ]}
+        />
         {filtersActive && (
           <Button variant="ghost" size="sm" onClick={clearFilters} className="gap-1 h-9">
             <X className="h-3.5 w-3.5" /> Clear
