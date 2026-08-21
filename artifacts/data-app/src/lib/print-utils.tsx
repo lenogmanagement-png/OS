@@ -25,7 +25,8 @@ export type PrintAreaKind =
   | "ppe-inspection"
   | "site-inspection"
   | "payroll-summary"
-  | "offer-letter";
+  | "offer-letter"
+  | "capa-report";
 
 /**
  * Takes everything that is not the print area out of the page layout, by

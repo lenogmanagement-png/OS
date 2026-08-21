@@ -65,6 +65,11 @@ import {
 } from "@/components/multi-select-filter";
 import { OfferLetterDocument } from "@/components/offer-letter-document";
 import {
+  CONTRACTOR_RATE_PERIODS,
+  CONTRACTOR_RATE_PERIOD_LABELS,
+  CONTRACTOR_RATE_MULTIPLIERS,
+  contractorRates,
+  type ContractorRatePeriod,
   listOfferLetters,
   listOfferLetterContracts,
   createOfferLetter,
@@ -90,35 +95,90 @@ import {
 const SLUG_TO_TYPE: Record<string, OfferLetterType> = {
   fixed: "fixed_sor",
   "support-service": "support_service_sor",
+  "independent-contractor": "independent_contractor",
 };
 const TYPE_TO_SLUG: Record<OfferLetterType, string> = {
   fixed_sor: "fixed",
   support_service_sor: "support-service",
+  independent_contractor: "independent-contractor",
 };
 
-const formSchema = z
-  .object({
-    letterDate: z.string().min(1, "Required"),
-    employeeName: z.string().trim().min(1, "Required"),
-    nric: z.string().trim().min(1, "Required"),
-    address: z.string().trim().min(1, "Required"),
-    position: z.string().trim().min(1, "Required"),
-    placeOfWork: z.string().trim().min(1, "Required"),
-    reportingTo: z.string().trim().min(1, "Required"),
-    monthlySalary: z
-      .string()
-      .min(1, "Required")
-      .refine((v) => Number(v) > 0, "Must be above 0"),
-    employmentStartDate: z.string().min(1, "Required"),
-    employmentEndDate: z.string().min(1, "Required"),
-    // "" is the "not attached" option — the picker cannot hold null.
-    contractId: z.string().optional(),
-  })
-  .refine((v) => v.employmentEndDate >= v.employmentStartDate, {
-    path: ["employmentEndDate"],
-    message: "Cannot be before the start date",
-  });
-type FormValues = z.infer<typeof formSchema>;
+/** Heading, controlled document number and what to call the thing issued. */
+const TYPE_META: Record<
+  OfferLetterType,
+  { title: string; docNo: string; noun: string }
+> = {
+  fixed_sor: {
+    title: "Fixed Manpower",
+    docNo: "LENOG-HR-DOC-3",
+    noun: "offer letter",
+  },
+  support_service_sor: {
+    title: "Support Service Manpower",
+    docNo: "LENOG-HR-DOC-3",
+    noun: "offer letter",
+  },
+  independent_contractor: {
+    title: "Independent Contractor",
+    docNo: "LENOG-HR-DOC-4",
+    noun: "contract",
+  },
+};
+
+const isContractor = (t: OfferLetterType) => t === "independent_contractor";
+
+/**
+ * One form shape for all three documents, because the person particulars and
+ * the dates are shared; which of the remaining fields are *required* depends
+ * on the type, so the resolver is built per type rather than being a single
+ * schema that would have to demand a Position from a contractor.
+ */
+const formShape = z.object({
+  letterDate: z.string().min(1, "Required"),
+  employeeName: z.string().trim().min(1, "Required"),
+  nric: z.string().trim().min(1, "Required"),
+  address: z.string().trim().min(1, "Required"),
+  reportingTo: z.string().trim().min(1, "Required"),
+  employmentStartDate: z.string().min(1, "Required"),
+  employmentEndDate: z.string().min(1, "Required"),
+  // "" is the "not attached" option — the picker cannot hold null.
+  contractId: z.string().optional(),
+
+  // Employment letters only.
+  position: z.string().trim(),
+  placeOfWork: z.string().trim(),
+  monthlySalary: z.string(),
+
+  // Independent Contractor Contract only.
+  effectiveDate: z.string(),
+  servicesProvided: z.string().trim(),
+  ratePeriod: z.enum(CONTRACTOR_RATE_PERIODS),
+  hourlyRate: z.string(),
+});
+type FormValues = z.infer<typeof formShape>;
+
+const formSchemaFor = (letterType: OfferLetterType) =>
+  formShape
+    .refine((v) => v.employmentEndDate >= v.employmentStartDate, {
+      path: ["employmentEndDate"],
+      message: "Cannot be before the start date",
+    })
+    .superRefine((v, ctx) => {
+      const require = (path: keyof FormValues, message: string) =>
+        ctx.addIssue({ code: "custom", path: [path], message });
+
+      if (isContractor(letterType)) {
+        if (!v.effectiveDate) require("effectiveDate", "Required");
+        if (!v.servicesProvided) require("servicesProvided", "Required");
+        if (!(Number(v.hourlyRate) > 0)) require("hourlyRate", "Must be above 0");
+        return;
+      }
+      if (!v.position) require("position", "Required");
+      if (!v.placeOfWork) require("placeOfWork", "Required");
+      if (!(Number(v.monthlySalary) > 0)) {
+        require("monthlySalary", "Must be above 0");
+      }
+    });
 
 const NO_CONTRACT = "__none__";
 
@@ -142,6 +202,10 @@ const emptyForm = (): FormValues => ({
   employmentStartDate: "",
   employmentEndDate: "",
   contractId: NO_CONTRACT,
+  effectiveDate: "",
+  servicesProvided: "",
+  ratePeriod: "maintenance",
+  hourlyRate: "",
 });
 
 function toFormValues(r: OfferLetter): FormValues {
@@ -157,6 +221,10 @@ function toFormValues(r: OfferLetter): FormValues {
     employmentStartDate: r.employmentStartDate,
     employmentEndDate: r.employmentEndDate,
     contractId: r.contractId == null ? NO_CONTRACT : String(r.contractId),
+    effectiveDate: r.effectiveDate ?? "",
+    servicesProvided: r.servicesProvided ?? "",
+    ratePeriod: r.ratePeriod ?? "maintenance",
+    hourlyRate: r.hourlyRate == null ? "" : String(r.hourlyRate),
   };
 }
 
@@ -211,12 +279,13 @@ function RegisterHome({
           <FileSignature className="h-5 w-5" /> Offer Letter Register
         </h1>
         <p className="text-muted-foreground">
-          Fixed term employment offer letters issued to contract manpower.
-          Pick the manpower type to open its register.
+          Fixed term employment offer letters and independent contractor
+          contracts issued to contract manpower. Pick the type to open its
+          register.
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 max-w-4xl">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 max-w-6xl">
         <TypeCard
           type="fixed_sor"
           title="Fixed Manpower"
@@ -232,6 +301,14 @@ function RegisterHome({
           count={countOf("support_service_sor")}
           isLoading={isLoading}
           description="Support Service SOR letter. States the times at which overtime eligibility commences, and 8 hours during Shutdown or Turnaround."
+        />
+        <TypeCard
+          type="independent_contractor"
+          title="Independent Contractor"
+          icon={FileSignature}
+          count={countOf("independent_contractor")}
+          isLoading={isLoading}
+          description="Independent Contractor Contract, Doc No: LENOG-HR-DOC-4. Priced per hour for either the Maintenance or the Shutdown/Turnaround period, and filed under its own FRE reference series."
         />
       </div>
     </div>
@@ -317,6 +394,13 @@ function TypeRegister({
   const canDelete =
     user?.role === "super_admin" || user?.role === "hr_super_admin";
 
+  // Rebuilt only when the register switches type — the required fields differ
+  // per document, and a stale resolver would validate the wrong ones.
+  const resolver = useMemo(
+    () => zodResolver(formSchemaFor(letterType)),
+    [letterType],
+  );
+
   const {
     register,
     handleSubmit,
@@ -325,26 +409,46 @@ function TypeRegister({
     watch,
     formState: { errors },
   } = useForm<FormValues>({
-    resolver: zodResolver(formSchema),
+    resolver,
     defaultValues: emptyForm(),
   });
   const contractId = watch("contractId");
+  const contractor = isContractor(letterType);
+  const ratePeriod = watch("ratePeriod");
+  const hourlyRate = watch("hourlyRate");
+  // The three derived rows of the contract's rate table, shown as the rate is
+  // typed so the figures that will print are visible before the letter is.
+  const derivedRates = contractorRates({ hourlyRate });
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: ["offer-letters"] });
 
+  /**
+   * Every field goes up on every save, with the ones the chosen document does
+   * not print sent empty: PATCH merges the body over the stored row, so
+   * omitting them would leave a letter that had been edited from one type to
+   * another carrying the other one's values.
+   *
+   * `position` and `monthlySalary` are not nullable columns — they predate the
+   * contractor contract — so a contract stores "" and 0 for them rather than
+   * borrowing them to mean something else.
+   */
   const toPayload = (values: FormValues) => ({
     letterType,
     letterDate: values.letterDate,
     employeeName: values.employeeName.trim(),
     nric: values.nric.trim(),
     address: values.address.trim(),
-    position: values.position.trim(),
-    placeOfWork: values.placeOfWork.trim(),
     reportingTo: values.reportingTo.trim(),
-    monthlySalary: values.monthlySalary,
     employmentStartDate: values.employmentStartDate,
     employmentEndDate: values.employmentEndDate,
+    position: contractor ? "" : values.position.trim(),
+    placeOfWork: contractor ? DEFAULT_CLIENT : values.placeOfWork.trim(),
+    monthlySalary: contractor ? "0" : values.monthlySalary,
+    effectiveDate: contractor ? values.effectiveDate : null,
+    servicesProvided: contractor ? values.servicesProvided.trim() : null,
+    ratePeriod: contractor ? values.ratePeriod : null,
+    hourlyRate: contractor ? values.hourlyRate : null,
     contractId:
       values.contractId && values.contractId !== NO_CONTRACT
         ? Number(values.contractId)
@@ -437,7 +541,11 @@ function TypeRegister({
       void whenPrintAssetsReady(".offer-letter-print-area").then(() => {
         if (cancelled) return;
         printArea("offer-letter", {
-          fileName: `Offer Letter - ${printing.employeeName} - ${offerLetterRefNo(printing)}`,
+          fileName: `${
+            isContractor(printing.letterType)
+              ? "Independent Contractor Contract"
+              : "Offer Letter"
+          } - ${printing.employeeName} - ${offerLetterRefNo(printing)}`,
         });
       });
     }, 60);
@@ -465,6 +573,7 @@ function TypeRegister({
           l.employeeName,
           l.nric,
           l.position,
+          l.servicesProvided,
           l.ctrNumber,
           offerLetterRefNo(l),
         ]
@@ -474,6 +583,10 @@ function TypeRegister({
   }, [letters, letterType, search, contractFilter]);
 
   const contractOptions = (contracts ?? []).filter((c) => c.ctrNumber);
+
+  // The contractor register carries one extra column (the rate period), and
+  // the empty/loading rows have to span whatever is actually rendered.
+  const columnCount = contractor ? 10 : 9;
 
   /**
    * The contracts this type's letters are actually attached to, deduplicated,
@@ -505,17 +618,17 @@ function TypeRegister({
           </Link>
           <h1 className="text-2xl font-semibold flex items-center gap-2 mt-1">
             <FileSignature className="h-5 w-5" />
-            {letterType === "fixed_sor"
-              ? "Fixed Manpower"
-              : "Support Service Manpower"}
+            {TYPE_META[letterType].title}
           </h1>
           <p className="text-muted-foreground">
-            {OFFER_LETTER_TYPE_LABELS[letterType]} — fixed term employment offer
-            letters. Doc No: LENOG-HR-DOC-3.
+            {contractor
+              ? "Independent contractor contracts, priced per hour."
+              : `${OFFER_LETTER_TYPE_LABELS[letterType]} — fixed term employment offer letters.`}{" "}
+            Doc No: {TYPE_META[letterType].docNo}.
           </p>
         </div>
         <Button onClick={openNew} className="gap-1.5">
-          <Plus className="h-4 w-4" /> New offer letter
+          <Plus className="h-4 w-4" /> New {TYPE_META[letterType].noun}
         </Button>
       </div>
 
@@ -525,7 +638,11 @@ function TypeRegister({
         <Input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search name, NRIC, position, reference…"
+          placeholder={
+            contractor
+              ? "Search name, NRIC, services, reference…"
+              : "Search name, NRIC, position, reference…"
+          }
           className="pl-8 pr-8"
         />
         {search && (
@@ -575,30 +692,41 @@ function TypeRegister({
           <TableHeader>
             <TableRow>
               <TableHead>Our Ref</TableHead>
-              <TableHead>Employee Name</TableHead>
+              <TableHead>{contractor ? "Name" : "Employee Name"}</TableHead>
               <TableHead>NRIC</TableHead>
-              <TableHead>Position</TableHead>
-              <TableHead className="text-right">Monthly Salary (RM)</TableHead>
+              <TableHead>{contractor ? "Services" : "Position"}</TableHead>
+              {contractor && <TableHead>Period</TableHead>}
+              <TableHead className="text-right">
+                {contractor ? "Normal Rate (RM/hour)" : "Monthly Salary (RM)"}
+              </TableHead>
               <TableHead>Start</TableHead>
               <TableHead>End</TableHead>
               <TableHead>Attached to</TableHead>
-              <TableHead className="w-40 text-right">Offer letter</TableHead>
+              <TableHead className="w-40 text-right">
+                {contractor ? "Contract" : "Offer letter"}
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
+                <TableCell
+                  colSpan={columnCount}
+                  className="text-center text-muted-foreground py-8"
+                >
                   Loading…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
+                <TableCell
+                  colSpan={columnCount}
+                  className="text-center text-muted-foreground py-8"
+                >
                   {search || contractFilter.length > 0
-                    ? "No offer letters match these filters."
-                    : "No offer letters issued yet."}
+                    ? `No ${TYPE_META[letterType].noun}s match these filters.`
+                    : `No ${TYPE_META[letterType].noun}s issued yet.`}
                 </TableCell>
               </TableRow>
             )}
@@ -609,9 +737,22 @@ function TypeRegister({
                 </TableCell>
                 <TableCell className="font-medium">{l.employeeName}</TableCell>
                 <TableCell className="whitespace-nowrap">{l.nric}</TableCell>
-                <TableCell>{l.position}</TableCell>
+                <TableCell className={contractor ? "max-w-[280px]" : undefined}>
+                  {contractor ? l.servicesProvided || "—" : l.position}
+                </TableCell>
+                {contractor && (
+                  <TableCell className="whitespace-nowrap">
+                    {l.ratePeriod ? (
+                      <Badge variant="outline">
+                        {CONTRACTOR_RATE_PERIOD_LABELS[l.ratePeriod]}
+                      </Badge>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                )}
                 <TableCell className="text-right whitespace-nowrap">
-                  {money(l.monthlySalary)}
+                  {money(contractor ? l.hourlyRate : l.monthlySalary)}
                 </TableCell>
                 <TableCell className="whitespace-nowrap">
                   {l.employmentStartDate}
@@ -633,7 +774,7 @@ function TypeRegister({
                       variant="outline"
                       className="gap-1.5"
                       onClick={() => download(l)}
-                      title="Download the offer letter"
+                      title={`Download the ${TYPE_META[letterType].noun}`}
                     >
                       <Download className="h-3.5 w-3.5" /> Download
                     </Button>
@@ -671,13 +812,17 @@ function TypeRegister({
             <DialogTitle>
               {editing
                 ? `Edit ${offerLetterRefNo(editing)}`
-                : `New ${OFFER_LETTER_TYPE_LABELS[letterType]} offer letter`}
+                : contractor
+                  ? "New Independent Contractor Contract"
+                  : `New ${OFFER_LETTER_TYPE_LABELS[letterType]} offer letter`}
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 py-2">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="employeeName">Employee Name</Label>
+                <Label htmlFor="employeeName">
+                  {contractor ? "Independent Contractor's Name" : "Employee Name"}
+                </Label>
                 <Input id="employeeName" {...register("employeeName")} />
                 {errors.employeeName && (
                   <p className="text-xs text-destructive">
@@ -702,62 +847,197 @@ function TypeRegister({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            {!contractor && (
+              <>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="position">Position</Label>
+                    <Input id="position" {...register("position")} />
+                    {errors.position && (
+                      <p className="text-xs text-destructive">
+                        {errors.position.message}
+                      </p>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="monthlySalary">Monthly Salary (RM)</Label>
+                    <Input
+                      id="monthlySalary"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      {...register("monthlySalary")}
+                    />
+                    {errors.monthlySalary && (
+                      <p className="text-xs text-destructive">
+                        {errors.monthlySalary.message}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="placeOfWork">Place of Work</Label>
+                  <Input id="placeOfWork" {...register("placeOfWork")} />
+                  {errors.placeOfWork && (
+                    <p className="text-xs text-destructive">
+                      {errors.placeOfWork.message}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+
+            {contractor && (
               <div className="space-y-1.5">
-                <Label htmlFor="position">Position</Label>
-                <Input id="position" {...register("position")} />
-                {errors.position && (
-                  <p className="text-xs text-destructive">
-                    {errors.position.message}
-                  </p>
-                )}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="monthlySalary">Monthly Salary (RM)</Label>
-                <Input
-                  id="monthlySalary"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  {...register("monthlySalary")}
+                <Label htmlFor="servicesProvided">Services to be provided</Label>
+                <Textarea
+                  id="servicesProvided"
+                  rows={2}
+                  {...register("servicesProvided")}
                 />
-                {errors.monthlySalary && (
+                {errors.servicesProvided && (
                   <p className="text-xs text-destructive">
-                    {errors.monthlySalary.message}
+                    {errors.servicesProvided.message}
                   </p>
                 )}
               </div>
-            </div>
+            )}
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="placeOfWork">Place of Work</Label>
-                <Input id="placeOfWork" {...register("placeOfWork")} />
-                {errors.placeOfWork && (
-                  <p className="text-xs text-destructive">
-                    {errors.placeOfWork.message}
-                  </p>
-                )}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="reportingTo">Reporting to</Label>
-                <Input id="reportingTo" {...register("reportingTo")} />
-                <p className="text-xs text-muted-foreground">
-                  The letter prints this followed by "or as directed by
-                  Company's Board of Director", which is fixed template
-                  wording.
+            <div className="space-y-1.5">
+              <Label htmlFor="reportingTo">
+                {contractor ? "Reporting Authority" : "Reporting to"}
+              </Label>
+              <Input id="reportingTo" {...register("reportingTo")} />
+              <p className="text-xs text-muted-foreground">
+                {contractor
+                  ? "The contract prints this followed by \u201Cor as directed by Company\u2019s Board of Directors\u201D, which is fixed template wording."
+                  : "The letter prints this followed by \u201Cor as directed by Company\u2019s Board of Director\u201D, which is fixed template wording."}
+              </p>
+              {errors.reportingTo && (
+                <p className="text-xs text-destructive">
+                  {errors.reportingTo.message}
                 </p>
-                {errors.reportingTo && (
+              )}
+            </div>
+
+            {contractor && (
+              <div className="space-y-4 rounded-md border p-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label>Period</Label>
+                    <Select
+                      value={ratePeriod}
+                      onValueChange={(v) =>
+                        setValue("ratePeriod", v as ContractorRatePeriod)
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CONTRACTOR_RATE_PERIODS.map((v) => (
+                          <SelectItem key={v} value={v}>
+                            {CONTRACTOR_RATE_PERIOD_LABELS[v]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      The other period's four rate rows print "NA", which is how
+                      the template shows a period that does not apply.
+                    </p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="hourlyRate">
+                      Normal hour rate (RM/hour)
+                      {ratePeriod === "shutdown" ? " — TA" : ""}
+                    </Label>
+                    <Input
+                      id="hourlyRate"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      {...register("hourlyRate")}
+                    />
+                    {errors.hourlyRate && (
+                      <p className="text-xs text-destructive">
+                        {errors.hourlyRate.message}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Derived, not entered: showing them here is the only way to
+                    see what the contract will print before printing it. */}
+                <div className="space-y-1">
+                  <p className="text-xs font-medium">
+                    Rates this contract will print
+                  </p>
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div className="rounded border px-2 py-1.5">
+                      <p className="text-muted-foreground">
+                        Overtime ({CONTRACTOR_RATE_MULTIPLIERS.overtime}x)
+                      </p>
+                      <p className="font-medium">
+                        {derivedRates ? `RM ${money(derivedRates.overtime)}` : "—"}
+                      </p>
+                    </div>
+                    <div className="rounded border px-2 py-1.5">
+                      <p className="text-muted-foreground">
+                        Sunday ({CONTRACTOR_RATE_MULTIPLIERS.sunday}x)
+                      </p>
+                      <p className="font-medium">
+                        {derivedRates ? `RM ${money(derivedRates.sunday)}` : "—"}
+                      </p>
+                    </div>
+                    <div className="rounded border px-2 py-1.5">
+                      <p className="text-muted-foreground">
+                        Public Holiday ({CONTRACTOR_RATE_MULTIPLIERS.publicHoliday}x)
+                      </p>
+                      <p className="font-medium">
+                        {derivedRates
+                          ? `RM ${money(derivedRates.publicHoliday)}`
+                          : "—"}
+                      </p>
+                    </div>
+                  </div>
+                  {ratePeriod === "shutdown" && (
+                    <p className="text-xs text-muted-foreground">
+                      A Shutdown/Turnaround contract also prints Shift Settings
+                      "12 hours normal per shift". The paid lunch break is
+                      Excluded on both periods.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {contractor && (
+              <div className="space-y-1.5">
+                <Label htmlFor="effectiveDate">Effective Date</Label>
+                <Input
+                  id="effectiveDate"
+                  type="date"
+                  {...register("effectiveDate")}
+                />
+                <p className="text-xs text-muted-foreground">
+                  The date the contract is made on — the first row of the table,
+                  and the date the execution page refers back to.
+                </p>
+                {errors.effectiveDate && (
                   <p className="text-xs text-destructive">
-                    {errors.reportingTo.message}
+                    {errors.effectiveDate.message}
                   </p>
                 )}
               </div>
-            </div>
+            )}
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="employmentStartDate">Employment Start Date</Label>
+                <Label htmlFor="employmentStartDate">
+                  {contractor ? "Start Date" : "Employment Start Date"}
+                </Label>
                 <Input
                   id="employmentStartDate"
                   type="date"
@@ -770,7 +1050,9 @@ function TypeRegister({
                 )}
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="employmentEndDate">Employment End Date</Label>
+                <Label htmlFor="employmentEndDate">
+                  {contractor ? "End Date" : "Employment End Date"}
+                </Label>
                 <Input
                   id="employmentEndDate"
                   type="date"
@@ -810,11 +1092,14 @@ function TypeRegister({
                 </p>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="letterDate">Letter date</Label>
+                <Label htmlFor="letterDate">
+                  {contractor ? "Contract date" : "Letter date"}
+                </Label>
                 <Input id="letterDate" type="date" {...register("letterDate")} />
                 <p className="text-xs text-muted-foreground">
-                  Printed as the letter's Date, and the two-week validity runs
-                  from it.
+                  {contractor
+                    ? "Printed as the Date line, and the year of the Our Ref number is taken from it."
+                    : "Printed as the letter's Date, and the two-week validity runs from it."}
                 </p>
                 {errors.letterDate && (
                   <p className="text-xs text-destructive">
@@ -840,7 +1125,7 @@ function TypeRegister({
                   ? "Saving…"
                   : editing
                     ? "Save changes"
-                    : "Create offer letter"}
+                    : `Create ${TYPE_META[letterType].noun}`}
               </Button>
             </DialogFooter>
           </form>
@@ -857,7 +1142,9 @@ function TypeRegister({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this offer letter?</AlertDialogTitle>
+            <AlertDialogTitle>
+              Delete this {TYPE_META[letterType].noun}?
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {pendingDelete && (
                 <>

@@ -86,6 +86,7 @@ const MODULES: { key: ModuleKey; label: string }[] = [
   { key: "system", label: "System" },
   { key: "hr_administration", label: "HR Administration" },
   { key: "hrms", label: "HRMS" },
+  { key: "oebt", label: "OEBT" },
 ];
 
 const DEPARTMENTS = [

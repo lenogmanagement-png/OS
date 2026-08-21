@@ -21,7 +21,8 @@ export type ModuleKey =
   | "hse"
   | "system"
   | "hr_administration"
-  | "hrms";
+  | "hrms"
+  | "oebt";
 
 export interface SubDepartment {
   id: number;

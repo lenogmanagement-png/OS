@@ -24,6 +24,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   system: "System",
   hr_administration: "HR Administration",
   hrms: "HRMS",
+  oebt: "OEBT",
 };
 
 /**

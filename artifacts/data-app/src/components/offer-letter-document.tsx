@@ -1,10 +1,21 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import lenogHeader from "@/assets/lenog-header.jpg";
+import { type ReactNode } from "react";
 import {
   offerLetterRefNo,
   type OfferLetter,
   type OfferLetterType,
 } from "@/lib/offer-letter-api";
+import {
+  Sheet,
+  LongDate,
+  money,
+  P,
+  LINE,
+  bodyText,
+  cell,
+  table,
+  documentFont,
+} from "./print-sheet";
+import { IndependentContractorDocument } from "./independent-contractor-document";
 
 /**
  * The fixed-term employment offer letter, Doc No: LENOG-HR-DOC-3.
@@ -50,58 +61,6 @@ const REPORTING_TO_SUFFIX = "or as directed by Company's Board of Director";
  */
 const SIGNATORY = { name: "JASON NG", title: "CHIEF OPERATION OFFICER" };
 
-// ── Formatting ────────────────────────────────────────────────────────────
-
-const money = (v: string | number | null | undefined) => {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return "";
-  return n.toLocaleString("en-MY", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-};
-
-function ordinalSuffix(day: number): string {
-  if (day % 100 >= 11 && day % 100 <= 13) return "th";
-  return ["th", "st", "nd", "rd"][day % 10] ?? "th";
-}
-
-/** "23rd July 2026" — the date style used throughout the template. */
-function LongDate({ iso }: { iso: string | null | undefined }) {
-  if (!iso) return null;
-  const d = new Date(`${iso}T00:00:00`);
-  if (isNaN(d.getTime())) return <>{iso}</>;
-  const day = d.getDate();
-  return (
-    <>
-      {day}
-      <sup>{ordinalSuffix(day)}</sup>{" "}
-      {d.toLocaleDateString("en-GB", { month: "long" })} {d.getFullYear()}
-    </>
-  );
-}
-
-// ── Shared styles ─────────────────────────────────────────────────────────
-
-const LINE = "#000000";
-
-const bodyText: React.CSSProperties = {
-  textAlign: "justify",
-  margin: "0 0 10px 0",
-};
-
-const table: React.CSSProperties = {
-  width: "100%",
-  borderCollapse: "collapse",
-  tableLayout: "fixed",
-};
-
-const cell: React.CSSProperties = {
-  border: `1px solid ${LINE}`,
-  padding: "1.5px 5px",
-  verticalAlign: "top",
-};
-
 /**
  * The Working Hours block is one bordered box with no internal rules, but its
  * left and right halves have to stay on the same line as each other — and the
@@ -115,16 +74,6 @@ const whMid: React.CSSProperties = { ...cell, borderTop: "none", borderBottom: "
 const whBottom: React.CSSProperties = { ...cell, borderTop: "none" };
 
 // ── Small building blocks ─────────────────────────────────────────────────
-
-function P({
-  children,
-  style,
-}: {
-  children: ReactNode;
-  style?: React.CSSProperties;
-}) {
-  return <p style={{ ...bodyText, ...style }}>{children}</p>;
-}
 
 /** A numbered clause heading — "1) TERMINATION NOTICE", bold and underlined. */
 function ClauseHead({ n, title }: { n: number; title: string }) {
@@ -911,135 +860,32 @@ const PAGES_SUPPORT: string[][] = [
 // ── The document ──────────────────────────────────────────────────────────
 
 /**
- * One A4 sheet: letterhead, content, "Page N of M".
- *
- * The sheet is a hard A4 box and its content is zoomed down to fit when it
- * would otherwise spill onto a second physical page. Without that, the
- * document's pagination depends on which font the printing machine happens to
- * have: the template is set in Calibri, and a machine substituting a wider
- * face (any Linux box, a Mac without Office) reflows every paragraph and
- * turns five sheets into eight. Fitting each sheet keeps the page composition
- * — and therefore the page numbers — true everywhere, at the cost of a few
- * percent of type size on a crowded sheet.
- *
- * `zoom` rather than `transform: scale()` because zoom re-lays the text out
- * at the smaller size, so it still fills the sheet's width; a transform would
- * leave a gutter down the right-hand side.
- *
- * Measured exactly once, guarded on `zoom === 1`: zooming changes the height
- * that would be measured next time round, so re-measuring oscillates and
- * never settles. Only ever shrinks — a short sheet keeps its type size and
- * simply ends early, as the last page of the letter does.
+ * The printable letter for a register row. The Independent Contractor
+ * Contract is a different document rather than a third variant of this one —
+ * different Doc No, different clauses, ten sheets — so it is delegated to
+ * whole. Callers print an offer letter without caring which it is.
  */
-function Sheet({
-  children,
-  pageNo,
-  pageCount,
-  isLast,
-}: {
-  children: ReactNode;
-  pageNo: number;
-  pageCount: number;
-  isLast: boolean;
-}) {
-  const boxRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState(1);
-
-  useLayoutEffect(() => {
-    if (zoom !== 1) return;
-    const box = boxRef.current;
-    const content = contentRef.current;
-    if (!box || !content) return;
-    const available = box.clientHeight;
-    const needed = content.scrollHeight;
-    if (!available || !needed || needed <= available) return;
-    // The 0.98 is slack, not decoration: scrollHeight is rounded to whole
-    // pixels and drops a trailing margin, so fitting to the exact ratio
-    // leaves the last line or two sitting on top of the page footer.
-    // Floored at 0.6 so a pathological input shrinks the type rather than
-    // running off the sheet, but never to something unreadable.
-    setZoom(Math.max((available / needed) * 0.98, 0.6));
-  }, [zoom]);
-
-  return (
-    <div
-      className="offer-letter-sheet"
-      style={{
-        width: "210mm",
-        height: "296mm",
-        boxSizing: "border-box",
-        padding: "10mm 18mm 8mm",
-        background: "#ffffff",
-        color: "#000000",
-        display: "flex",
-        flexDirection: "column",
-        margin: "0 auto",
-        // Deliberately NOT `overflow: hidden`. If the fit above ever fails,
-        // the letter must spill visibly onto another sheet rather than have
-        // clauses silently clipped out of a legal document.
-        breakAfter: isLast ? "auto" : "page",
-        pageBreakAfter: isLast ? "auto" : "always",
-      }}
-    >
-      <div>
-        {/* The intrinsic ratio of lenog-header.jpg (1919 × 313), declared so
-            the header reserves its height before the image has loaded. With
-            `height: auto` the band measures zero until then, and the fit
-            below runs against a sheet that is one header taller than the
-            real one — which is how the signature block ended up under the
-            page footer. */}
-        <img
-          src={lenogHeader}
-          alt="Lenog"
-          style={{
-            width: "100%",
-            aspectRatio: "1919 / 313",
-            height: "auto",
-            display: "block",
-          }}
-        />
-        <div style={{ textAlign: "right", fontSize: "8pt", marginBottom: 12 }}>
-          {HEADER_DOC_NO}
-        </div>
-      </div>
-      {/* The flex child is the box being fitted into; the inner div is what
-          zooms, so the measured `available` stays the true remaining height. */}
-      <div ref={boxRef} style={{ flex: 1, minHeight: 0 }}>
-        <div ref={contentRef} style={{ zoom }}>
-          {children}
-        </div>
-      </div>
-      <div style={{ textAlign: "center", fontSize: "9pt", paddingTop: 6 }}>
-        Page {pageNo} of {pageCount}
-      </div>
-    </div>
-  );
+export function OfferLetterDocument({ letter }: { letter: OfferLetter }) {
+  if (letter.letterType === "independent_contractor") {
+    return <IndependentContractorDocument letter={letter} />;
+  }
+  return <EmploymentOfferLetter letter={letter} />;
 }
 
-export function OfferLetterDocument({ letter }: { letter: OfferLetter }) {
+function EmploymentOfferLetter({ letter }: { letter: OfferLetter }) {
   const parts = fragments(letter);
   const pages =
     letter.letterType === "fixed_sor" ? PAGES_FIXED : PAGES_SUPPORT;
 
   return (
-    <div
-      style={{
-        // Calibri is what the controlled template is set in; Carlito is its
-        // metric-compatible clone, so a Linux box renders the same line
-        // breaks rather than reflowing the whole letter.
-        fontFamily: 'Calibri, Carlito, "Segoe UI", Arial, sans-serif',
-        fontSize: "11pt",
-        lineHeight: 1.24,
-        color: "#000000",
-      }}
-    >
+    <div style={documentFont}>
       {pages.map((keys, i) => (
         <Sheet
           key={`${letter.id}-${letter.letterType}-${i}`}
           pageNo={i + 1}
           pageCount={pages.length}
           isLast={i === pages.length - 1}
+          docNo={HEADER_DOC_NO}
         >
           {keys.map((k) => (
             <div key={k}>{parts[k]}</div>

@@ -11,7 +11,8 @@ export type ModuleKey =
   | "hse"
   | "system"
   | "hr_administration"
-  | "hrms";
+  | "hrms"
+  | "oebt";
 
 export const MODULE_KEYS: ModuleKey[] = [
   "contract_management",
@@ -19,6 +20,7 @@ export const MODULE_KEYS: ModuleKey[] = [
   "system",
   "hr_administration",
   "hrms",
+  "oebt",
 ];
 
 export const MODULE_LABELS: Record<ModuleKey, string> = {
@@ -27,6 +29,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   system: "System",
   hr_administration: "HR Administration",
   hrms: "HRMS",
+  oebt: "OEBT",
 };
 
 /** Modules with an action-needed probe behind them. */

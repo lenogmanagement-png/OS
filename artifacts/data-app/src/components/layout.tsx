@@ -20,6 +20,7 @@ import {
   ShieldAlert,
   ClipboardList,
   ClipboardCheck,
+  TrendingUp,
   Briefcase,
   Settings,
   Contact,
@@ -248,6 +249,19 @@ const HSE_ITEMS: NavItem[] = [
       },
     ],
   },
+];
+
+/**
+ * OEBT — Operational Excellence & Business Transformation. A module in its
+ * own right, at the same level as Contract Management rather than under it.
+ */
+const OEBT_ITEMS: NavItem[] = [
+  {
+    href: "/oebt/improvement-plans",
+    label: "Process Improvement Action Plan",
+    icon: TrendingUp,
+  },
+  { href: "/oebt/capa", label: "CAPA", icon: ClipboardCheck },
 ];
 
 const SYSTEM_ITEMS: NavItem[] = [
@@ -628,7 +642,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
   // admin and keeps full access (so nobody is locked out the moment this
   // feature ships), and once explicitly managed only the granted list applies.
   const hasModule = (
-    key: "contract_management" | "hse" | "system" | "hr_administration" | "hrms",
+    key:
+      | "contract_management"
+      | "hse"
+      | "system"
+      | "hr_administration"
+      | "hrms"
+      | "oebt",
   ) => {
     if (!user) return false;
     if (user.role === "super_admin") return true;
@@ -648,6 +668,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const canSeeSystem = hasModule("system");
   const canSeeHrAdministration = hasModule("hr_administration");
   const canSeeHrms = hasModule("hrms");
+  const canSeeOebt = hasModule("oebt");
   // "Admin" (Users) is intentionally never grantable — stays super-admin-only.
   const canSeeAdmin = user?.role === "super_admin";
 
@@ -714,6 +735,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
       items: contractManagementItems,
       variant: "card",
       visible: canSeeContractManagement,
+    },
+    {
+      label: "OEBT",
+      icon: TrendingUp,
+      items: OEBT_ITEMS,
+      variant: "card",
+      visible: canSeeOebt,
     },
     {
       label: "HRMS",

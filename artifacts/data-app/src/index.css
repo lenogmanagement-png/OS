@@ -266,6 +266,7 @@
   body.printing-site-inspection .site-inspection-print-area, body.printing-site-inspection .site-inspection-print-area * { visibility: visible !important; }
   body.printing-payroll-summary .payroll-summary-print-area, body.printing-payroll-summary .payroll-summary-print-area * { visibility: visible !important; }
   body.printing-offer-letter .offer-letter-print-area, body.printing-offer-letter .offer-letter-print-area * { visibility: visible !important; }
+  body.printing-capa-report .capa-report-print-area, body.printing-capa-report .capa-report-print-area * { visibility: visible !important; }
   /* The CWC is a fixed-layout, single-sheet form, so it prints as an exact
      A4 page rather than relying on the browser's shrink-to-fit.
 
@@ -436,6 +437,18 @@
      whole app around it. */
   body.printing-offer-letter > *:not(.offer-letter-print-area) {
     display: none !important;
+  }
+  body.printing-capa-report > *:not(.capa-report-print-area) {
+    display: none !important;
+  }
+  .capa-report-print-area {
+    page: offer-letter-a4;
+    position: static !important;
+    opacity: 1 !important;
+    z-index: auto !important;
+    pointer-events: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
   .offer-letter-print-area {
     page: offer-letter-a4;

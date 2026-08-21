@@ -23,6 +23,8 @@ import AdminAccountProfiles from "@/pages/admin-account-profiles";
 import AdminProcessOwnership from "@/pages/admin-process-ownership";
 import AccountProfilePage from "@/pages/account-profile";
 import OfferLetters from "@/pages/offer-letters";
+import OebtImprovement from "@/pages/oebt-improvement";
+import OebtCapa from "@/pages/oebt-capa";
 import LoginMonitoring from "@/pages/login-monitoring";
 import Dashboard from "@/pages/dashboard";
 import PersonalWorkspace from "@/pages/personal-workspace";
@@ -187,6 +189,14 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/admin/offer-letters/:type">
           <ModuleRoute moduleKey="hr_administration" component={OfferLetters} />
+        </Route>
+        {/* OEBT — a module of its own, gated on requireModule("oebt") the
+            same way the server gates both routers. */}
+        <Route path="/oebt/improvement-plans">
+          <ModuleRoute moduleKey="oebt" component={OebtImprovement} />
+        </Route>
+        <Route path="/oebt/capa">
+          <ModuleRoute moduleKey="oebt" component={OebtCapa} />
         </Route>
         <Route path="/admin/ai-assistant">
           <SuperAdminRoute component={AiAssistant} />
