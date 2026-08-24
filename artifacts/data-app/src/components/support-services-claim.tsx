@@ -20,6 +20,7 @@ import {
   deleteClaimLine,
   syncClaimToInvoice,
   bandLabel,
+  epfBasis,
   type ClaimLine,
   type Statutory,
 } from "@/lib/support-services-claim-api";
@@ -34,15 +35,13 @@ const money = (n: number) =>
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-const pct = (rate: number) => `${parseFloat((rate * 100).toFixed(3))}%`;
-
 /**
  * How a statutory figure was reached, in one line per component — shown on
  * hover rather than in the table, which has no room for three more columns.
  */
 const statutoryBreakdown = (st: Statutory) =>
   [
-    `EPF ${pct(st.epfRate)} of Basic Salary ${money(st.basic)} = ${money(st.epf)}`,
+    epfBasis(st),
     `SOCSO Act 4 Category ${st.socsoCategory} ${bandLabel(st.socsoBand)} on ${money(st.cappedWages)} (Basic + OT, capped at 6,000) = ${money(st.socso)}`,
     `EIS Act 800 ${bandLabel(st.eisBand)} on ${money(st.cappedWages)} = ${money(st.eis)}`,
     st.age != null ? `Age ${st.age}` : "Date of birth not on record — under-60 basis applied",

@@ -3,10 +3,9 @@ import {
   statutoryFor,
   CONTRIBUTION_CEILING,
   SENIOR_AGE,
-  EPF_RATE,
-  EPF_RATE_ABOVE_THRESHOLD,
-  EPF_RATE_SENIOR,
   EPF_SALARY_THRESHOLD,
+  EPF_TABLE_CEILING,
+  type EpfStatus,
 } from "../lib/statutoryTables";
 
 /**
@@ -16,7 +15,7 @@ import {
  * server-side already. The quotation's Statutory Contribution calculator
  * needs the same answer while somebody is typing a salary into it, and
  * `data-app` does not depend on `@workspace/db` — so rather than transcribe
- * two 65-band published tables into the browser bundle (which is exactly the
+ * three published schedules into the browser bundle (which is exactly the
  * mistranscription risk `lib/statutoryTables.ts` warns about), the quotation
  * asks the server that already owns them.
  *
@@ -38,6 +37,12 @@ const num = (v: unknown): number => {
  * position, and often no particular person, so the age is frequently unknown.
  * Omitting it applies the under-60 basis, which is what the claim does for a
  * worker with no IC on file.
+ *
+ * `status` picks the EPF Third Schedule Part: `citizen` (the default),
+ * `permanent-resident` or `non-citizen`. It only changes the answer for a
+ * quotation priced around a foreign worker — every worker on this company's
+ * payroll is a Malaysian citizen, so the Payroll Summary and the claim leave
+ * it at citizen.
  */
 router.get("/statutory/estimate", (req, res): void => {
   const basic = num(req.query.basic);
@@ -50,17 +55,21 @@ router.get("/statutory/estimate", (req, res): void => {
     return;
   }
 
+  const rawStatus = req.query.status;
+  const status: EpfStatus =
+    rawStatus === "permanent-resident" || rawStatus === "non-citizen"
+      ? rawStatus
+      : "citizen";
+
   res.json({
-    ...statutoryFor(basic, ot, parsedAge),
+    ...statutoryFor(basic, ot, parsedAge, status),
     // The constants behind the figures, so the calculator can explain itself
     // without restating them and drifting from the server that applied them.
     rules: {
       ceiling: CONTRIBUTION_CEILING,
       seniorAge: SENIOR_AGE,
-      epfRate: EPF_RATE,
-      epfRateAboveThreshold: EPF_RATE_ABOVE_THRESHOLD,
-      epfRateSenior: EPF_RATE_SENIOR,
       epfSalaryThreshold: EPF_SALARY_THRESHOLD,
+      epfTableCeiling: EPF_TABLE_CEILING,
     },
   });
 });

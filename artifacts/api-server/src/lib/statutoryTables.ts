@@ -1,28 +1,33 @@
 /**
- * SOCSO and EIS employer contribution tables, transcribed from the two
+ * EPF, SOCSO and EIS contribution schedules, transcribed from the three
  * published rate documents:
  *
- *   - `attached_assets/SOCSO - Contribution Table.pdf` — Employees' Social
- *     Security Act 1969 (Act 4), new contribution rate including the
+ *   - `attached_assets/NewContributionRateIncludingSKBBK.pdf` — Employees'
+ *     Social Security Act 1969 (Act 4), new contribution rate including the
  *     Non-Employment Injury Security Scheme (SKBBK).
- *   - `attached_assets/EIS -Rate Contribution ACT 800.pdf` — Employment
+ *   - `attached_assets/151124-Rate Contribution ACT 800.pdf` — Employment
  *     Insurance System (Act 800).
+ *   - `attached_assets/10. Effective 1 October 2025.pdf` — the EPF Act 1991
+ *     (Act 452) Third Schedule, as amended by Act A1760/2025. See the EPF
+ *     section further down for how its 401 bands per Part are applied.
  *
- * **Neither contribution is a percentage of wages.** Both are stepped: the
- * monthly wage falls into one of 65 bands and the band names a fixed ringgit
- * amount. The app used to approximate them as 1.75%/1.25% (SOCSO) and 0.2%
- * (EIS) of the capped wage, which reads plausibly but is wrong in every band
- * — the published amount is struck off the middle of the band, not its top,
- * so the flat percentage overstates the contribution at every salary (a
- * RM3,000 wage is RM51.65, not the RM52.50 that 1.75% gives).
+ * **None of the three is a percentage of wages.** All are stepped: the
+ * monthly wage falls into a band and the band names a fixed ringgit amount.
+ * The app used to approximate SOCSO and EIS as 1.75%/1.25% and 0.2% of the
+ * capped wage, which reads plausibly but is wrong in every band — the
+ * published amount is struck off the middle of the band, not its top, so the
+ * flat percentage overstates the contribution at every salary (a RM3,000 wage
+ * is RM51.65, not the RM52.50 that 1.75% gives). EPF errs the other way: its
+ * amount is struck off the *top* of the band, so a flat rate understates it.
  *
- * The bands are identical between the two Acts today. They are still held as
- * two separate tables, each mirroring its own document, because they are two
- * different Acts amended on their own schedules and a shared band list would
- * quietly mistranscribe the first one to diverge.
+ * The SOCSO and EIS bands are identical between the two Acts today. They are
+ * still held as two separate tables, each mirroring its own document, because
+ * they are two different Acts amended on their own schedules and a shared
+ * band list would quietly mistranscribe the first one to diverge.
  *
- * Both tables end on an open band: wages above RM6,000 contribute the same as
- * the RM5,900–RM6,000 band, which is what the RM6,000 wage ceiling means.
+ * Both of those tables end on an open band: wages above RM6,000 contribute
+ * the same as the RM5,900–RM6,000 band, which is what the RM6,000 wage
+ * ceiling means. EPF has no such ceiling.
  */
 
 /** One row of a published contribution table. */
@@ -250,47 +255,211 @@ export function eisEmployer(wages: number): ContributionBand | null {
  */
 export const CONTRIBUTION_CEILING = 6000;
 
+/* ── EPF (Act 452, Third Schedule, effective 1 October 2025) ───────────── */
+
+/**
+ * EPF is **not** a percentage of wages either — it is a schedule, and the
+ * app used to treat it as 13%/12%/4% of Basic Salary flat.
+ *
+ * `attached_assets/10. Effective 1 October 2025.pdf` is the Third Schedule as
+ * amended by Act A1760/2025. It runs to 401 bands per Part, and within a band
+ * the contribution is struck off the band's *ceiling*, not the wage — so a
+ * RM3,010 salary contributes on RM3,100, and 13% flat understates it.
+ *
+ * Every one of the 1,203 published rows (Parts A, C and E) is reproduced
+ * exactly by: **round the wage up to its band ceiling, apply the Part's rate,
+ * round the result up to the next ringgit.** That is what this code does,
+ * rather than transcribe 1,203 rows by hand — but it is the schedule's shape
+ * only for as long as the schedule keeps it. Re-verify against the published
+ * PDF on the next amendment before trusting the arithmetic over the paper.
+ *
+ * The band ceilings, from the document:
+ *
+ *   RM0.01 – RM10.00        NIL, in every Part
+ *   RM10.01 – RM20.00       one RM10 band
+ *   RM20.01 – RM5,000.00    RM20 steps
+ *   RM5,000.01 – RM20,000   RM100 steps
+ *   above RM20,000          no band — a straight percentage of actual wages
+ *
+ * Which Part applies is an age *and* citizenship question, and Parts B and D
+ * were deleted by the 2025 amendment:
+ *
+ *   A — citizens, PRs, and non-citizens who elected before 1 Aug 1998,
+ *       under 60.                          13% employer (12% above RM5,000) / 11%
+ *   C — PRs and pre-1998 electors, 60+.    6.5% employer (6% above RM5,000) / 5.5%
+ *   E — Malaysian citizens, 60+.           4% employer / nil employee
+ *   F — non-citizens (post-1998).          2% / 2% of actual wages, no bands
+ *
+ * OT is excluded on purpose: overtime is not EPF "wages" under section 2 of
+ * the Act, which is why EPF reads Basic Salary while SOCSO and EIS read
+ * Basic + OT.
+ */
+export type EpfPart = "A" | "C" | "E" | "F";
+
+/**
+ * Who the employee is, for the purpose of picking a Part. Not their
+ * nationality as such — a non-citizen who elected to contribute before
+ * 1 August 1998 is on the citizen schedule for life.
+ */
+export type EpfStatus = "citizen" | "permanent-resident" | "non-citizen";
+
+type EpfRates = {
+  /** Employer rate at or below RM5,000 a month, and above it. */
+  employer: [atOrBelow: number, above: number];
+  employee: [atOrBelow: number, above: number];
+};
+
+const EPF_PART_RATES: Record<EpfPart, EpfRates> = {
+  A: { employer: [0.13, 0.12], employee: [0.11, 0.11] },
+  C: { employer: [0.065, 0.06], employee: [0.055, 0.055] },
+  E: { employer: [0.04, 0.04], employee: [0, 0] },
+  F: { employer: [0.02, 0.02], employee: [0.02, 0.02] },
+};
+
+/** Wages at or below this contribute nothing — the schedule's first band. */
+const EPF_NIL_WAGES = 10;
+/** Above this the schedule stops banding and names a flat percentage. */
+export const EPF_TABLE_CEILING = 20000;
+/** Where each Part's employer rate steps down. */
+export const EPF_SALARY_THRESHOLD = 5000;
+export const SENIOR_AGE = 60;
+
+/** The Part an employee of this age and status contributes under. */
+export function epfPartFor(age: number | null, status: EpfStatus = "citizen"): EpfPart {
+  const senior = age != null && age >= SENIOR_AGE;
+  if (status === "non-citizen") return "F";
+  if (!senior) return "A";
+  return status === "citizen" ? "E" : "C";
+}
+
+/**
+ * One band of the Third Schedule.
+ *
+ * Shares `no`/`from`/`upTo` with the SOCSO and EIS bands so the UI can cite
+ * all three the same way, and carries both sides because EPF — unlike the
+ * two tables above — publishes an employee column the payslip needs.
+ */
+export type EpfBand = ContributionBand & { employee: number };
+
+/**
+ * The band ceiling a wage is struck off, or null where the schedule has no
+ * band for it: no wages at all, or wages above RM20,000.
+ *
+ * `no` is the published row number, so payroll can cite "band 251" and find
+ * that row in the PDF.
+ */
+function epfBandCeiling(wages: number): { no: number; from: number; upTo: number } | null {
+  if (!(wages > 0) || wages > EPF_TABLE_CEILING) return null;
+  if (wages <= EPF_NIL_WAGES) return { no: 1, from: 0, upTo: EPF_NIL_WAGES };
+  if (wages <= 20) return { no: 2, from: EPF_NIL_WAGES, upTo: 20 };
+  if (wages <= EPF_SALARY_THRESHOLD) {
+    const upTo = Math.ceil(wages / 20) * 20;
+    return { no: 1 + upTo / 20, from: upTo - 20, upTo };
+  }
+  const upTo = Math.ceil(wages / 100) * 100;
+  return { no: 251 + (upTo - EPF_SALARY_THRESHOLD) / 100, from: upTo - 100, upTo };
+}
+
+export type EpfContribution = {
+  part: EpfPart;
+  /** The wage the contribution was read on — Basic Salary, never OT. */
+  wages: number;
+  /**
+   * The schedule band. Null where the schedule has none: no wages, wages
+   * above RM20,000, or Part F, which is a percentage of actual wages.
+   */
+  band: EpfBand | null;
+  employer: number;
+  employee: number;
+  total: number;
+  employerRate: number;
+  employeeRate: number;
+};
+
+/**
+ * Contributions are whole ringgit. The schedule rounds "to the next ringgit"
+ * — up, not to nearest — and applying that to each side is what reproduces
+ * the published employer and employee columns exactly.
+ */
+const toNextRinggit = (n: number) => Math.ceil(parseFloat(n.toFixed(6)));
+
+/** EPF for a monthly wage under a given Part of the Third Schedule. */
+export function epfContribution(wages: number, part: EpfPart): EpfContribution {
+  const rates = EPF_PART_RATES[part];
+  const tier = wages > EPF_SALARY_THRESHOLD ? 1 : 0;
+  const employerRate = rates.employer[tier]!;
+  const employeeRate = rates.employee[tier]!;
+
+  // Part F has no bands, and above RM20,000 every Part stops banding: the
+  // percentage falls on the actual wage rather than on a band ceiling.
+  const ceiling = part === "F" ? null : epfBandCeiling(wages);
+  const base = ceiling ? ceiling.upTo : Math.max(wages, 0);
+  const nil = !(wages > 0) || (ceiling !== null && ceiling.no === 1);
+
+  const employer = nil ? 0 : toNextRinggit(base * employerRate);
+  const employee = nil ? 0 : toNextRinggit(base * employeeRate);
+  return {
+    part,
+    wages: round2(wages),
+    band: ceiling ? { ...ceiling, employer, employee } : null,
+    employer,
+    employee,
+    total: employer + employee,
+    employerRate,
+    employeeRate,
+  };
+}
+
 /* ── Employer statutory contributions ──────────────────────────────────── */
 
 /**
  * How the three employer contributions are reached:
  *
- *   EPF   — a percentage of Basic Salary only. 13%, or 12% where the monthly
- *           salary is above RM5,000, or 4% from age 60.
+ *   EPF   — read off the Act 452 Third Schedule on Basic Salary only. The
+ *           Part depends on age and citizenship; the amount on the band the
+ *           salary falls in, not on a flat percentage of it.
  *   SOCSO — read off the published Act 4 contribution table on Basic Salary
  *           + OT, capped at the RM6,000 wage ceiling. Category 1 under 60,
  *           Category 2 from 60.
  *   EIS   — read off the published Act 800 contribution table, same wage.
  *
- * **Only EPF is a percentage.** SOCSO and EIS are stepped tables — see the
- * note at the top of this file for why a flat percentage overstates them at
- * every salary.
+ * **None of the three is a percentage of wages.** All are stepped schedules
+ * — see the notes at the top of this file and above `EpfPart` for what a
+ * flat percentage gets wrong in each.
  *
  * Where an age cannot be resolved the under-60 basis applies, which is the
  * same answer the app gave before ages were consulted at all.
+ *
+ * Citizenship defaults to Malaysian because every worker on this company's
+ * payroll is one — confirmed by the business, not inferred — so payroll runs
+ * on Parts A and E and the `status` argument is left at its default. It is a
+ * parameter rather than a constant for the quotation calculator, which prices
+ * positions and may need to price a foreign worker on Part F.
  *
  * This lives here, beside the tables, rather than in the route that first
  * needed it: the Payroll Summary, the Support Services claim and the
  * quotation's Statutory Contribution calculator must all reach the same
  * figure for the same worker, and three copies of these rules would drift.
  */
-export const EPF_RATE = 0.13;
-export const EPF_RATE_ABOVE_THRESHOLD = 0.12;
-export const EPF_RATE_SENIOR = 0.04;
-export const EPF_SALARY_THRESHOLD = 5000;
-export const SENIOR_AGE = 60;
-
 export type Statutory = {
+  /** Employer EPF. The employee's own share is `epfEmployee`. */
   epf: number;
   socso: number;
   eis: number;
+  /** Employer cost — the employee's EPF share is not part of it. */
   total: number;
   /** What went into it, so the UI can explain the figure rather than assert it. */
   basic: number;
   ot: number;
   /** Basic + OT after the RM6,000 ceiling — the SOCSO and EIS base. */
   cappedWages: number;
+  /** The Part's employer rate — what struck the band, not what was applied to `basic`. */
   epfRate: number;
+  epfEmployeeRate: number;
+  epfEmployee: number;
+  epfPart: EpfPart;
+  /** The Third Schedule band — null with no wages, above RM20,000, or on Part F. */
+  epfBand: EpfBand | null;
   /** 1 = under 60, 2 = 60 and over (no Invalidity Scheme). */
   socsoCategory: SocsoCategory;
   /** The table band the wage was read from — null where there are no wages. */
@@ -299,25 +468,24 @@ export type Statutory = {
   age: number | null;
 };
 
-const round2 = (n: number) => parseFloat(n.toFixed(2));
+function round2(n: number) {
+  return parseFloat(n.toFixed(2));
+}
 
 export function statutoryFor(
   basic: number,
   ot: number,
   age: number | null,
+  status: EpfStatus = "citizen",
 ): Statutory {
-  const senior = age != null && age >= SENIOR_AGE;
-  const epfRate = senior
-    ? EPF_RATE_SENIOR
-    : basic > EPF_SALARY_THRESHOLD
-      ? EPF_RATE_ABOVE_THRESHOLD
-      : EPF_RATE;
   const socsoCategory = socsoCategoryFor(age, SENIOR_AGE);
   const cappedWages = Math.min(basic + ot, CONTRIBUTION_CEILING);
 
   const socsoBand = socsoEmployer(cappedWages, socsoCategory);
   const eisBand = eisEmployer(cappedWages);
-  const epf = round2(basic * epfRate);
+  const epfPart = epfPartFor(age, status);
+  const epfContrib = epfContribution(basic, epfPart);
+  const epf = epfContrib.employer;
   const socso = socsoBand?.employer ?? 0;
   const eis = eisBand?.employer ?? 0;
   return {
@@ -328,7 +496,11 @@ export function statutoryFor(
     basic: round2(basic),
     ot: round2(ot),
     cappedWages: round2(cappedWages),
-    epfRate,
+    epfRate: epfContrib.employerRate,
+    epfEmployeeRate: epfContrib.employeeRate,
+    epfEmployee: epfContrib.employee,
+    epfPart,
+    epfBand: epfContrib.band,
     socsoCategory,
     socsoBand,
     eisBand,

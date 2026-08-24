@@ -21,8 +21,8 @@ export interface ContributionBand {
 
 /**
  * How a stepped contribution is cited on screen: the published table's row
- * number and the wage band it covers. SOCSO and EIS are looked up, not
- * calculated, so showing a percentage here would misdescribe the figure.
+ * number and the wage band it covers. All three contributions are looked up,
+ * not calculated, so showing a percentage alone would misdescribe the figure.
  */
 export const bandLabel = (band: ContributionBand | null) => {
   if (!band) return "nil (no wages)";
@@ -32,7 +32,16 @@ export const bandLabel = (band: ContributionBand | null) => {
     : `band ${band.no} (RM${n(band.from)}–RM${n(band.upTo)})`;
 };
 
+/** Which EPF Third Schedule Part an employee contributes under. */
+export type EpfPart = "A" | "C" | "E" | "F";
+
+/** An EPF band carries both sides — the schedule publishes an employee column. */
+export interface EpfBand extends ContributionBand {
+  employee: number;
+}
+
 export interface Statutory {
+  /** Employer EPF, read off the Act 452 Third Schedule band. */
   epf: number;
   socso: number;
   eis: number;
@@ -41,8 +50,18 @@ export interface Statutory {
   ot: number;
   /** Basic + OT after the RM6,000 SOCSO/EIS wage ceiling. */
   cappedWages: number;
-  /** EPF is the only one of the three that is a percentage. */
+  /**
+   * The Part's employer rate. It is struck on the *band ceiling*, not on
+   * `basic` — quoting it as "13% of Basic Salary" understates the figure for
+   * every salary that is not already a band edge.
+   */
   epfRate: number;
+  epfEmployeeRate: number;
+  /** The employee's own EPF share. Not part of `total`, which is employer cost. */
+  epfEmployee: number;
+  epfPart: EpfPart;
+  /** Null with no wages, with wages above RM20,000, or on Part F. */
+  epfBand: EpfBand | null;
   /** SOCSO category: 1 under 60, 2 from 60 (no Invalidity Scheme). */
   socsoCategory: 1 | 2;
   /** SOCSO and EIS are read off stepped tables, not calculated as a rate. */
@@ -50,6 +69,38 @@ export interface Statutory {
   eisBand: ContributionBand | null;
   age: number | null;
 }
+
+/**
+ * The Part of the Third Schedule an employee contributes under, in words —
+ * so the hover text says which schedule was read rather than only its rate.
+ */
+export const EPF_PART_LABEL: Record<EpfPart, string> = {
+  A: "Part A (under 60)",
+  C: "Part C (permanent resident, 60 and over)",
+  E: "Part E (Malaysian citizen, 60 and over)",
+  F: "Part F (non-citizen)",
+};
+
+/**
+ * How the EPF figure was reached: the Third Schedule Part, the band the
+ * salary fell in, and the rate that struck it. Above RM20,000 and on Part F
+ * the schedule has no band and the rate falls on the salary itself.
+ */
+export const epfBasis = (st: {
+  epf: number;
+  basic: number;
+  epfRate: number;
+  epfPart: EpfPart;
+  epfBand: EpfBand | null;
+}) => {
+  const money = (n: number) =>
+    n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const rate = `${parseFloat((st.epfRate * 100).toFixed(3))}%`;
+  const schedule = `EPF Act 452 Third Schedule, ${EPF_PART_LABEL[st.epfPart]}`;
+  return st.epfBand
+    ? `${schedule}, ${bandLabel(st.epfBand)} on Basic Salary ${money(st.basic)} — ${rate} of the band ceiling RM${st.epfBand.upTo?.toLocaleString("en-MY")} = ${money(st.epf)}`
+    : `${schedule}, ${rate} of Basic Salary ${money(st.basic)} = ${money(st.epf)}`;
+};
 
 export interface ClaimLine {
   id: number;

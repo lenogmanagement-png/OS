@@ -11,18 +11,19 @@ import {
   type PayrollRow,
   type PayrollAdjustment,
   bandLabel,
+  epfBasis,
   type Statutory,
 } from "@/lib/support-services-claim-api";
 
 const money = (n: number) =>
   n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const pct = (rate: number) => `${parseFloat((rate * 100).toFixed(3))}%`;
 
 /**
- * Hover text explaining one derived contribution. EPF is a percentage and is
- * described as one; SOCSO and EIS are read off the published Act 4 / Act 800
- * contribution tables, so they cite the band they came from instead.
+ * Hover text explaining one derived contribution. All three are read off a
+ * published schedule — EPF from the Act 452 Third Schedule, SOCSO and EIS
+ * from the Act 4 and Act 800 tables — so each cites the band it came from
+ * rather than asserting a percentage of the salary.
  */
 const explain = (st: Statutory | undefined, which: "epf" | "socso" | "eis") => {
   if (!st) return undefined;
@@ -31,7 +32,7 @@ const explain = (st: Statutory | undefined, which: "epf" | "socso" | "eis") => {
       ? `Age ${st.age}.`
       : "Date of birth not on record — under-60 basis applied.";
   if (which === "epf")
-    return `EPF ${pct(st.epfRate)} of Basic Salary ${money(st.basic)}. 13%, or 12% above RM5,000 a month, or 4% from age 60. ${age}`;
+    return `${epfBasis(st)}. Read off the band the salary falls in, not a flat percentage of it. ${age}`;
   const base = `${money(st.cappedWages)} (Basic ${money(st.basic)} + OT ${money(st.ot)}, capped at RM6,000)`;
   return which === "socso"
     ? `SOCSO Act 4 table, Category ${st.socsoCategory} ${bandLabel(st.socsoBand)} on ${base}. Category 1 under 60, Category 2 from 60. ${age}`

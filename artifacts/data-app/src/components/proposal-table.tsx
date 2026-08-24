@@ -40,6 +40,7 @@ import {
   statutoryExplanations,
   bandLabel,
   ageFromNric,
+  EPF_PART_LABEL,
 } from "@/lib/statutory-api";
 
 /**
@@ -415,11 +416,13 @@ function StatutoryCalculatorButton({
                 {estimate && (
                   <div className="space-y-1">
                     {contributionRow(
-                      `EPF (${(estimate.epfRate * 100).toFixed(0)}%)`,
+                      `EPF (Part ${estimate.epfPart})`,
                       estimate.epf,
                       epfOverride,
                       setEpfOverride,
-                      `${(estimate.epfRate * 100).toFixed(0)}% of Basic Salary. 13%, 12% above RM${estimate.rules.epfSalaryThreshold.toLocaleString()}, 4% from age ${estimate.rules.seniorAge}.`,
+                      estimate.epfBand
+                        ? `Act 452 Third Schedule, ${EPF_PART_LABEL[estimate.epfPart]}, ${bandLabel(estimate.epfBand)} on Basic Salary. ${(estimate.epfRate * 100).toFixed(0)}% of the band ceiling, not of the salary. Employee's own share RM${estimate.epfEmployee.toLocaleString()}.`
+                        : `Act 452 Third Schedule, ${EPF_PART_LABEL[estimate.epfPart]}, ${(estimate.epfRate * 100).toFixed(0)}% of Basic Salary — above RM${estimate.rules.epfTableCeiling.toLocaleString()} the schedule stops banding. Employee's own share RM${estimate.epfEmployee.toLocaleString()}.`,
                     )}
                     {contributionRow(
                       `SOCSO (cat ${estimate.socsoCategory})`,
