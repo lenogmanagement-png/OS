@@ -360,16 +360,46 @@
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+  /* The transmittal is one fixed-layout sheet that must come out as exactly
+     ONE landscape page.
+
+     It used to print like the quotation and invoice — absolutely positioned
+     and stretched to `width: 100%` — which left the page size to whatever the
+     browser defaulted to (portrait) and the scale to whatever the operator
+     typed into the print dialog. A 1050px-wide sheet of twenty rows does not
+     fit a portrait A4, so it either came out shrunken into the top half of
+     the page or spilled onto a second sheet.
+
+     It now follows the CWC/JCT pattern instead: siblings removed from the
+     layout outright, the sheet laid out at its natural width, then scaled
+     onto a landscape page with `zoom`. The scale is measured from the real
+     DOM in printTransmittal() rather than hard-coded, so adding a row or
+     changing the letterhead cannot silently push it onto a second page — see
+     the note there. The fallback below is only used if that never ran. */
+  body.printing-transmittal > *:not(.transmittal-print-area) {
+    display: none !important;
+  }
   .transmittal-print-area {
-    position: absolute !important;
-    top: 0 !important;
-    left: 0 !important;
-    width: 100% !important;
+    page: transmittal-a4;
+    position: static !important;
     opacity: 1 !important;
-    z-index: 9999 !important;
+    z-index: auto !important;
     pointer-events: auto !important;
+    width: var(--transmittal-print-width, 1050px) !important;
+    margin: 0 auto !important;
+    zoom: var(--transmittal-print-zoom, 0.92);
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+  /* One page means one page: never let the grid or the signature block break. */
+  .transmittal-print-area table,
+  .transmittal-print-area tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  @page transmittal-a4 {
+    size: A4 landscape;
+    margin: 5mm;
   }
   .contract-report-print-area {
     position: absolute !important;

@@ -263,6 +263,26 @@ export const contractsTable = pgTable("contracts", {
   subOtForm: boolean("sub_ot_form").notNull().default(false),
   subTransmittal: boolean("sub_transmittal").notNull().default(false),
 
+  /**
+   * Vestigial. A leftover probe column that exists in the deployed database
+   * but was never referenced by any code — `text`, nullable, and empty in all
+   * 976 rows at the time of writing.
+   *
+   * It is declared here **only so the schema matches the database**. While it
+   * was undeclared, `drizzle-kit` saw it as a column to DROP, which made every
+   * pending change look destructive — so `db:sync` correctly refused to apply
+   * anything, and genuinely additive work (new tables) silently never reached
+   * the database. Features then failed at runtime with
+   * `relation "..." does not exist`.
+   *
+   * Declaring it is the non-destructive way out: nothing is dropped, the empty
+   * column simply keeps existing, and additive changes flow again. If someone
+   * decides to be rid of it, dropping it is a deliberate one-line decision for
+   * a human to make against a real database — not something to infer from the
+   * fact that nothing reads it.
+   */
+  hookProbe: text("hook_probe"),
+
   // Stage 9 service confirmation status (SC date reuses scSubmissionDate above).
   //
   // "Yet to Submit" | "Submitted" — derived from scSubmissionDate, but only

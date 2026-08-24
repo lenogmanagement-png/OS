@@ -17,10 +17,10 @@
     "theme-command": 22,
     "status-line": 2,
     "prompt-queue": 2,
-    "enter-to-steer-in-relatime": 2,
+    "enter-to-steer-in-relatime": 22,
     "frontend-design-plugin": 5,
     "todo-list": 3,
-    "ide-upsell-external-terminal": 8,
+    "ide-upsell-external-terminal": 22,
     "install-github-app": 13,
     "install-slack-app": 13,
     "drag-and-drop-images": 13,
@@ -40,11 +40,11 @@
     "color-when-multi-clauding": 14,
     "artifact-duplicate": 17,
     "feedback-command": 21,
-    "permissions": 11,
+    "permissions": 22,
     "rename-conversation": 11,
     "custom-commands": 11
   },
-  "promptQueueUseCount": 92,
+  "promptQueueUseCount": 94,
   "cachedGrowthBookFeatures": {
     "tengu_cork_lantern": false,
     "tengu_umber_lattice": false,
@@ -1222,10 +1222,10 @@
     "theme-command": 2,
     "status-line": 1,
     "prompt-queue": 1,
-    "enter-to-steer-in-relatime": 1,
+    "enter-to-steer-in-relatime": 2,
     "frontend-design-plugin": 2,
     "todo-list": 1,
-    "ide-upsell-external-terminal": 2,
+    "ide-upsell-external-terminal": 3,
     "install-github-app": 2,
     "install-slack-app": 2,
     "drag-and-drop-images": 2,
@@ -1245,7 +1245,7 @@
     "color-when-multi-clauding": 2,
     "artifact-duplicate": 2,
     "feedback-command": 2,
-    "permissions": 1,
+    "permissions": 2,
     "rename-conversation": 1,
     "custom-commands": 1
   },
@@ -1256,7 +1256,7 @@
   "hasSeenAutoModeEntryWarning": true,
   "remoteControlUpsellSeenCount": 3,
   "feedbackSurveyState": {
-    "lastShownTime": 1787112211528
+    "lastShownTime": 1787542769612
   },
   "hasSeenAutoDefaultNotice": true,
   "skillUsage": {

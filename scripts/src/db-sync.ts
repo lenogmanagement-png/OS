@@ -158,16 +158,56 @@ async function main(): Promise<number> {
   // Captured rather than inherited: drizzle-kit draws an animated spinner,
   // and those escape sequences are unreadable once this output is relayed
   // through a hook. Its detail is only worth showing when it fails.
+  //
+  // stdin is closed rather than inherited. drizzle-kit asks interactive
+  // questions about parts of the diff it will not decide alone ("this table
+  // has rows — truncate it?"), and with a live stdin under a hook there is
+  // nobody to answer: it waits, gives up, and **exits 0 having applied
+  // nothing**. Closing stdin makes it fail fast instead of appearing to
+  // succeed. The verification below is what actually catches it either way.
   const push = spawnSync("pnpm", ["--filter", "db", "push"], {
     cwd: REPO_ROOT,
     encoding: "utf8",
     shell: process.platform === "win32",
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  const pushOutput = `${push.stdout ?? ""}${push.stderr ?? ""}`.trim();
   if (push.status !== 0) {
     console.error("\ndrizzle-kit push failed — the changes above were not applied.");
-    console.error(`${push.stdout ?? ""}${push.stderr ?? ""}`.trim());
+    console.error(pushOutput);
     return 1;
   }
+
+  // **Verify rather than trust.** A zero exit code from drizzle-kit does not
+  // mean the diff was applied: when it stops on an interactive prompt it
+  // still exits 0, and this script used to report success on every run while
+  // nothing whatsoever reached the database. That is the exact failure this
+  // script exists to prevent, so the only safe check is to look.
+  const after = await liveTables();
+  const missingTables = newTables.filter((t) => !after.has(t));
+  const missingColumns = newColumns.filter((c) => {
+    const [table, column] = c.split(".");
+    return !after.get(table!)?.has(column!);
+  });
+
+  if (missingTables.length > 0 || missingColumns.length > 0) {
+    console.error(
+      "\ndrizzle-kit push reported success but the database did not change." +
+        "\nStill missing:",
+    );
+    for (const t of missingTables) console.error(`  + table ${t}`);
+    for (const c of missingColumns) console.error(`  + column ${c}`);
+    console.error(
+      "\nThis usually means push stopped on a question it would not answer " +
+        "alone —\noften an unrelated pending change on another table. Run it " +
+        "yourself to see\nthe prompt and answer it:\n\n  pnpm --filter db push\n",
+    );
+    if (pushOutput) {
+      console.error("drizzle-kit said:\n" + pushOutput + "\n");
+    }
+    return 1;
+  }
+
   console.log("\nDatabase is up to date with the schema.\n");
   return 0;
 }

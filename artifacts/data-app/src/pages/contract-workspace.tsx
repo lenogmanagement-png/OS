@@ -96,6 +96,7 @@ import {
 } from "@/lib/contract-status";
 import { ContractReportDialog } from "@/components/contract-report-dialog";
 import { SrfTransmittalDialog } from "@/components/srf-transmittal-dialog";
+import { TransmittalTab } from "@/components/transmittal-tab";
 import { ManpowerPersonalDetailsDialog } from "@/components/manpower-personal-details-dialog";
 import { useAuth } from "@/components/auth-provider";
 
@@ -104,6 +105,7 @@ const PARENT_TABS = [
   { id: "analysis", label: "Analysis", icon: BarChart3 },
   { id: "contract-records", label: "SRF List", icon: FileText },
   { id: "srf-board", label: "SRF Kanban", icon: LayoutGrid },
+  { id: "transmittal", label: "Transmittal", icon: FileOutput },
   { id: "manpower-planner", label: "Manpower Planner", icon: Users },
   { id: "manpower", label: "Active Manpower", icon: Users },
   { id: "sor", label: "Schedule of Rate", icon: ListChecks },
@@ -785,11 +787,17 @@ export default function ContractWorkspace() {
               onDiscarded={() => children.refetch()}
             />
           )}
-          <SrfTransmittalDialog
-            records={(children.data ?? []) as any[]}
-            open={transmittalOpen}
-            onOpenChange={setTransmittalOpen}
-          />
+          {id && (
+            <SrfTransmittalDialog
+              contractId={id}
+              records={(children.data ?? []) as any[]}
+              open={transmittalOpen}
+              onOpenChange={setTransmittalOpen}
+              // Issuing from the SRF list should land you on the register it
+              // was just added to, not leave you wondering where it went.
+              onIssued={() => setTab("transmittal")}
+            />
+          )}
         </TabsContent>
 
         <TabsContent value="srf-board" className="mt-4">
@@ -840,6 +848,20 @@ export default function ContractWorkspace() {
               </div>
             )}
           </div>
+        </TabsContent>
+
+        <TabsContent value="transmittal" className="mt-4">
+          {id ? (
+            <TransmittalTab
+              contractId={id}
+              onNew={() => setTransmittalOpen(true)}
+              onOpenSrf={(srfId) => openSrf(srfId)}
+            />
+          ) : (
+            <div className="bg-card border rounded-lg p-8 text-center text-sm text-muted-foreground">
+              Save this contract before issuing a transmittal.
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="manpower-planner" className="mt-4">

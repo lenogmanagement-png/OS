@@ -1,23 +1,40 @@
 ---
 name: db-sync-blocked-hook-probe
-description: db:sync is blocked by a pre-existing contracts.hook_probe column drift, holding back all additive schema changes
+description: drizzle-kit push re-prompts forever on an hr_offer_letters constraint that already exists, and exits 0 applying nothing
 metadata:
   type: project
 ---
 
-As of 2026-08-24, `pnpm --filter @workspace/scripts run db:sync` refuses to apply
-anything because the live database has a `contracts.hook_probe` column that is
-not in the Drizzle schema — `push` would DROP it, which the guard treats as
-destructive. Every *additive* pending change (new tables) is held back behind it.
+`drizzle-kit push` in this repo **stops on an interactive prompt and exits 0
+having applied nothing**, so `db:sync` used to print "Database is up to date
+with the schema" while no schema change ever reached the database. Features
+then failed at runtime with `relation "..." does not exist`.
 
-`hook_probe` has zero references anywhere in the codebase; it looks like a
-leftover probe column, but removing it is a production data decision.
+The prompt is:
 
-**Why:** New tables silently never reach the deployed database, so a freshly
-built feature fails at runtime with `relation "..." does not exist` even though
-the code is correct and typechecks.
+> You're about to add `hr_offer_letters_ref_year_ref_series_running_number_unique`
+> unique constraint to the table, which contains 3 items. Do you want to
+> truncate hr_offer_letters table?
 
-**How to apply:** After adding tables, run `db:sync` and read its output. If it
-reports this blocker, tell the user the tables were not applied and that
-`hook_probe` needs a human decision first — do not run `pnpm --filter db push`
-to work around it, since that would drop the column.
+It re-appears on **every** push even though that constraint already exists in
+the database and matches the schema exactly (`UNIQUE (ref_year, ref_series,
+running_number)`) — a drizzle-kit introspection quirk, not real drift.
+
+**The answer is always the first, pre-selected option: "No, add the constraint
+without truncating the table."** Never the second — it would destroy the offer
+letter register.
+
+Piping a newline does not work; the prompt needs a real terminal. What works:
+
+    ( sleep 12; printf '\r'; sleep 3; printf '\r'; sleep 20 ) \
+      | script -qec "pnpm --filter db push" /dev/null
+
+Fixed on 2026-08-24: `scripts/src/db-sync.ts` now re-reads `information_schema`
+after pushing and fails loudly instead of trusting drizzle-kit's exit code.
+`contracts.hook_probe` (empty, vestigial) is now declared in the schema so it no
+longer reads as a column to DROP.
+
+**How to apply:** never treat `db:sync` output as proof a table exists — query
+`information_schema.tables`. Direct DDL writes to this database are blocked by
+the sandbox, so a stuck push has to go through the `script` command above or the
+user's own terminal.

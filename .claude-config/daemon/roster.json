@@ -1,0 +1,135 @@
+{
+  "proto": 1,
+  "supervisorPid": 24111,
+  "updatedAt": 1787544271819,
+  "workers": {
+    "8fdd0586": {
+      "pid": 23418,
+      "procStart": "538206",
+      "sessionId": "8fdd0586-b2fe-4ae8-8ab0-86e2b6514042",
+      "rendezvousSock": "/tmp/cc-daemon-1000/ff59e007/rv/8fdd0586.sock",
+      "ptySock": "/tmp/cc-daemon-1000/ff59e007/spare/7dc35ef0.pty.sock",
+      "cliVersion": "2.1.241",
+      "startedAt": 1787544180861,
+      "attempt": 1,
+      "cwd": "/home/runner/workspace",
+      "dispatch": {
+        "proto": 1,
+        "short": "8fdd0586",
+        "nonce": "d810524b",
+        "sessionId": "8fdd0586-b2fe-4ae8-8ab0-86e2b6514042",
+        "createdAt": 1787544176737,
+        "source": "spare",
+        "cwd": "/home/runner/workspace",
+        "launch": {
+          "mode": "prompt",
+          "args": [
+            "--session-id",
+            "8fdd0586-b2fe-4ae8-8ab0-86e2b6514042",
+            "--agent",
+            "claude",
+            "--permission-mode",
+            "auto"
+          ],
+          "restoresTranscript": false
+        },
+        "env": {
+          "CLAUDE_CONFIG_DIR": "/home/runner/workspace/.claude-config"
+        },
+        "isolation": "none",
+        "respawnFlags": [
+          "--agent",
+          "claude",
+          "--permission-mode",
+          "auto"
+        ],
+        "agent": "claude",
+        "seed": {
+          "intent": ""
+        },
+        "cols": 75,
+        "rows": 52
+      },
+      "decModes": [
+        1000,
+        1002,
+        1003,
+        1006,
+        2004,
+        1004,
+        2031
+      ],
+      "rvAuth": "24ee3ea218a3365a743155a99a9fcb9f",
+      "ptyAuth": "2ac8713f1b453e0f67665ad4aba536c4"
+    },
+    "af8178b9": {
+      "pid": 23429,
+      "procStart": "538219",
+      "sessionId": "af8178b9-aa02-472f-ad36-45b3f1cff4ef",
+      "rendezvousSock": "/tmp/cc-daemon-1000/ff59e007/rv/af8178b9.sock",
+      "ptySock": "/tmp/cc-daemon-1000/ff59e007/pty/af8178b9.sock",
+      "cliVersion": "2.1.241",
+      "startedAt": 1787544180871,
+      "attempt": 1,
+      "cwd": "/home/runner/workspace",
+      "dispatch": {
+        "proto": 1,
+        "short": "af8178b9",
+        "nonce": "b92c56c0",
+        "sessionId": "af8178b9-aa02-472f-ad36-45b3f1cff4ef",
+        "createdAt": 1787544175745,
+        "source": "slash",
+        "cwd": "/home/runner/workspace",
+        "launch": {
+          "mode": "resume",
+          "sessionId": "/home/runner/workspace/.claude-config/projects/-home-runner-workspace/74a8426c-c664-4e47-9421-e24fec5b5ad7.jsonl",
+          "fork": true,
+          "flagArgs": [
+            "--reply-on-resume",
+            "--permission-mode",
+            "auto"
+          ],
+          "restoresTranscript": true
+        },
+        "env": {
+          "CLAUDE_CONFIG_DIR": "/home/runner/workspace/.claude-config",
+          "CLAUDE_BG_ISOLATION": "none"
+        },
+        "isolation": "none",
+        "respawnFlags": [
+          "--reply-on-resume",
+          "--permission-mode",
+          "auto"
+        ],
+        "seed": {
+          "intent": "problem still presist. it saus relation \"transmittals\" does not exist",
+          "name": "Client Feedback Action Tracker"
+        },
+        "cols": 75,
+        "rows": 52
+      },
+      "decModes": [
+        1000,
+        1002,
+        1003,
+        1006,
+        2004,
+        1004,
+        2031
+      ],
+      "firedInteractiveMarks": [
+        {
+          "kind": "content_paint",
+          "msgsLoaded": 671,
+          "msgsInJsonl": 671,
+          "msgsRenderedAtFirstPaint": 670
+        },
+        {
+          "kind": "prompt_idle"
+        }
+      ],
+      "rvAuth": "dc07a088ec93ea75b73ff77daf1c926d",
+      "ptyAuth": "3785fbfb18cfdf041c64cef1a3c4ff88"
+    }
+  }
+}
