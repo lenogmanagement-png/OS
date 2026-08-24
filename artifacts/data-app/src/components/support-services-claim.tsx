@@ -21,6 +21,7 @@ import {
   syncClaimToInvoice,
   bandLabel,
   epfBasis,
+  eisBasis,
   type ClaimLine,
   type Statutory,
 } from "@/lib/support-services-claim-api";
@@ -43,7 +44,7 @@ const statutoryBreakdown = (st: Statutory) =>
   [
     epfBasis(st),
     `SOCSO Act 4 Category ${st.socsoCategory} ${bandLabel(st.socsoBand)} on ${money(st.cappedWages)} (Basic + OT, capped at 6,000) = ${money(st.socso)}`,
-    `EIS Act 800 ${bandLabel(st.eisBand)} on ${money(st.cappedWages)} = ${money(st.eis)}`,
+    eisBasis(st),
     st.age != null ? `Age ${st.age}` : "Date of birth not on record — under-60 basis applied",
     "Calculated from Basic Salary and OT; not editable here.",
   ].join("\n");

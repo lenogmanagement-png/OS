@@ -66,7 +66,10 @@ export interface Statutory {
   socsoCategory: 1 | 2;
   /** SOCSO and EIS are read off stepped tables, not calculated as a rate. */
   socsoBand: ContributionBand | null;
+  /** Null with no wages, and null from age 60, where EIS no longer applies. */
   eisBand: ContributionBand | null;
+  /** True from age 60: Act 800 coverage has ended, so EIS is nil. */
+  eisExempt: boolean;
   age: number | null;
 }
 
@@ -100,6 +103,29 @@ export const epfBasis = (st: {
   return st.epfBand
     ? `${schedule}, ${bandLabel(st.epfBand)} on Basic Salary ${money(st.basic)} — ${rate} of the band ceiling RM${st.epfBand.upTo?.toLocaleString("en-MY")} = ${money(st.epf)}`
     : `${schedule}, ${rate} of Basic Salary ${money(st.basic)} = ${money(st.epf)}`;
+};
+
+/**
+ * How the EIS figure was reached. Act 800 insures employees under 60, so from
+ * that age there is no band to cite — the contribution is nil because the
+ * cover has ended, not because the worker was unpaid.
+ */
+export const eisBasis = (
+  st: {
+    eis: number;
+    cappedWages: number;
+    eisBand: ContributionBand | null;
+    eisExempt: boolean;
+    age: number | null;
+  },
+  /** How to describe the wage it was read on, where the caller spells it out. */
+  base?: string,
+) => {
+  const money = (n: number) =>
+    n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (st.eisExempt)
+    return `EIS nil — Act 800 covers employees under 60, and this worker is ${st.age}`;
+  return `EIS Act 800 ${bandLabel(st.eisBand)} on ${base ?? money(st.cappedWages)} = ${money(st.eis)}`;
 };
 
 export interface ClaimLine {

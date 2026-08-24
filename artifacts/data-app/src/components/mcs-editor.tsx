@@ -19,6 +19,8 @@ import {
   Calculator,
   FileCheck,
   PenLine,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { printArea } from "@/lib/print-utils";
@@ -58,30 +60,71 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url,
 ).toString();
 
-// OCR only understands raster images, so a PDF timesheet needs its first
-// page rendered to a canvas and exported as a JPEG before it can be sent
-// through the same upload path as a photographed/scanned image.
-async function pdfFirstPageToImage(file: File): Promise<File> {
+/**
+ * Every page of a PDF timesheet, rendered to JPEGs the OCR can read.
+ *
+ * Three things this has to get right, each of which produced a blank result
+ * before:
+ *
+ *   - **Every page, not just the first.** A timesheet PDF is routinely more
+ *     than one page — a second crew, a continuation sheet, or a cover page
+ *     with the roster behind it. Reading page 1 alone and saying nothing
+ *     looked exactly like "the OCR found nothing".
+ *   - **A canvas the browser will actually paint.** Browsers silently refuse
+ *     a canvas past a few thousand pixels a side (and much less on iOS),
+ *     handing back a blank bitmap rather than an error. A large-format or
+ *     high-DPI scan at 2.5x clears that limit easily, so the scale is reduced
+ *     per page to stay inside it.
+ *   - **An opaque white page.** A PDF page carries no background of its own,
+ *     and JPEG has no alpha channel — anything left transparent is composited
+ *     to black on export, which turns black handwriting on nothing into black
+ *     on black. pdf.js fills white by default; this asks for it explicitly so
+ *     the guarantee is visible here rather than assumed from a dependency.
+ */
+const PDF_RENDER_SCALE = 2.5;
+/** Longest side a rendered page may have. Below every browser's canvas limit. */
+const PDF_MAX_PIXELS = 4000;
+/** Pages read from one PDF. Beyond this the person is told, never truncated silently. */
+const PDF_MAX_PAGES = 12;
+
+async function pdfPagesToImages(
+  file: File,
+): Promise<{ images: File[]; totalPages: number }> {
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
-  const page = await pdf.getPage(1);
-  const viewport = page.getViewport({ scale: 2.5 }); // higher scale = clearer OCR read
-  const canvas = document.createElement("canvas");
-  canvas.width = viewport.width;
-  canvas.height = viewport.height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas not supported");
-  await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-  const blob: Blob = await new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error("Failed to export canvas"))),
-      "image/jpeg",
-      0.92,
+  const totalPages = pdf.numPages;
+  const images: File[] = [];
+
+  for (let n = 1; n <= Math.min(totalPages, PDF_MAX_PAGES); n++) {
+    const page = await pdf.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const scale = Math.min(
+      PDF_RENDER_SCALE,
+      PDF_MAX_PIXELS / Math.max(base.width, base.height),
     );
-  });
-  return new File([blob], file.name.replace(/\.pdf$/i, ".jpg"), {
-    type: "image/jpeg",
-  });
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    // Render through the canvas alone — passing a context as well is the
+    // deprecated form, and pdf.js then ignores the context it was handed.
+    await page.render({ canvas, viewport, background: "#ffffff" }).promise;
+    const blob: Blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error("Failed to export canvas"))),
+        "image/jpeg",
+        0.92,
+      );
+    });
+    images.push(
+      new File(
+        [blob],
+        file.name.replace(/\.pdf$/i, totalPages > 1 ? `-p${n}.jpg` : ".jpg"),
+        { type: "image/jpeg" },
+      ),
+    );
+  }
+  return { images, totalPages };
 }
 
 const MONTHS = [
@@ -130,22 +173,150 @@ interface WorkerRow {
 }
 
 type OcrConfidence = "high" | "medium" | "low";
+type OcrDayType = "weekday" | "saturday" | "sunday" | "holiday";
+
+/**
+ * One day of an OCR draft.
+ *
+ * The two clock times are what the sheet actually says; every hour figure is
+ * derived from them by the server (`lib/timesheetHours.ts`) against the real
+ * calendar. Editing a time here sends it back to be recomputed rather than
+ * splitting the hours in the browser — the weekday rules live in one place.
+ */
+interface OcrDay {
+  /** The date this row resolved to, `YYYY-MM-DD`. */
+  date?: string;
+  /** The day number printed on the sheet — 25..31 then 1..24 on a split month. */
+  printedDay?: number;
+  /** The period could hold this day-of-month twice; the first was taken. */
+  ambiguous?: boolean;
+  timeIn: string | null;
+  timeOut: string | null;
+  dayType: OcrDayType;
+  span: number | null;
+  worked: number | null;
+  normal: number | null;
+  ot: number | null;
+  sunPh: number | null;
+  overnight: boolean;
+  issue: "missing-time" | "unreadable-time" | "zero-span" | null;
+  confidence: OcrConfidence | null;
+}
+
+/**
+ * Sunday/Saturday/weekday from a date, for labelling a row the OCR returned
+ * nothing for. Public holidays are deliberately not known here: the gazette
+ * lives server-side, so a holiday shows as its weekday until the server has
+ * classified a row it actually read.
+ */
+const dayTypeOf = (date: Date): OcrDayType => {
+  const dow = date.getDay();
+  return dow === 0 ? "sunday" : dow === 6 ? "saturday" : "weekday";
+};
+
+/** A day with nothing on it — the shape the grid renders for an unworked date. */
+const emptyOcrDay = (dayType: OcrDayType = "weekday"): OcrDay => ({
+  timeIn: null,
+  timeOut: null,
+  dayType,
+  span: null,
+  worked: null,
+  normal: null,
+  ot: null,
+  sunPh: null,
+  overnight: false,
+  issue: null,
+  confidence: null,
+});
 
 interface OcrDraft {
   workerName: string;
   position: string;
   month: number;
   year: number;
-  days: Record<
-    number,
-    {
-      normal: number | null;
-      ot: number | null;
-      sunPh: number | null;
-      confidence: OcrConfidence | null;
-    }
-  >;
+  /**
+   * The period this reading covers, `YYYY-MM-DD`, as printed on the paper.
+   *
+   * The draft carries it rather than reading it off the editor: "this
+   * timesheet is for" describes the record being filled in, which is
+   * frequently a different month from the sheet in front of you, and letting
+   * it decide is what put a 25 July – 24 August sheet onto a March grid.
+   */
+  periodFrom: string;
+  periodTo: string;
+  days: Record<number, OcrDay>;
+  /**
+   * When this draft was last plotted onto the sheet, if it has been. The
+   * drafts outlive the button, so this is what tells "not applied yet" from
+   * "applied, and still here in case a time needs correcting".
+   */
+  appliedAt?: number;
 }
+
+/**
+ * OCR drafts outlive the component that made them.
+ *
+ * The drafts are a person's work — times corrected by hand, names fixed, rows
+ * checked against the paper — and they used to live only in component state,
+ * so anything that unmounted the editor threw them away without asking. That
+ * includes leaving the stage, navigating away and reloading the page, none of
+ * which is a decision to discard.
+ *
+ * `sessionStorage` rather than `localStorage`: this is work in progress, it
+ * belongs to the browser tab it was started in, and it should not still be
+ * sitting there next week. Keyed by contract so one record's drafts never
+ * surface on another's.
+ *
+ * Every read and write is guarded — a private window, a full quota or a
+ * blocked store must degrade to the old in-memory behaviour, never throw.
+ */
+/** Days covered by an inclusive `YYYY-MM-DD` range, capped at a sheet's 31. */
+const periodDayCount = (from: string, to: string): number => {
+  const a = new Date(from + "T00:00:00").getTime();
+  const b = new Date(to + "T00:00:00").getTime();
+  if (Number.isNaN(a) || Number.isNaN(b) || b < a) return 0;
+  return Math.min(31, Math.round((b - a) / 86_400_000) + 1);
+};
+
+const ocrStoreKey = (contractId?: number) =>
+  `mcs-ocr-drafts:${contractId ?? "standalone"}`;
+
+type OcrSession = {
+  drafts: OcrDraft[];
+  selected: number;
+};
+
+function loadOcrSession(contractId?: number): OcrSession | null {
+  try {
+    const raw = sessionStorage.getItem(ocrStoreKey(contractId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as OcrSession;
+    if (!Array.isArray(parsed?.drafts) || parsed.drafts.length === 0) return null;
+    return { drafts: parsed.drafts, selected: Number(parsed.selected) || 0 };
+  } catch {
+    return null;
+  }
+}
+
+function saveOcrSession(contractId: number | undefined, session: OcrSession) {
+  try {
+    if (session.drafts.length === 0) {
+      sessionStorage.removeItem(ocrStoreKey(contractId));
+      return;
+    }
+    sessionStorage.setItem(ocrStoreKey(contractId), JSON.stringify(session));
+  } catch {
+    // Out of quota or storage disabled — the drafts still work for this
+    // mount, they simply will not survive one.
+  }
+}
+
+/**
+ * How many workers one OCR session may hold before they are added to the
+ * sheet. The route caps a single image at the same number; this caps the
+ * drafts accumulated across several uploads.
+ */
+const MAX_OCR_DRAFTS = 12;
 
 // Who signed the sheet's "Prepared By" box. Name and position are the
 // snapshot the server took at signing time, not the signer's current profile.
@@ -267,22 +438,62 @@ function periodDateFor(
   return new Date(startYear, startMonth - 1, dayNum);
 }
 
+/**
+ * The Normal hours a full working day is worth.
+ *
+ * Mirrors `NORMAL_HOURS_WEEKDAY` / `NORMAL_HOURS_SATURDAY` in the server's
+ * `lib/timesheetHours.ts`. A working day is stored by putting a day's hours in
+ * the Normal column — the schema has no working-day column — and writing a
+ * flat 8 there used to overstate every Saturday by two hours.
+ */
+const fullDayNormalHours = (dayOfWeek: number) => (dayOfWeek === 6 ? 6 : 8);
+
+/**
+ * What a day's Normal hours are worth as a *working day*, which is what the
+ * MCS's main row counts.
+ *
+ * A full day is 1 — eight hours Monday to Friday, six on a Saturday. What
+ * happens to a SHORT day depends on how the SRF bills labour, and the two
+ * kinds are billed differently enough that one answer would be wrong for the
+ * other:
+ *
+ *   **Daily Manpower** — a short day is not a day. It returns null, the hours
+ *   stay in the Normal row, and the claim bills them at the SoR's hourly rate
+ *   (`workingDays * dailyNormal + normal * hourlyNormal`). Four hours on a
+ *   daily contract is four hours' pay, not half a day's.
+ *
+ *   **Monthly Manpower** — a short day is a FRACTION of a day, to two
+ *   decimals: four hours of an eight-hour day is 0.5. The person is engaged by
+ *   the month, so attendance is measured in days worked rather than in hours
+ *   billed, and half a day present has to read as half a day.
+ *
+ * Sunday returns 0 rather than null on purpose: it is never a working day, and
+ * its hours belong in the Sun/PH row, but the distinction from "no data" is
+ * what stops a Sunday's Normal hours being cleared out from under it.
+ */
 function computeWorkingDay(
   normal: number | null,
   dayOfWeek: number,
+  isMonthlyManpower = false,
 ): number | null {
   if (normal == null || normal === 0) return null;
   if (dayOfWeek === 0) return 0;
-  if (dayOfWeek === 6 && normal >= 6) return 1;
-  if (dayOfWeek >= 1 && dayOfWeek <= 5 && normal >= 8) return 1;
-  return null;
+  const fullDay = fullDayNormalHours(dayOfWeek);
+  if (normal >= fullDay) return 1;
+  if (!isMonthlyManpower) return null;
+  return round2(normal / fullDay);
 }
 
 function dayKey(d: number, type: "Normal" | "Ot" | "SunPh") {
   return `day${d}${type}` as const;
 }
 
-function rowToApiBody(w: WorkerRow, month: number, year: number) {
+function rowToApiBody(
+  w: WorkerRow,
+  month: number,
+  year: number,
+  dateFrom?: string | null,
+) {
   const body: Record<string, unknown> = {
     workerName: w.workerName,
     position: w.position,
@@ -292,12 +503,20 @@ function rowToApiBody(w: WorkerRow, month: number, year: number) {
   };
   for (let d = 1; d <= 31; d++) {
     const day = w.days[d];
-    body[dayKey(d, "Normal")] = day?.normal ?? null;
-    body[dayKey(d, "Ot")] = day?.ot ?? null;
-    body[dayKey(d, "SunPh")] = day?.sunPh ?? null;
-    // Persist an explicit working-day mark inside the Normal column as a full 8h day
+    const store = (v: number | null | undefined) =>
+      v == null ? null : round2(v);
+    body[dayKey(d, "Normal")] = store(day?.normal);
+    body[dayKey(d, "Ot")] = store(day?.ot);
+    body[dayKey(d, "SunPh")] = store(day?.sunPh);
+    // Persist a working day inside the Normal column as the hours it stands
+    // for — a full day is 8 on a weekday and 6 on a Saturday, and a fractional
+    // day (Monthly Manpower) is that fraction of them, so 0.5 stores as 4.
+    // Reading it back re-derives the same fraction.
     if (day && (day.workingDay ?? 0) > 0 && day.normal == null) {
-      body[dayKey(d, "Normal")] = 8;
+      body[dayKey(d, "Normal")] = round2(
+        day.workingDay! *
+          fullDayNormalHours(periodDateFor(d, month, year, dateFrom).getDay()),
+      );
     }
   }
   return body;
@@ -308,6 +527,7 @@ function apiToRow(
   month: number,
   year: number,
   dateFrom?: string | null,
+  isMonthlyManpower = false,
 ): WorkerRow {
   const days: Record<number, DayData> = {};
   for (let d = 1; d <= 31; d++) {
@@ -315,14 +535,14 @@ function apiToRow(
     const o = entry[dayKey(d, "Ot")];
     const s = entry[dayKey(d, "SunPh")];
     if (n != null || o != null || s != null) {
-      const normal = n != null ? Number(n) : null;
+      const normal = n != null ? round2(Number(n)) : null;
       const dow = periodDateFor(d, month, year, dateFrom).getDay();
-      const wd = computeWorkingDay(normal, dow);
+      const wd = computeWorkingDay(normal, dow, isMonthlyManpower);
       days[d] = {
         workingDay: wd,
         normal: wd ? null : normal,
-        ot: o != null ? Number(o) : null,
-        sunPh: s != null ? Number(s) : null,
+        ot: o != null ? round2(Number(o)) : null,
+        sunPh: s != null ? round2(Number(s)) : null,
       };
     }
   }
@@ -375,6 +595,21 @@ function resolveSor<T extends SorOption>(
   return id != null ? (sorRows.find((r) => r.id === id) ?? null) : null;
 }
 
+/**
+ * Two decimals, everywhere on the sheet.
+ *
+ * Every figure the Manpower Control Sheet holds is a quantity of hours, days
+ * or ringgit, and none of them is meaningful past two places. Floating point
+ * does not agree: adding a column of halves and quarters produces totals like
+ * `20.999999999999996`, and dividing hours into a fraction of a day gives
+ * `0.9375`. Both used to reach the screen, the export and the database.
+ *
+ * Applied at the edges — on entry, on every sum, on the claim, and on what is
+ * persisted — rather than only where a number is printed, so what is stored
+ * and what is shown can never disagree.
+ */
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
 // Claim = workingDays*dailyNormal + normalHrs*hourlyNormal + otHrs*otHourlyNormal
 // + sunPhHrs*otHourlySunday. MUST mirror the server claim formula exactly.
 function workerClaim(
@@ -382,11 +617,11 @@ function workerClaim(
   sor: SorRow | null,
 ): number {
   if (!sor) return 0;
-  return (
+  return round2(
     sums.workingDays * num(sor.dailyNormal) +
-    sums.normal * num(sor.hourlyNormal) +
-    sums.ot * num(sor.otHourlyNormal) +
-    sums.sunPh * num(sor.otHourlySunday)
+      sums.normal * num(sor.hourlyNormal) +
+      sums.ot * num(sor.otHourlyNormal) +
+      sums.sunPh * num(sor.otHourlySunday),
   );
 }
 
@@ -401,11 +636,17 @@ function sumWorker(w: WorkerRow) {
     sunPh += d.sunPh ?? 0;
     workingDays += d.workingDay ?? 0;
   }
-  return { normal, ot, sunPh, workingDays, total: normal + ot + sunPh };
+  return {
+    normal: round2(normal),
+    ot: round2(ot),
+    sunPh: round2(sunPh),
+    workingDays: round2(workingDays),
+    total: round2(normal + ot + sunPh),
+  };
 }
 
 function pageGrandFor(slice: WorkerRow[]) {
-  return slice.reduce(
+  const t = slice.reduce(
     (acc, w) => {
       const s = sumWorker(w);
       acc.workingDays += s.workingDays;
@@ -416,6 +657,12 @@ function pageGrandFor(slice: WorkerRow[]) {
     },
     { workingDays: 0, normal: 0, ot: 0, sunPh: 0 },
   );
+  return {
+    workingDays: round2(t.workingDays),
+    normal: round2(t.normal),
+    ot: round2(t.ot),
+    sunPh: round2(t.sunPh),
+  };
 }
 
 /** Underlined, editable metadata field used across the letterhead. */
@@ -522,8 +769,42 @@ export default function MCSEditor({
   const [saving, setSaving] = useState(false);
   const [acceptingClaim, setAcceptingClaim] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [ocrDrafts, setOcrDrafts] = useState<OcrDraft[]>([]);
-  const [selectedDraft, setSelectedDraft] = useState(0);
+  // Restored from the session store on mount, so an unmount — a stage switch,
+  // a navigation, a reload — is no longer a silent discard.
+  const [ocrDrafts, setOcrDrafts] = useState<OcrDraft[]>(
+    () => loadOcrSession(contractId)?.drafts ?? [],
+  );
+  // The month/year printed on the last sheet read, when it disagrees with the
+  // period the editor is on. Surfaced rather than applied — switching the
+  // editor's month would re-key a grid the person may already have filled.
+  /**
+   * What the last sheet said about the period it covers, and what was actually
+   * used to resolve its rows. A timesheet running 25 July – 24 August prints
+   * day numbers that restart mid-sheet, so the period is what tells a "1" from
+   * a "1" — this is surfaced rather than applied, because switching the grid's
+   * range would re-key hours that may already have been typed in by hand.
+   */
+  const [sheetPeriod, setSheetPeriod] = useState<{
+    month: number;
+    year: number;
+    from: string | null;
+    to: string | null;
+    usedFrom: string;
+    usedTo: string;
+    source: "editor" | "sheet" | "month";
+  } | null>(null);
+  // The hour rules the server applied, echoed back so the review panel can
+  // state the basis instead of restating constants that might drift from it.
+  const [ocrRules, setOcrRules] = useState({
+    lunchBreakHours: 1,
+    granularity: 0.5,
+    normalHoursWeekday: 8,
+    normalHoursSaturday: 6,
+    publicHolidaysConfigured: 0,
+  });
+  const [selectedDraft, setSelectedDraft] = useState(
+    () => loadOcrSession(contractId)?.selected ?? 0,
+  );
   const skipAutoLoadRef = useRef(false);
   const loadRequestIdRef = useRef(0);
 
@@ -566,6 +847,15 @@ export default function MCSEditor({
   const positionOptions: SorOption[] = isDirectSor ? directSorItems : sorRows;
 
   const now = new Date();
+  /**
+   * Monthly Manpower bills the month, so a short day is a fraction of a day.
+   * Daily Manpower bills the day and the hour, so a short day is loose hours.
+   * Same test the SRF period uses, and `contracts.type` is where it comes from.
+   */
+  const isMonthlyManpower = (srfType ?? "")
+    .toLowerCase()
+    .includes("monthly");
+
   const srfPeriod = mcsPeriodFromSrf(srfDateStart, srfDateEnd, srfType);
   const [month, setMonth] = useState(
     initialMonth ?? srfPeriod?.month ?? now.getMonth() + 1,
@@ -689,21 +979,7 @@ export default function MCSEditor({
     return arr;
   }, [month, year, nextMonth, nextYear, dateFrom, dateTo, hasCustomRange]);
 
-  const grand = useMemo(
-    () =>
-      workers.reduce(
-        (acc, w) => {
-          const s = sumWorker(w);
-          acc.workingDays += s.workingDays;
-          acc.normal += s.normal;
-          acc.ot += s.ot;
-          acc.sunPh += s.sunPh;
-          return acc;
-        },
-        { workingDays: 0, normal: 0, ot: 0, sunPh: 0 },
-      ),
-    [workers],
-  );
+  const grand = useMemo(() => pageGrandFor(workers), [workers]);
 
   // `workers` is always padded to a whole number of pages, so its length is
   // the page count — no separate state to keep in sync with the grid.
@@ -764,7 +1040,7 @@ export default function MCSEditor({
               rate: money(rateNum),
               rateNum,
               count,
-              value: count * rateNum,
+              value: round2(count * rateNum),
               key,
               itemCode: line.itemCode ?? null,
               durationUnit: line.unit || "",
@@ -806,7 +1082,7 @@ export default function MCSEditor({
             rate: money(rates[i]),
             rateNum: rates[i],
             count: counts[i],
-            value: counts[i] * rates[i],
+            value: round2(counts[i] * rates[i]),
             key: keys[i],
           }));
         }
@@ -818,7 +1094,9 @@ export default function MCSEditor({
         const visibleSubRows = isDirectSor
           ? subRows
           : subRows.filter((r) => r.rate);
-        const workerTotal = visibleSubRows.reduce((s, r) => s + r.value, 0);
+        const workerTotal = round2(
+          visibleSubRows.reduce((s, r) => s + r.value, 0),
+        );
         return {
           idx,
           workerName: w.workerName,
@@ -842,8 +1120,7 @@ export default function MCSEditor({
   ]);
 
   const claimTotal = useMemo(
-    () =>
-      Number(claimRows.reduce((sum, r) => sum + r.workerTotal, 0).toFixed(2)),
+    () => round2(claimRows.reduce((sum, r) => sum + r.workerTotal, 0)),
     [claimRows],
   );
 
@@ -869,6 +1146,12 @@ export default function MCSEditor({
       active = false;
     };
   }, [contractId]);
+
+  // Mirror the drafts into the session store on every change, so whatever
+  // unmounts this component next finds them again on the way back.
+  useEffect(() => {
+    saveOcrSession(contractId, { drafts: ocrDrafts, selected: selectedDraft });
+  }, [ocrDrafts, selectedDraft, contractId]);
 
   // Keep workersRef in sync so effects can read current workers without dep issues.
   useEffect(() => {
@@ -1043,7 +1326,11 @@ export default function MCSEditor({
       const entries: Record<string, unknown>[] = await er.json();
       if (requestId !== loadRequestIdRef.current) return;
       setWorkers(
-        padWorkers(entries.map((e) => apiToRow(e, m, y, sheetDateFrom))),
+        padWorkers(
+          entries.map((e) =>
+            apiToRow(e, m, y, sheetDateFrom, isMonthlyManpower),
+          ),
+        ),
       );
     } catch {
       toast({
@@ -1054,6 +1341,23 @@ export default function MCSEditor({
     } finally {
       setLoadingSheet(false);
     }
+  };
+
+  /**
+   * Point the Manpower Control Sheet at a period, given as two ISO dates.
+   *
+   * `dateFrom`/`dateTo` are what the grid keys its columns by; `month`/`year`
+   * still label the sheet and drive its save key, and they follow the period's
+   * first day. Setting all four together is what makes the grid actually
+   * redraw on the sheet's own dates.
+   */
+  const applyPeriodToGrid = (from: string, to: string) => {
+    const start = new Date(from + "T00:00:00");
+    if (Number.isNaN(start.getTime())) return;
+    setDateFrom(from);
+    setDateTo(to);
+    setMonth(start.getMonth() + 1);
+    setYear(start.getFullYear());
   };
 
   const processFile = useCallback(
@@ -1069,9 +1373,27 @@ export default function MCSEditor({
         return;
       }
 
-      let imageFile: File;
+      if (ocrDrafts.length >= MAX_OCR_DRAFTS) {
+        toast({
+          title: `${MAX_OCR_DRAFTS} timesheets already loaded`,
+          description:
+            "Add these to the Manpower Control Sheet (or remove some) before uploading more.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      // A PDF becomes one image per page; an image is its own single page.
+      let pages: File[];
+      let totalPages = 1;
       try {
-        imageFile = isPdf ? await pdfFirstPageToImage(file) : file;
+        if (isPdf) {
+          const rendered = await pdfPagesToImages(file);
+          pages = rendered.images;
+          totalPages = rendered.totalPages;
+        } else {
+          pages = [file];
+        }
       } catch {
         toast({
           title: "Couldn't read PDF",
@@ -1080,75 +1402,157 @@ export default function MCSEditor({
         });
         return;
       }
+      if (pages.length === 0) {
+        toast({
+          title: "Nothing to read",
+          description: "That PDF has no pages this app could render.",
+          variant: "destructive",
+        });
+        return;
+      }
 
-      const url = URL.createObjectURL(imageFile);
-      setPreviewUrl(url);
+      // The first page is what the preview shows — it is also proof of what
+      // was actually sent, which is the fastest way to see a PDF that came
+      // out blank.
+      setPreviewUrl(URL.createObjectURL(pages[0]!));
       setUploading(true);
-      // The month/year the user explicitly selected above the drop zone is
-      // authoritative — OCR's own reading of the date on the sheet is only
-      // used as a sanity check, not to silently override that choice.
+      // The period the editor is on decides the weekday of every row, and so
+      // which hours are Normal, OT or Sun/PH. It is sent with the image: the
+      // rules are applied server-side against this calendar, never against
+      // whatever date the model thought it saw on the paper.
       const selectedMonth = month;
       const selectedYear = year;
-      try {
+      // Set by the reader below: whether the period came off the paper, which
+      // is the only case where the grid should follow it.
+      let detectedPeriod = false;
+
+      const readPage = async (img: File): Promise<OcrDraft[]> => {
         const fd = new FormData();
-        fd.append("image", imageFile);
+        fd.append("image", img);
+        fd.append("month", String(selectedMonth));
+        fd.append("year", String(selectedYear));
+        // Both ends, or neither: one alone cannot resolve a day number that
+        // restarts partway through the sheet.
+        if (hasCustomRange && dateFrom && dateTo) {
+          fd.append("dateFrom", dateFrom);
+          fd.append("dateTo", dateTo);
+        }
         const res = await fetch("/api/timesheets/ocr", {
           method: "POST",
+          credentials: "include",
           body: fd,
         });
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || "OCR failed");
+        if (json.rules) setOcrRules(json.rules);
         const data = json.data as {
-          month: number;
-          year: number;
-          workers?: OcrDraft[];
+          periodFrom: string;
+          periodTo: string;
+          periodSource: "editor" | "sheet" | "month";
+          sheetMonth: number;
+          sheetYear: number;
+          sheetPeriodFrom: string | null;
+          sheetPeriodTo: string | null;
+          workers?: {
+            workerName: string;
+            position: string;
+            days: Record<string, OcrDay>;
+          }[];
         };
-        const workersOut = Array.isArray(data.workers) ? data.workers : [];
-        const totalDays = new Date(selectedYear, selectedMonth, 0).getDate();
-        const newDrafts: OcrDraft[] = workersOut.map((w) => {
+        detectedPeriod = data.periodSource === "sheet";
+        // What the sheet says about itself, whichever form it took.
+        setSheetPeriod({
+          month: data.sheetMonth || 0,
+          year: data.sheetYear || 0,
+          from: data.sheetPeriodFrom,
+          to: data.sheetPeriodTo,
+          usedFrom: data.periodFrom,
+          usedTo: data.periodTo,
+          source: data.periodSource,
+        });
+        // Columns come from the period the server resolved — which is the
+        // sheet's own dates whenever it states them.
+        const start = new Date(data.periodFrom + "T00:00:00");
+        const totalDays = periodDayCount(data.periodFrom, data.periodTo);
+        return (Array.isArray(data.workers) ? data.workers : []).map((w) => {
           const draftDays: OcrDraft["days"] = {};
           for (let d = 1; d <= totalDays; d++) {
-            const v = (
-              w.days as Record<
-                string,
-                {
-                  normal: number | null;
-                  ot: number | null;
-                  sunPh: number | null;
-                  confidence?: OcrConfidence | null;
-                }
-              >
-            )?.[String(d)];
-            draftDays[d] = {
-              normal: v?.normal ?? null,
-              ot: v?.ot ?? null,
-              sunPh: v?.sunPh ?? null,
-              confidence: v?.confidence ?? null,
-            };
+            const v = w.days?.[String(d)];
+            draftDays[d] = v
+              ? { ...emptyOcrDay(v.dayType), ...v }
+              : emptyOcrDay(
+                  dayTypeOf(
+                    new Date(
+                      start.getFullYear(),
+                      start.getMonth(),
+                      start.getDate() + (d - 1),
+                    ),
+                  ),
+                );
           }
           return {
             workerName: w.workerName || "",
             position: w.position || "",
-            month: selectedMonth,
-            year: selectedYear,
+            month: start.getMonth() + 1,
+            year: start.getFullYear(),
+            periodFrom: data.periodFrom,
+            periodTo: data.periodTo,
             days: draftDays,
           };
         });
-        if (newDrafts.length === 0)
-          throw new Error("No workers detected in the image");
-        // No client-side cap: the sheet grows a page at a time now, so
-        // silently dropping drafts past the twelfth would lose work. The OCR
-        // route still caps what a single image can yield.
-        setOcrDrafts((prev) => [...prev, ...newDrafts]);
-        const mismatch =
-          data.month &&
-          data.year &&
-          (data.month !== selectedMonth || data.year !== selectedYear);
+      };
+
+      try {
+        // Pages are read one at a time rather than at once: a five-page PDF
+        // firing five concurrent vision calls is what rate limits are for.
+        const found: OcrDraft[] = [];
+        const pageErrors: number[] = [];
+        for (let i = 0; i < pages.length; i++) {
+          try {
+            found.push(...(await readPage(pages[i]!)));
+          } catch {
+            // One unreadable page must not discard the pages that did work.
+            pageErrors.push(i + 1);
+          }
+        }
+        if (found.length === 0) {
+          throw new Error(
+            pageErrors.length
+              ? `No workers detected — page${pageErrors.length > 1 ? "s" : ""} ${pageErrors.join(", ")} could not be read.`
+              : "No workers detected in the image",
+          );
+        }
+        // Never past the session cap, and never silently: dropping a worker
+        // the image really contained would lose a person's whole month.
+        const room = MAX_OCR_DRAFTS - ocrDrafts.length;
+        const kept = found.slice(0, room);
+        const dropped = found.length - kept.length;
+        setOcrDrafts((prev) => [...prev, ...kept]);
+
+        // The Manpower Control Sheet follows the paper. Where the timesheet
+        // states the period it covers, the grid adopts those dates rather than
+        // asking — its columns are that sheet's days, and leaving them on the
+        // record's own month is what plotted a July sheet onto March.
+        const first = kept[0];
+        if (first && detectedPeriod) {
+          applyPeriodToGrid(first.periodFrom, first.periodTo);
+        }
+
+        const notes: string[] = [];
+        if (totalPages > pages.length)
+          notes.push(
+            `only the first ${pages.length} of ${totalPages} pages were read`,
+          );
+        if (pageErrors.length)
+          notes.push(`page ${pageErrors.join(", ")} could not be read`);
+        if (dropped)
+          notes.push(
+            `${dropped} worker(s) not loaded — the ${MAX_OCR_DRAFTS}-timesheet limit was reached`,
+          );
         toast({
           title: "OCR complete",
-          description: mismatch
-            ? `Extracted ${newDrafts.length} worker(s) for ${MONTHS[selectedMonth - 1]} ${selectedYear} — note: the sheet itself looks like it's dated ${MONTHS[(data.month || 1) - 1]} ${data.year}, double-check that's right.`
-            : `Extracted ${newDrafts.length} worker(s)`,
+          description: `Extracted ${kept.length} worker(s) from ${pages.length} page(s)${notes.length ? ` — ${notes.join("; ")}` : ""}`,
+          variant: notes.length ? "destructive" : undefined,
         });
       } catch (err: unknown) {
         toast({
@@ -1160,7 +1564,7 @@ export default function MCSEditor({
         setUploading(false);
       }
     },
-    [toast, month, year],
+    [toast, month, year, ocrDrafts.length, hasCustomRange, dateFrom],
   );
 
   const processFiles = useCallback(
@@ -1191,6 +1595,66 @@ export default function MCSEditor({
     );
   };
 
+  /**
+   * Re-derive the selected worker's hours from whatever times are on screen.
+   *
+   * Runs on blur after a time is corrected. It asks the server rather than
+   * splitting the hours here: Saturday's six-hour cap, the lunch deduction and
+   * the public-holiday list have one implementation, and a silent second copy
+   * in the browser is how the two would come to disagree. A failure leaves the
+   * typed time in place and says so — it never invents hours.
+   */
+  const recomputeDays = async () => {
+    const draft = ocrDrafts[selectedDraft];
+    if (!draft) return;
+    const days: Record<string, { timeIn: string | null; timeOut: string | null }> =
+      {};
+    for (const [d, v] of Object.entries(draft.days)) {
+      if (v.timeIn == null && v.timeOut == null) continue;
+      days[d] = { timeIn: v.timeIn, timeOut: v.timeOut };
+    }
+    try {
+      const res = await fetch("/api/timesheets/hours", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          month: draft.month,
+          year: draft.year,
+          // The draft's own period, so a corrected time lands on the date it
+          // came from whatever the editor happens to be set to.
+          ...(draft.periodFrom && draft.periodTo
+            ? { dateFrom: draft.periodFrom, dateTo: draft.periodTo }
+            : {}),
+          days,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Could not recalculate");
+      const recomputed = json.days as Record<string, OcrDay>;
+      setOcrDrafts((prev) =>
+        prev.map((pd, pi) => {
+          if (pi !== selectedDraft) return pd;
+          const next = { ...pd.days };
+          for (const [d, v] of Object.entries(recomputed)) {
+            const key = Number(d);
+            // The confidence rating belongs to the OCR's reading, not to the
+            // arithmetic — a corrected time keeps whatever the model said
+            // about how clearly it could see the row.
+            next[key] = { ...v, confidence: next[key]?.confidence ?? null };
+          }
+          return { ...pd, days: next };
+        }),
+      );
+    } catch (err: unknown) {
+      toast({
+        title: "Could not recalculate the hours",
+        description: err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      });
+    }
+  };
+
   const removeDraft = (idx: number) => {
     setOcrDrafts((prev) => prev.filter((_, i) => i !== idx));
     setSelectedDraft((s) => (s >= idx && s > 0 ? s - 1 : s));
@@ -1200,22 +1664,27 @@ export default function MCSEditor({
     if (ocrDrafts.length === 0) return;
     const newWorkers: WorkerRow[] = ocrDrafts.map((draft) => {
       const days: Record<number, DayData> = {};
-      const totalDays = new Date(draft.year, draft.month, 0).getDate();
+      // The sheet that was read decides how many columns it fills.
+      const totalDays =
+        periodDayCount(draft.periodFrom, draft.periodTo) ||
+        new Date(draft.year, draft.month, 0).getDate();
       for (let d = 1; d <= totalDays; d++) {
         const v = draft.days[d];
         const normal = v?.normal ?? null;
-        const dow = periodDateFor(
-          d,
-          draft.month,
-          draft.year,
-          dateFrom || null,
+        // Same rule as the review table: the resolved date wins over the
+        // column index, so a full Saturday counts as one working day on the
+        // date it actually is.
+        const dow = (
+          v?.date
+            ? new Date(v.date + "T00:00:00")
+            : periodDateFor(d, draft.month, draft.year, draft.periodFrom || null)
         ).getDay();
-        const wd = computeWorkingDay(normal, dow);
+        const wd = computeWorkingDay(normal, dow, isMonthlyManpower);
         days[d] = {
           workingDay: wd,
           normal: wd ? null : normal,
-          ot: v?.ot ?? null,
-          sunPh: v?.sunPh ?? null,
+          ot: v?.ot == null ? null : round2(v.ot),
+          sunPh: v?.sunPh == null ? null : round2(v.sunPh),
         };
       }
       const sorItemId = matchSorId(draft.position, positionOptions);
@@ -1230,21 +1699,53 @@ export default function MCSEditor({
     setWorkers((prev) => {
       const copy = prev.slice();
       for (const nw of newWorkers) {
-        const idx = copy.findIndex((w) => !w.workerName.trim());
-        if (idx === -1) copy.push(nw);
-        else copy[idx] = nw;
+        // A worker already on the sheet is UPDATED, not added again. The
+        // drafts now stay after being applied, so this button can be pressed
+        // twice — correcting a time and re-applying has to replace that
+        // person's row rather than put a second copy of them on the sheet.
+        const key = nw.workerName.trim().toLowerCase();
+        const existing = key
+          ? copy.findIndex((w) => w.workerName.trim().toLowerCase() === key)
+          : -1;
+        if (existing !== -1) {
+          // Keep whatever was typed into the row by hand — the quantity, and
+          // an SoR position picked manually where the draft matched nothing.
+          copy[existing] = {
+            ...copy[existing]!,
+            position: nw.position || copy[existing]!.position,
+            sorItemId: nw.sorItemId ?? copy[existing]!.sorItemId,
+            days: nw.days,
+          };
+          continue;
+        }
+        const blank = copy.findIndex((w) => !w.workerName.trim());
+        if (blank === -1) copy.push(nw);
+        else copy[blank] = nw;
       }
       return padWorkers(copy);
     });
+    // The grid must be on the same period as the reading being plotted onto
+    // it, or column 1 is not the same day in both.
+    const plotted = ocrDrafts[0];
+    if (
+      plotted?.periodFrom &&
+      plotted.periodTo &&
+      (dateFrom !== plotted.periodFrom || dateTo !== plotted.periodTo)
+    ) {
+      applyPeriodToGrid(plotted.periodFrom, plotted.periodTo);
+    }
     const count = ocrDrafts.length;
-    setOcrDrafts([]);
-    setSelectedDraft(0);
-    setPreviewUrl(null);
+    // The results stay. Applying them to the sheet is not a decision to throw
+    // away the reading they came from — the paper is still the source, and a
+    // time corrected afterwards has to be re-appliable. Only Discard all
+    // clears them.
+    const appliedAt = Date.now();
+    setOcrDrafts((prev) => prev.map((d) => ({ ...d, appliedAt })));
     skipAutoLoadRef.current = true;
     setActiveTab("mcs");
     toast({
       title: "Added to Manpower Control Sheet",
-      description: `${count} worker(s) added to the sheet`,
+      description: `${count} worker(s) plotted. The OCR results stay on the Upload tab until you discard them — correct a time there and press Add again to update the sheet.`,
     });
   };
 
@@ -1284,7 +1785,11 @@ export default function MCSEditor({
       const er = await fetch(`/api/mcs/${sid}/entries`);
       const entries: Record<string, unknown>[] = await er.json();
       setWorkers(
-        padWorkers(entries.map((e) => apiToRow(e, month, year, sheetDateFrom))),
+        padWorkers(
+          entries.map((e) =>
+            apiToRow(e, month, year, sheetDateFrom, isMonthlyManpower),
+          ),
+        ),
       );
     } catch {
       toast({
@@ -1311,7 +1816,7 @@ export default function MCSEditor({
       }
       for (const w of workers) {
         if (!w.workerName.trim()) continue;
-        const body = rowToApiBody(w, month, year);
+        const body = rowToApiBody(w, month, year, hasCustomRange ? dateFrom : null);
         if (w.id) {
           await fetch(`/api/mcs/${sid}/entries/${w.id}`, {
             method: "PUT",
@@ -1424,13 +1929,18 @@ export default function MCSEditor({
           dayNum = entryDate.getDate();
         }
         if (dayNum < 1 || dayNum > 31) continue;
-        const normal = e.normalHours != null ? Number(e.normalHours) : null;
-        const wd = computeWorkingDay(normal, entryDate.getDay());
+        const normal =
+          e.normalHours != null ? round2(Number(e.normalHours)) : null;
+        const wd = computeWorkingDay(
+          normal,
+          entryDate.getDay(),
+          isMonthlyManpower,
+        );
         days[dayNum] = {
           workingDay: wd,
           normal: wd ? null : normal,
-          ot: e.normalOtHours != null ? Number(e.normalOtHours) : null,
-          sunPh: e.sunPhOtHours != null ? Number(e.sunPhOtHours) : null,
+          ot: e.normalOtHours != null ? round2(Number(e.normalOtHours)) : null,
+          sunPh: e.sunPhOtHours != null ? round2(Number(e.sunPhOtHours)) : null,
         };
       }
 
@@ -1704,13 +2214,19 @@ export default function MCSEditor({
             sunPh: null,
           }),
         };
-        const num = val === "" ? null : Number(val);
-        if (num != null && Number.isNaN(num)) return w;
+        const raw = val === "" ? null : Number(val);
+        if (raw != null && Number.isNaN(raw)) return w;
+        // Nothing on this sheet means anything past two decimals, so a typed
+        // figure is held to the same precision as a derived one.
+        const num = raw == null ? null : round2(raw);
         if (type === "normal") {
           dd.normal = num;
         } else if (type === "workingDay") {
           dd.workingDay = num;
-          if (num === 1) dd.normal = null;
+          // Any working day — a whole one or a Monthly Manpower fraction —
+          // already stands for that day's Normal hours. Leaving hours beside
+          // it would have the claim bill the same time twice.
+          if (num != null && num > 0) dd.normal = null;
         } else {
           dd[type] = num;
         }
@@ -1955,12 +2471,107 @@ export default function MCSEditor({
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 text-green-700 font-semibold">
                       <CheckCircle className="w-5 h-5" />
-                      OCR Result — {ocrDrafts.length} worker(s) detected
+                      OCR Result — {ocrDrafts.length} of {MAX_OCR_DRAFTS}{" "}
+                      timesheet(s) loaded
+                      {ocrDrafts.some((d) => d.appliedAt) && (
+                        <span className="font-normal text-muted-foreground">
+                          ·{" "}
+                          {ocrDrafts.filter((d) => d.appliedAt).length} already
+                          on the sheet
+                        </span>
+                      )}
                     </div>
                     <span className="text-xs text-muted-foreground">
                       Review &amp; edit before adding
                     </span>
                   </div>
+
+                  {/* One worker per page, with arrows — a sheet holding eight
+                      people is eight pages, not eight stacked tables. */}
+                  {ocrDrafts.length > 1 && (
+                    <div className="flex items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2"
+                        disabled={selectedDraft === 0}
+                        onClick={() => setSelectedDraft((i) => Math.max(0, i - 1))}
+                        title="Previous worker"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                        Prev
+                      </Button>
+                      <span className="text-xs font-medium">
+                        {ocrDrafts[selectedDraft]?.workerName ||
+                          `Worker ${selectedDraft + 1}`}
+                        <span className="text-muted-foreground font-normal">
+                          {" "}
+                          — page {selectedDraft + 1} of {ocrDrafts.length}
+                        </span>
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2"
+                        disabled={selectedDraft >= ocrDrafts.length - 1}
+                        onClick={() =>
+                          setSelectedDraft((i) =>
+                            Math.min(ocrDrafts.length - 1, i + 1),
+                          )
+                        }
+                        title="Next worker"
+                      >
+                        Next
+                        <ChevronRight className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  )}
+
+                  {/* What period the rows were read against. When the sheet
+                      states its own dates they are simply used — and the grid
+                      has already followed them — so this reports rather than
+                      asks. The case worth flagging is the opposite one: a
+                      sheet that names no period, where the record's month had
+                      to stand in and may well be the wrong month. */}
+                  {sheetPeriod &&
+                    (() => {
+                      const pretty = (iso: string) => {
+                        const d = new Date(iso + "T00:00:00");
+                        return Number.isNaN(d.getTime())
+                          ? iso
+                          : `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+                      };
+                      if (sheetPeriod.source === "sheet") {
+                        return (
+                          <p className="text-[11px] text-muted-foreground">
+                            Read as{" "}
+                            <strong className="text-foreground">
+                              {pretty(sheetPeriod.usedFrom)} –{" "}
+                              {pretty(sheetPeriod.usedTo)}
+                            </strong>{" "}
+                            — the period printed on the timesheet. The Manpower
+                            Control Sheet has been set to the same dates.
+                          </p>
+                        );
+                      }
+                      return (
+                        <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                          No period was printed on this timesheet that could be
+                          read, so its rows were dated against{" "}
+                          <strong>
+                            {pretty(sheetPeriod.usedFrom)} –{" "}
+                            {pretty(sheetPeriod.usedTo)}
+                          </strong>
+                          {sheetPeriod.source === "editor"
+                            ? " — the range already set on this sheet."
+                            : " — this record's month, which may not be the month on the paper."}{" "}
+                          Check the dates below before adding, or set the
+                          period above and upload again.
+                        </div>
+                      );
+                    })()}
 
                   {/* Worker chips */}
                   <div className="flex flex-wrap gap-2">
@@ -1983,6 +2594,12 @@ export default function MCSEditor({
                             <span
                               className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0"
                               title="Has low-confidence rows"
+                            />
+                          )}
+                          {d.appliedAt && (
+                            <CheckCircle
+                              className="w-3 h-3 shrink-0 text-emerald-600"
+                              aria-label="Already plotted on the sheet"
                             />
                           )}
                           <span className="font-medium">
@@ -2009,14 +2626,25 @@ export default function MCSEditor({
                   {ocrDrafts[selectedDraft] &&
                     (() => {
                       const draft = ocrDrafts[selectedDraft];
-                      const totalDays = new Date(
-                        draft.year,
-                        draft.month,
-                        0,
-                      ).getDate();
+                      // Rows here are the days of the sheet that was read —
+                      // taken from the draft, so what the editor is set to
+                      // cannot shift them.
+                      const totalDays =
+                        periodDayCount(draft.periodFrom, draft.periodTo) ||
+                        new Date(draft.year, draft.month, 0).getDate();
                       const worked = Object.values(draft.days).filter(
                         (v) =>
-                          v.normal != null || v.ot != null || v.sunPh != null,
+                          v.timeIn != null ||
+                          v.timeOut != null ||
+                          v.normal != null ||
+                          v.ot != null ||
+                          v.sunPh != null,
+                      ).length;
+                      /* Rows carrying something nobody could read. They are
+                         not blanks — a blank is a day off — so they are
+                         counted separately and shown before adding. */
+                      const unreadable = Object.values(draft.days).filter(
+                        (v) => v.issue === "unreadable-time",
                       ).length;
                       const DAY_NAMES = [
                         "Sun",
@@ -2081,20 +2709,17 @@ export default function MCSEditor({
                           </div>
                           {(() => {
                             const lowCount = Object.values(draft.days).filter(
-                              (v) =>
-                                (v.normal != null ||
-                                  v.ot != null ||
-                                  v.sunPh != null) &&
-                                v.confidence === "low",
+                              (v) => v.confidence === "low",
                             ).length;
                             const medCount = Object.values(draft.days).filter(
-                              (v) =>
-                                (v.normal != null ||
-                                  v.ot != null ||
-                                  v.sunPh != null) &&
-                                v.confidence === "medium",
+                              (v) => v.confidence === "medium",
                             ).length;
-                            if (lowCount === 0 && medCount === 0) return null;
+                            if (
+                              lowCount === 0 &&
+                              medCount === 0 &&
+                              unreadable === 0
+                            )
+                              return null;
                             return (
                               <div className="flex items-center gap-3 text-xs bg-muted/40 border border-border rounded-lg px-3 py-2">
                                 <span className="font-medium text-muted-foreground">
@@ -2114,14 +2739,37 @@ export default function MCSEditor({
                                     {medCount === 1 ? "" : "s"}
                                   </span>
                                 )}
+                                {unreadable > 0 && (
+                                  <span className="flex items-center gap-1 text-red-700 font-medium">
+                                    {unreadable} unreadable time
+                                    {unreadable === 1 ? "" : "s"} — no hours
+                                    counted
+                                  </span>
+                                )}
                               </div>
                             );
                           })()}
+                          <p className="text-[11px] text-muted-foreground">
+                            Hours are derived from the times: clocked span less{" "}
+                            {ocrRules.lunchBreakHours}h lunch, rounded to the
+                            nearest {ocrRules.granularity}h, then the first{" "}
+                            {ocrRules.normalHoursWeekday}h (Mon–Fri) or{" "}
+                            {ocrRules.normalHoursSaturday}h (Sat) as Normal and
+                            the rest as OT. Sundays and public holidays are all
+                            Sun/PH.{" "}
+                            {ocrRules.publicHolidaysConfigured === 0
+                              ? "No Labuan public holidays are configured yet, so a holiday is treated as its ordinary weekday — correct those rows here."
+                              : `${ocrRules.publicHolidaysConfigured} Labuan public holidays are configured.`}{" "}
+                            Correct a time and the hours recalculate.
+                          </p>
                           <div className="overflow-x-auto rounded border border-border max-h-80">
                             <table className="text-xs w-full">
                               <thead className="sticky top-0 z-10">
                                 <tr className="bg-muted">
                                   <th className="px-2 py-1 text-left">Day</th>
+                                  <th className="px-2 py-1">Time In</th>
+                                  <th className="px-2 py-1">Time Out</th>
+                                  <th className="px-2 py-1">Worked</th>
                                   <th className="px-2 py-1">Normal</th>
                                   <th className="px-2 py-1">OT</th>
                                   <th className="px-2 py-1">Sun/PH</th>
@@ -2131,17 +2779,27 @@ export default function MCSEditor({
                               <tbody>
                                 {Array.from({ length: totalDays }, (_, i) => {
                                   const d = i + 1;
-                                  const dateObj = periodDateFor(
-                                    d,
-                                    draft.month ?? 1,
-                                    draft.year,
-                                  );
-                                  const dayName = DAY_NAMES[dateObj.getDay()];
-                                  const fullDate = `${d} ${MONTHS[dateObj.getMonth()]} ${dateObj.getFullYear()}`;
                                   const vals = draft.days[d];
+                                  /* The date the server resolved this row to
+                                     is authoritative — on a sheet running
+                                     25 July to 24 August the column index and
+                                     the number printed on the row are seven
+                                     apart, and only one of them is the date. */
+                                  const dateObj = vals?.date
+                                    ? new Date(vals.date + "T00:00:00")
+                                    : periodDateFor(
+                                        d,
+                                        draft.month ?? 1,
+                                        draft.year,
+                                        draft.periodFrom || null,
+                                      );
+                                  const dayName = DAY_NAMES[dateObj.getDay()];
+                                  const fullDate = `${dateObj.getDate()} ${MONTHS[dateObj.getMonth()]} ${dateObj.getFullYear()}`;
                                   const hasData =
                                     vals &&
-                                    (vals.normal != null ||
+                                    (vals.timeIn != null ||
+                                      vals.timeOut != null ||
+                                      vals.normal != null ||
                                       vals.ot != null ||
                                       vals.sunPh != null);
                                   const isWeekend =
@@ -2173,6 +2831,34 @@ export default function MCSEditor({
                                       ),
                                     );
                                   };
+                                  /* Editing a time only stores it; the hours
+                                     are recomputed on blur by the server, so
+                                     the weekday rules stay in one place. */
+                                  const updateTime = (
+                                    field: "timeIn" | "timeOut",
+                                    raw: string,
+                                  ) => {
+                                    setOcrDrafts((prev) =>
+                                      prev.map((pd, pi) =>
+                                        pi === selectedDraft
+                                          ? {
+                                              ...pd,
+                                              days: {
+                                                ...pd.days,
+                                                [d]: {
+                                                  ...(pd.days[d] ??
+                                                    emptyOcrDay()),
+                                                  [field]:
+                                                    raw.trim() === ""
+                                                      ? null
+                                                      : raw,
+                                                },
+                                              },
+                                            }
+                                          : pd,
+                                      ),
+                                    );
+                                  };
                                   const confidence = vals?.confidence ?? null;
                                   const confidenceRowClass = hasData
                                     ? confidence === "low"
@@ -2195,6 +2881,61 @@ export default function MCSEditor({
                                           {dayName}
                                         </span>
                                         <span>{fullDate}</span>
+                                        {vals?.ambiguous && (
+                                          <span
+                                            className="ml-1 text-amber-600"
+                                            title="This period contains that day number twice — check the row landed on the right date"
+                                          >
+                                            !
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="px-1 py-0.5">
+                                        <Input
+                                          value={vals?.timeIn ?? ""}
+                                          placeholder="—"
+                                          onChange={(e) =>
+                                            updateTime("timeIn", e.target.value)
+                                          }
+                                          onBlur={recomputeDays}
+                                          className="h-5 w-14 text-center text-xs px-0.5 py-0"
+                                        />
+                                      </td>
+                                      <td className="px-1 py-0.5">
+                                        <Input
+                                          value={vals?.timeOut ?? ""}
+                                          placeholder="—"
+                                          onChange={(e) =>
+                                            updateTime("timeOut", e.target.value)
+                                          }
+                                          onBlur={recomputeDays}
+                                          className="h-5 w-14 text-center text-xs px-0.5 py-0"
+                                        />
+                                      </td>
+                                      <td
+                                        className="px-1 py-0.5 text-center text-[10px] text-muted-foreground whitespace-nowrap"
+                                        title={
+                                          vals?.span != null
+                                            ? `Clocked ${vals.span}h, less ${ocrRules.lunchBreakHours}h lunch = ${parseFloat((vals.span - ocrRules.lunchBreakHours).toFixed(2))}h, counted as ${vals.worked}h to the nearest ${ocrRules.granularity}h${vals.overnight ? " — read as an overnight shift" : ""}`
+                                            : undefined
+                                        }
+                                      >
+                                        {vals?.worked ?? ""}
+                                        {vals?.overnight && (
+                                          <span title="Time out is before time in — read as an overnight shift">
+                                            {" "}
+                                            ⏻
+                                          </span>
+                                        )}
+                                        {vals?.issue === "unreadable-time" && (
+                                          <span
+                                            className="text-red-600"
+                                            title="Something is written here but could not be read — check the image"
+                                          >
+                                            {" "}
+                                            ?
+                                          </span>
+                                        )}
                                       </td>
                                       <td className="px-1 py-0.5">
                                         <Input
@@ -2288,15 +3029,26 @@ export default function MCSEditor({
                       onClick={addAllOcrToMCS}
                       className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
                     >
-                      <Plus className="w-4 h-4 mr-1" /> Add all to Manpower
-                      Control Sheet ({ocrDrafts.length})
+                      <Plus className="w-4 h-4 mr-1" />
+                      {ocrDrafts.every((d) => d.appliedAt)
+                        ? `Update the sheet again (${ocrDrafts.length})`
+                        : `Add all to Manpower Control Sheet (${ocrDrafts.length})`}
                     </Button>
                     <Button
                       variant="outline"
                       onClick={() => {
+                        // The only way these are thrown away, and it asks —
+                        // everything else about them now survives a remount.
+                        if (
+                          !confirm(
+                            `Discard ${ocrDrafts.length} OCR result${ocrDrafts.length === 1 ? "" : "s"}? Any corrections you made to the times will be lost.`,
+                          )
+                        )
+                          return;
                         setOcrDrafts([]);
                         setSelectedDraft(0);
                         setPreviewUrl(null);
+                        setSheetPeriod(null);
                       }}
                     >
                       Discard all
@@ -3244,7 +3996,7 @@ export default function MCSEditor({
                                             ...prev,
                                             [sub.key]: Number.isNaN(val)
                                               ? 0
-                                              : val,
+                                              : round2(val),
                                           }));
                                         }}
                                         className="w-20 text-right bg-transparent outline-none text-xs py-1 px-1 focus:bg-primary/10 rounded"

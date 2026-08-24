@@ -49,7 +49,10 @@ export interface StatutoryEstimate {
   /** 1 = under 60, 2 = 60 and over (no Invalidity Scheme). */
   socsoCategory: 1 | 2;
   socsoBand: ContributionBand | null;
+  /** Null with no wages, and null from age 60, where EIS no longer applies. */
   eisBand: ContributionBand | null;
+  /** True from age 60: Act 800 coverage has ended, so EIS is nil. */
+  eisExempt: boolean;
   age: number | null;
   rules: {
     ceiling: number;
@@ -152,9 +155,11 @@ export function statutoryExplanations(st: StatutoryEstimate): string[] {
       ? `EPF Third Schedule ${EPF_PART_LABEL[st.epfPart]}, ${bandLabel(st.epfBand)} on Basic Salary RM${money(st.basic)} — ${pct(st.epfRate)} of the band ceiling = RM${money(st.epf)}`
       : `EPF Third Schedule ${EPF_PART_LABEL[st.epfPart]}, ${pct(st.epfRate)} of Basic Salary RM${money(st.basic)} = RM${money(st.epf)}`,
     `SOCSO Category ${st.socsoCategory}, ${bandLabel(st.socsoBand)} on RM${money(st.cappedWages)} = RM${money(st.socso)}`,
-    `EIS ${bandLabel(st.eisBand)} on RM${money(st.cappedWages)} = RM${money(st.eis)}`,
+    st.eisExempt
+      ? `EIS nil — Act 800 covers employees under ${st.rules.seniorAge}, and this worker is ${st.age}`
+      : `EIS ${bandLabel(st.eisBand)} on RM${money(st.cappedWages)} = RM${money(st.eis)}`,
     st.age == null
-      ? `Age unknown — under-${st.rules.seniorAge} basis applied (EPF Part A, SOCSO Category 1)`
+      ? `Age unknown — under-${st.rules.seniorAge} basis applied (EPF Part A, SOCSO Category 1, EIS charged)`
       : `Age ${st.age}`,
     st.ot > 0
       ? `SOCSO and EIS are read on Basic + OT (RM${money(st.basic)} + RM${money(st.ot)}), capped at RM${money(st.rules.ceiling)}`

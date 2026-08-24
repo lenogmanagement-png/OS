@@ -436,7 +436,9 @@ function StatutoryCalculatorButton({
                       estimate.eis,
                       eisOverride,
                       setEisOverride,
-                      `Act 800 table, ${bandLabel(estimate.eisBand)} on RM${estimate.cappedWages.toFixed(2)}. A stepped table, not a percentage.`,
+                      estimate.eisExempt
+                        ? `Nil — Act 800 covers employees under ${estimate.rules.seniorAge}, and this worker is ${estimate.age}. EPF and SOCSO still apply at that age; EIS does not.`
+                        : `Act 800 table, ${bandLabel(estimate.eisBand)} on RM${estimate.cappedWages.toFixed(2)}. A stepped table, not a percentage.`,
                     )}
                     <p
                       className="text-[10px] text-muted-foreground pt-1 leading-snug"

@@ -12,6 +12,7 @@ import {
   type PayrollAdjustment,
   bandLabel,
   epfBasis,
+  eisBasis,
   type Statutory,
 } from "@/lib/support-services-claim-api";
 
@@ -36,7 +37,7 @@ const explain = (st: Statutory | undefined, which: "epf" | "socso" | "eis") => {
   const base = `${money(st.cappedWages)} (Basic ${money(st.basic)} + OT ${money(st.ot)}, capped at RM6,000)`;
   return which === "socso"
     ? `SOCSO Act 4 table, Category ${st.socsoCategory} ${bandLabel(st.socsoBand)} on ${base}. Category 1 under 60, Category 2 from 60. ${age}`
-    : `EIS Act 800 table, ${bandLabel(st.eisBand)} on ${base}. ${age}`;
+    : `${eisBasis(st, base)}. ${age}`;
 };
 
 /**

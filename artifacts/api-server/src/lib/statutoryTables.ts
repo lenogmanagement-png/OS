@@ -236,6 +236,26 @@ export function socsoEmployer(
   };
 }
 
+/**
+ * EIS stops at 60.
+ *
+ * Act 800 insures employees **under** the senior age; from 60 a worker is no
+ * longer covered and neither side contributes — so the contribution is nil
+ * regardless of what the wage band would otherwise say.
+ *
+ * This is the one age rule that is not in the published rate table, which
+ * lists bands only. It is also the one place the three contributions diverge
+ * on age: EPF moves to Part E and SOCSO to Category 2 at 60, both of which
+ * still charge something; EIS simply ends.
+ *
+ * An unknown age is treated as under 60, the same assumption the other two
+ * make — a worker with no IC on file keeps contributing rather than silently
+ * being exempted.
+ */
+export function eisExemptAt(age: number | null, seniorAge: number): boolean {
+  return age != null && age >= seniorAge;
+}
+
 /** Employer EIS for a monthly wage. Null = no wages. */
 export function eisEmployer(wages: number): ContributionBand | null {
   const hit = bandFor(EIS_ROWS, wages);
@@ -421,7 +441,9 @@ export function epfContribution(wages: number, part: EpfPart): EpfContribution {
  *   SOCSO — read off the published Act 4 contribution table on Basic Salary
  *           + OT, capped at the RM6,000 wage ceiling. Category 1 under 60,
  *           Category 2 from 60.
- *   EIS   — read off the published Act 800 contribution table, same wage.
+ *   EIS   — read off the published Act 800 contribution table, same wage,
+ *           but **nil from age 60**: Act 800 insures employees under 60 and
+ *           coverage ends there. See `eisExemptAt`.
  *
  * **None of the three is a percentage of wages.** All are stepped schedules
  * — see the notes at the top of this file and above `EpfPart` for what a
@@ -464,7 +486,10 @@ export type Statutory = {
   socsoCategory: SocsoCategory;
   /** The table band the wage was read from — null where there are no wages. */
   socsoBand: ContributionBand | null;
+  /** Null with no wages, and null from age 60, where EIS no longer applies. */
   eisBand: ContributionBand | null;
+  /** True from age 60: Act 800 coverage has ended, so EIS is nil. */
+  eisExempt: boolean;
   age: number | null;
 };
 
@@ -482,7 +507,8 @@ export function statutoryFor(
   const cappedWages = Math.min(basic + ot, CONTRIBUTION_CEILING);
 
   const socsoBand = socsoEmployer(cappedWages, socsoCategory);
-  const eisBand = eisEmployer(cappedWages);
+  const eisExempt = eisExemptAt(age, SENIOR_AGE);
+  const eisBand = eisExempt ? null : eisEmployer(cappedWages);
   const epfPart = epfPartFor(age, status);
   const epfContrib = epfContribution(basic, epfPart);
   const epf = epfContrib.employer;
@@ -504,6 +530,7 @@ export function statutoryFor(
     socsoCategory,
     socsoBand,
     eisBand,
+    eisExempt,
     age,
   };
 }
