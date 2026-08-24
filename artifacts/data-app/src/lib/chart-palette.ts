@@ -135,3 +135,78 @@ export const gridStyle = {
 } as const;
 
 export const axisTick = { fontSize: 10, fill: "hsl(var(--muted-foreground))" } as const;
+
+/* ── Job types ─────────────────────────────────────────────────────────────
+ *
+ * Where a category's colour comes from, for the one categorical dimension this
+ * app charts everywhere: the SRF job type.
+ *
+ * Two things this fixes. First, the vocabulary: the commercial dashboard and
+ * its printable report each carried their own map, and one of them listed job
+ * types the SRF form does not offer (Corrective / Preventive / Project /
+ * Others). Every real type except Shutdown missed that map. Second, what
+ * happened on a miss — a fallback indexed by *position*, so a colour followed a
+ * category's rank rather than its identity, and filtering one type out
+ * repainted all the others.
+ *
+ * The list below is the SRF form's own dropdown, in the order it offers them,
+ * mapped onto the palette slots in order. Plotting in the same order is what
+ * makes a stack's touching segments the palette's *adjacent* pairs — which are
+ * the ones the slot ordering above was chosen to keep apart.
+ */
+export const JOB_TYPES = [
+  "E-Work",
+  "LAP",
+  "Pitstop",
+  "Shutdown",
+  "Turnaround",
+  "Unplanned",
+] as const;
+
+/**
+ * Which palette slot a job type takes, or -1 for one that has no colour of its
+ * own. Theme-agnostic on purpose: the caller resolves it against whichever run
+ * it is drawing on, so a printed chart and a dark-mode one stay in step.
+ */
+export function jobTypeSlot(name: string): number {
+  const i = (JOB_TYPES as readonly string[]).indexOf(name.trim());
+  return i;
+}
+
+/**
+ * "Unspecified" is the absence of a job type, not another one, and a neutral
+ * says so rather than spending a categorical hue on it.
+ */
+export const UNSPECIFIED_COLOR = { light: "#94a3b8", dark: "#64748b" } as const;
+
+/**
+ * A job type's colour from a given run.
+ *
+ * An unknown type — the field is user-entered, so one can always appear — takes
+ * a slot past the named ones by its own position in the sorted set of unknowns,
+ * which keeps it stable between renders rather than shifting with the data.
+ */
+export function jobTypeColorFrom(
+  palette: readonly string[],
+  name: string,
+  unknownIndex = 0,
+): string {
+  const trimmed = name.trim();
+  if (!trimmed || trimmed === "Unspecified") return UNSPECIFIED_COLOR.light;
+  const slot = jobTypeSlot(trimmed);
+  if (slot >= 0) return palette[slot % palette.length]!;
+  return palette[(JOB_TYPES.length + unknownIndex) % palette.length]!;
+}
+
+/**
+ * Job types in a fixed plot order, so which hues end up touching in a stack
+ * never depends on what the data happened to contain this month.
+ */
+export function orderJobTypes(types: string[]): string[] {
+  const known = (JOB_TYPES as readonly string[]).filter((t) => types.includes(t));
+  const unknown = types
+    .filter((t) => !(JOB_TYPES as readonly string[]).includes(t) && t !== "Unspecified")
+    .sort();
+  const unspecified = types.includes("Unspecified") ? ["Unspecified"] : [];
+  return [...known, ...unknown, ...unspecified];
+}

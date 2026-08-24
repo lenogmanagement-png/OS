@@ -80,11 +80,15 @@ export const transmittalsTable = pgTable(
   (table) => ({
     // The backstop against two transmittals claiming one number, the same
     // guard the CAPA register puts on its running number.
-    oneNumberPerContractYear: unique().on(
-      table.contractId,
-      table.seriesYear,
-      table.runningNumber,
-    ),
+    // Column order matches how `drizzle-kit` reads the constraint back from
+    // the database (the table's physical order), not how it reads aloud — see
+    // the long note on `hr_offer_letters` for why. Declared the natural way,
+    // every push proposes re-adding a constraint that is already there and
+    // stops on a prompt. The name is pinned for the same reason: it is
+    // generated from the column order, and reordering would change it.
+    oneNumberPerContractYear: unique(
+      "transmittals_contract_id_series_year_running_number_unique",
+    ).on(table.contractId, table.runningNumber, table.seriesYear),
     byContract: index("transmittals_contract_idx").on(table.contractId),
   }),
 );

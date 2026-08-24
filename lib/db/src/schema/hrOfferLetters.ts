@@ -176,13 +176,35 @@ export const hrOfferLettersTable = pgTable(
       .defaultNow()
       .$onUpdate(() => new Date()),
   },
-  (table) => ({
-    oneNumberPerSeriesPerYear: unique().on(
+  /**
+   * **The column order here is not the order it reads in.** It is
+   * `refYear, runningNumber, refSeries`, and it has to be.
+   *
+   * The constraint in the database is `UNIQUE (ref_year, ref_series,
+   * running_number)`. `drizzle-kit`'s introspection reads it back in the
+   * table's *physical* column order instead — `ref_series` was added later, so
+   * it sits last — and then compares that against however this line is
+   * written. Declared the natural way, the two never matched, so **every**
+   * `drizzle-kit push` proposed adding a constraint that was already on the
+   * table. Because adding a unique constraint to a table with rows makes
+   * drizzle stop and ask whether to truncate first, that phantom diff sat
+   * behind an interactive prompt nobody could answer and blocked every push,
+   * every `db:sync`, and the post-merge schema sync with it — for weeks.
+   *
+   * A unique constraint means the same thing whatever order its columns are
+   * listed in, so nothing about the guarantee changes: no two letters may
+   * share a year + series + running number. Only the diff is affected.
+   *
+   * If a future drizzle-kit fixes that introspection, this will start
+   * proposing a change again and the order should go back to reading order.
+   */
+  (table) => [
+    unique("hr_offer_letters_ref_year_ref_series_running_number_unique").on(
       table.refYear,
-      table.refSeries,
       table.runningNumber,
+      table.refSeries,
     ),
-  }),
+  ],
 );
 
 /**

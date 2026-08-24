@@ -42,6 +42,12 @@ import {
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { buildHoltSeries, HOLT_SHIFT_MONTHS } from "@/lib/forecast";
+import {
+  CHART_PALETTE_LIGHT,
+  STATUS_COLORS as STATUS_TOKENS,
+  jobTypeColorFrom,
+  orderJobTypes,
+} from "@/lib/chart-palette";
 import logoUrl from "@assets/logo_lenog_1783142058982.jpeg";
 
 // ─── Theme-aware structural colors — these follow the app's own light/dark
@@ -53,17 +59,20 @@ const PANEL = "hsl(var(--card))";
 const BORDER = "hsl(var(--border))";
 const TEXT = "hsl(var(--foreground))";
 const MUTED = "hsl(var(--muted-foreground))";
-const TEAL = "#1fbf9f";
-const TEAL_DIM = "#0f6b5a";
-const ORANGE = "#f5934a";
-const BLUE = "#4f9be0";
-const RED = "#e85c5c";
+/**
+ * The series hues come from `lib/chart-palette.ts` — the same validated run the
+ * HRMS and HSE dashboards draw on, and now the one this dashboard's printable
+ * report uses too. They were previously a private copy here, which is how the
+ * report and this page came to disagree about both the colours and the job-type
+ * vocabulary. The slot ORDER is load-bearing (see that module) — do not resort.
+ */
+const [TEAL, ORANGE, BLUE, GOLD, PURPLE, RED] = CHART_PALETTE_LIGHT;
 const YELLOW = "#e0c34f";
-const PURPLE = "#7c6fe0";
-const GOLD = "#c9973d";
+/** Dim grounds behind a KPI figure. Panel backgrounds, not data. */
+const TEAL_DIM = "#0f6b5a";
 const BLUE_DIM = "#123f63";
 const ORANGE_DIM = "#6b3d14";
-const DONUT_FALLBACK = [TEAL, BLUE, ORANGE, PURPLE, RED, YELLOW];
+const DONUT_FALLBACK = CHART_PALETTE_LIGHT;
 
 // ─── Status names are matched case-insensitively so a segment's color is
 // tied to what it means, not to where it lands in the array. This is
@@ -89,15 +98,9 @@ function statusColor(name: string, fallbackIndex: number) {
   );
 }
 
-const JOB_TYPE_COLORS: Record<string, string> = {
-  "E-Work": TEAL,
-  LAP: BLUE,
-  Pitstop: "#7c6fe0",
-  Shutdown: RED,
-  Turnaround: ORANGE,
-  Unplanned: YELLOW,
-  Unspecified: MUTED,
-};
+/** A job type's colour, from the shared map rather than a local one. */
+const jobTypeColor = (name: string, unknownIndex = 0) =>
+  jobTypeColorFrom(CHART_PALETTE_LIGHT, name, unknownIndex);
 
 const MYR = (n: number | null | undefined, compact = true) => {
   if (n == null) return "—";
@@ -834,7 +837,10 @@ export function CommercialDashboard({
 
         {summary.isError ? (
           <div className="py-16 text-center space-y-2">
-            <p className="text-sm font-semibold" style={{ color: RED }}>
+            <p
+              className="text-sm font-semibold"
+              style={{ color: STATUS_TOKENS.critical.light }}
+            >
               Couldn't load the dashboard
             </p>
             <p className="text-xs" style={{ color: MUTED }}>
@@ -1010,12 +1016,12 @@ export function CommercialDashboard({
                         labelFormatter={monthLabel}
                       />
                       <Legend wrapperStyle={{ fontSize: 10, color: MUTED }} />
-                      {jobTypeKeys.map((k) => (
+                      {jobTypeKeys.map((k, i) => (
                         <Bar
                           key={k}
                           dataKey={k}
                           stackId="a"
-                          fill={JOB_TYPE_COLORS[k] || MUTED}
+                          fill={jobTypeColor(k, i)}
                         />
                       ))}
                     </BarChart>
@@ -1190,10 +1196,7 @@ export function CommercialDashboard({
                             {p.jobTypeAmount.map((row, i) => (
                               <Cell
                                 key={i}
-                                fill={
-                                  JOB_TYPE_COLORS[row.jobType] ||
-                                  DONUT_FALLBACK[i % DONUT_FALLBACK.length]
-                                }
+                                fill={jobTypeColor(row.jobType, i)}
                               />
                             ))}
                           </Pie>
@@ -1217,8 +1220,7 @@ export function CommercialDashboard({
                             <span
                               className="w-2 h-2 rounded-full shrink-0"
                               style={{
-                                backgroundColor:
-                                  JOB_TYPE_COLORS[row.jobType] || MUTED,
+                                backgroundColor: jobTypeColor(row.jobType),
                               }}
                             />
                             <span
@@ -1267,7 +1269,10 @@ export function CommercialDashboard({
                       <span
                         className="font-bold"
                         style={{
-                          color: item.urgency === "critical" ? RED : ORANGE,
+                          color:
+                            item.urgency === "critical"
+                              ? STATUS_TOKENS.critical.light
+                              : STATUS_TOKENS.warning.light,
                         }}
                       >
                         {item.daysOverdue}d overdue
@@ -1311,13 +1316,16 @@ export function CommercialDashboard({
                         className="font-bold px-2 py-0.5 rounded-full text-[10px] shrink-0"
                         style={{
                           color: "#fff",
+                          // Ageing is ordered severity, so it runs down the
+                          // reserved status ramp rather than borrowing series
+                          // hues that mean identity elsewhere on this page.
                           backgroundColor:
                             item.bucket === "100+"
-                              ? RED
+                              ? STATUS_TOKENS.critical.light
                               : item.bucket === "90"
                                 ? "#e0703a"
                                 : item.bucket === "60"
-                                  ? ORANGE
+                                  ? STATUS_TOKENS.warning.light
                                   : YELLOW,
                         }}
                       >

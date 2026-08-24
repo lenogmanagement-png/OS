@@ -83,12 +83,15 @@ export const safeManhoursTable = pgTable(
     // Its own unique, because Postgres treats NULLs as distinct: with
     // contractId null on every HSE-added row, the constraint above would let
     // the same project/month/workforce be inserted twice.
-    oneEntryPerProjectMonthWorkforce: unique().on(
-      table.projectId,
-      table.year,
-      table.month,
-      table.workforceType,
-    ),
+    // Column order matches how `drizzle-kit` reads the constraint back from
+    // the database (the table's physical order), not how it reads aloud — see
+    // the long note on `hr_offer_letters` for why. Declared the natural way,
+    // every push proposes re-adding a constraint that is already there and
+    // stops on a prompt. The name is pinned for the same reason: it is
+    // generated from the column order, and reordering would change it.
+    oneEntryPerProjectMonthWorkforce: unique(
+      "safe_manhours_project_id_year_month_workforce_type_unique",
+    ).on(table.year, table.month, table.workforceType, table.projectId),
   }),
 );
 

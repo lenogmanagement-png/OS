@@ -9,9 +9,6 @@ import {
   Line,
   BarChart,
   Bar,
-  PieChart,
-  Pie,
-  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -27,30 +24,39 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { printArea } from "@/lib/print-utils";
-import lenogHeader from "@/assets/lenog-header.jpg";
+import {
+  CHART_PALETTE_LIGHT,
+  jobTypeColorFrom,
+  orderJobTypes,
+} from "@/lib/chart-palette";
 
-// Print palette. Deliberately the same hues as the on-screen dashboard so the
-// report reads as the same document, but declared here as plain hex — the
-// dashboard's colours come from CSS variables that don't survive printing.
-const TEAL = "#1fbf9f";
-const BLUE = "#4f9be0";
-const ORANGE = "#f5934a";
-const PURPLE = "#7c6fe0";
-const GOLD = "#c9973d";
-const RED = "#e85c5c";
-const INK = "#1a1a1a";
-const SOFT = "#6b7280";
-const LINE = "#d4d4d8";
+/**
+ * Series hues come from `lib/chart-palette.ts` — the same validated run the
+ * Analysis dashboard draws on, so the report and the screen are one document in
+ * two media rather than two that drifted apart. The light run specifically:
+ * this is printed, and print has no theme.
+ *
+ * The names below are positional aliases onto that module's slot order, which
+ * is load-bearing and must not be resorted — see the note there.
+ */
+const [TEAL, ORANGE, BLUE, GOLD, PURPLE, RED] = CHART_PALETTE_LIGHT;
 
-const JOB_TYPE_COLORS: Record<string, string> = {
-  Corrective: ORANGE,
-  Preventive: TEAL,
-  Project: BLUE,
-  Shutdown: PURPLE,
-  Others: GOLD,
-};
-/** For job types the map above doesn't name — the list is user-entered. */
-const FALLBACK = [TEAL, BLUE, ORANGE, PURPLE, RED, GOLD];
+/** Ink and surfaces. The canvas is what makes cards read as cards. */
+const INK = "#111827";
+const SOFT = "#667085";
+const MUTED = "#98a2b3";
+const LINE = "#e4e7ec";
+const CANVAS = "#eef1f5";
+const CARD = "#ffffff";
+const TRACK = "#eaecf0";
+
+/**
+ * A job type's colour, from the shared map. This file previously carried its
+ * own — listing types the SRF form does not offer, so all but one real type
+ * missed it and fell through to a fallback that coloured by position.
+ */
+const jobTypeColor = (name: string, i: number) =>
+  jobTypeColorFrom(CHART_PALETTE_LIGHT, name, i);
 
 /** The dashboard's own summary shape — see CommercialSummary in pages/dashboard.tsx. */
 type Summary = {
@@ -96,6 +102,14 @@ const MYR = (n: number | null | undefined) =>
         maximumFractionDigits: 2,
       });
 
+/** Compact ringgit, for axis ticks and hero sub-lines where a full amount collides. */
+const MYRc = (n: number) =>
+  Math.abs(n) >= 1_000_000
+    ? `RM${(n / 1_000_000).toFixed(1)}M`
+    : Math.abs(n) >= 1000
+      ? `RM${Math.round(n / 1000)}k`
+      : `RM${Math.round(n)}`;
+
 function monthLabel(ym: string) {
   const [y, m] = ym.split("-").map(Number);
   if (!y || !m) return ym;
@@ -105,55 +119,267 @@ function monthLabel(ym: string) {
   });
 }
 
-function Section({
+/* ── The dashboard's furniture ─────────────────────────────────────────────
+ *
+ * A card on a canvas, rather than a ruled section on a page. The difference is
+ * the whole brief: a report separates with rules and uppercase headings, a
+ * dashboard separates with surfaces and space, and the reader's eye lands on
+ * figures instead of on structure.
+ *
+ * Everything is inline-styled for the same reason the charts are fixed-width —
+ * this subtree is portalled and printed, where class-based theme tokens do not
+ * survive.
+ */
+
+function Card({
   title,
+  caption,
   children,
+  style,
 }: {
-  title: string;
+  title?: string;
+  caption?: string;
   children: React.ReactNode;
+  style?: React.CSSProperties;
 }) {
   return (
-    // break-inside avoid keeps a section from being split across two sheets.
-    <div style={{ marginTop: 18, breakInside: "avoid", pageBreakInside: "avoid" }}>
-      <p
-        style={{
-          fontSize: 11,
-          fontWeight: 700,
-          letterSpacing: 0.6,
-          textTransform: "uppercase",
-          color: INK,
-          borderBottom: `2px solid ${INK}`,
-          paddingBottom: 4,
-          marginBottom: 10,
-        }}
-      >
-        {title}
-      </p>
+    <div
+      style={{
+        background: CARD,
+        border: `1px solid ${LINE}`,
+        borderRadius: 12,
+        padding: 16,
+        boxShadow: "0 1px 2px rgba(16,24,40,0.06)",
+        breakInside: "avoid",
+        pageBreakInside: "avoid",
+        ...style,
+      }}
+    >
+      {title && (
+        <p style={{ fontSize: 12.5, fontWeight: 700, color: INK, letterSpacing: 0.1 }}>
+          {title}
+        </p>
+      )}
+      {caption && (
+        <p style={{ fontSize: 9.5, color: MUTED, marginTop: 2, lineHeight: 1.5 }}>
+          {caption}
+        </p>
+      )}
+      {(title || caption) && <div style={{ height: 12 }} />}
       {children}
     </div>
   );
 }
 
-function Tile({
+/**
+ * The one figure the dashboard leads with. Deliberately much larger than
+ * anything else on the page — a headline number is a form in its own right,
+ * not a tile that happens to be first.
+ */
+function Hero({
   label,
   value,
-  color,
+  sub,
+  accent,
 }: {
   label: string;
   value: string;
-  color: string;
+  sub?: React.ReactNode;
+  accent: string;
 }) {
   return (
     <div
       style={{
+        background: CARD,
         border: `1px solid ${LINE}`,
-        borderLeft: `4px solid ${color}`,
-        borderRadius: 4,
-        padding: "8px 10px",
+        borderRadius: 12,
+        padding: "16px 18px",
+        boxShadow: "0 1px 2px rgba(16,24,40,0.06)",
+        borderTop: `3px solid ${accent}`,
+        breakInside: "avoid",
       }}
     >
-      <p style={{ fontSize: 9, color: SOFT, marginBottom: 3 }}>{label}</p>
-      <p style={{ fontSize: 16, fontWeight: 700, color: INK }}>{value}</p>
+      <p style={{ fontSize: 10, color: SOFT, letterSpacing: 0.3, textTransform: "uppercase" }}>
+        {label}
+      </p>
+      <p
+        style={{
+          fontSize: 29,
+          fontWeight: 700,
+          color: INK,
+          lineHeight: 1.15,
+          marginTop: 6,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {value}
+      </p>
+      {sub && <div style={{ fontSize: 10, color: SOFT, marginTop: 6 }}>{sub}</div>}
+    </div>
+  );
+}
+
+/** One figure. The dot carries identity; the text stays in ink, never the hue. */
+function Stat({
+  label,
+  value,
+  sub,
+  accent,
+  size = 20,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  accent: string;
+  /** Counts get the full size; a ringgit figure is longer and needs less. */
+  size?: number;
+}) {
+  return (
+    <div
+      style={{
+        background: CARD,
+        border: `1px solid ${LINE}`,
+        borderRadius: 10,
+        padding: "11px 12px",
+        breakInside: "avoid",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span
+          style={{
+            width: 7,
+            height: 7,
+            borderRadius: 999,
+            background: accent,
+            flexShrink: 0,
+          }}
+        />
+        <p style={{ fontSize: 9.5, color: SOFT, lineHeight: 1.3 }}>{label}</p>
+      </div>
+      <p
+        style={{
+          fontSize: size,
+          fontWeight: 700,
+          color: INK,
+          marginTop: 4,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {value}
+      </p>
+      {sub && <p style={{ fontSize: 9, color: MUTED, marginTop: 1 }}>{sub}</p>}
+    </div>
+  );
+}
+
+/**
+ * A ratio against its total.
+ *
+ * This replaces a two-slice donut, which is the form the anti-pattern list
+ * names outright: a pie of two slices asks the reader to compare two arcs when
+ * the answer is one number. The track states the same thing in a tenth of the
+ * space and can be read at a glance down a column.
+ */
+function Meter({
+  label,
+  done,
+  total,
+  doneLabel,
+  restLabel,
+  accent,
+}: {
+  label: string;
+  done: number;
+  total: number;
+  doneLabel: string;
+  restLabel: string;
+  accent: string;
+}) {
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  return (
+    <div style={{ breakInside: "avoid" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+        <p style={{ fontSize: 10, fontWeight: 700, color: INK }}>{label}</p>
+        <p style={{ fontSize: 15, fontWeight: 700, color: INK }}>
+          {pct}
+          <span style={{ fontSize: 10, color: SOFT, fontWeight: 400 }}>%</span>
+        </p>
+      </div>
+      <div
+        style={{
+          height: 8,
+          borderRadius: 999,
+          background: TRACK,
+          marginTop: 6,
+          overflow: "hidden",
+        }}
+      >
+        <div style={{ width: `${pct}%`, height: "100%", background: accent, borderRadius: 999 }} />
+      </div>
+      <p style={{ fontSize: 9, color: SOFT, marginTop: 5 }}>
+        {done} {doneLabel} · {Math.max(0, total - done)} {restLabel}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Part-to-whole as one horizontal bar, with the segments separated by a 2px gap
+ * in the surface colour rather than by strokes — the gap is what makes
+ * neighbouring hues read as distinct without adding ink that is not data.
+ */
+function ShareBar({
+  data,
+  colors,
+}: {
+  data: { name: string; value: number }[];
+  colors: string[];
+}) {
+  const total = data.reduce((s, x) => s + x.value, 0);
+  if (total === 0) return <p style={{ fontSize: 10, color: MUTED }}>No data</p>;
+  const shown = data.filter((x) => x.value > 0);
+  return (
+    <div>
+      <div style={{ display: "flex", height: 10, gap: 2 }}>
+        {shown.map((x, i) => (
+          <div
+            key={x.name}
+            style={{
+              width: `${(x.value / total) * 100}%`,
+              background: colors[data.indexOf(x) % colors.length],
+              borderRadius:
+                i === 0
+                  ? "999px 0 0 999px"
+                  : i === shown.length - 1
+                    ? "0 999px 999px 0"
+                    : 0,
+            }}
+          />
+        ))}
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 9 }}>
+        {data.map((x, i) => (
+          <div key={x.name} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 2,
+                background: colors[i % colors.length],
+                flexShrink: 0,
+              }}
+            />
+            <span style={{ fontSize: 9.5, color: SOFT, flex: 1 }}>{x.name}</span>
+            <span style={{ fontSize: 9.5, fontWeight: 700, color: INK }}>
+              {x.value}
+              <span style={{ color: MUTED, fontWeight: 400 }}>
+                {" "}
+                ({Math.round((x.value / total) * 100)}%)
+              </span>
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -162,67 +388,11 @@ function Tile({
 // The container measures its parent at run time, which is what misbehaves
 // when the page is handed to the printer; a fixed width and height renders
 // the same SVG on screen and on paper.
-const CHART_W = 986;
+const CHART_W = 966;
+const CHART_HALF = 455;
 const AXIS = { fontSize: 9, fill: SOFT };
+const GRID = <CartesianGrid stroke={LINE} vertical={false} />;
 
-/** Compact ringgit, for axis ticks where a full amount would collide. */
-const MYRc = (n: number) =>
-  Math.abs(n) >= 1_000_000
-    ? `RM${(n / 1_000_000).toFixed(1)}M`
-    : Math.abs(n) >= 1000
-      ? `RM${Math.round(n / 1000)}k`
-      : `RM${Math.round(n)}`;
-
-function Donut({
-  data,
-  colors,
-}: {
-  data: { name: string; value: number }[];
-  colors: string[];
-}) {
-  const total = data.reduce((s, d) => s + d.value, 0);
-  if (total === 0) {
-    return <p style={{ fontSize: 10, color: SOFT }}>No data</p>;
-  }
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-      <PieChart width={120} height={120}>
-        <Pie
-          data={data}
-          dataKey="value"
-          nameKey="name"
-          innerRadius={34}
-          outerRadius={55}
-          paddingAngle={data.length > 1 ? 2 : 0}
-          stroke="none"
-          isAnimationActive={false}
-        >
-          {data.map((_, i) => (
-            <Cell key={i} fill={colors[i % colors.length]} />
-          ))}
-        </Pie>
-      </PieChart>
-      <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
-        {data.map((d, i) => (
-          <div key={d.name} style={{ display: "flex", alignItems: "center", gap: 5 }}>
-            <span
-              style={{
-                width: 8,
-                height: 8,
-                background: colors[i % colors.length],
-                flexShrink: 0,
-              }}
-            />
-            <span style={{ fontSize: 9, color: SOFT, flex: 1 }}>{d.name}</span>
-            <span style={{ fontSize: 9, fontWeight: 700, color: INK }}>
-              {d.value} ({Math.round((d.value / total) * 100)}%)
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 export function ContractDashboardReport({
   contractId,
@@ -296,177 +466,289 @@ export function ContractDashboardReport({
     label: monthLabel(String(row.month)),
   }));
 
+  // Fixed order so the stack never puts orange beside yellow; anything the
+  // contract uses that the canonical list doesn't name follows behind.
+  const orderedJobTypes = orderJobTypes(jobTypes);
+
+  // Plants as one horizontal stacked bar apiece rather than a donut apiece —
+  // stacked bars share a baseline, so plants can be compared with each other,
+  // which a column of separate pies cannot do.
+  const plantRows = (d?.plants ?? []).map((p) => {
+    const row: Record<string, string | number> = {
+      plant: p.plant,
+      __po: p.poReceived,
+    };
+    for (const j of p.jobTypeAmount) row[j.jobType] = j.amount;
+    return row;
+  });
+  const plantJobTypes = Array.from(
+    new Set((d?.plants ?? []).flatMap((p) => p.jobTypeAmount.map((j) => j.jobType))),
+  );
+  const orderedPlantJobTypes = orderJobTypes(plantJobTypes);
+
+  const srfTotal = (d?.srfStatusDonut ?? []).reduce((s2, x) => s2 + x.value, 0);
+  const cwcTotal = (d?.cwcStatusDonut ?? []).reduce((s2, x) => s2 + x.value, 0);
+  const scTotal = (d?.scStatusDonut ?? []).reduce((s2, x) => s2 + x.value, 0);
+  const billed =
+    d && d.kpis.totalPoAmount > 0
+      ? Math.round((d.kpis.totalInvoiceAmount / d.kpis.totalPoAmount) * 100)
+      : null;
+
   const documentContent = !d ? null : (
     <div
-      className="bg-white"
-      style={{ width: "1050px", padding: 28, fontFamily: "Arial, sans-serif", color: INK }}
+      style={{
+        width: "1050px",
+        padding: 24,
+        background: CANVAS,
+        fontFamily:
+          "'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
+        color: INK,
+        // Backgrounds are the layout here, not decoration — without this the
+        // printer drops every card and the header goes white on white.
+        WebkitPrintColorAdjust: "exact",
+        printColorAdjust: "exact",
+      }}
     >
-      {/* Letterhead */}
-      <img
-        src={lenogHeader}
-        alt="Lenog"
-        style={{ width: "100%", objectFit: "contain", marginBottom: 14 }}
-      />
+      {/* Header. No letterhead: this is a dashboard, and a company header
+          turns it back into correspondence. Identity is carried by the
+          contract itself. */}
       <div
         style={{
+          background: INK,
+          borderRadius: 12,
+          padding: "18px 22px",
           display: "flex",
           justifyContent: "space-between",
           alignItems: "flex-end",
-          borderBottom: `2px solid ${INK}`,
-          paddingBottom: 8,
+          gap: 24,
         }}
       >
         <div>
-          <p style={{ fontSize: 17, fontWeight: 700, letterSpacing: 0.5 }}>
-            CONTRACT DASHBOARD REPORT
+          <p
+            style={{
+              fontSize: 9.5,
+              letterSpacing: 1.4,
+              textTransform: "uppercase",
+              color: "#9aa4b2",
+            }}
+          >
+            Contract Dashboard
           </p>
-          <p style={{ fontSize: 11, color: SOFT, marginTop: 2 }}>
+          <p
+            style={{
+              fontSize: 21,
+              fontWeight: 700,
+              color: "#ffffff",
+              marginTop: 5,
+              lineHeight: 1.25,
+            }}
+          >
             {contract.description || contract.ctrNumber || `Contract ${contractId}`}
           </p>
-        </div>
-        <div style={{ textAlign: "right", fontSize: 9.5, color: SOFT, lineHeight: 1.6 }}>
-          {contract.ctrNumber && (
-            <p>
-              <strong style={{ color: INK }}>CTR No:</strong> {contract.ctrNumber}
-            </p>
-          )}
-          {contract.client && (
-            <p>
-              <strong style={{ color: INK }}>Client:</strong> {contract.client}
-            </p>
-          )}
-          {(contract.contractStartDate || contract.contractEndDate) && (
-            <p>
-              <strong style={{ color: INK }}>Period:</strong>{" "}
-              {contract.contractStartDate || "—"} to {contract.contractEndDate || "—"}
-            </p>
-          )}
-          <p>
-            <strong style={{ color: INK }}>Generated:</strong> {today}
+          <p style={{ fontSize: 10.5, color: "#c8cfd9", marginTop: 4 }}>
+            {[contract.ctrNumber, contract.client].filter(Boolean).join("  ·  ") ||
+              "—"}
           </p>
+        </div>
+        <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+          {[
+            {
+              k: "Period",
+              v:
+                contract.contractStartDate || contract.contractEndDate
+                  ? `${contract.contractStartDate || "—"} → ${contract.contractEndDate || "—"}`
+                  : "—",
+            },
+            { k: "Generated", v: today },
+          ].map((chip) => (
+            <div
+              key={chip.k}
+              style={{
+                background: "rgba(255,255,255,0.08)",
+                border: "1px solid rgba(255,255,255,0.14)",
+                borderRadius: 8,
+                padding: "7px 11px",
+              }}
+            >
+              <p style={{ fontSize: 8.5, color: "#9aa4b2", letterSpacing: 0.4 }}>
+                {chip.k.toUpperCase()}
+              </p>
+              <p style={{ fontSize: 10.5, color: "#ffffff", fontWeight: 600, marginTop: 2 }}>
+                {chip.v}
+              </p>
+            </div>
+          ))}
         </div>
       </div>
 
-      <Section title="Key Figures">
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 8 }}>
-          <Tile label="SRF Received" value={String(d.kpis.srfReceived)} color={TEAL} />
-          <Tile label="PO Received" value={String(d.kpis.poReceived)} color={BLUE} />
-          <Tile label="On-Going Job" value={String(d.kpis.onGoingJob)} color={PURPLE} />
-          <Tile label="Completed Job" value={String(d.kpis.completedJob)} color={TEAL} />
-          <Tile label="Pending to SC" value={String(d.kpis.pendingToSc)} color={ORANGE} />
-          <Tile label="Pending Payment" value={String(d.kpis.pendingPayment)} color={GOLD} />
-          <Tile
-            label="Processing Payment"
-            value={String(d.kpis.processingPayment)}
-            color={GOLD}
-          />
-          <Tile label="Sent for Payment" value={String(d.kpis.sentForPayment)} color={BLUE} />
-          <Tile label="Paid" value={String(d.kpis.paid)} color={TEAL} />
-        </div>
-      </Section>
+      {/* The money, led by one figure rather than four equal tiles. */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1.45fr 1fr 1fr 1fr",
+          gap: 12,
+          marginTop: 14,
+        }}
+      >
+        <Hero
+          label="Total PO Amount"
+          value={MYR(d.kpis.totalPoAmount)}
+          accent={BLUE}
+          sub={
+            billed == null ? null : (
+              <>
+                {MYRc(d.kpis.totalInvoiceAmount)} invoiced —{" "}
+                <strong style={{ color: INK }}>{billed}%</strong> of PO value
+              </>
+            )
+          }
+        />
+        <Stat
+          label="Total Invoice Amount"
+          size={16.5}
+          value={MYR(d.kpis.totalInvoiceAmount)}
+          accent={TEAL}
+        />
+        <Stat
+          label="Pending to SC"
+          size={16.5}
+          value={MYR(d.kpis.pendingToScAmount)}
+          sub={`${d.kpis.pendingToSc} SRF${d.kpis.pendingToSc === 1 ? "" : "s"}`}
+          accent={ORANGE}
+        />
+        <Stat
+          label="Pending Payment"
+          size={16.5}
+          value={MYR(d.kpis.pendingPaymentAmount)}
+          sub={`${d.kpis.pendingPayment} SRF${d.kpis.pendingPayment === 1 ? "" : "s"}`}
+          accent={GOLD}
+        />
+      </div>
 
-      <Section title="Financial Summary">
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
-          <Tile label="Total PO Amount" value={MYR(d.kpis.totalPoAmount)} color={TEAL} />
-          <Tile
-            label="Total Invoice Amount"
-            value={MYR(d.kpis.totalInvoiceAmount)}
-            color={BLUE}
-          />
-          <Tile
-            label="Pending to SC"
-            value={MYR(d.kpis.pendingToScAmount)}
-            color={ORANGE}
-          />
-          <Tile
-            label="Pending Payment"
-            value={MYR(d.kpis.pendingPaymentAmount)}
-            color={GOLD}
-          />
-        </div>
-      </Section>
-
-      <Section title="Status Breakdown">
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 20 }}>
-          <div>
-            <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>SRF Status</p>
-            <Donut data={d.srfStatusDonut} colors={[TEAL, ORANGE, BLUE]} />
+      {/* Counts, split into the two things they actually describe. */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "0.85fr 1.15fr",
+          gap: 12,
+          marginTop: 12,
+        }}
+      >
+        <Card title="Job pipeline">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
+            <Stat label="SRF Received" value={String(d.kpis.srfReceived)} accent={BLUE} />
+            <Stat label="PO Received" value={String(d.kpis.poReceived)} accent={TEAL} />
+            <Stat label="On-Going Job" value={String(d.kpis.onGoingJob)} accent={PURPLE} />
+            <Stat label="Completed Job" value={String(d.kpis.completedJob)} accent={TEAL} />
           </div>
-          <div>
-            <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>
-              CWC Submission
-            </p>
-            <Donut data={d.cwcStatusDonut} colors={[TEAL, ORANGE]} />
+        </Card>
+        <Card title="Payment progress" caption="SRF counts at each stage, left to right.">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 8 }}>
+            <Stat label="Pending to SC" value={String(d.kpis.pendingToSc)} accent={ORANGE} />
+            <Stat label="Pending Payment" value={String(d.kpis.pendingPayment)} accent={GOLD} />
+            <Stat label="Processing" value={String(d.kpis.processingPayment)} accent={GOLD} />
+            <Stat label="Sent for Payment" value={String(d.kpis.sentForPayment)} accent={BLUE} />
+            <Stat label="Paid" value={String(d.kpis.paid)} accent={TEAL} />
           </div>
-          <div>
-            <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>
-              SC Submission
-            </p>
-            <Donut data={d.scStatusDonut} colors={[TEAL, RED]} />
-          </div>
-        </div>
-      </Section>
+        </Card>
+      </div>
 
-      <Section title="Contract Net Transaction">
-        {net.length === 0 ? (
-          <p style={{ fontSize: 10, color: SOFT }}>No data</p>
-        ) : (
-          <AreaChart width={CHART_W} height={230} data={net}>
-            <defs>
-              <linearGradient id="rptPoGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={TEAL} stopOpacity={0.35} />
-                <stop offset="100%" stopColor={TEAL} stopOpacity={0.02} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={LINE} />
-            <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
-            <YAxis
-              tickFormatter={MYRc}
-              tick={AXIS}
-              tickLine={false}
-              axisLine={false}
-              width={58}
-            />
-            <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
-            <Area
-              type="monotone"
-              dataKey="poValue"
-              name="PO Value"
-              stroke={TEAL}
-              fill="url(#rptPoGrad)"
-              strokeWidth={2}
-              isAnimationActive={false}
-            />
-            <Line
-              type="monotone"
-              dataKey="invoiceAmount"
-              name="Invoice Amount"
-              stroke={BLUE}
-              strokeWidth={2}
-              dot={{ r: 2 }}
-              isAnimationActive={false}
-            />
-          </AreaChart>
-        )}
-      </Section>
+      {/* Status. One three-way split as a share bar; the two yes/no splits as
+          meters, because a two-slice pie is a number pretending to be a chart. */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1.2fr 1fr 1fr",
+          gap: 12,
+          marginTop: 12,
+        }}
+      >
+        <Card title="SRF Status">
+          <ShareBar data={d.srfStatusDonut} colors={[TEAL, ORANGE, BLUE]} />
+        </Card>
+        <Card title="CWC Submission">
+          <Meter
+            label="Submitted"
+            done={d.cwcStatusDonut[0]?.value ?? 0}
+            total={cwcTotal}
+            doneLabel={d.cwcStatusDonut[0]?.name ?? "submitted"}
+            restLabel={d.cwcStatusDonut[1]?.name ?? "outstanding"}
+            accent={TEAL}
+          />
+        </Card>
+        <Card title="SC Submission">
+          <Meter
+            label="Submitted"
+            done={d.scStatusDonut[0]?.value ?? 0}
+            total={scTotal}
+            doneLabel={d.scStatusDonut[0]?.name ?? "submitted"}
+            restLabel={d.scStatusDonut[1]?.name ?? "outstanding"}
+            accent={BLUE}
+          />
+        </Card>
+      </div>
 
-      <Section title="Contract Forecast vs Actual">
-        {forecast.length === 0 ? (
-          <p style={{ fontSize: 10, color: SOFT }}>
-            Not enough monthly history — Holt's linear method needs at least 2
-            months of PO data before it can estimate.
-          </p>
-        ) : (
-          <>
-            <p style={{ fontSize: 8.5, color: SOFT, marginTop: -4, marginBottom: 6 }}>
-              Cumulative actual PO value against a one-step-ahead Holt's linear
-              (double exponential smoothing) estimate, projected to the latest
-              contract end date. The estimate is plotted {HOLT_SHIFT_MONTHS}{" "}
-              months earlier than it is calculated, to line the curves up for
-              reading; the values themselves are unchanged.
+      <div style={{ marginTop: 12 }}>
+        <Card
+          title="Contract Net Transaction"
+          caption="PO value raised against invoice amount claimed, by month."
+        >
+          {net.length === 0 ? (
+            <p style={{ fontSize: 10, color: MUTED }}>No data</p>
+          ) : (
+            <AreaChart width={CHART_W} height={220} data={net}>
+              <defs>
+                <linearGradient id="rptPoGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={BLUE} stopOpacity={0.18} />
+                  <stop offset="100%" stopColor={BLUE} stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
+              {GRID}
+              <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
+              <YAxis
+                tickFormatter={MYRc}
+                tick={AXIS}
+                tickLine={false}
+                axisLine={false}
+                width={58}
+              />
+              <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
+              <Area
+                type="monotone"
+                dataKey="poValue"
+                name="PO Value"
+                stroke={BLUE}
+                fill="url(#rptPoGrad)"
+                strokeWidth={2}
+                isAnimationActive={false}
+              />
+              <Line
+                type="monotone"
+                dataKey="invoiceAmount"
+                name="Invoice Amount"
+                stroke={ORANGE}
+                strokeWidth={2}
+                dot={{ r: 2.5, strokeWidth: 2, stroke: CARD }}
+                isAnimationActive={false}
+              />
+            </AreaChart>
+          )}
+        </Card>
+      </div>
+
+      <div style={{ marginTop: 12 }}>
+        <Card
+          title="Forecast vs Actual"
+          caption={`Cumulative actual PO value against a one-step-ahead Holt's linear estimate, projected to the latest contract end date. The estimate is plotted ${HOLT_SHIFT_MONTHS} months earlier than it is calculated, to line the curves up for reading; the values themselves are unchanged.`}
+        >
+          {forecast.length === 0 ? (
+            <p style={{ fontSize: 10, color: MUTED }}>
+              Not enough monthly history — Holt's linear method needs at least 2
+              months of PO data before it can estimate.
             </p>
-            <LineChart width={CHART_W} height={230} data={forecast}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={LINE} />
+          ) : (
+            <LineChart width={CHART_W} height={220} data={forecast}>
+              {GRID}
               <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
               <YAxis
                 tickFormatter={MYRc}
@@ -482,7 +764,7 @@ export function ContractDashboardReport({
                 name="Actual (PO Value)"
                 stroke={INK}
                 strokeWidth={2}
-                dot={{ r: 2 }}
+                dot={{ r: 2.5, strokeWidth: 2, stroke: CARD }}
                 connectNulls={false}
                 isAnimationActive={false}
               />
@@ -496,141 +778,151 @@ export function ContractDashboardReport({
                 isAnimationActive={false}
               />
             </LineChart>
-          </>
-        )}
-      </Section>
-
-      <Section title="PO Received vs Claim Submission">
-        {poVsClaim.length === 0 ? (
-          <p style={{ fontSize: 10, color: SOFT }}>No data</p>
-        ) : (
-          <BarChart width={CHART_W} height={210} data={poVsClaim}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={LINE} />
-            <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
-            <YAxis tick={AXIS} tickLine={false} axisLine={false} width={34} />
-            <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
-            <Bar
-              dataKey="poCount"
-              name="PO Count"
-              fill={TEAL}
-              radius={[3, 3, 0, 0]}
-              isAnimationActive={false}
-            />
-            <Bar
-              dataKey="invoiceCount"
-              name="Invoice Count"
-              fill={BLUE}
-              radius={[3, 3, 0, 0]}
-              isAnimationActive={false}
-            />
-          </BarChart>
-        )}
-      </Section>
-
-      {jobTypes.length > 0 && (
-        <Section title="SRF by Job Type">
-          <BarChart width={CHART_W} height={210} data={jobTypeRows}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={LINE} />
-            <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
-            <YAxis tick={AXIS} tickLine={false} axisLine={false} width={34} />
-            <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
-            {jobTypes.map((k, i) => (
-              <Bar
-                key={k}
-                dataKey={k}
-                stackId="a"
-                fill={JOB_TYPE_COLORS[k] || FALLBACK[i % FALLBACK.length]}
-                isAnimationActive={false}
-              />
-            ))}
-          </BarChart>
-        </Section>
-      )}
-
-      {d.plants.length > 0 && (
-        <Section title="Job Type Analysis by Plant">
-          {d.plants.map((p) => (
-            <div key={p.plant} style={{ marginBottom: 12 }}>
-              <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 5 }}>
-                {p.plant}{" "}
-                <span style={{ fontWeight: 400, color: SOFT }}>
-                  ({p.poReceived} PO received)
-                </span>
-              </p>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <PieChart width={140} height={140}>
-                  <Pie
-                    data={p.jobTypeAmount}
-                    dataKey="amount"
-                    nameKey="jobType"
-                    innerRadius={40}
-                    outerRadius={64}
-                    paddingAngle={2}
-                    stroke="none"
-                    isAnimationActive={false}
-                  >
-                    {p.jobTypeAmount.map((row, i) => (
-                      <Cell
-                        key={i}
-                        fill={
-                          JOB_TYPE_COLORS[row.jobType] ||
-                          FALLBACK[i % FALLBACK.length]
-                        }
-                      />
-                    ))}
-                  </Pie>
-                </PieChart>
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 4,
-                    flex: 1,
-                  }}
-                >
-                  {p.jobTypeAmount.map((row, i) => (
-                    <div
-                      key={row.jobType}
-                      style={{ display: "flex", alignItems: "center", gap: 6 }}
-                    >
-                      <span
-                        style={{
-                          width: 8,
-                          height: 8,
-                          flexShrink: 0,
-                          background:
-                            JOB_TYPE_COLORS[row.jobType] ||
-                            FALLBACK[i % FALLBACK.length],
-                        }}
-                      />
-                      <span style={{ fontSize: 9.5, color: SOFT, flex: 1 }}>
-                        {row.jobType}
-                      </span>
-                      <span style={{ fontSize: 9.5, fontWeight: 700, color: INK }}>
-                        {MYR(row.amount)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ))}
-        </Section>
-      )}
+          )}
+        </Card>
+      </div>
 
       <div
         style={{
-          marginTop: 22,
-          paddingTop: 8,
-          borderTop: `1px solid ${LINE}`,
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          gap: 12,
+          marginTop: 12,
+        }}
+      >
+        <Card title="PO Received vs Claim Submission" caption="Counts per month.">
+          {poVsClaim.length === 0 ? (
+            <p style={{ fontSize: 10, color: MUTED }}>No data</p>
+          ) : (
+            <BarChart width={CHART_HALF} height={200} data={poVsClaim} barGap={2}>
+              {GRID}
+              <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
+              <YAxis tick={AXIS} tickLine={false} axisLine={false} width={30} />
+              <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
+              <Bar
+                dataKey="poCount"
+                name="PO Count"
+                fill={BLUE}
+                maxBarSize={18}
+                radius={[4, 4, 0, 0]}
+                isAnimationActive={false}
+              />
+              <Bar
+                dataKey="invoiceCount"
+                name="Invoice Count"
+                fill={TEAL}
+                maxBarSize={18}
+                radius={[4, 4, 0, 0]}
+                isAnimationActive={false}
+              />
+            </BarChart>
+          )}
+        </Card>
+        <Card title="SRF by Job Type" caption="Stacked count per month.">
+          {orderedJobTypes.length === 0 ? (
+            <p style={{ fontSize: 10, color: MUTED }}>No data</p>
+          ) : (
+            <BarChart width={CHART_HALF} height={200} data={jobTypeRows}>
+              {GRID}
+              <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
+              <YAxis tick={AXIS} tickLine={false} axisLine={false} width={30} />
+              <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
+              {orderedJobTypes.map((k, i) => (
+                <Bar
+                  key={k}
+                  dataKey={k}
+                  stackId="a"
+                  fill={jobTypeColor(k, i)}
+                  maxBarSize={20}
+                  // Segments are separated by 2px of the surface colour, so
+                  // neighbouring hues read apart without a visible outline
+                  // around them. Recharts draws it as a stroke; painting it in
+                  // the card colour is what makes it read as a gap.
+                  stroke={CARD}
+                  strokeWidth={2}
+                  isAnimationActive={false}
+                />
+              ))}
+            </BarChart>
+          )}
+        </Card>
+      </div>
+
+      {plantRows.length > 0 && (
+        <div style={{ marginTop: 12 }}>
+          <Card
+            title="Job Type Analysis by Plant"
+            caption="PO amount by job type. One baseline, so plants can be compared with each other."
+          >
+            <BarChart
+              width={CHART_W}
+              height={Math.max(120, plantRows.length * 44 + 46)}
+              data={plantRows}
+              layout="vertical"
+              margin={{ left: 8, right: 16 }}
+            >
+              <CartesianGrid stroke={LINE} horizontal={false} />
+              <XAxis
+                type="number"
+                tickFormatter={MYRc}
+                tick={AXIS}
+                tickLine={false}
+                axisLine={false}
+              />
+              <YAxis
+                type="category"
+                dataKey="plant"
+                tick={{ fontSize: 10, fill: INK }}
+                tickLine={false}
+                axisLine={false}
+                width={132}
+              />
+              <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
+              {orderedPlantJobTypes.map((k, i) => (
+                <Bar
+                  key={k}
+                  dataKey={k}
+                  stackId="p"
+                  fill={jobTypeColor(k, i)}
+                  maxBarSize={22}
+                  stroke={CARD}
+                  strokeWidth={2}
+                  isAnimationActive={false}
+                />
+              ))}
+            </BarChart>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(3, 1fr)",
+                gap: "4px 18px",
+                marginTop: 8,
+                paddingTop: 8,
+                borderTop: `1px solid ${LINE}`,
+              }}
+            >
+              {d.plants.map((p) => (
+                <div key={p.plant} style={{ fontSize: 9.5, color: SOFT }}>
+                  <strong style={{ color: INK }}>{p.plant}</strong> — {p.poReceived} PO ·{" "}
+                  {MYR(p.jobTypeAmount.reduce((s2, j) => s2 + j.amount, 0))}
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+      )}
+
+      <p
+        style={{
+          marginTop: 14,
           fontSize: 8.5,
-          color: SOFT,
+          color: MUTED,
           textAlign: "center",
         }}
       >
-        Prepared by LENOG SDN BHD — generated from live system data as of {today}.
-        Cancelled SRFs are excluded from every figure above.
-      </div>
+        Generated from live system data as of {today}. Cancelled SRFs are excluded
+        from every figure above.
+      </p>
     </div>
   );
 

@@ -18,7 +18,7 @@
     "status-line": 28,
     "prompt-queue": 2,
     "enter-to-steer-in-relatime": 22,
-    "frontend-design-plugin": 5,
+    "frontend-design-plugin": 30,
     "todo-list": 23,
     "ide-upsell-external-terminal": 30,
     "install-github-app": 24,
@@ -42,7 +42,8 @@
     "feedback-command": 21,
     "permissions": 22,
     "rename-conversation": 26,
-    "custom-commands": 26
+    "custom-commands": 26,
+    "auto-copy-config-hint": 30
   },
   "promptQueueUseCount": 94,
   "cachedGrowthBookFeatures": {
@@ -1263,7 +1264,7 @@
     "status-line": 2,
     "prompt-queue": 1,
     "enter-to-steer-in-relatime": 2,
-    "frontend-design-plugin": 2,
+    "frontend-design-plugin": 3,
     "todo-list": 2,
     "ide-upsell-external-terminal": 4,
     "install-github-app": 3,
@@ -1287,7 +1288,8 @@
     "feedback-command": 2,
     "permissions": 2,
     "rename-conversation": 2,
-    "custom-commands": 2
+    "custom-commands": 2,
+    "auto-copy-config-hint": 1
   },
   "passesUpsellSeenCount": 3,
   "hasVisitedPasses": false,
