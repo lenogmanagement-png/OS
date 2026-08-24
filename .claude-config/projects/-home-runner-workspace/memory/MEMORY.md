@@ -1,0 +1,1 @@
+- [db:sync blocked by hook_probe](db-sync-blocked-hook-probe.md) — additive schema changes never reach the live DB until that drift is resolved

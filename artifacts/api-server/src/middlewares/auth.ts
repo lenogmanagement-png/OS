@@ -185,6 +185,7 @@ export const MODULE_KEYS = [
   "hr_administration",
   "hrms",
   "oebt",
+  "facility_management",
 ] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 // A user with moduleAccess === null has never been managed by a super admin

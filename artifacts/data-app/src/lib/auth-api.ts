@@ -22,7 +22,8 @@ export type ModuleKey =
   | "system"
   | "hr_administration"
   | "hrms"
-  | "oebt";
+  | "oebt"
+  | "facility_management";
 
 export interface SubDepartment {
   id: number;

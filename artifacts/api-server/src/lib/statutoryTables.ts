@@ -249,3 +249,89 @@ export function eisEmployer(wages: number): ContributionBand | null {
  * contribution, and this is only used to describe the base on screen.
  */
 export const CONTRIBUTION_CEILING = 6000;
+
+/* ── Employer statutory contributions ──────────────────────────────────── */
+
+/**
+ * How the three employer contributions are reached:
+ *
+ *   EPF   — a percentage of Basic Salary only. 13%, or 12% where the monthly
+ *           salary is above RM5,000, or 4% from age 60.
+ *   SOCSO — read off the published Act 4 contribution table on Basic Salary
+ *           + OT, capped at the RM6,000 wage ceiling. Category 1 under 60,
+ *           Category 2 from 60.
+ *   EIS   — read off the published Act 800 contribution table, same wage.
+ *
+ * **Only EPF is a percentage.** SOCSO and EIS are stepped tables — see the
+ * note at the top of this file for why a flat percentage overstates them at
+ * every salary.
+ *
+ * Where an age cannot be resolved the under-60 basis applies, which is the
+ * same answer the app gave before ages were consulted at all.
+ *
+ * This lives here, beside the tables, rather than in the route that first
+ * needed it: the Payroll Summary, the Support Services claim and the
+ * quotation's Statutory Contribution calculator must all reach the same
+ * figure for the same worker, and three copies of these rules would drift.
+ */
+export const EPF_RATE = 0.13;
+export const EPF_RATE_ABOVE_THRESHOLD = 0.12;
+export const EPF_RATE_SENIOR = 0.04;
+export const EPF_SALARY_THRESHOLD = 5000;
+export const SENIOR_AGE = 60;
+
+export type Statutory = {
+  epf: number;
+  socso: number;
+  eis: number;
+  total: number;
+  /** What went into it, so the UI can explain the figure rather than assert it. */
+  basic: number;
+  ot: number;
+  /** Basic + OT after the RM6,000 ceiling — the SOCSO and EIS base. */
+  cappedWages: number;
+  epfRate: number;
+  /** 1 = under 60, 2 = 60 and over (no Invalidity Scheme). */
+  socsoCategory: SocsoCategory;
+  /** The table band the wage was read from — null where there are no wages. */
+  socsoBand: ContributionBand | null;
+  eisBand: ContributionBand | null;
+  age: number | null;
+};
+
+const round2 = (n: number) => parseFloat(n.toFixed(2));
+
+export function statutoryFor(
+  basic: number,
+  ot: number,
+  age: number | null,
+): Statutory {
+  const senior = age != null && age >= SENIOR_AGE;
+  const epfRate = senior
+    ? EPF_RATE_SENIOR
+    : basic > EPF_SALARY_THRESHOLD
+      ? EPF_RATE_ABOVE_THRESHOLD
+      : EPF_RATE;
+  const socsoCategory = socsoCategoryFor(age, SENIOR_AGE);
+  const cappedWages = Math.min(basic + ot, CONTRIBUTION_CEILING);
+
+  const socsoBand = socsoEmployer(cappedWages, socsoCategory);
+  const eisBand = eisEmployer(cappedWages);
+  const epf = round2(basic * epfRate);
+  const socso = socsoBand?.employer ?? 0;
+  const eis = eisBand?.employer ?? 0;
+  return {
+    epf,
+    socso,
+    eis,
+    total: round2(epf + socso + eis),
+    basic: round2(basic),
+    ot: round2(ot),
+    cappedWages: round2(cappedWages),
+    epfRate,
+    socsoCategory,
+    socsoBand,
+    eisBand,
+    age,
+  };
+}

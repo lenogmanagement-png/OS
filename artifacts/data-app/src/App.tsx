@@ -25,8 +25,12 @@ import AccountProfilePage from "@/pages/account-profile";
 import OfferLetters from "@/pages/offer-letters";
 import OebtImprovement from "@/pages/oebt-improvement";
 import OebtCapa from "@/pages/oebt-capa";
+import OebtClientFeedback from "@/pages/oebt-client-feedback";
+import FacilityEforms from "@/pages/facility-eforms";
+import FacilityBookings from "@/pages/facility-bookings";
 import LoginMonitoring from "@/pages/login-monitoring";
 import Dashboard from "@/pages/dashboard";
+import DashboardSrfDrilldown from "@/pages/dashboard-srf-drilldown";
 import PersonalWorkspace from "@/pages/personal-workspace";
 import ContractsList from "@/pages/contracts-list";
 import ContractForm from "@/pages/contract-form";
@@ -142,6 +146,10 @@ function AuthenticatedRouter() {
       <Switch>
         <Route path="/" component={PersonalWorkspace} />
         <Route path="/dashboard" component={Dashboard} />
+        {/* The table behind a dashboard KPI card. The bucket is in the path
+            and the dashboard's filters ride in the query string, so the rows
+            match what the card counted. */}
+        <Route path="/dashboard/srfs/:bucket" component={DashboardSrfDrilldown} />
         <Route path="/contracts" component={ContractsList} />
         {/* Rendered as children rather than `component`, since ContractForm
             also takes an optional `embed` prop for ContractWorkspace's
@@ -197,6 +205,27 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/oebt/capa">
           <ModuleRoute moduleKey="oebt" component={OebtCapa} />
+        </Route>
+        {/* Client Feedback Action Tracker — both service lines are the same
+            component, told apart by the :service segment, the same way the
+            offer-letter register serves each letter type. */}
+        <Route path="/oebt/client-feedback/:service">
+          <ModuleRoute moduleKey="oebt" component={OebtClientFeedback} />
+        </Route>
+        <Route path="/oebt/client-feedback">
+          <Redirect to="/oebt/client-feedback/manpower-supply" />
+        </Route>
+        {/* Facility Management — a module of its own, gated on
+            requireModule("facility_management") the same way the server gates
+            both of its routers. */}
+        <Route path="/facility/e-forms">
+          <ModuleRoute moduleKey="facility_management" component={FacilityEforms} />
+        </Route>
+        <Route path="/facility/bookings">
+          <ModuleRoute
+            moduleKey="facility_management"
+            component={FacilityBookings}
+          />
         </Route>
         <Route path="/admin/ai-assistant">
           <SuperAdminRoute component={AiAssistant} />

@@ -1,0 +1,157 @@
+import { useMemo } from "react";
+import { useLocation, useParams, useSearch, Link } from "wouter";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft, Layers } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import SrfList, { type ChildRecord } from "@/components/srf-list";
+
+/**
+ * The table behind a dashboard KPI card.
+ *
+ * Reached by clicking "SRF Received", "Pending to SC", "Paid" and the rest.
+ * The bucket is in the path and the dashboard's own filters — contract,
+ * sub-contract, date range — ride along in the query string, so the rows here
+ * are exactly the rows the card counted, under exactly the same filters.
+ *
+ * The rows are rendered with the SRF List itself rather than a lookalike
+ * table, so everything that list does — inline editing, column filters, the
+ * grouped view, Excel export — works here too, with one added column naming
+ * each row's parent contract.
+ *
+ * Two things follow from reusing the real list. Inline edits save straight to
+ * the record, the same as they do inside a contract; and the row locks the
+ * list shows are driven by the parent contract's realtime room, which this
+ * page does not join, so a row someone else has open is not marked here.
+ */
+
+interface DrilldownResponse {
+  bucket: string;
+  label: string;
+  count: number;
+  rows: (ChildRecord & {
+    parentContractId?: number | null;
+    parentContractName?: string | null;
+  })[];
+}
+
+/** Mirrors the dashboard's own filter summary line. */
+function filterSummary(params: URLSearchParams): string | null {
+  const parts: string[] = [];
+  const section = params.get("sectionName");
+  const from = params.get("fromDate");
+  const to = params.get("toDate");
+  if (params.get("contractId")) parts.push("one contract");
+  if (section) parts.push(`Sub Contract: ${section}`);
+  if (from || to) parts.push(`${from || "…"} to ${to || "…"}`);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+export default function DashboardSrfDrilldown() {
+  const params = useParams();
+  const searchString = useSearch();
+  const [, navigate] = useLocation();
+  const bucket = typeof params.bucket === "string" ? params.bucket : "";
+
+  const search = useMemo(
+    () => new URLSearchParams(searchString),
+    [searchString],
+  );
+
+  const query = useQuery<DrilldownResponse>({
+    queryKey: ["dashboard", "drilldown", bucket, searchString],
+    queryFn: async () => {
+      const qs = new URLSearchParams(search);
+      qs.set("bucket", bucket);
+      const res = await fetch(`/api/dashboard/commercial-summary/srfs?${qs}`);
+      if (!res.ok) {
+        let message = `Request failed (${res.status})`;
+        try {
+          const body = await res.json();
+          if (body?.error) message = body.error;
+        } catch {
+          // not JSON — keep the status message
+        }
+        throw new Error(message);
+      }
+      return res.json();
+    },
+  });
+
+  const rows = query.data?.rows ?? [];
+
+  // The list's Section dropdown is normally fed by one contract's registered
+  // sections. Across contracts there is no single such list, so it is the
+  // union of what the rows in view actually carry.
+  const sections = useMemo(() => {
+    const names = new Set<string>();
+    for (const r of rows) {
+      const name = (r as { section?: string | null }).section?.trim();
+      if (name) names.add(name);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [rows]);
+
+  const summary = filterSummary(search);
+
+  return (
+    <div className="p-6 space-y-4">
+      <div>
+        <Link
+          href="/dashboard"
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
+        </Link>
+        <div className="flex items-center justify-between gap-4 mt-1">
+          <div>
+            <h1 className="text-2xl font-semibold flex items-center gap-2">
+              <Layers className="h-5 w-5" />
+              {query.data?.label ?? "SRF drill-down"}
+              {query.data && (
+                <Badge variant="secondary">{query.data.count}</Badge>
+              )}
+            </h1>
+            <p className="text-muted-foreground text-sm">
+              Every SRF counted by this card
+              {summary ? `, filtered by ${summary}` : ""}. Click a row's SRF
+              reference to open it.
+            </p>
+          </div>
+          <Button variant="outline" onClick={() => navigate("/dashboard")}>
+            Back to dashboard
+          </Button>
+        </div>
+      </div>
+
+      {query.isLoading ? (
+        <div className="text-muted-foreground py-12 text-center">Loading…</div>
+      ) : query.error ? (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm">
+          {query.error instanceof Error
+            ? query.error.message
+            : "Could not load the records behind this card."}
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="rounded-lg border p-12 text-center text-muted-foreground">
+          No SRFs in this bucket under the current filters.
+        </div>
+      ) : (
+        <SrfList
+          records={rows}
+          sections={sections}
+          showParentContract
+          // Opening a row goes to its parent contract's workspace — an SRF is
+          // always edited in the context of the contract it belongs to. A
+          // master contract row opens itself.
+          onRowClick={(rowId) => {
+            const row = rows.find((r) => r.id === rowId);
+            const target = row?.parentContractId ?? rowId;
+            navigate(`/contracts/${target}`);
+          }}
+          onSaved={() => query.refetch()}
+        />
+      )}
+    </div>
+  );
+}

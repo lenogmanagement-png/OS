@@ -19,6 +19,30 @@ function bool(v: unknown): boolean {
   return v === true;
 }
 
+/**
+ * Every status meaning the money has been received, and every status meaning
+ * payment is under way but not settled.
+ *
+ * Sets rather than string equality, because the column holds more than the
+ * two values this app writes today: the live table carries 716 rows reading
+ * "Paid", 38 "Payment" and 13 "Processing" from imports and older versions,
+ * against 23 "Received Payment" and 15 "Sent for Payment". Every panel that
+ * compared against a single literal was wrong in one direction or the other —
+ * the KPI cards missed the 716 "Paid" rows and reported them as still
+ * pending, while the overview counter matched only lowercase "paid" and so
+ * missed the canonical "Received Payment" ones. Comparing against these sets
+ * is what keeps the panels agreeing with each other.
+ */
+const PAID_STATUSES = new Set(["received payment", "paid"]);
+const PROCESSING_STATUSES = new Set(["processing", "payment"]);
+
+const paymentStatusOf = (r: typeof contractsTable.$inferSelect) =>
+  (r.paymentStatus || "").trim();
+
+/** Whether this record's money has been received, whichever value says so. */
+const isPaid = (r: typeof contractsTable.$inferSelect) =>
+  PAID_STATUSES.has(paymentStatusOf(r).toLowerCase());
+
 function completedRequiredStages(
   row: typeof contractsTable.$inferSelect,
 ): number {
@@ -198,8 +222,10 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
       marginCount++;
     }
 
-    const ps = (r.paymentStatus || "").toLowerCase().trim();
-    if (ps === "paid") {
+    // Was `ps === "paid"`, which matched the legacy value but not the
+    // canonical "Received Payment" — the reverse of the KPI cards' blind
+    // spot. Both now ask the same question.
+    if (isPaid(r)) {
       paidCount++;
       paidAmount += invoiceAmount;
     } else {
@@ -439,12 +465,10 @@ router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
       if (!r.dateEnd) return false;
       const end = new Date(r.dateEnd);
       if (isNaN(end.getTime())) return false;
-      // Step 3 — "Received Payment" is the real terminal paid status
-      // this app uses (see PAYMENT_STATUSES) — comparing against the
-      // literal string "paid" never matched anything, which is why
-      // every completed SRF was showing here regardless of payment.
-      const paid = (r.paymentStatus || "").trim() === "Received Payment";
-      if (paid) return false;
+      // Step 3 — drop anything already settled. Matching only
+      // "Received Payment" here listed all 716 rows carrying the legacy
+      // "Paid" value as overdue unpaid claims; isPaid covers both.
+      if (isPaid(r)) return false;
       // Step 2 — only alert once genuinely 30+ days have passed since
       // completion, not from day one of being overdue at all.
       const daysOverdue = Math.floor(
@@ -565,6 +589,142 @@ const MTCE_SECTIONS = new Set([
   "MTCE",
 ]);
 
+/**
+ * The nine KPI buckets on the commercial dashboard, as named predicates.
+ *
+ * Extracted from the counting loop below because the cards are clickable: the
+ * drill-down endpoint lists the rows behind a card, and a card reading 12 has
+ * to open exactly 12 rows. One definition per bucket is what guarantees that
+ * — inline predicates in two places would drift the first time one is fixed.
+ *
+ * The rules themselves are unchanged, including the two that used to be
+ * expressed as an if/else chain:
+ *
+ *  - The status column holds more than the two values this app writes today.
+ *    A comment here used to claim "Paid" / "Processing" / "Payment" were
+ *    never real values; the live table says otherwise — 716 rows read
+ *    "Paid", 38 "Payment", 13 "Processing", against 23 "Received Payment"
+ *    and 15 "Sent for Payment". They are legacy and imported rows, and
+ *    ignoring them left the Paid card showing 23 while counting those 716
+ *    settled jobs as still Pending Payment. PAID_STATUSES and
+ *    PROCESSING_STATUSES at the top of this file are therefore sets, not
+ *    equality checks, and every panel here asks through them.
+ *  - "Processing Payment" has no canonical status of its own: it means the
+ *    SC is in and payment has not been started, which covers both a blank
+ *    status and the legacy "Processing" / "Payment" values.
+ *  - Pending to SC and Pending Payment both key off the SC *date*, never
+ *    `scStatus`, which is only auto-derived when an SRF is saved through the
+ *    form and so is null or stale on imported rows. They are mutually
+ *    exclusive and together cover everything not yet received.
+ */
+export const SRF_BUCKETS = {
+  srfReceived: {
+    label: "SRF Received",
+    matches: () => true,
+  },
+  poReceived: {
+    label: "PO Received",
+    matches: (r: typeof contractsTable.$inferSelect) =>
+      str(r.poNo) && truthyNum(r.poValue),
+  },
+  onGoingJob: {
+    label: "On-Going Job",
+    matches: (r: typeof contractsTable.$inferSelect) => r.jobCompleted !== "Yes",
+  },
+  completedJob: {
+    label: "Completed Job",
+    matches: (r: typeof contractsTable.$inferSelect) => r.jobCompleted === "Yes",
+  },
+  pendingToSc: {
+    label: "Pending to SC",
+    matches: (r: typeof contractsTable.$inferSelect) => !str(r.scSubmissionDate),
+  },
+  pendingPayment: {
+    label: "Pending Payment",
+    matches: (r: typeof contractsTable.$inferSelect) =>
+      str(r.scSubmissionDate) && !isPaid(r),
+  },
+  processingPayment: {
+    label: "Processing Payment",
+    matches: (r: typeof contractsTable.$inferSelect) =>
+      str(r.scSubmissionDate) &&
+      (!paymentStatusOf(r) ||
+        PROCESSING_STATUSES.has(paymentStatusOf(r).toLowerCase())),
+  },
+  sentForPayment: {
+    label: "Sent for Payment",
+    matches: (r: typeof contractsTable.$inferSelect) =>
+      paymentStatusOf(r) === "Sent for Payment",
+  },
+  paid: {
+    label: "Paid",
+    matches: (r: typeof contractsTable.$inferSelect) => isPaid(r),
+  },
+} as const;
+
+export type SrfBucketKey = keyof typeof SRF_BUCKETS;
+
+/**
+ * The rows behind one KPI card, for the dashboard's drill-down table.
+ *
+ * Takes the same four filters as the summary itself and applies the same
+ * `filterRows`, so the drill-down always reflects whatever the dashboard was
+ * filtered to when the card was clicked.
+ *
+ * Rows come back as whole contract records — the drill-down renders them with
+ * the SRF List table, which expects that shape — plus `parentCtrNumber`,
+ * resolved here rather than by a join because the parent may itself be one of
+ * the rows already loaded.
+ */
+router.get(
+  "/dashboard/commercial-summary/srfs",
+  async (req, res): Promise<void> => {
+    const { bucket, contractId, sectionName, fromDate, toDate } =
+      req.query as Record<string, string>;
+
+    const def = SRF_BUCKETS[bucket as SrfBucketKey];
+    if (!def) {
+      res.status(400).json({ error: `Unknown dashboard bucket "${bucket}"` });
+      return;
+    }
+
+    const allRows = await db.select().from(contractsTable);
+    const rows = filterRows(
+      allRows,
+      contractId,
+      sectionName,
+      fromDate,
+      toDate,
+    ).filter((r) => def.matches(r));
+
+    const byId = new Map(allRows.map((r) => [r.id, r]));
+    const withParent = rows.map((r) => ({
+      ...r,
+      // Null on a master contract, which has no parent — the six of them are
+      // counted by the KPIs alongside the SRFs, so they appear here too
+      // rather than making the table disagree with the card.
+      parentCtrNumber:
+        r.parentContractId != null
+          ? (byId.get(r.parentContractId)?.ctrNumber ?? null)
+          : null,
+      parentContractName:
+        r.parentContractId != null
+          ? (byId.get(r.parentContractId)?.description ?? null)
+          : null,
+    }));
+
+    // Grouped by contract, then in the order the SRF list itself sorts by, so
+    // a drill-down of several hundred rows reads as a contract at a time.
+    withParent.sort(
+      (a, b) =>
+        (a.parentCtrNumber ?? "").localeCompare(b.parentCtrNumber ?? "") ||
+        (a.srfReference ?? "").localeCompare(b.srfReference ?? ""),
+    );
+
+    res.json({ bucket, label: def.label, count: withParent.length, rows: withParent });
+  },
+);
+
 router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
   const { contractId, sectionName, fromDate, toDate } = req.query as Record<
@@ -629,38 +789,26 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     totalPoAmount += poValue;
     totalInvoiceAmount += invoiceAmount;
 
-    if (str(r.poNo) && truthyNum(r.poValue)) poReceived++;
-    if (r.jobCompleted === "Yes") completedJob++;
-    else onGoingJob++;
+    // Counted through SRF_BUCKETS above, which is also what the drill-down
+    // endpoint filters by — the card and the table it opens cannot disagree.
+    if (SRF_BUCKETS.poReceived.matches(r)) poReceived++;
+    if (SRF_BUCKETS.completedJob.matches(r)) completedJob++;
+    if (SRF_BUCKETS.onGoingJob.matches(r)) onGoingJob++;
+
     const ps = (r.paymentStatus || "").trim();
     const hasSc = str(r.scSubmissionDate);
 
-    // Pending to SC keys off the SC date, not scStatus. scStatus is only
-    // auto-derived from scSubmissionDate when an SRF is saved through the
-    // form, so imported and older rows carry a real SC date with a null or
-    // stale scStatus — those were being reported as still pending SC even
-    // though the SC was already submitted. The date is the authoritative
-    // signal, same rule as Stage 6 in the app's srf-stages logic.
-    if (!hasSc) {
+    if (SRF_BUCKETS.pendingToSc.matches(r)) {
       pendingToSc++;
       pendingToScAmount += invoiceAmount;
-    } else if (ps !== "Received Payment") {
-      // Once the SC date is in, the money is no longer waiting on SC — it's
-      // waiting on payment. The two buckets are mutually exclusive and
-      // together cover everything not yet received.
+    } else if (SRF_BUCKETS.pendingPayment.matches(r)) {
       pendingPayment++;
       pendingPaymentAmount += invoiceAmount;
     }
 
-    // "Processing" / "Payment" / "Paid" were never actual values — this app
-    // only ever writes "Sent for Payment" or "Received Payment", so all
-    // three of these KPIs were permanently stuck at 0. "Processing Payment"
-    // has no status value of its own; it means the SC is in but payment
-    // hasn't been started yet, which is how the contract-level analysis
-    // dashboard already defines it.
-    if (hasSc && !ps) processingPayment++;
-    else if (ps === "Sent for Payment") sentForPayment++;
-    else if (ps === "Received Payment") paid++;
+    if (SRF_BUCKETS.processingPayment.matches(r)) processingPayment++;
+    if (SRF_BUCKETS.sentForPayment.matches(r)) sentForPayment++;
+    if (SRF_BUCKETS.paid.matches(r)) paid++;
 
     // SRF Status donut: Submitted / Pending Submission / Ongoing Job
     // Same rule as the SRF Closure chart on each contract's Analysis tab —

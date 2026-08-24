@@ -413,6 +413,18 @@ export interface Manpower {
   contractId: number;
   name?: string | null;
   position: string;
+  /**
+   * Malaysian IC. `GET /contracts/:id/manpower` resolves it from this row or
+   * a linked employee record and always sends it back; the spec never
+   * declared it. Drives `age` below.
+   */
+  nric?: string | null;
+  /**
+   * Derived from `nric` (or a linked employee's date of birth) on every read
+   * and never stored — a stored age goes stale on the next birthday. Sent by
+   * the server, undeclared in the spec.
+   */
+  age?: number | null;
   attachedTo?: string | null;
   reportingSection?: string | null;
   reportingDepartment?: string | null;

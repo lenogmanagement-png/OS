@@ -382,3 +382,193 @@ export function sCurveSeries(plans: ImprovementPlan[]): SCurvePoint[] {
 }
 
 export { OebtApiError };
+
+// ── Client Feedback Action Tracker ────────────────────────────────────────
+
+export const CLIENT_FEEDBACK_SERVICES = ["manpower_supply", "other"] as const;
+export type ClientFeedbackService = (typeof CLIENT_FEEDBACK_SERVICES)[number];
+
+export const CLIENT_FEEDBACK_SERVICE_LABELS: Record<
+  ClientFeedbackService,
+  string
+> = {
+  manpower_supply: "Manpower Supply Services",
+  other: "Other Services",
+};
+
+/** The URL segment each service line lives at, and back again. */
+export const CLIENT_FEEDBACK_SERVICE_SLUGS: Record<
+  ClientFeedbackService,
+  string
+> = {
+  manpower_supply: "manpower-supply",
+  other: "other-services",
+};
+
+export function serviceFromSlug(
+  slug: string | undefined,
+): ClientFeedbackService | null {
+  const hit = (
+    Object.entries(CLIENT_FEEDBACK_SERVICE_SLUGS) as Array<
+      [ClientFeedbackService, string]
+    >
+  ).find(([, s]) => s === slug);
+  return hit ? hit[0] : null;
+}
+
+export const CLIENT_FEEDBACK_STATUSES = [
+  "Open",
+  "In Progress",
+  "Pending Client",
+  "Closed",
+  "Cancelled",
+] as const;
+export type ClientFeedbackStatus = (typeof CLIENT_FEEDBACK_STATUSES)[number];
+
+export interface ClientFeedback {
+  id: number;
+  serviceType: ClientFeedbackService;
+  dateRecorded: string;
+  feedback: string;
+  actionTaken: string | null;
+  owner: string | null;
+  dueDate: string | null;
+  status: ClientFeedbackStatus;
+  /** Server-maintained: what the status was before the current one. */
+  previousStatus: ClientFeedbackStatus | null;
+  remark: string | null;
+  /** The client's 0–10 recommend score, or null if they gave none. */
+  npsScore: number | null;
+  keyThemes: string[] | null;
+  improvementTarget: string | null;
+  targetDate: string | null;
+  recordedBy: string | null;
+  recordedById: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type InsertClientFeedback = Omit<
+  ClientFeedback,
+  | "id"
+  | "previousStatus"
+  | "recordedBy"
+  | "recordedById"
+  | "createdAt"
+  | "updatedAt"
+>;
+
+export function listClientFeedback(service?: ClientFeedbackService) {
+  const qs = service ? `?service=${service}` : "";
+  return request<ClientFeedback[]>(`/api/oebt/client-feedback${qs}`);
+}
+
+export function createClientFeedback(input: InsertClientFeedback) {
+  return request<ClientFeedback>("/api/oebt/client-feedback", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateClientFeedback(
+  id: number,
+  input: Partial<InsertClientFeedback>,
+) {
+  return request<ClientFeedback>(`/api/oebt/client-feedback/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteClientFeedback(id: number) {
+  return request<{ ok: true }>(`/api/oebt/client-feedback/${id}`, {
+    method: "DELETE",
+  });
+}
+
+/**
+ * Overdue is a function of today, never a stored flag — mirrors
+ * `isClientFeedbackOverdue` in the Drizzle schema so the card count and the
+ * row tint cannot disagree.
+ */
+export function isClientFeedbackOverdue(
+  row: { dueDate: string | null; status: string },
+  today: string,
+): boolean {
+  if (!row.dueDate) return false;
+  if (row.status === "Closed" || row.status === "Cancelled") return false;
+  return row.dueDate < today;
+}
+
+export function npsBandFor(
+  score: number | null | undefined,
+): "promoter" | "passive" | "detractor" | null {
+  if (score == null) return null;
+  if (score >= 9) return "promoter";
+  if (score >= 7) return "passive";
+  return "detractor";
+}
+
+export interface NpsSummary {
+  responses: number;
+  promoters: number;
+  passives: number;
+  detractors: number;
+  score: number | null;
+  average: number | null;
+}
+
+/**
+ * Net Promoter Score: %promoters − %detractors over the rows that carried a
+ * score. Rows with no score are excluded rather than counted as neutral — an
+ * unanswered survey is not a passive response. Mirrors `npsSummaryFor` in the
+ * schema.
+ */
+export function npsSummaryFor(
+  rows: Array<{ npsScore: number | null }>,
+): NpsSummary {
+  let promoters = 0;
+  let passives = 0;
+  let detractors = 0;
+  let total = 0;
+  for (const row of rows) {
+    const band = npsBandFor(row.npsScore);
+    if (!band) continue;
+    total += row.npsScore as number;
+    if (band === "promoter") promoters++;
+    else if (band === "passive") passives++;
+    else detractors++;
+  }
+  const responses = promoters + passives + detractors;
+  return {
+    responses,
+    promoters,
+    passives,
+    detractors,
+    score: responses
+      ? Math.round(((promoters - detractors) / responses) * 100)
+      : null,
+    average: responses ? Math.round((total / responses) * 10) / 10 : null,
+  };
+}
+
+/**
+ * How often each theme appears, most frequent first. A record naming three
+ * themes counts once against each, so the totals are expected to exceed the
+ * row count.
+ */
+export function keyThemeCounts(
+  rows: Array<{ keyThemes: string[] | null }>,
+): Array<{ theme: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    for (const theme of row.keyThemes ?? []) {
+      const name = theme.trim();
+      if (!name) continue;
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .map(([theme, count]) => ({ theme, count }))
+    .sort((a, b) => b.count - a.count || a.theme.localeCompare(b.theme));
+}

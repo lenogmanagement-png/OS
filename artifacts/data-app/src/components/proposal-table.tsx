@@ -34,6 +34,13 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  fetchStatutoryEstimate,
+  statutoryEstimateKey,
+  statutoryExplanations,
+  bandLabel,
+  ageFromNric,
+} from "@/lib/statutory-api";
 
 /**
  * Support Services rate types whose figure is money, not time.
@@ -57,6 +64,11 @@ interface ProposalTableProps {
     name?: string | null;
     position: string;
     salary?: number | null;
+    // Age drives the EPF rate and the SOCSO category. The roster derives it
+    // from the IC on every read and never stores it (see ageFromNric), so
+    // both are carried and `age` is preferred where the server sent one.
+    nric?: string | null;
+    age?: number | null;
   }[];
 }
 
@@ -154,24 +166,145 @@ function OtCalculatorButton({
   );
 }
 
-// Same idea as OtCalculatorButton, but simpler math: statutory
-// contribution is just a percentage of Basic Salary, defaulting to 13%
-// but editable per line, since different positions can carry different
-// statutory rates.
+/**
+ * Statutory Contribution calculator.
+ *
+ * Automated from Basic Salary using **the same rules the Payroll Summary
+ * applies** — employer EPF, SOCSO and EIS — rather than the flat 15% of basic
+ * it used to guess with. Those rules are:
+ *
+ *   EPF   — a percentage of Basic Salary only: 13%, 12% above RM5,000 a
+ *           month, 4% from age 60. The only genuine percentage of the three.
+ *   SOCSO — read off the published Act 4 contribution table on Basic + OT,
+ *           capped at the RM6,000 wage ceiling. Category 1 under 60,
+ *           Category 2 from 60.
+ *   EIS   — read off the published Act 800 table, same capped wage.
+ *
+ * The figures come from the server (`/api/statutory/estimate`), which is
+ * where both published tables live, so the quotation, the claim and the
+ * Payroll Summary cannot disagree about the same worker. See
+ * `lib/statutory-api.ts` for why they are asked for rather than mirrored.
+ *
+ * **Everything is adjustable.** A quotation is a negotiating position, not a
+ * payroll run: the salary, OT and age that go in can each be overridden, each
+ * of the three contributions can be typed over, and the whole calculator can
+ * be switched to a flat percentage — which is the behaviour this replaced, so
+ * nothing that was possible before has been taken away. An overridden field
+ * shows a reset control and the total always reflects what is on screen.
+ */
 function StatutoryCalculatorButton({
   siblingRows,
+  workerAge,
   onApply,
 }: {
   siblingRows: any[];
+  /** From the parent contract's roster (derived from the IC). Null = unknown. */
+  workerAge: number | null;
   onApply: (totalCost: number) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"payroll" | "percent">("payroll");
   const [percent, setPercent] = useState("15");
 
+  // Overrides. Empty string means "follow the quotation / the server"; the
+  // moment something is typed, that field stops tracking.
+  const [basicOverride, setBasicOverride] = useState("");
+  const [otOverride, setOtOverride] = useState("");
+  const [ageOverride, setAgeOverride] = useState("");
+  const [epfOverride, setEpfOverride] = useState("");
+  const [socsoOverride, setSocsoOverride] = useState("");
+  const [eisOverride, setEisOverride] = useState("");
+
   const basicSalaryRow = siblingRows.find((r) => r.rateType === "Basic Salary");
-  const basicSalary = basicSalaryRow ? Number(basicSalaryRow.duration) || 0 : 0;
+  const quotedBasic = basicSalaryRow ? Number(basicSalaryRow.duration) || 0 : 0;
+
+  /**
+   * The OT already quoted for this worker. The two OT lines hold the month's
+   * total cost in `duration` against a RM1 unit price (see MONTHLY_MONEY_RATES),
+   * so this is ringgit, not hours — which is exactly the base SOCSO and EIS
+   * are read on.
+   */
+  const quotedOt = siblingRows
+    .filter((r) => MONTHLY_MONEY_RATES.includes(r.rateType))
+    .reduce((sum, r) => sum + (Number(r.duration) || 0), 0);
+
+  const basic = basicOverride.trim() ? Number(basicOverride) || 0 : quotedBasic;
+  const ot = otOverride.trim() ? Number(otOverride) || 0 : quotedOt;
+  const age = ageOverride.trim() ? Number(ageOverride) || 0 : workerAge;
+
+  const { data: estimate, isLoading, isError } = useQuery({
+    queryKey: statutoryEstimateKey(basic, ot, age),
+    queryFn: () => fetchStatutoryEstimate({ basic, ot, age }),
+    // Nothing to contribute on a zero salary, and the server would refuse to
+    // invent a band for it — see the "no wages" case in statutoryTables.ts.
+    enabled: open && mode === "payroll" && basic > 0,
+    staleTime: Infinity,
+  });
+
+  const epf = epfOverride.trim() ? Number(epfOverride) || 0 : (estimate?.epf ?? 0);
+  const socso = socsoOverride.trim()
+    ? Number(socsoOverride) || 0
+    : (estimate?.socso ?? 0);
+  const eis = eisOverride.trim() ? Number(eisOverride) || 0 : (estimate?.eis ?? 0);
+
   const percentNum = Number(percent) || 0;
-  const totalCost = basicSalary * (percentNum / 100);
+  const payrollTotal = Math.round((epf + socso + eis) * 100) / 100;
+  const percentTotal = Math.round(basic * (percentNum / 100) * 100) / 100;
+  const totalCost = mode === "payroll" ? payrollTotal : percentTotal;
+
+  const adjusted =
+    !!basicOverride.trim() ||
+    !!otOverride.trim() ||
+    !!ageOverride.trim() ||
+    !!epfOverride.trim() ||
+    !!socsoOverride.trim() ||
+    !!eisOverride.trim();
+
+  function resetAll() {
+    setBasicOverride("");
+    setOtOverride("");
+    setAgeOverride("");
+    setEpfOverride("");
+    setSocsoOverride("");
+    setEisOverride("");
+  }
+
+  /** A contribution row: computed figure on the left, override box on the right. */
+  const contributionRow = (
+    label: string,
+    computed: number | undefined,
+    value: string,
+    setValue: (v: string) => void,
+    hint: string,
+  ) => (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-muted-foreground truncate" title={hint}>
+        {label}
+      </span>
+      <div className="flex items-center gap-1 shrink-0">
+        {value.trim() && (
+          <button
+            type="button"
+            onClick={() => setValue("")}
+            className="text-muted-foreground hover:text-primary"
+            title={`Reset to the calculated ${computed?.toFixed(2) ?? "0.00"}`}
+          >
+            <X className="w-3 h-3" />
+          </button>
+        )}
+        <Input
+          type="number"
+          step="0.01"
+          value={value}
+          placeholder={computed == null ? "—" : computed.toFixed(2)}
+          onChange={(e) => setValue(e.target.value)}
+          className={`h-6 w-20 text-xs text-right tabular-nums ${
+            value.trim() ? "border-primary text-primary" : ""
+          }`}
+        />
+      </div>
+    </div>
+  );
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -179,52 +312,196 @@ function StatutoryCalculatorButton({
         <button
           type="button"
           className="text-muted-foreground hover:text-primary transition-colors"
-          title="Statutory contribution calculator"
+          title="Statutory contribution calculator — EPF, SOCSO and EIS from Basic Salary"
         >
           <Calculator className="w-3.5 h-3.5" />
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-64 text-xs space-y-2" align="start">
-        <p className="font-semibold text-sm">
-          Statutory Contribution Calculator
-        </p>
-        {basicSalary === 0 ? (
+      <PopoverContent className="w-80 text-xs space-y-2" align="start">
+        <div className="flex items-center justify-between">
+          <p className="font-semibold text-sm">Statutory Contribution</p>
+          <div className="flex items-center border border-border rounded-md overflow-hidden text-[10px]">
+            <button
+              type="button"
+              onClick={() => setMode("payroll")}
+              className={`px-1.5 py-0.5 transition-colors ${mode === "payroll" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+              title="EPF + SOCSO + EIS, the rules the Payroll Summary applies"
+            >
+              Payroll rules
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("percent")}
+              className={`px-1.5 py-0.5 border-l border-border transition-colors ${mode === "percent" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+              title="A flat percentage of Basic Salary"
+            >
+              Flat %
+            </button>
+          </div>
+        </div>
+
+        {quotedBasic === 0 && !basicOverride.trim() ? (
           <p className="text-muted-foreground">
-            No Basic Salary line found for this person yet — add that line first
-            so the contribution can be calculated from it.
+            No Basic Salary line found for this person yet — add that line
+            first, or type a salary below, so the contribution can be
+            calculated from it.
           </p>
         ) : (
           <>
-            <div className="flex justify-between text-muted-foreground">
-              <span>Basic Salary</span>
-              <span className="tabular-nums">{basicSalary.toFixed(2)}</span>
+            {/* What goes in. Each of these can be overridden without touching
+                the quotation line it was read from. */}
+            <div className="space-y-1 pb-1 border-b">
+              {contributionRow(
+                "Basic Salary",
+                quotedBasic,
+                basicOverride,
+                setBasicOverride,
+                "From this worker's Basic Salary line",
+              )}
+              {mode === "payroll" && (
+                <>
+                  {contributionRow(
+                    "OT quoted",
+                    quotedOt,
+                    otOverride,
+                    setOtOverride,
+                    "Normal + Sun/PH OT already quoted — SOCSO and EIS are read on Basic + OT",
+                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="text-muted-foreground truncate"
+                      title="From the roster's IC. Drives the EPF rate and the SOCSO category."
+                    >
+                      Age
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {ageOverride.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setAgeOverride("")}
+                          className="text-muted-foreground hover:text-primary"
+                          title="Reset to the roster's age"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                      <Input
+                        type="number"
+                        step="1"
+                        value={ageOverride}
+                        placeholder={workerAge == null ? "unknown" : String(workerAge)}
+                        onChange={(e) => setAgeOverride(e.target.value)}
+                        className={`h-6 w-20 text-xs text-right tabular-nums ${
+                          ageOverride.trim() ? "border-primary text-primary" : ""
+                        }`}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
-            <div className="pt-1 space-y-1">
-              <label className="text-muted-foreground">
-                Statutory Contribution (%)
-              </label>
-              <Input
-                type="number"
-                step="0.1"
-                autoFocus
-                value={percent}
-                onChange={(e) => setPercent(e.target.value)}
-                className="h-7 text-xs"
-                placeholder="15"
-              />
-            </div>
+
+            {mode === "payroll" ? (
+              <>
+                {isLoading && (
+                  <p className="text-muted-foreground py-2">Calculating…</p>
+                )}
+                {isError && (
+                  <p className="text-destructive py-2">
+                    Couldn't reach the contribution tables. Switch to Flat % or
+                    try again.
+                  </p>
+                )}
+                {estimate && (
+                  <div className="space-y-1">
+                    {contributionRow(
+                      `EPF (${(estimate.epfRate * 100).toFixed(0)}%)`,
+                      estimate.epf,
+                      epfOverride,
+                      setEpfOverride,
+                      `${(estimate.epfRate * 100).toFixed(0)}% of Basic Salary. 13%, 12% above RM${estimate.rules.epfSalaryThreshold.toLocaleString()}, 4% from age ${estimate.rules.seniorAge}.`,
+                    )}
+                    {contributionRow(
+                      `SOCSO (cat ${estimate.socsoCategory})`,
+                      estimate.socso,
+                      socsoOverride,
+                      setSocsoOverride,
+                      `Act 4 table, ${bandLabel(estimate.socsoBand)} on RM${estimate.cappedWages.toFixed(2)}. A stepped table, not a percentage.`,
+                    )}
+                    {contributionRow(
+                      "EIS",
+                      estimate.eis,
+                      eisOverride,
+                      setEisOverride,
+                      `Act 800 table, ${bandLabel(estimate.eisBand)} on RM${estimate.cappedWages.toFixed(2)}. A stepped table, not a percentage.`,
+                    )}
+                    <p
+                      className="text-[10px] text-muted-foreground pt-1 leading-snug"
+                      title={statutoryExplanations(estimate).join("\n")}
+                    >
+                      {estimate.age == null
+                        ? `Age unknown — under-${estimate.rules.seniorAge} basis.`
+                        : `Age ${estimate.age}.`}{" "}
+                      SOCSO/EIS on RM{estimate.cappedWages.toFixed(2)}
+                      {estimate.ot > 0 ? " (Basic + OT" : " (Basic"}
+                      {estimate.basic + estimate.ot > estimate.rules.ceiling
+                        ? `, capped at RM${estimate.rules.ceiling.toLocaleString()})`
+                        : ")"}
+                    </p>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="pt-1 space-y-1">
+                <label className="text-muted-foreground">
+                  Statutory Contribution (%)
+                </label>
+                <Input
+                  type="number"
+                  step="0.1"
+                  autoFocus
+                  value={percent}
+                  onChange={(e) => setPercent(e.target.value)}
+                  className="h-7 text-xs"
+                  placeholder="15"
+                />
+                <p className="text-[10px] text-muted-foreground leading-snug">
+                  A flat percentage of Basic Salary. The Payroll Summary does
+                  not work this way — use it to quote a negotiated figure, not
+                  to predict what will actually be paid.
+                </p>
+              </div>
+            )}
+
             <div className="flex justify-between font-semibold pt-1 border-t">
-              <span>Total Cost</span>
+              <span>
+                Total Cost
+                {adjusted && (
+                  <span className="ml-1 text-[10px] font-normal text-primary">
+                    adjusted
+                  </span>
+                )}
+              </span>
               <span className="tabular-nums">{totalCost.toFixed(2)}</span>
             </div>
+            {adjusted && (
+              <button
+                type="button"
+                onClick={resetAll}
+                className="text-[10px] text-muted-foreground hover:text-primary flex items-center gap-1"
+              >
+                <X className="w-3 h-3" /> Reset every adjustment
+              </button>
+            )}
             <Button
               size="sm"
               className="w-full h-7 text-xs mt-1"
-              disabled={percentNum <= 0}
+              disabled={totalCost <= 0 || (mode === "payroll" && isLoading)}
               onClick={() => {
                 onApply(totalCost);
                 setOpen(false);
                 setPercent("15");
+                resetAll();
               }}
             >
               Apply to line item
@@ -694,7 +971,41 @@ export default function ProposalTable({
     }
 
     const personSalary = Number(person.salary) || 0;
-    const statutoryQty = Math.round(personSalary * 0.13 * 100) / 100; // 13% of basic salary
+
+    // The seeded Statutory Contribution, from the same rules the Payroll
+    // Summary applies — employer EPF + SOCSO + EIS on this person's salary
+    // and age — rather than the flat 13% of basic this used to guess with,
+    // which matched none of the three. There is no OT quoted at this point
+    // (those two lines are created at qty 0 below), so the SOCSO/EIS base is
+    // the salary alone. The per-line calculator recomputes with OT once it is
+    // filled in, and can be adjusted from there.
+    //
+    // A failed lookup seeds 0 rather than blocking the whole six-line batch:
+    // the line is still created and the calculator on it will fill it in.
+    let statutoryQty = 0;
+    try {
+      const estimate = await qc.fetchQuery({
+        queryKey: statutoryEstimateKey(
+          personSalary,
+          0,
+          person.age ?? ageFromNric(person.nric),
+        ),
+        queryFn: () =>
+          fetchStatutoryEstimate({
+            basic: personSalary,
+            ot: 0,
+            age: person.age ?? ageFromNric(person.nric),
+          }),
+        staleTime: Infinity,
+      });
+      statutoryQty = estimate.total;
+    } catch {
+      toast({
+        title: "Statutory contribution left at 0",
+        description:
+          "Couldn't reach the contribution tables — use the calculator on the line to fill it in.",
+      });
+    }
 
     const lines: {
       rateType: string;
@@ -949,6 +1260,21 @@ export default function ProposalTable({
    * line. Falls back to whatever the row holds for people who aren't on the
    * roster — better a prorate off the typed figure than no calculator at all.
    */
+  /**
+   * The worker's age, for the statutory calculator: EPF drops to 4% and SOCSO
+   * moves to Category 2 from 60. Taken from the parent contract's roster, the
+   * same place the Payroll Summary reads it, so a quotation and the claim it
+   * becomes agree. Null where the line names no worker or the roster has no
+   * IC — the under-60 basis, which is what the claim also falls back to.
+   */
+  const workerAgeFor = (row: any): number | null => {
+    const person = (parentManpower ?? []).find(
+      (m) => m.name === row.workerName && m.position === row.parentPosition,
+    );
+    if (!person) return null;
+    return person.age ?? ageFromNric(person.nric);
+  };
+
   const fullMonthlySalary = (row: any) => {
     const person = (parentManpower ?? []).find(
       (m) => m.name === row.workerName && m.position === row.parentPosition,
@@ -1405,6 +1731,7 @@ export default function ProposalTable({
                                           row.parentPosition &&
                                         r.workerName === row.workerName,
                                     )}
+                                    workerAge={workerAgeFor(row)}
                                     onApply={(totalCost) =>
                                       applyOtCalculation(row.id, totalCost)
                                     }

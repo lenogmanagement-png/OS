@@ -74,6 +74,12 @@ const DATA_ROW_HEIGHT = 150;
 export type ChildRecord = {
   id: number;
   cancelled?: boolean | null;
+  /**
+   * The parent contract's CTR number, joined server-side. Only the dashboard
+   * drill-down supplies it — inside a contract's own workspace every row has
+   * the same parent, so the column would say the same thing on every line.
+   */
+  parentCtrNumber?: string | null;
   runningNumber?: string | null;
   quotationNo: string;
   quotationValue: number | null;
@@ -963,8 +969,28 @@ const SrfRow = memo(function SrfRow({
 });
 
 /* ── Column configuration — order matches the requested layout ──────── */
-function buildColumns(sectionOptions: string[]): ColumnDef[] {
+function buildColumns(
+  sectionOptions: string[],
+  showParentContract = false,
+): ColumnDef[] {
   return [
+    // Only the dashboard drill-down asks for this, where the rows span
+    // several contracts. It sits first so the reader knows whose SRF each
+    // row is before reading anything else about it.
+    //
+    // Note it is deliberately not a member of GROUPS: the grouped view's
+    // header is hand-written per group, so an extra key there would
+    // misalign it. An ungrouped column simply doesn't appear in that view,
+    // which is the existing treatment for any field not named in a group.
+    ...(showParentContract
+      ? ([
+          {
+            key: "parentCtrNumber",
+            label: "Parent Contract",
+            type: "readonly",
+          },
+        ] as ColumnDef[])
+      : []),
     // srfReference itself renders separately as the link column, right
     // before this array starts — srfDate and description sit right after
     // it, then Quotation moves down to make room, per the updated layout.
@@ -1302,9 +1328,14 @@ export default function SrfList({
   sections,
   onUnsavedChange,
   onSaved,
+  showParentContract = false,
 }: {
   records: ChildRecord[];
   onRowClick: (id: number) => void;
+  // Adds a leading "Parent Contract" column, for a list whose rows come from
+  // more than one contract — the dashboard drill-down. Off inside a
+  // contract's own workspace, where every row shares one parent.
+  showParentContract?: boolean;
   // Sections registered on the parent contract — populates the Section dropdown.
   sections?: string[];
   // Lets the parent guard tab switches / navigation while a save is still
@@ -1405,8 +1436,9 @@ export default function SrfList({
         sections && sections.length > 0
           ? sections
           : uniqueValues(records, "section"),
+        showParentContract,
       ),
-    [sections, records],
+    [sections, records, showParentContract],
   );
   // Total physical columns in the data row — depends on view mode.
   // Grouped: running number + one per group with a visible field + any

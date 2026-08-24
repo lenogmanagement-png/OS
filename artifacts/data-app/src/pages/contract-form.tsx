@@ -2597,8 +2597,18 @@ function Stage5({
   parentContractId?: number | null;
   id?: number;
   mcsDocStatus?: string | null;
-  /** Parent roster — the claim's prorate calculator reads monthly salary from it. */
-  parentManpower?: { name?: string | null; position: string; salary?: number | null }[];
+  /**
+   * Parent roster — the claim's prorate calculator reads monthly salary from
+   * it, and the quotation's Statutory Contribution calculator reads the age
+   * (which sets the EPF rate and the SOCSO category).
+   */
+  parentManpower?: {
+    name?: string | null;
+    position: string;
+    salary?: number | null;
+    nric?: string | null;
+    age?: number | null;
+  }[];
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
   sorType?: string | null;
   /** Printed on the Payroll Summary head; Support Services only. */

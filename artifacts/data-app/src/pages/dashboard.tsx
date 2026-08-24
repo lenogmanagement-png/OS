@@ -17,7 +17,7 @@ import {
   LineChart,
 } from "recharts";
 import { useState, useMemo } from "react";
-import { useLocation } from "wouter";
+import { useLocation, Link } from "wouter";
 import {
   RefreshCw,
   X,
@@ -290,6 +290,7 @@ function KpiTile({
   icon: Icon,
   color,
   accentValue = false,
+  href,
 }: {
   label: string;
   value: string;
@@ -299,19 +300,22 @@ function KpiTile({
   // colored number — the rest stay neutral so the icon carries the color
   // signal and the row doesn't turn into a wall of mixed hues.
   accentValue?: boolean;
+  /**
+   * Drill-down target. Given one, the tile becomes a link to the table of
+   * the SRFs it counted; the amount cards below have no equivalent list, so
+   * they stay plain and this is optional rather than required.
+   */
+  href?: string;
 }) {
-  return (
-    <div
-      className="rounded-xl border px-3 py-3 flex items-center gap-2.5 min-w-0"
-      style={{ backgroundColor: PANEL, borderColor: BORDER }}
-    >
+  const body = (
+    <>
       <div
         className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
         style={{ backgroundColor: color + "26" }}
       >
         <Icon className="w-4 h-4" style={{ color }} />
       </div>
-      <div className="flex flex-col gap-0.5 min-w-0">
+      <div className="flex flex-col gap-0.5 min-w-0 text-left">
         <span
           className="text-[9px] font-semibold uppercase tracking-wider truncate"
           style={{ color: MUTED }}
@@ -325,7 +329,30 @@ function KpiTile({
           {value}
         </span>
       </div>
-    </div>
+    </>
+  );
+
+  const shell =
+    "rounded-xl border px-3 py-3 flex items-center gap-2.5 min-w-0";
+  if (!href) {
+    return (
+      <div
+        className={shell}
+        style={{ backgroundColor: PANEL, borderColor: BORDER }}
+      >
+        {body}
+      </div>
+    );
+  }
+  return (
+    <Link
+      href={href}
+      className={`${shell} w-full transition-colors hover:border-primary/60 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50`}
+      style={{ backgroundColor: PANEL, borderColor: BORDER }}
+      title={`Show the ${label.toLowerCase()} records`}
+    >
+      {body}
+    </Link>
   );
 }
 
@@ -531,6 +558,17 @@ export function CommercialDashboard({
     [contractId, sectionName, fromDate, toDate],
   );
   const qs = useMemo(() => buildQs(filters), [filters]);
+
+  /**
+   * Where a KPI card leads. The dashboard's active filters ride along, so the
+   * drill-down lists precisely the rows the card counted rather than the
+   * whole register.
+   */
+  const drilldownHref = useMemo(
+    () => (bucket: string) =>
+      `/dashboard/srfs/${bucket}${qs ? `?${qs}` : ""}`,
+    [qs],
+  );
 
   const summary = useQuery<CommercialSummary>({
     queryKey: ["dashboard", "commercial-summary", filters],
@@ -825,30 +863,35 @@ export function CommercialDashboard({
                 one row's width minus the gaps it contains. */}
             <div className="flex flex-wrap justify-center gap-2.5 [&>*]:basis-[calc(50%-5px)] sm:[&>*]:basis-[calc(33.333%-7px)] lg:[&>*]:basis-[calc(20%-8px)]">
               <KpiTile
+                href={drilldownHref("srfReceived")}
                 label="SRF Received"
                 value={String(d.kpis.srfReceived)}
                 icon={FileText}
                 color={TEAL}
               />
               <KpiTile
+                href={drilldownHref("poReceived")}
                 label="PO Received"
                 value={String(d.kpis.poReceived)}
                 icon={Briefcase}
                 color={BLUE}
               />
               <KpiTile
+                href={drilldownHref("onGoingJob")}
                 label="On-Going Job"
                 value={String(d.kpis.onGoingJob)}
                 icon={Briefcase}
                 color={PURPLE}
               />
               <KpiTile
+                href={drilldownHref("completedJob")}
                 label="Completed Job"
                 value={String(d.kpis.completedJob)}
                 icon={CheckCircle2}
                 color={TEAL}
               />
               <KpiTile
+                href={drilldownHref("pendingToSc")}
                 label="Pending to SC"
                 value={String(d.kpis.pendingToSc)}
                 icon={Hourglass}
@@ -856,6 +899,7 @@ export function CommercialDashboard({
                 accentValue
               />
               <KpiTile
+                href={drilldownHref("pendingPayment")}
                 label="Pending Payment"
                 value={String(d.kpis.pendingPayment)}
                 icon={Hourglass}
@@ -863,18 +907,21 @@ export function CommercialDashboard({
                 accentValue
               />
               <KpiTile
+                href={drilldownHref("processingPayment")}
                 label="Processing Payment"
                 value={String(d.kpis.processingPayment)}
                 icon={CreditCard}
                 color={GOLD}
               />
               <KpiTile
+                href={drilldownHref("sentForPayment")}
                 label="Sent for Payment"
                 value={String(d.kpis.sentForPayment)}
                 icon={Send}
                 color={BLUE}
               />
               <KpiTile
+                href={drilldownHref("paid")}
                 label="Paid"
                 value={String(d.kpis.paid)}
                 icon={Wallet}

@@ -12,12 +12,14 @@ import {
   supportServicesPayrollLinesTable,
 } from "@workspace/db";
 import {
-  socsoEmployer,
-  socsoCategoryFor,
-  eisEmployer,
+  // The three employer contributions are reached in one place —
+  // `lib/statutoryTables.ts`, beside the published tables they read from —
+  // because the Payroll Summary, this claim and the quotation's Statutory
+  // Contribution calculator all have to agree for the same worker.
+  statutoryFor,
+  SENIOR_AGE,
   CONTRIBUTION_CEILING,
-  type ContributionBand,
-  type SocsoCategory,
+  type Statutory,
 } from "../lib/statutoryTables";
 
 const router: IRouter = Router();
@@ -45,85 +47,6 @@ const num = (v: unknown): number => {
 };
 
 const round2 = (n: number) => parseFloat(n.toFixed(2));
-
-/* ── Employer statutory contributions ──────────────────────────────────── */
-
-/**
- * How the three employer contributions are reached:
- *
- *   EPF   — a percentage of Basic Salary only. 13%, or 12% where the monthly
- *           salary is above RM5,000, or 4% from age 60.
- *   SOCSO — read off the published Act 4 contribution table on Basic Salary
- *           + OT. Category 1 under 60, Category 2 from 60.
- *   EIS   — read off the published Act 800 contribution table, same wage.
- *
- * **Only EPF is a percentage.** SOCSO and EIS are stepped tables — the wage
- * falls in a band and the band names a fixed ringgit amount — and they used
- * to be approximated here as 1.75%/1.25% and 0.2% of the capped wage. That
- * approximation overstated every salary, because the published amount is
- * struck off the middle of its band rather than the top. See
- * `lib/statutoryTables.ts`, which holds both tables and the documents they
- * were transcribed from.
- *
- * Age comes from the worker's `employees` record through the contract's
- * manpower roster; where it cannot be resolved the under-60 basis applies,
- * which is the same answer as before ages were consulted at all.
- */
-const EPF_RATE = 0.13;
-const EPF_RATE_ABOVE_THRESHOLD = 0.12;
-const EPF_RATE_SENIOR = 0.04;
-const EPF_SALARY_THRESHOLD = 5000;
-const SENIOR_AGE = 60;
-
-export type Statutory = {
-  epf: number;
-  socso: number;
-  eis: number;
-  total: number;
-  /** What went into it, so the UI can explain the figure rather than assert it. */
-  basic: number;
-  ot: number;
-  /** Basic + OT after the RM6,000 ceiling — the SOCSO and EIS base. */
-  cappedWages: number;
-  epfRate: number;
-  /** 1 = under 60, 2 = 60 and over (no Invalidity Scheme). */
-  socsoCategory: SocsoCategory;
-  /** The table band the wage was read from — null where there are no wages. */
-  socsoBand: ContributionBand | null;
-  eisBand: ContributionBand | null;
-  age: number | null;
-};
-
-function statutoryFor(basic: number, ot: number, age: number | null): Statutory {
-  const senior = age != null && age >= SENIOR_AGE;
-  const epfRate = senior
-    ? EPF_RATE_SENIOR
-    : basic > EPF_SALARY_THRESHOLD
-      ? EPF_RATE_ABOVE_THRESHOLD
-      : EPF_RATE;
-  const socsoCategory = socsoCategoryFor(age, SENIOR_AGE);
-  const cappedWages = Math.min(basic + ot, CONTRIBUTION_CEILING);
-
-  const socsoBand = socsoEmployer(cappedWages, socsoCategory);
-  const eisBand = eisEmployer(cappedWages);
-  const epf = round2(basic * epfRate);
-  const socso = socsoBand?.employer ?? 0;
-  const eis = eisBand?.employer ?? 0;
-  return {
-    epf,
-    socso,
-    eis,
-    total: round2(epf + socso + eis),
-    basic: round2(basic),
-    ot: round2(ot),
-    cappedWages: round2(cappedWages),
-    epfRate,
-    socsoCategory,
-    socsoBand,
-    eisBand,
-    age,
-  };
-}
 
 const workerKey = (name: string | null | undefined) =>
   (name ?? "").trim().toLowerCase();

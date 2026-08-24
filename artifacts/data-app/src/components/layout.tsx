@@ -37,6 +37,11 @@ import {
   ChevronRight,
   MoreHorizontal,
   FileSignature,
+  MessageSquareQuote,
+  Layers,
+  FileStack,
+  CalendarCheck,
+  Building2,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
@@ -262,6 +267,42 @@ const OEBT_ITEMS: NavItem[] = [
     icon: TrendingUp,
   },
   { href: "/oebt/capa", label: "CAPA", icon: ClipboardCheck },
+  {
+    // A nested sub-group: the tracker itself is not a page, the two service
+    // lines under it are.
+    href: "",
+    label: "Client Feedback Action Tracker",
+    icon: MessageSquareQuote,
+    items: [
+      {
+        href: "/oebt/client-feedback/manpower-supply",
+        label: "Manpower Supply Services",
+        icon: Users,
+      },
+      {
+        href: "/oebt/client-feedback/other-services",
+        label: "Other Services",
+        icon: Layers,
+      },
+    ],
+  },
+];
+
+/**
+ * Facility Management — the e-form tool and the booking system it feeds. A
+ * module in its own right, at the same level as OEBT.
+ */
+const FACILITY_ITEMS: NavItem[] = [
+  {
+    href: "/facility/e-forms",
+    label: "E-Form Templates",
+    icon: FileStack,
+  },
+  {
+    href: "/facility/bookings",
+    label: "Booking System",
+    icon: CalendarCheck,
+  },
 ];
 
 const SYSTEM_ITEMS: NavItem[] = [
@@ -648,7 +689,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
       | "system"
       | "hr_administration"
       | "hrms"
-      | "oebt",
+      | "oebt"
+      | "facility_management",
   ) => {
     if (!user) return false;
     if (user.role === "super_admin") return true;
@@ -669,6 +711,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const canSeeHrAdministration = hasModule("hr_administration");
   const canSeeHrms = hasModule("hrms");
   const canSeeOebt = hasModule("oebt");
+  const canSeeFacility = hasModule("facility_management");
   // "Admin" (Users) is intentionally never grantable — stays super-admin-only.
   const canSeeAdmin = user?.role === "super_admin";
 
@@ -742,6 +785,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
       items: OEBT_ITEMS,
       variant: "card",
       visible: canSeeOebt,
+    },
+    {
+      label: "Facility Management",
+      icon: Building2,
+      items: FACILITY_ITEMS,
+      variant: "card",
+      visible: canSeeFacility,
     },
     {
       label: "HRMS",
