@@ -98,6 +98,27 @@ export function claimRecord(contractId: number): Promise<ClaimResult> {
   });
 }
 
+/**
+ * Which of these records is somebody already editing, right now. Lock
+ * broadcasts only carry transitions, so a list has to ask once on open or
+ * it shows a record that's already in use as free.
+ */
+export function fetchRecordLocks(
+  contractIds: number[],
+): Promise<{ contractId: number; holder: RealtimeUser }[]> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (res: { contractId: number; holder: RealtimeUser }[]) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(Array.isArray(res) ? res : []);
+    };
+    const timer = setTimeout(() => done([]), CLAIM_TIMEOUT_MS);
+    getSocket().emit("record-locks", contractIds, done);
+  });
+}
+
 /** Gives the lock back. Safe to call for a record this client never held. */
 export function releaseRecord(contractId: number): void {
   getSocket().emit("release-record", contractId);
@@ -117,17 +138,7 @@ export function useChildLockWatcher(onLockChange: (contractId: number, status: L
     function onLockChanged(payload: { contractId: number; locked: boolean; holder: RealtimeUser | null }) {
       handlerRef.current(payload.contractId, { locked: payload.locked, holder: payload.holder, isMine: false });
     }
-    // Sent once when the parent's room is joined: everything already being
-    // edited under it, since lock-changed only reports transitions.
-    function onChildLocks(payload: { locks: { contractId: number; holder: RealtimeUser }[] }) {
-      for (const l of payload.locks)
-        handlerRef.current(l.contractId, { locked: true, holder: l.holder, isMine: false });
-    }
     s.on("contract:lock-changed", onLockChanged);
-    s.on("contract:child-locks", onChildLocks);
-    return () => {
-      s.off("contract:lock-changed", onLockChanged);
-      s.off("contract:child-locks", onChildLocks);
-    };
+    return () => { s.off("contract:lock-changed", onLockChanged); };
   }, []);
 }

@@ -37,6 +37,7 @@ import {
   useChildLockWatcher,
   claimRecord,
   releaseRecord,
+  fetchRecordLocks,
   type RealtimeUser,
 } from "@/lib/realtime";
 import { useAuth } from "@/components/auth-provider";
@@ -1779,6 +1780,30 @@ export default function SrfList({
       held.clear();
     };
   }, []);
+
+  // Ask once, on open and whenever the row set changes, which records are
+  // already being edited — the broadcasts only carry transitions, so
+  // without this an SRF someone opened before you got here looks free.
+  const recordIdsKey = records.map((r) => r.id).join(",");
+  useEffect(() => {
+    const ids = recordIdsKey ? recordIdsKey.split(",").map(Number) : [];
+    if (ids.length === 0) return;
+    let cancelled = false;
+    fetchRecordLocks(ids).then((held) => {
+      if (cancelled) return;
+      setLockedRows((prev) => {
+        const next = new Map(prev);
+        for (const { contractId, holder } of held) {
+          if (holder.id === user?.id) continue; // our own, don't grey it out
+          next.set(contractId, holder);
+        }
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [recordIdsKey, user?.id]);
 
   const rowIdOf = (target: EventTarget | null): number | null => {
     const tr = (target as HTMLElement | null)?.closest?.(

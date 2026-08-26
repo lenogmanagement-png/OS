@@ -44,6 +44,13 @@ export const timesheetEntries = pgTable("timesheet_entries", {
   position: text("position"),
   // Manual SoR line-item mapping for claim computation (null = fuzzy-match position)
   sorItemId: integer("sor_item_id"),
+  // Which slot on the printed sheet this worker sits in (0-based, six
+  // slots per page). Stored so the sheet comes back exactly as it was
+  // plotted: rows keep their positions, and a gap someone deliberately
+  // left between two workers stays a gap. Nullable because rows saved
+  // before this existed have no slot of their own — those simply fill the
+  // first free positions, in id order, which is what always happened.
+  rowIndex: integer("row_index"),
   month: integer("month").notNull(),
   year: integer("year").notNull(),
   day1Normal: numeric("day1_normal", { precision: 5, scale: 2 }),

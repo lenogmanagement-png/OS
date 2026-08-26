@@ -178,29 +178,6 @@ export function initRealtime(httpServer: HTTPServer): void {
         contractId: id,
         ...lockStatusFor(id, user.id),
       });
-
-      // Snapshot of the SRFs under this contract that are already being
-      // edited. "contract:lock-changed" only carries transitions, so
-      // without this a list opened after someone started editing shows
-      // their row as free until you try to touch it.
-      const childLocks: {
-        contractId: number;
-        locked: true;
-        holder: RealtimeUser;
-      }[] = [];
-      for (const [lockedId, lock] of locks) {
-        if (lock.parentContractId === id)
-          childLocks.push({
-            contractId: lockedId,
-            locked: true,
-            holder: lock.holder,
-          });
-      }
-      if (childLocks.length > 0)
-        socket.emit("contract:child-locks", {
-          parentContractId: id,
-          locks: childLocks,
-        });
     });
 
     // Row-level editing claim, used by the SRF list: focusing a cell takes
@@ -232,6 +209,32 @@ export function initRealtime(httpServer: HTTPServer): void {
         socket.join(`contract:${id}`);
         await acquire(socket.id, user, id);
         ack?.({ ok: true, holder: user });
+      },
+    );
+
+    // Point-in-time answer for a list view: which of these records is
+    // somebody already editing? "contract:lock-changed" only carries
+    // transitions, so a list that opens while an edit is already under way
+    // has to ask, or it shows that row as free until someone touches it.
+    socket.on(
+      "record-locks",
+      (
+        contractIds: unknown,
+        ack?: (res: { contractId: number; holder: RealtimeUser }[]) => void,
+      ) => {
+        if (!ack) return;
+        if (!Array.isArray(contractIds)) {
+          ack([]);
+          return;
+        }
+        const out: { contractId: number; holder: RealtimeUser }[] = [];
+        for (const raw of contractIds.slice(0, 2000)) {
+          const id = Number(raw);
+          if (!Number.isFinite(id)) continue;
+          const lock = locks.get(id);
+          if (lock) out.push({ contractId: id, holder: lock.holder });
+        }
+        ack(out);
       },
     );
 

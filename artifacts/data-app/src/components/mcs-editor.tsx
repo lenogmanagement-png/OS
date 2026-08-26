@@ -412,6 +412,43 @@ function emptyWorker(): WorkerRow {
 function emptyWorkers(pages = 1): WorkerRow[] {
   return Array.from({ length: pages * WORKERS_PER_PAGE }, emptyWorker);
 }
+// A stored slot beyond this is treated as junk rather than expanding the
+// sheet to thousands of empty rows — 100 pages is already far past any
+// real Manpower Control Sheet.
+const MAX_SLOTS = 100 * WORKERS_PER_PAGE;
+
+/**
+ * Rebuilds the sheet exactly as it was plotted: every saved worker goes
+ * back into the slot it was saved from, so a gap someone deliberately
+ * left between two workers is still a gap. Nothing is sorted, compacted
+ * or shuffled here.
+ *
+ * Rows saved before slots were recorded (rowIndex null) have no position
+ * of their own, so they fill the first free slots in the order the server
+ * returned them — the previous behaviour, and they pick up a real slot
+ * the next time the sheet is saved.
+ */
+function placeWorkers(
+  entries: { row: WorkerRow; slot: number | null }[],
+): WorkerRow[] {
+  const placed: (WorkerRow | undefined)[] = [];
+  const loose: WorkerRow[] = [];
+  for (const { row, slot } of entries) {
+    if (slot != null && Number.isInteger(slot) && slot >= 0 && slot < MAX_SLOTS && !placed[slot])
+      placed[slot] = row;
+    else loose.push(row);
+  }
+  let cursor = 0;
+  for (const row of loose) {
+    while (placed[cursor]) cursor++;
+    placed[cursor] = row;
+  }
+  return Array.from(
+    { length: placed.length },
+    (_, i) => placed[i] ?? emptyWorker(),
+  );
+}
+
 /** Pads out to a whole number of pages, never shrinking the list. */
 function padWorkers(list: WorkerRow[], minPages = 1): WorkerRow[] {
   const out = list.slice();
@@ -499,6 +536,9 @@ function rowToApiBody(
   month: number,
   year: number,
   dateFrom?: string | null,
+  // Which slot on the sheet this worker was plotted into. Saved so the
+  // sheet reloads exactly as it was laid out — see placeWorkers.
+  rowIndex?: number,
 ) {
   const body: Record<string, unknown> = {
     workerName: w.workerName,
@@ -506,6 +546,7 @@ function rowToApiBody(
     month,
     year,
     sorItemId: w.sorItemId ?? null,
+    rowIndex: rowIndex ?? null,
   };
   for (let d = 1; d <= 31; d++) {
     const day = w.days[d];
@@ -1340,8 +1381,11 @@ export default function MCSEditor({
       if (requestId !== loadRequestIdRef.current) return;
       setWorkers(
         padWorkers(
-          entries.map((e) =>
-            apiToRow(e, m, y, sheetDateFrom, isMonthlyManpower),
+          placeWorkers(
+            entries.map((e) => ({
+              row: apiToRow(e, m, y, sheetDateFrom, isMonthlyManpower),
+              slot: e["rowIndex"] == null ? null : Number(e["rowIndex"]),
+            })),
           ),
         ),
       );
@@ -1799,8 +1843,11 @@ export default function MCSEditor({
       const entries: Record<string, unknown>[] = await er.json();
       setWorkers(
         padWorkers(
-          entries.map((e) =>
-            apiToRow(e, month, year, sheetDateFrom, isMonthlyManpower),
+          placeWorkers(
+            entries.map((e) => ({
+              row: apiToRow(e, month, year, sheetDateFrom, isMonthlyManpower),
+              slot: e["rowIndex"] == null ? null : Number(e["rowIndex"]),
+            })),
           ),
         ),
       );
@@ -1827,9 +1874,15 @@ export default function MCSEditor({
           body: JSON.stringify({ dateFrom, dateTo }),
         });
       }
-      for (const w of workers) {
+      for (const [idx, w] of workers.entries()) {
         if (!w.workerName.trim()) continue;
-        const body = rowToApiBody(w, month, year, hasCustomRange ? dateFrom : null);
+        const body = rowToApiBody(
+          w,
+          month,
+          year,
+          hasCustomRange ? dateFrom : null,
+          idx,
+        );
         if (w.id) {
           await fetch(`/api/mcs/${sid}/entries/${w.id}`, {
             method: "PUT",
@@ -2183,13 +2236,36 @@ export default function MCSEditor({
         await qc.invalidateQueries({
           queryKey: getGetContractQueryKey(contractId),
         });
-      setWorkers((prev) => {
-        if (pagesFor(prev.length) <= 1) return prev;
-        return [
-          ...prev.slice(0, start),
-          ...prev.slice(start + WORKERS_PER_PAGE),
-        ];
-      });
+      const next =
+        pagesFor(workers.length) <= 1
+          ? workers
+          : [
+              ...workers.slice(0, start),
+              ...workers.slice(start + WORKERS_PER_PAGE),
+            ];
+      setWorkers(next);
+      // Everything below the deleted page has moved up, but the slots
+      // stored against those rows still point at where they used to sit —
+      // reloading before the next save would put a page-sized hole back
+      // in the sheet. Restamp them now.
+      if (sheetId) {
+        for (const [idx, w] of next.entries()) {
+          if (!w.id || !w.workerName.trim()) continue;
+          await fetch(`/api/mcs/${sheetId}/entries/${w.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(
+              rowToApiBody(
+                w,
+                month,
+                year,
+                hasCustomRange ? dateFrom : null,
+                idx,
+              ),
+            ),
+          });
+        }
+      }
       toast({ title: `Page ${pageIdx + 1} deleted` });
     } catch {
       toast({

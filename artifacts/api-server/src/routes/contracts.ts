@@ -215,11 +215,23 @@ router.get("/contracts", async (req, res): Promise<void> => {
       // — it names the subset of it that is actionable here, not a separate
       // lifecycle state.
       if (child.jobCompleted === "Yes" && !isClosed) entry.pendingToClose += 1;
-      // Pending to SC keys off the SC *date*, never scStatus, which is only
-      // auto-derived when an SRF is saved through the form and so is null or
-      // stale on imported rows. Same rule as the dashboard's pendingToSc
-      // bucket and the contract Overview rollup.
-      if (!child.scSubmissionDate?.trim()) entry.pendingToSc += 1;
+      // Pending to SC = the SRF has been submitted and the service
+      // confirmation date still hasn't been keyed in. Both halves matter:
+      // this used to count every SRF with no SC date, which swept in the
+      // ones that hadn't been submitted yet and so weren't waiting on the
+      // SC at all — they're waiting on their own submission.
+      //
+      // "Submitted" is srfSubmission === "Complete", the app's one
+      // authoritative signal for it (see isFullyComplete in
+      // lib/srf-stages.ts), and the absent half is read off the SC *date*
+      // rather than scStatus, which is only auto-derived when an SRF is
+      // saved through the form and so is null or stale on imported rows.
+      // Same rule as the SRF list's own Pending SC card.
+      if (
+        child.srfSubmission === "Complete" &&
+        !child.scSubmissionDate?.trim()
+      )
+        entry.pendingToSc += 1;
       childTotals.set(child.parentContractId, entry);
     }
   }

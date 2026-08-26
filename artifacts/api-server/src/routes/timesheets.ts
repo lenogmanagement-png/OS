@@ -12,7 +12,7 @@ import {
   manpowerTimesheetAttachmentsTable,
   signaturesTable,
 } from "@workspace/db/schema";
-import { eq, and, or, inArray } from "drizzle-orm";
+import { eq, and, or, inArray, sql } from "drizzle-orm";
 import OpenAI from "openai";
 import {
   hoursForDay,
@@ -692,10 +692,20 @@ router.patch("/mcs/:sheetId", async (req, res) => {
 router.get("/mcs/:sheetId/entries", async (req, res) => {
   try {
     const sheetId = Number(req.params["sheetId"]);
+    // Explicit order, always. Without one Postgres hands back heap order,
+    // which is roughly insertion order until a row is updated — an edited
+    // worker's new tuple goes to the end of the heap, so saving a change
+    // to row 2 moved that worker to the bottom of the sheet on the next
+    // load. Slot order first, then id for anything saved before slots
+    // existed.
     const entries = await db
       .select()
       .from(timesheetEntries)
-      .where(eq(timesheetEntries.mcsSheetId, sheetId));
+      .where(eq(timesheetEntries.mcsSheetId, sheetId))
+      .orderBy(
+        sql`${timesheetEntries.rowIndex} ASC NULLS LAST`,
+        timesheetEntries.id,
+      );
     return res.json(entries);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Unknown error";
@@ -713,6 +723,7 @@ router.post("/mcs/:sheetId/entries", async (req, res) => {
       workerName: String(body["workerName"] ?? ""),
       position: body["position"] ? String(body["position"]) : null,
       sorItemId: toIntOrNull(body["sorItemId"]),
+      rowIndex: toIntOrNull(body["rowIndex"]),
       month: Number(body["month"]),
       year: Number(body["year"]),
       ...buildDayFields(body),
@@ -739,6 +750,7 @@ router.put("/mcs/:sheetId/entries/:entryId", async (req, res) => {
       workerName: String(body["workerName"] ?? ""),
       position: body["position"] ? String(body["position"]) : null,
       sorItemId: toIntOrNull(body["sorItemId"]),
+      rowIndex: toIntOrNull(body["rowIndex"]),
       ...buildDayFields(body),
     };
 
