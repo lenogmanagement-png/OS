@@ -271,7 +271,27 @@ export default function ContractWorkspace() {
       if (row["id"] === id) {
         qc.setQueryData(getGetContractQueryKey(id as number), row);
       } else {
-        children.refetch();
+        // Merge the one SRF that changed straight into the cached list
+        // instead of refetching all of them. Every cell edit anyone makes
+        // on this contract lands here, and a full refetch per edit meant a
+        // GET could overtake an in-flight PATCH and hand the SRF list a
+        // row that predates the save — which is how edits appeared to undo
+        // themselves. The broadcast already carries the saved row, so
+        // there's nothing to go and ask for. A row we don't know about yet
+        // (someone just created it) still needs the fetch.
+        let known = false;
+        qc.setQueryData(
+          getGetContractChildrenQueryKey(id as number),
+          (prev: unknown) => {
+            if (!Array.isArray(prev)) return prev;
+            known = prev.some((r: any) => r?.id === row["id"]);
+            if (!known) return prev;
+            return prev.map((r: any) =>
+              r?.id === row["id"] ? { ...r, ...row } : r,
+            );
+          },
+        );
+        if (!known) children.refetch();
       }
       if (updatedBy && updatedBy.id !== user?.id) {
         toast({

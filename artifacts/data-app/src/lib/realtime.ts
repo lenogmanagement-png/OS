@@ -70,6 +70,39 @@ export function useContractRealtime(
   }, [contractId]);
 }
 
+export type ClaimResult = { ok: boolean; holder: RealtimeUser | null };
+
+// How long to wait for the server to answer a claim before letting the
+// edit through anyway. Realtime being down shouldn't make the SRF list
+// read-only — and it isn't the enforcement point in any case: the PATCH
+// route checks the lock too and answers 423, so the worst case degrades
+// to the behaviour there was before locks existed.
+const CLAIM_TIMEOUT_MS = 4000;
+
+/**
+ * Takes the whole-record editing lock on one contract/SRF — the same lock
+ * the form takes by opening a record, so the two can't both be held.
+ * Resolves `{ ok: false, holder }` when someone else already has it.
+ */
+export function claimRecord(contractId: number): Promise<ClaimResult> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (res: ClaimResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(res);
+    };
+    const timer = setTimeout(() => done({ ok: true, holder: null }), CLAIM_TIMEOUT_MS);
+    getSocket().emit("claim-record", contractId, done);
+  });
+}
+
+/** Gives the lock back. Safe to call for a record this client never held. */
+export function releaseRecord(contractId: number): void {
+  getSocket().emit("release-record", contractId);
+}
+
 // Watches lock changes for every SRF under a parent contract at once —
 // used by the SRF list table to show an "in use" indicator per row.
 // Requires the parent's own room to already be joined (contract-workspace's
@@ -84,7 +117,17 @@ export function useChildLockWatcher(onLockChange: (contractId: number, status: L
     function onLockChanged(payload: { contractId: number; locked: boolean; holder: RealtimeUser | null }) {
       handlerRef.current(payload.contractId, { locked: payload.locked, holder: payload.holder, isMine: false });
     }
+    // Sent once when the parent's room is joined: everything already being
+    // edited under it, since lock-changed only reports transitions.
+    function onChildLocks(payload: { locks: { contractId: number; holder: RealtimeUser }[] }) {
+      for (const l of payload.locks)
+        handlerRef.current(l.contractId, { locked: true, holder: l.holder, isMine: false });
+    }
     s.on("contract:lock-changed", onLockChanged);
-    return () => { s.off("contract:lock-changed", onLockChanged); };
+    s.on("contract:child-locks", onChildLocks);
+    return () => {
+      s.off("contract:lock-changed", onLockChanged);
+      s.off("contract:child-locks", onChildLocks);
+    };
   }, []);
 }

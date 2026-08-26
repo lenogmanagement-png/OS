@@ -625,3 +625,24 @@
 .no-spinner {
   -moz-appearance: textfield;
 }
+/* Drag-to-resize grips on the SRF list's column headers. The handle is a
+   pseudo-element rather than a real node so the ~50 hand-written <th>s in
+   srf-list.tsx don't each need one; the drag itself is delegated from the
+   <thead> (see useColumnResize there). */
+.srf-resizable thead th {
+  position: relative;
+}
+.srf-resizable thead th::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 5px;
+  height: 100%;
+  cursor: col-resize;
+  background: transparent;
+  transition: background-color 120ms;
+}
+.srf-resizable thead th:hover::after {
+  background: hsl(var(--primary) / 0.35);
+}

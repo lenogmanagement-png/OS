@@ -3,19 +3,13 @@ import {
   useMemo,
   useRef,
   useEffect,
+  useLayoutEffect,
   memo,
   useCallback,
   type ReactNode,
 } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Search,
   X,
@@ -39,8 +33,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { updateContract } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
-import { useChildLockWatcher, type RealtimeUser } from "@/lib/realtime";
+import {
+  useChildLockWatcher,
+  claimRecord,
+  releaseRecord,
+  type RealtimeUser,
+} from "@/lib/realtime";
+import { useAuth } from "@/components/auth-provider";
 import { DateTreeFilter } from "@/components/date-tree-filter";
+import { ValueListFilter } from "@/components/value-list-filter";
 
 // Every date field that gets the Excel-style Year/Month/Day tree filter.
 const DATE_FILTER_FIELDS = [
@@ -53,6 +54,7 @@ const DATE_FILTER_FIELDS = [
   "invoiceDate",
   "scSubmissionDate",
   "erpDate",
+  "expectedPayment",
 ] as const;
 
 // Every record renders as two fixed-height rows: a description row on top,
@@ -240,52 +242,62 @@ function uniqueValues(
    behind a small ▼ button so header cells stay narrow instead of each
    carrying a visible input/dropdown. The arrow turns primary-coloured
    while that column is actually filtered. ─────────────────────────── */
-function HeaderFilter({
-  active,
-  label,
-  children,
-}: {
-  active: boolean;
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={`shrink-0 p-0.5 rounded hover:bg-muted transition-colors ${active ? "text-primary" : "text-muted-foreground/60"}`}
-          title={`Filter ${label}`}
-        >
-          <ChevronDown className="w-3 h-3" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-52 p-2" align="start">
-        <div className="text-[11px] font-semibold text-muted-foreground pb-1.5">
-          {label}
-        </div>
-        {children}
-      </PopoverContent>
-    </Popover>
-  );
-}
+/* ── Column value filters ─────────────────────────────────────────────
+   Every non-date column that can be filtered is declared here once: the
+   popover's title, and the accessor producing the exact string the filter
+   list both shows and matches on. "" means the cell is empty, which is
+   what makes "(Blanks)" a tickable entry on every one of these columns.
+   The header controls and the row predicate read the same entry, so a
+   column can't end up offering a filter that filters something else. */
+const txt = (v: string | null | undefined) => (v ?? "").trim();
+const money = (n: number | null | undefined) =>
+  n == null ? "" : formatCurrencyDisplay(String(n));
+const pctText = (n: number | null | undefined) => (n == null ? "" : PCT(n));
 
-// Human labels for the column-header filter popovers. Keyed by filter
-// key (which mostly, but not always, matches the column key).
-const FILTER_LABELS: Record<string, string> = {
-  srfRef: "SRF Reference",
-  quotationNo: "Quotation No",
-  poNo: "PO No.",
-  type: "Type",
-  jobType: "Job Type",
-  section: "Section",
-  jobCompleted: "Job Completed",
-  mcsDocStatus: "MCS Doc Status",
-  cwcApproval: "CWC Approval",
-  srfSubmission: "SRF Submission Status",
-  invoiceNo: "Our Invoice No.",
-  paymentStatus: "Status",
-  remarkPriority: "Remark Priority",
+const VALUE_FILTERS: Record<
+  string,
+  { label: string; get: (r: ChildRecord) => string }
+> = {
+  parentCtrNumber: {
+    label: "Parent Contract",
+    get: (r) => txt(r.parentCtrNumber),
+  },
+  srfRef: { label: "SRF Reference", get: (r) => txt(r.srfReference) },
+  description: { label: "Description", get: (r) => txt(r.description) },
+  quotationNo: { label: "Quotation No", get: (r) => txt(r.quotationNo) },
+  quotationValue: {
+    label: "Quotation Value",
+    get: (r) => money(r.quotationValue),
+  },
+  poNo: { label: "PO No.", get: (r) => txt(r.poNo) },
+  poValue: { label: "PO Value", get: (r) => money(r.poValue) },
+  type: { label: "Type", get: (r) => txt(r.type) },
+  jobType: { label: "Job Type", get: (r) => txt(r.jobType) },
+  section: { label: "Section", get: (r) => txt(r.section) },
+  requester: { label: "Requester", get: (r) => txt(r.requester) },
+  jobCompleted: { label: "Job Completed", get: (r) => txt(r.jobCompleted) },
+  mcsDocStatus: { label: "MCS Doc Status", get: (r) => txt(r.mcsDocStatus) },
+  cwcApproval: { label: "CWC Approval", get: (r) => txt(r.cwcApproval) },
+  srfSubmission: {
+    label: "SRF Submission Status",
+    get: (r) => txt(r.srfSubmission),
+  },
+  invoiceNo: { label: "Our Invoice No.", get: (r) => txt(r.invoiceNo) },
+  invoiceAmount: {
+    label: "Invoice Amount",
+    get: (r) => money(r.invoiceAmount),
+  },
+  cost: { label: "Cost", get: (r) => money(r.cost) },
+  miscCost: { label: "Misc Cost %", get: (r) => pctText(r.miscCost) },
+  totalCost: { label: "Total Cost", get: (r) => money(r.totalCost) },
+  margin: { label: "Margin", get: (r) => pctText(r.margin) },
+  profit: { label: "Profit", get: (r) => money(r.profit) },
+  paymentStatus: { label: "Status", get: (r) => txt(r.paymentStatus) },
+  remark: { label: "Remark", get: (r) => txt(r.remark) },
+  remarkPriority: {
+    label: "Remark Priority",
+    get: (r) => txt(r.remarkPriority),
+  },
 };
 
 const MARGIN_BAR_CAP = 50;
@@ -353,18 +365,55 @@ const EditableCellContent = memo(function EditableCellContent({
     : col.isPct && typeof value === "number"
       ? value * 100
       : value;
-  const [local, setLocal] = useState<string>(
-    displayValue == null ? "" : String(displayValue),
-  );
+  const serverText = displayValue == null ? "" : String(displayValue);
+  const [local, setLocal] = useState<string>(serverText);
   const [focused, setFocused] = useState(false);
+  // What this cell last held on the server, so an incoming record can be
+  // told apart from an edit in progress. Every save on this contract —
+  // anyone's — pushes a fresh copy of the row down here, and this used to
+  // blindly `setLocal(serverText)`: if the change landed while you were
+  // part-way through typing, your keystrokes vanished under it.
+  const lastSyncedRef = useRef(serverText);
+  // True between the first keystroke and the commit — the window in which
+  // there is something to lose. Tracked as a flag rather than by comparing
+  // text, because a committed value can legitimately come back formatted
+  // differently ("9500.00" typed, 9500 stored) and that isn't a conflict.
+  const dirtyRef = useRef(false);
+  // Set when the value moved underneath an edit in progress. The typed
+  // text is kept (it's what the person is looking at), and the cell is
+  // marked so the collision is visible rather than silent.
+  const [conflict, setConflict] = useState(false);
   useEffect(() => {
-    setLocal(displayValue == null ? "" : String(displayValue));
-  }, [displayValue]);
+    if (serverText === lastSyncedRef.current) return;
+    lastSyncedRef.current = serverText;
+    // Nothing uncommitted here — take the new value, that's the live
+    // update working as intended.
+    if (!dirtyRef.current) setLocal(serverText);
+    else setConflict(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverText]);
+  const edit = (v: string) => {
+    dirtyRef.current = true;
+    setLocal(v);
+  };
 
   // Everything is centered except Description, which stays left-aligned —
   // it's the one free-text column long enough that centering hurts.
   const alignClass = col.key === "description" ? "text-left" : "text-center";
   const py = compact ? "py-0.5" : "py-2";
+  const conflictClass = conflict
+    ? "ring-1 ring-inset ring-amber-500 bg-amber-50 dark:bg-amber-400/15"
+    : "";
+  const conflictTitle = conflict
+    ? "Someone else changed this field while you were editing it. Your text is still here and unsaved — click away (or press Enter) to keep it, or press Escape to take theirs."
+    : undefined;
+  // Escape abandons the edit and takes whatever the record now holds —
+  // the way out of a conflict without having to remember their value.
+  const revert = () => {
+    dirtyRef.current = false;
+    setLocal(lastSyncedRef.current);
+    setConflict(false);
+  };
 
   if (col.type === "readonly") {
     if (col.key === "margin") {
@@ -385,6 +434,8 @@ const EditableCellContent = memo(function EditableCellContent({
   }
 
   function commitText() {
+    dirtyRef.current = false;
+    setConflict(false);
     const raw = local.trim();
     let out: string | number | null = raw === "" ? null : raw;
     if (col.type === "number") {
@@ -422,18 +473,29 @@ const EditableCellContent = memo(function EditableCellContent({
     return (
       <textarea
         value={local}
-        onChange={(e) => setLocal(e.target.value)}
-        onBlur={commitText}
+        onChange={(e) => edit(e.target.value)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          commitText();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") revert();
+        }}
         disabled={saving || locked}
         rows={1}
-        className={`w-full min-w-[180px] px-2 ${py} bg-transparent outline-none text-[11px] resize-y hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20`}
+        title={conflictTitle}
+        className={`w-full min-w-[180px] px-2 ${py} bg-transparent outline-none text-[11px] resize-y hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 ${conflictClass}`}
       />
     );
   }
 
   if (col.isCurrency) {
     return (
-      <div className="flex items-center justify-center gap-1 px-2 hover:bg-muted/40 focus-within:bg-yellow-50 dark:focus-within:bg-yellow-400/20">
+      <div
+        title={conflictTitle}
+        className={`flex items-center justify-center gap-1 px-2 hover:bg-muted/40 focus-within:bg-yellow-50 dark:focus-within:bg-yellow-400/20 ${conflictClass}`}
+      >
         <span className="text-muted-foreground shrink-0">RM</span>
         <input
           type="text"
@@ -445,7 +507,7 @@ const EditableCellContent = memo(function EditableCellContent({
             // leading minus — covers typing normally and pasting an
             // already-formatted number like "9,500.00".
             const cleaned = e.target.value.replace(/[^0-9.-]/g, "");
-            setLocal(cleaned);
+            edit(cleaned);
           }}
           onBlur={() => {
             setFocused(false);
@@ -453,6 +515,7 @@ const EditableCellContent = memo(function EditableCellContent({
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") revert();
           }}
           disabled={saving || locked}
           className={`no-spinner w-full ${py} bg-transparent outline-none text-[11px] ${alignClass}`}
@@ -469,13 +532,19 @@ const EditableCellContent = memo(function EditableCellContent({
         col.type === "number" ? "number" : col.type === "date" ? "date" : "text"
       }
       value={local}
-      onChange={(e) => setLocal(e.target.value)}
-      onBlur={commitText}
+      onChange={(e) => edit(e.target.value)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commitText();
+      }}
       onKeyDown={(e) => {
         if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        if (e.key === "Escape") revert();
       }}
       disabled={saving || locked}
-      className={`w-full px-2 ${py} bg-transparent outline-none text-[11px] hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 ${greenTint} ${alignClass}`}
+      title={conflictTitle}
+      className={`w-full px-2 ${py} bg-transparent outline-none text-[11px] hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 ${greenTint} ${alignClass} ${conflictClass}`}
     />
   );
 });
@@ -797,6 +866,7 @@ const ClassicRow = memo(function ClassicRow({
 }) {
   return (
     <tr
+      data-row-id={row.id}
       className={`border-b border-border/60 hover:bg-muted/20 ${rowTint(row) || (idx % 2 === 1 ? "bg-muted/25" : "")}`}
     >
       <td className={`p-0 sticky left-0 z-10 ${stickyTint(row, idx)}`}>
@@ -895,6 +965,7 @@ const SrfRow = memo(function SrfRow({
   return (
     <>
       <tr
+        data-row-id={row.id}
         className={`border-t border-border/60 ${stripe}`}
         style={{ height: DESC_ROW_HEIGHT }}
       >
@@ -908,6 +979,7 @@ const SrfRow = memo(function SrfRow({
         />
       </tr>
       <tr
+        data-row-id={row.id}
         className={`border-b border-border/60 hover:bg-muted/20 ${stripe}`}
         style={{ height: DATA_ROW_HEIGHT }}
       >
@@ -1322,6 +1394,143 @@ async function exportXlsx(rows: ChildRecord[], cols: ColumnDef[]) {
   URL.revokeObjectURL(url);
 }
 
+/* ── Resizable columns ────────────────────────────────────────────────
+   The header is ~50 hand-written <th>s, so instead of threading a width
+   prop through every one of them the drag is delegated from the <thead>:
+   a pointerdown within RESIZE_EDGE px of a header's right edge starts a
+   resize, and the resulting width is written back onto that <th> as an
+   inline style by the layout effect below. Columns are keyed by their
+   header text (prefixed with the view mode, whose headers are a different
+   set) so a width survives hiding/showing other columns, a remount, and —
+   via localStorage — a reload. Widths only need to live on the <th>: the
+   table is auto-layout, so the body cells (all `w-full` inputs) follow. */
+const WIDTHS_STORAGE_KEY = "srf-list:column-widths:v1";
+const RESIZE_EDGE = 5; // px — must match .srf-resizable th::after in index.css
+const MIN_COL_WIDTH = 56;
+
+function loadStoredWidths(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(WIDTHS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function useColumnResize(viewMode: "classic" | "grouped", deps: unknown[]) {
+  const theadRef = useRef<HTMLTableSectionElement>(null);
+  const [widths, setWidths] = useState<Record<string, number>>(loadStoredWidths);
+  // Set while a drag is in progress, and left set until the click that
+  // follows pointerup is swallowed — otherwise finishing a drag on the
+  // "No" header would also fire its sort handler.
+  const draggingRef = useRef(false);
+
+  const keyOf = useCallback(
+    (th: HTMLTableCellElement) =>
+      `${viewMode}:${(th.textContent || "").replace(/\s+/g, " ").trim()}`,
+    [viewMode],
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WIDTHS_STORAGE_KEY, JSON.stringify(widths));
+    } catch {
+      /* private mode / quota — resizing still works for this session */
+    }
+  }, [widths]);
+
+  // Push the stored widths onto the live <th>s. Runs whenever the header
+  // structure can have changed (view mode, hidden columns, the column set
+  // itself), not on every render — scrolling re-renders this component.
+  useLayoutEffect(() => {
+    const row = theadRef.current?.rows[0];
+    if (!row) return;
+    for (const th of Array.from(row.cells)) {
+      const w = widths[keyOf(th)];
+      // Inline styles beat the Tailwind min-w-[...] classes on the header,
+      // so a column can be dragged narrower than its authored minimum too.
+      th.style.width = w ? `${w}px` : "";
+      th.style.minWidth = w ? `${w}px` : "";
+      th.style.maxWidth = w ? `${w}px` : "";
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [widths, keyOf, ...deps]);
+
+  const edgeTarget = (e: { target: EventTarget | null; clientX: number }) => {
+    const th = (e.target as HTMLElement | null)?.closest?.("th") as
+      | HTMLTableCellElement
+      | null;
+    if (!th) return null;
+    return e.clientX >= th.getBoundingClientRect().right - RESIZE_EDGE
+      ? th
+      : null;
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const th = edgeTarget(e);
+    if (!th) return;
+    e.preventDefault();
+    const key = keyOf(th);
+    const startX = e.clientX;
+    const startWidth = th.getBoundingClientRect().width;
+    draggingRef.current = false;
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    const move = (ev: PointerEvent) => {
+      const delta = ev.clientX - startX;
+      if (Math.abs(delta) > 2) draggingRef.current = true;
+      const next = Math.max(MIN_COL_WIDTH, Math.round(startWidth + delta));
+      setWidths((prev) => (prev[key] === next ? prev : { ...prev, [key]: next }));
+    };
+    const up = () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  // Double-clicking a grip drops the manual width and lets the column go
+  // back to sizing itself from its contents.
+  const onDoubleClick = (e: React.MouseEvent) => {
+    const th = edgeTarget(e);
+    if (!th) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const key = keyOf(th);
+    setWidths((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const onClickCapture = (e: React.MouseEvent) => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const resized = Object.keys(widths).length > 0;
+  const resetWidths = useCallback(() => setWidths({}), []);
+
+  return {
+    theadRef,
+    resized,
+    resetWidths,
+    headerProps: { onPointerDown, onDoubleClick, onClickCapture },
+  };
+}
+
 export default function SrfList({
   records,
   onRowClick,
@@ -1350,11 +1559,17 @@ export default function SrfList({
 }) {
   const { toast } = useToast();
   const [globalSearch, setGlobalSearch] = useState("");
-  const [colFilters, setColFilters] = useState<Record<string, string>>({});
   // One entry per date column in DATE_FILTER_FIELDS. A missing key or a
   // null value means "no filter" — everything passes. A Set means only
   // rows whose date is in that exact set pass, see DateTreeFilter.
   const [dateFilters, setDateFilters] = useState<
+    Record<string, Set<string> | null>
+  >({});
+  // Excel-style pick-from-the-list filters, one entry per VALUE_FILTERS
+  // key, same null-means-everything model as dateFilters. Blanks are
+  // carried as "" inside the Set, so "show me the SRFs with no PO yet"
+  // is just another checkbox.
+  const [valueFilters, setValueFilters] = useState<
     Record<string, Set<string> | null>
   >({});
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -1363,6 +1578,13 @@ export default function SrfList({
   const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<"classic" | "grouped">("classic");
   const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
+  // Drag-to-resize on the column headers — see useColumnResize above.
+  const {
+    theadRef,
+    resized: hasResizedColumns,
+    resetWidths,
+    headerProps,
+  } = useColumnResize(viewMode, [hiddenColumns, showParentContract]);
   const [exporting, setExporting] = useState(false);
   // Which summary card is currently acting as a filter (null = none).
   const [statusFilter, setStatusFilter] = useState<StatusFilter | null>(null);
@@ -1372,10 +1594,16 @@ export default function SrfList({
   const [lockedRows, setLockedRows] = useState<Map<number, RealtimeUser>>(
     new Map(),
   );
+  const { user } = useAuth();
   useChildLockWatcher((contractId, status) => {
     setLockedRows((prev) => {
       const next = new Map(prev);
-      if (status.locked && status.holder) next.set(contractId, status.holder);
+      // Our own claim comes back over the same broadcast. Recording it
+      // would grey out the row for the person who just claimed it, which
+      // is the opposite of the point.
+      const someoneElse =
+        status.locked && status.holder && status.holder.id !== user?.id;
+      if (someoneElse) next.set(contractId, status.holder!);
       else next.delete(contractId);
       return next;
     });
@@ -1429,6 +1657,136 @@ export default function SrfList({
       records.map((r) => (overrides[r.id] ? { ...r, ...overrides[r.id] } : r)),
     [records, overrides],
   );
+
+  // Retire optimistic values once the fetched record agrees with them.
+  // `overrides` wins over `records`, and it used to only ever grow — so a
+  // cell you had edited kept showing YOUR value forever, silently hiding
+  // any later change anyone else made to it. Editing that cell again then
+  // overwrote their value with one derived from a stale display, which is
+  // the "someone overwrote my change" symptom from the other direction.
+  // Cells still in flight or waiting to be retried are left alone: their
+  // value hasn't reached the server yet, so dropping them would flash the
+  // old value back on screen.
+  useEffect(() => {
+    setOverrides((prev) => {
+      if (Object.keys(prev).length === 0) return prev;
+      const byId = new Map(records.map((r) => [r.id, r]));
+      const next: typeof prev = {};
+      let changed = false;
+      for (const [idText, fields] of Object.entries(prev)) {
+        const id = Number(idText);
+        const rec = byId.get(id);
+        const keep: Record<string, unknown> = {};
+        for (const [field, value] of Object.entries(fields)) {
+          const cellKey = `${id}:${field}`;
+          const settled =
+            rec &&
+            !pendingCells.has(cellKey) &&
+            !failedEdits[cellKey] &&
+            Object.is((rec as Record<string, unknown>)[field], value);
+          if (settled) changed = true;
+          else keep[field] = value;
+        }
+        if (Object.keys(keep).length > 0)
+          next[id] = keep as Partial<ChildRecord>;
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [records, pendingCells, failedEdits]);
+
+  /* ── Record locks ──────────────────────────────────────────────────
+     Focusing any cell claims the whole SRF — the same whole-record lock
+     the form takes when a record is opened, so the two can never be held
+     at once — and it's held until focus has left the row and any save it
+     started has landed. Several people can still work this list side by
+     side; they just can't be inside the same record. */
+  const heldLocksRef = useRef<Set<number>>(new Set());
+  const claimingRef = useRef<Set<number>>(new Set());
+  const releaseTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(
+    new Map(),
+  );
+  // The release runs from a timer, so it needs the pending set as it is
+  // when it fires, not as it was when the timer was armed.
+  const pendingCellsRef = useRef(pendingCells);
+  pendingCellsRef.current = pendingCells;
+
+  const claimRow = useCallback(
+    (id: number) => {
+      const timer = releaseTimersRef.current.get(id);
+      if (timer) {
+        clearTimeout(timer);
+        releaseTimersRef.current.delete(id);
+      }
+      if (heldLocksRef.current.has(id) || claimingRef.current.has(id)) return;
+      claimingRef.current.add(id);
+      claimRecord(id).then((res) => {
+        claimingRef.current.delete(id);
+        if (res.ok) {
+          heldLocksRef.current.add(id);
+          return;
+        }
+        // Someone else got there first. Mark the row read-only right away
+        // — the broadcast that would have told us can predate this view —
+        // and take focus back out of it.
+        const holder = res.holder;
+        if (holder)
+          setLockedRows((prev) => new Map(prev).set(id, holder));
+        const active = document.activeElement as HTMLElement | null;
+        if (active?.closest?.(`tr[data-row-id="${id}"]`)) active.blur();
+        toast({
+          title: "Someone else is editing this SRF",
+          description: holder
+            ? `${holder.firstName} ${holder.lastName} has this record open. Anything you typed here wasn't saved.`
+            : "This record is open elsewhere. Anything you typed here wasn't saved.",
+          variant: "destructive",
+        });
+      });
+    },
+    [toast],
+  );
+
+  const releaseRow = useCallback((id: number) => {
+    const existing = releaseTimersRef.current.get(id);
+    if (existing) clearTimeout(existing);
+    const run = () => {
+      // Never let go while a save from this row is still in flight: our
+      // own PATCH would land after the lock moved on and come back 423.
+      const busy = Array.from(pendingCellsRef.current).some((k) =>
+        k.startsWith(`${id}:`),
+      );
+      if (busy) {
+        releaseTimersRef.current.set(id, setTimeout(run, 400));
+        return;
+      }
+      releaseTimersRef.current.delete(id);
+      if (heldLocksRef.current.delete(id)) releaseRecord(id);
+    };
+    // Grace period, so tabbing from cell to cell inside one row doesn't
+    // drop and re-take the lock on every hop.
+    releaseTimersRef.current.set(id, setTimeout(run, 1200));
+  }, []);
+
+  // Leaving the tab or the page hands the locks straight back instead of
+  // waiting for the socket to be noticed as gone.
+  useEffect(() => {
+    const timers = releaseTimersRef.current;
+    const held = heldLocksRef.current;
+    return () => {
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
+      for (const id of held) releaseRecord(id);
+      held.clear();
+    };
+  }, []);
+
+  const rowIdOf = (target: EventTarget | null): number | null => {
+    const tr = (target as HTMLElement | null)?.closest?.(
+      "tr[data-row-id]",
+    ) as HTMLTableRowElement | null;
+    const id = tr ? Number(tr.dataset.rowId) : NaN;
+    return Number.isFinite(id) ? id : null;
+  };
 
   const columns = useMemo(
     () =>
@@ -1552,40 +1910,6 @@ export default function SrfList({
     };
   }, []);
 
-  const typeOptions = useMemo(() => uniqueValues(records, "type"), [records]);
-  const jobTypeOptions = useMemo(
-    () => uniqueValues(records, "jobType"),
-    [records],
-  );
-  const sectionFilterOptions = useMemo(
-    () => uniqueValues(records, "section"),
-    [records],
-  );
-  const submissionOptions = useMemo(
-    () => uniqueValues(records, "srfSubmission"),
-    [records],
-  );
-  const paymentOptions = useMemo(
-    () => uniqueValues(records, "paymentStatus"),
-    [records],
-  );
-  const mcsDocStatusOptions = useMemo(
-    () => uniqueValues(records, "mcsDocStatus"),
-    [records],
-  );
-  const cwcApprovalOptions = useMemo(
-    () => uniqueValues(records, "cwcApproval"),
-    [records],
-  );
-  const jobCompletedOptions = useMemo(
-    () => uniqueValues(records, "jobCompleted"),
-    [records],
-  );
-  const remarkPriorityOptions = useMemo(
-    () => uniqueValues(records, "remarkPriority"),
-    [records],
-  );
-
   const baseRows = useMemo(() => {
     const q = globalSearch.toLowerCase().trim();
     const filtered = rows.filter((r) => {
@@ -1607,63 +1931,15 @@ export default function SrfList({
           .toLowerCase();
         if (!hay.includes(q)) return false;
       }
-      if (
-        colFilters.srfRef &&
-        !(r.srfReference || "")
-          .toLowerCase()
-          .includes(colFilters.srfRef.toLowerCase())
-      )
-        return false;
-      if (
-        colFilters.quotationNo &&
-        !(r.quotationNo || "")
-          .toLowerCase()
-          .includes(colFilters.quotationNo.toLowerCase())
-      )
-        return false;
-      if (
-        colFilters.poNo &&
-        !(r.poNo || "").toLowerCase().includes(colFilters.poNo.toLowerCase())
-      )
-        return false;
-      if (
-        colFilters.invoiceNo &&
-        !(r.invoiceNo || "")
-          .toLowerCase()
-          .includes(colFilters.invoiceNo.toLowerCase())
-      )
-        return false;
-      if (colFilters.type && r.type !== colFilters.type) return false;
-      if (colFilters.jobType && r.jobType !== colFilters.jobType) return false;
-      if (colFilters.section && r.section !== colFilters.section) return false;
-      if (
-        colFilters.srfSubmission &&
-        r.srfSubmission !== colFilters.srfSubmission
-      )
-        return false;
-      if (
-        colFilters.paymentStatus &&
-        r.paymentStatus !== colFilters.paymentStatus
-      )
-        return false;
-      if (colFilters.mcsDocStatus && r.mcsDocStatus !== colFilters.mcsDocStatus)
-        return false;
-      if (colFilters.cwcApproval && r.cwcApproval !== colFilters.cwcApproval)
-        return false;
-      if (colFilters.jobCompleted && r.jobCompleted !== colFilters.jobCompleted)
-        return false;
-      if (
-        colFilters.remarkPriority &&
-        r.remarkPriority !== colFilters.remarkPriority
-      )
-        return false;
+      for (const key in VALUE_FILTERS) {
+        const set = valueFilters[key];
+        if (set && !set.has(VALUE_FILTERS[key].get(r))) return false;
+      }
       for (const field of DATE_FILTER_FIELDS) {
         const set = dateFilters[field];
         if (!set) continue;
         const raw = r[field] as string | null;
-        if (!raw) return false;
-        const norm = raw.slice(0, 10);
-        if (!set.has(norm)) return false;
+        if (!set.has(raw ? raw.slice(0, 10) : "")) return false;
       }
       return true;
     });
@@ -1684,7 +1960,7 @@ export default function SrfList({
       return sortDir === "asc" ? av - bv : bv - av;
     });
     return filtered;
-  }, [rows, globalSearch, colFilters, dateFilters, sortDir]);
+  }, [rows, globalSearch, dateFilters, valueFilters, sortDir]);
 
   // Clicking a summary card narrows the table to just that step. The cards
   // keep counting baseRows, so the other three counts don't collapse to
@@ -1727,7 +2003,7 @@ export default function SrfList({
   useEffect(() => {
     setScrollTop(0);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [globalSearch, colFilters, dateFilters, statusFilter]);
+  }, [globalSearch, dateFilters, valueFilters, statusFilter]);
 
   // Only render the rows actually within (or near) the visible scroll
   // window — with 35 columns × potentially hundreds of SRFs, rendering
@@ -1755,26 +2031,49 @@ export default function SrfList({
     [baseRows],
   );
 
-  const updateFilter = (key: string, value: string) => {
-    setColFilters((prev) => {
-      const next = { ...prev };
-      if (value && value !== "__all__") next[key] = value;
-      else delete next[key];
-      return next;
-    });
-  };
+  // The column each filter popover lists, built once per data change
+  // rather than on every render — this component re-renders on every
+  // scroll tick, and a stable array also keeps each popover's own
+  // dedupe memo from recomputing.
+  const filterValues = useMemo(() => {
+    const out: Record<string, string[]> = {};
+    for (const key in VALUE_FILTERS) out[key] = rows.map(VALUE_FILTERS[key].get);
+    return out;
+  }, [rows]);
+  const dateValues = useMemo(() => {
+    const out: Record<string, (string | null)[]> = {};
+    for (const f of DATE_FILTER_FIELDS)
+      out[f] = rows.map((r) => r[f] as string | null);
+    return out;
+  }, [rows]);
+
+  // Props for one column's filter popover, wired to VALUE_FILTERS so the
+  // list a header offers is always the same strings the predicate matches.
+  const valueFilter = (key: string) => ({
+    label: VALUE_FILTERS[key].label,
+    values: filterValues[key],
+    selected: valueFilters[key] ?? null,
+    onChange: (next: Set<string> | null) =>
+      setValueFilters((prev) => ({ ...prev, [key]: next })),
+  });
 
   const toggleStatusFilter = (key: StatusFilter) =>
     setStatusFilter((prev) => (prev === key ? null : key));
 
   const clearAllFilters = () => {
-    setColFilters({});
+    setDateFilters({});
+    setValueFilters({});
     setGlobalSearch("");
     setStatusFilter(null);
   };
 
+  // A date/value filter counts as active only when it's an actual Set —
+  // the key can linger with a null (= everything passes) after a Clear.
   const hasActiveFilters =
-    !!globalSearch || Object.keys(colFilters).length > 0 || !!statusFilter;
+    !!globalSearch ||
+    Object.values(dateFilters).some(Boolean) ||
+    Object.values(valueFilters).some(Boolean) ||
+    !!statusFilter;
 
   return (
     <div className="flex flex-col">
@@ -1936,6 +2235,20 @@ export default function SrfList({
                       </button>
                     )}
                   </div>
+                  <div className="flex items-start justify-between gap-2 px-1 pb-1.5 mb-1 border-b border-border">
+                    <span className="text-[10px] text-muted-foreground leading-snug">
+                      Drag a column header's right edge to resize it;
+                      double-click the edge to reset that one.
+                    </span>
+                    {hasResizedColumns && (
+                      <button
+                        onClick={resetWidths}
+                        className="text-[10px] text-primary hover:underline shrink-0"
+                      >
+                        Reset widths
+                      </button>
+                    )}
+                  </div>
                   {columns.map((c) => (
                     <label
                       key={String(c.key)}
@@ -1996,8 +2309,12 @@ export default function SrfList({
           style={{ height: viewportHeight }}
           onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         >
-          <table className="text-[11px] whitespace-nowrap border-collapse [&_th]:border-r [&_th]:border-border/60 [&_td]:border-r [&_td]:border-border/60">
-            <thead className="sticky top-0 z-20 bg-muted shadow-[0_1px_0_0_hsl(var(--border))]">
+          <table className="srf-resizable text-[11px] whitespace-nowrap border-collapse [&_th]:border-r [&_th]:border-border/60 [&_td]:border-r [&_td]:border-border/60">
+            <thead
+              ref={theadRef}
+              {...headerProps}
+              className="sticky top-0 z-20 bg-muted shadow-[0_1px_0_0_hsl(var(--border))]"
+            >
               <tr className="border-b border-border bg-muted">
                 <th
                   onClick={() =>
@@ -2017,21 +2334,21 @@ export default function SrfList({
                 </th>
                 {viewMode === "classic" ? (
                   <>
+                    {showParentContract &&
+                      !hiddenColumns.has("parentCtrNumber") && (
+                        <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
+                          <div className="flex items-center justify-center gap-1">
+                            <span>Parent Contract</span>
+                            <ValueListFilter
+                              {...valueFilter("parentCtrNumber")}
+                            />
+                          </div>
+                        </th>
+                      )}
                     <th className="text-center px-2 py-2 font-semibold text-muted-foreground w-[110px] min-w-[110px] max-w-[110px]">
                       <div className="flex items-center justify-center gap-1">
                         <span className="truncate">SRF Reference</span>
-                        <HeaderFilter
-                          active={!!colFilters.srfRef}
-                          label={FILTER_LABELS.srfRef}
-                        >
-                          <Input
-                            value={colFilters.srfRef || ""}
-                            onChange={(e) => updateFilter("srfRef", e.target.value)}
-                            placeholder="Filter…"
-                            className="h-7 w-full text-xs px-2"
-                            autoFocus
-                          />
-                        </HeaderFilter>
+                        <ValueListFilter {...valueFilter("srfRef")} />
                       </div>
                     </th>
                     {!hiddenColumns.has("srfDate") && (
@@ -2040,7 +2357,7 @@ export default function SrfList({
                           <span>SRF Date</span>
                           <DateTreeFilter
                             label="SRF Date"
-                            dates={rows.map((r) => r.srfDate)}
+                            dates={dateValues.srfDate}
                             selected={dateFilters.srfDate ?? null}
                             onChange={(next) =>
                               setDateFilters((prev) => ({
@@ -2054,31 +2371,26 @@ export default function SrfList({
                     )}
                     {!hiddenColumns.has("description") && (
                       <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[220px]">
-                        Description
+                        <div className="flex items-center gap-1">
+                          <span>Description</span>
+                          <ValueListFilter {...valueFilter("description")} />
+                        </div>
                       </th>
                     )}
                     {!hiddenColumns.has("quotationNo") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>Quotation No</span>
-                          <HeaderFilter
-                            active={!!colFilters.quotationNo}
-                            label={FILTER_LABELS.quotationNo}
-                          >
-                            <Input
-                              value={colFilters.quotationNo || ""}
-                              onChange={(e) => updateFilter("quotationNo", e.target.value)}
-                              placeholder="Filter…"
-                              className="h-7 w-full text-xs px-2"
-                              autoFocus
-                            />
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("quotationNo")} />
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("quotationValue") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
-                        Quotation Value
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Quotation Value</span>
+                          <ValueListFilter {...valueFilter("quotationValue")} />
+                        </div>
                       </th>
                     )}
                     {!hiddenColumns.has("quotationDate") && (
@@ -2087,7 +2399,7 @@ export default function SrfList({
                           <span>Quotation Date</span>
                           <DateTreeFilter
                             label="Quotation Date"
-                            dates={rows.map((r) => r.quotationDate)}
+                            dates={dateValues.quotationDate}
                             selected={dateFilters.quotationDate ?? null}
                             onChange={(next) =>
                               setDateFilters((prev) => ({
@@ -2103,24 +2415,16 @@ export default function SrfList({
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>PO No.</span>
-                          <HeaderFilter
-                            active={!!colFilters.poNo}
-                            label={FILTER_LABELS.poNo}
-                          >
-                            <Input
-                              value={colFilters.poNo || ""}
-                              onChange={(e) => updateFilter("poNo", e.target.value)}
-                              placeholder="Filter…"
-                              className="h-7 w-full text-xs px-2"
-                              autoFocus
-                            />
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("poNo")} />
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("poValue") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
-                        PO Value
+                        <div className="flex items-center justify-center gap-1">
+                          <span>PO Value</span>
+                          <ValueListFilter {...valueFilter("poValue")} />
+                        </div>
                       </th>
                     )}
                     {!hiddenColumns.has("poDate") && (
@@ -2129,7 +2433,7 @@ export default function SrfList({
                           <span>PO Date</span>
                           <DateTreeFilter
                             label="PO Date"
-                            dates={rows.map((r) => r.poDate)}
+                            dates={dateValues.poDate}
                             selected={dateFilters.poDate ?? null}
                             onChange={(next) =>
                               setDateFilters((prev) => ({
@@ -2145,27 +2449,7 @@ export default function SrfList({
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>Type</span>
-                          <HeaderFilter
-                            active={!!colFilters.type}
-                            label={FILTER_LABELS.type}
-                          >
-                            <Select
-                              value={colFilters.type || "__all__"}
-                              onValueChange={(v) => updateFilter("type", v)}
-                            >
-                              <SelectTrigger className="h-7 w-full text-xs px-2">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {typeOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("type")} />
                         </div>
                       </th>
                     )}
@@ -2173,27 +2457,7 @@ export default function SrfList({
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>Job Type</span>
-                          <HeaderFilter
-                            active={!!colFilters.jobType}
-                            label={FILTER_LABELS.jobType}
-                          >
-                            <Select
-                              value={colFilters.jobType || "__all__"}
-                              onValueChange={(v) => updateFilter("jobType", v)}
-                            >
-                              <SelectTrigger className="h-7 w-full text-xs px-2">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {jobTypeOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("jobType")} />
                         </div>
                       </th>
                     )}
@@ -2201,33 +2465,16 @@ export default function SrfList({
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>Section</span>
-                          <HeaderFilter
-                            active={!!colFilters.section}
-                            label={FILTER_LABELS.section}
-                          >
-                            <Select
-                              value={colFilters.section || "__all__"}
-                              onValueChange={(v) => updateFilter("section", v)}
-                            >
-                              <SelectTrigger className="h-7 w-full text-xs px-2">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {sectionFilterOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("section")} />
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("requester") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                        Requester
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Requester</span>
+                          <ValueListFilter {...valueFilter("requester")} />
+                        </div>
                       </th>
                     )}
                     {!hiddenColumns.has("dateStart") && (
@@ -2236,7 +2483,7 @@ export default function SrfList({
                           <span>Date Start</span>
                           <DateTreeFilter
                             label="Date Start"
-                            dates={rows.map((r) => r.dateStart)}
+                            dates={dateValues.dateStart}
                             selected={dateFilters.dateStart ?? null}
                             onChange={(next) =>
                               setDateFilters((prev) => ({
@@ -2254,7 +2501,7 @@ export default function SrfList({
                           <span>Date End</span>
                           <DateTreeFilter
                             label="Date End"
-                            dates={rows.map((r) => r.dateEnd)}
+                            dates={dateValues.dateEnd}
                             selected={dateFilters.dateEnd ?? null}
                             onChange={(next) =>
                               setDateFilters((prev) => ({
@@ -2270,29 +2517,7 @@ export default function SrfList({
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>Job Completed</span>
-                          <HeaderFilter
-                            active={!!colFilters.jobCompleted}
-                            label={FILTER_LABELS.jobCompleted}
-                          >
-                            <Select
-                              value={colFilters.jobCompleted || "__all__"}
-                              onValueChange={(v) =>
-                                updateFilter("jobCompleted", v)
-                              }
-                            >
-                              <SelectTrigger className="h-7 w-full text-xs px-2">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {jobCompletedOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("jobCompleted")} />
                         </div>
                       </th>
                     )}
@@ -2302,7 +2527,7 @@ export default function SrfList({
                           <span>TS From Worker</span>
                           <DateTreeFilter
                             label="TS From Worker"
-                            dates={rows.map((r) => r.tsFromWorker)}
+                            dates={dateValues.tsFromWorker}
                             selected={dateFilters.tsFromWorker ?? null}
                             onChange={(next) =>
                               setDateFilters((prev) => ({
@@ -2318,29 +2543,7 @@ export default function SrfList({
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>MCS Doc Status</span>
-                          <HeaderFilter
-                            active={!!colFilters.mcsDocStatus}
-                            label={FILTER_LABELS.mcsDocStatus}
-                          >
-                            <Select
-                              value={colFilters.mcsDocStatus || "__all__"}
-                              onValueChange={(v) =>
-                                updateFilter("mcsDocStatus", v)
-                              }
-                            >
-                              <SelectTrigger className="h-7 w-full text-xs px-2">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {mcsDocStatusOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("mcsDocStatus")} />
                         </div>
                       </th>
                     )}
@@ -2348,29 +2551,7 @@ export default function SrfList({
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>CWC Approval</span>
-                          <HeaderFilter
-                            active={!!colFilters.cwcApproval}
-                            label={FILTER_LABELS.cwcApproval}
-                          >
-                            <Select
-                              value={colFilters.cwcApproval || "__all__"}
-                              onValueChange={(v) =>
-                                updateFilter("cwcApproval", v)
-                              }
-                            >
-                              <SelectTrigger className="h-7 w-full text-xs px-2">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {cwcApprovalOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("cwcApproval")} />
                         </div>
                       </th>
                     )}
@@ -2378,29 +2559,7 @@ export default function SrfList({
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>SRF Submission</span>
-                          <HeaderFilter
-                            active={!!colFilters.srfSubmission}
-                            label={FILTER_LABELS.srfSubmission}
-                          >
-                            <Select
-                              value={colFilters.srfSubmission || "__all__"}
-                              onValueChange={(v) =>
-                                updateFilter("srfSubmission", v)
-                              }
-                            >
-                              <SelectTrigger className="h-7 w-full text-xs px-2">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {submissionOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("srfSubmission")} />
                         </div>
                       </th>
                     )}
@@ -2408,18 +2567,7 @@ export default function SrfList({
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>Our Invoice No.</span>
-                          <HeaderFilter
-                            active={!!colFilters.invoiceNo}
-                            label={FILTER_LABELS.invoiceNo}
-                          >
-                            <Input
-                              value={colFilters.invoiceNo || ""}
-                              onChange={(e) => updateFilter("invoiceNo", e.target.value)}
-                              placeholder="Filter…"
-                              className="h-7 w-full text-xs px-2"
-                              autoFocus
-                            />
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("invoiceNo")} />
                         </div>
                       </th>
                     )}
@@ -2429,7 +2577,7 @@ export default function SrfList({
                           <span>Invoice Date</span>
                           <DateTreeFilter
                             label="Invoice Date"
-                            dates={rows.map((r) => r.invoiceDate)}
+                            dates={dateValues.invoiceDate}
                             selected={dateFilters.invoiceDate ?? null}
                             onChange={(next) =>
                               setDateFilters((prev) => ({
@@ -2443,7 +2591,10 @@ export default function SrfList({
                     )}
                     {!hiddenColumns.has("invoiceAmount") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
-                        Invoice Amount
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Invoice Amount</span>
+                          <ValueListFilter {...valueFilter("invoiceAmount")} />
+                        </div>
                       </th>
                     )}
                     {!hiddenColumns.has("scSubmissionDate") && (
@@ -2452,7 +2603,7 @@ export default function SrfList({
                           <span>SC Submission Date</span>
                           <DateTreeFilter
                             label="SC Submission Date"
-                            dates={rows.map((r) => r.scSubmissionDate)}
+                            dates={dateValues.scSubmissionDate}
                             selected={dateFilters.scSubmissionDate ?? null}
                             onChange={(next) =>
                               setDateFilters((prev) => ({
@@ -2466,27 +2617,42 @@ export default function SrfList({
                     )}
                     {!hiddenColumns.has("cost") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
-                        Cost
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Cost</span>
+                          <ValueListFilter {...valueFilter("cost")} />
+                        </div>
                       </th>
                     )}
                     {!hiddenColumns.has("miscCost") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
-                        Misc Cost %
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Misc Cost %</span>
+                          <ValueListFilter {...valueFilter("miscCost")} />
+                        </div>
                       </th>
                     )}
                     {!hiddenColumns.has("totalCost") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[100px]">
-                        Total Cost
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Total Cost</span>
+                          <ValueListFilter {...valueFilter("totalCost")} />
+                        </div>
                       </th>
                     )}
                     {!hiddenColumns.has("margin") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
-                        Margin
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Margin</span>
+                          <ValueListFilter {...valueFilter("margin")} />
+                        </div>
                       </th>
                     )}
                     {!hiddenColumns.has("profit") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[90px]">
-                        Profit
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Profit</span>
+                          <ValueListFilter {...valueFilter("profit")} />
+                        </div>
                       </th>
                     )}
                     {!hiddenColumns.has("erpDate") && (
@@ -2495,7 +2661,7 @@ export default function SrfList({
                           <span>ERP Date</span>
                           <DateTreeFilter
                             label="ERP Date"
-                            dates={rows.map((r) => r.erpDate)}
+                            dates={dateValues.erpDate}
                             selected={dateFilters.erpDate ?? null}
                             onChange={(next) =>
                               setDateFilters((prev) => ({
@@ -2511,69 +2677,41 @@ export default function SrfList({
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>Status</span>
-                          <HeaderFilter
-                            active={!!colFilters.paymentStatus}
-                            label={FILTER_LABELS.paymentStatus}
-                          >
-                            <Select
-                              value={colFilters.paymentStatus || "__all__"}
-                              onValueChange={(v) =>
-                                updateFilter("paymentStatus", v)
-                              }
-                            >
-                              <SelectTrigger className="h-7 w-full text-xs px-2">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {paymentOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("paymentStatus")} />
                         </div>
                       </th>
                     )}
                     {!hiddenColumns.has("expectedPayment") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
-                        Expected Payment
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Expected Payment</span>
+                          <DateTreeFilter
+                            label="Expected Payment"
+                            dates={dateValues.expectedPayment}
+                            selected={dateFilters.expectedPayment ?? null}
+                            onChange={(next) =>
+                              setDateFilters((prev) => ({
+                                ...prev,
+                                expectedPayment: next,
+                              }))
+                            }
+                          />
+                        </div>
                       </th>
                     )}
                     {!hiddenColumns.has("remark") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[180px]">
-                        Remark
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Remark</span>
+                          <ValueListFilter {...valueFilter("remark")} />
+                        </div>
                       </th>
                     )}
                     {!hiddenColumns.has("remarkPriority") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>Remark Priority</span>
-                          <HeaderFilter
-                            active={!!colFilters.remarkPriority}
-                            label={FILTER_LABELS.remarkPriority}
-                          >
-                            <Select
-                              value={colFilters.remarkPriority || "__all__"}
-                              onValueChange={(v) =>
-                                updateFilter("remarkPriority", v)
-                              }
-                            >
-                              <SelectTrigger className="h-7 w-full text-xs px-2">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {remarkPriorityOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("remarkPriority")} />
                         </div>
                       </th>
                     )}
@@ -2588,21 +2726,10 @@ export default function SrfList({
                         <div className="flex items-center justify-center gap-1">
                           <span>SRF</span>
                           <div className="flex items-center gap-1">
-                            <HeaderFilter
-                              active={!!colFilters.srfRef}
-                              label={FILTER_LABELS.srfRef}
-                            >
-                              <Input
-                                value={colFilters.srfRef || ""}
-                                onChange={(e) => updateFilter("srfRef", e.target.value)}
-                                placeholder="Filter…"
-                                className="h-7 w-full text-xs px-2"
-                                autoFocus
-                              />
-                            </HeaderFilter>
+                            <ValueListFilter {...valueFilter("srfRef")} />
                             <DateTreeFilter
                               label="SRF Date"
-                              dates={rows.map((r) => r.srfDate)}
+                              dates={dateValues.srfDate}
                               selected={dateFilters.srfDate ?? null}
                               onChange={(next) =>
                                 setDateFilters((prev) => ({
@@ -2620,21 +2747,10 @@ export default function SrfList({
                         <div className="flex items-center justify-center gap-1">
                           <span>Quotation</span>
                           <div className="flex items-center gap-1">
-                            <HeaderFilter
-                              active={!!colFilters.quotationNo}
-                              label={FILTER_LABELS.quotationNo}
-                            >
-                              <Input
-                                value={colFilters.quotationNo || ""}
-                                onChange={(e) => updateFilter("quotationNo", e.target.value)}
-                                placeholder="Filter…"
-                                className="h-7 w-full text-xs px-2"
-                                autoFocus
-                              />
-                            </HeaderFilter>
+                            <ValueListFilter {...valueFilter("quotationNo")} />
                             <DateTreeFilter
                               label="Quotation Date"
-                              dates={rows.map((r) => r.quotationDate)}
+                              dates={dateValues.quotationDate}
                               selected={dateFilters.quotationDate ?? null}
                               onChange={(next) =>
                                 setDateFilters((prev) => ({
@@ -2652,21 +2768,10 @@ export default function SrfList({
                         <div className="flex items-center justify-center gap-1">
                           <span>PO</span>
                           <div className="flex items-center gap-1">
-                            <HeaderFilter
-                              active={!!colFilters.poNo}
-                              label={FILTER_LABELS.poNo}
-                            >
-                              <Input
-                                value={colFilters.poNo || ""}
-                                onChange={(e) => updateFilter("poNo", e.target.value)}
-                                placeholder="Filter…"
-                                className="h-7 w-full text-xs px-2"
-                                autoFocus
-                              />
-                            </HeaderFilter>
+                            <ValueListFilter {...valueFilter("poNo")} />
                             <DateTreeFilter
                               label="PO Date"
-                              dates={rows.map((r) => r.poDate)}
+                              dates={dateValues.poDate}
                               selected={dateFilters.poDate ?? null}
                               onChange={(next) =>
                                 setDateFilters((prev) => ({
@@ -2684,53 +2789,13 @@ export default function SrfList({
                         <div className="space-y-1">
                           <div className="flex items-center justify-center gap-1">
                             <span>Type</span>
-                            <HeaderFilter
-                              active={!!colFilters.type}
-                              label={FILTER_LABELS.type}
-                            >
-                              <Select
-                                value={colFilters.type || "__all__"}
-                                onValueChange={(v) => updateFilter("type", v)}
-                              >
-                                <SelectTrigger className="h-7 w-full text-xs px-2">
-                                  <SelectValue placeholder="All" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="__all__">All</SelectItem>
-                                  {typeOptions.map((o) => (
-                                    <SelectItem key={o} value={o}>
-                                      {o}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </HeaderFilter>
+                            <ValueListFilter {...valueFilter("type")} />
                           </div>
                           <div className="flex items-center justify-center gap-1">
                             <span className="text-[9px] text-muted-foreground/70">
                               Job Type
                             </span>
-                            <HeaderFilter
-                              active={!!colFilters.jobType}
-                              label={FILTER_LABELS.jobType}
-                            >
-                              <Select
-                                value={colFilters.jobType || "__all__"}
-                                onValueChange={(v) => updateFilter("jobType", v)}
-                              >
-                                <SelectTrigger className="h-7 w-full text-xs px-2">
-                                  <SelectValue placeholder="All" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="__all__">All</SelectItem>
-                                  {jobTypeOptions.map((o) => (
-                                    <SelectItem key={o} value={o}>
-                                      {o}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </HeaderFilter>
+                            <ValueListFilter {...valueFilter("jobType")} />
                           </div>
                         </div>
                       </th>
@@ -2739,27 +2804,7 @@ export default function SrfList({
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>Section</span>
-                          <HeaderFilter
-                            active={!!colFilters.section}
-                            label={FILTER_LABELS.section}
-                          >
-                            <Select
-                              value={colFilters.section || "__all__"}
-                              onValueChange={(v) => updateFilter("section", v)}
-                            >
-                              <SelectTrigger className="h-7 w-full text-xs px-2">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {sectionFilterOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("section")} />
                         </div>
                       </th>
                     )}
@@ -2768,29 +2813,7 @@ export default function SrfList({
                         <div className="space-y-1">
                           <div className="flex items-center justify-center gap-1">
                             <span>Schedule</span>
-                            <HeaderFilter
-                              active={!!colFilters.jobCompleted}
-                              label={FILTER_LABELS.jobCompleted}
-                            >
-                              <Select
-                                value={colFilters.jobCompleted || "__all__"}
-                                onValueChange={(v) =>
-                                  updateFilter("jobCompleted", v)
-                                }
-                              >
-                                <SelectTrigger className="h-7 w-full text-xs px-2">
-                                  <SelectValue placeholder="All" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="__all__">All</SelectItem>
-                                  {jobCompletedOptions.map((o) => (
-                                    <SelectItem key={o} value={o}>
-                                      {o}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </HeaderFilter>
+                            <ValueListFilter {...valueFilter("jobCompleted")} />
                           </div>
                           <div className="flex items-center justify-center gap-1">
                             <span className="text-[9px] text-muted-foreground/70">
@@ -2799,7 +2822,7 @@ export default function SrfList({
                             <div className="flex items-center gap-1">
                               <DateTreeFilter
                                 label="Date Start"
-                                dates={rows.map((r) => r.dateStart)}
+                                dates={dateValues.dateStart}
                                 selected={dateFilters.dateStart ?? null}
                                 onChange={(next) =>
                                   setDateFilters((prev) => ({
@@ -2810,7 +2833,7 @@ export default function SrfList({
                               />
                               <DateTreeFilter
                                 label="Date End"
-                                dates={rows.map((r) => r.dateEnd)}
+                                dates={dateValues.dateEnd}
                                 selected={dateFilters.dateEnd ?? null}
                                 onChange={(next) =>
                                   setDateFilters((prev) => ({
@@ -2821,7 +2844,7 @@ export default function SrfList({
                               />
                               <DateTreeFilter
                                 label="TS From Worker"
-                                dates={rows.map((r) => r.tsFromWorker)}
+                                dates={dateValues.tsFromWorker}
                                 selected={dateFilters.tsFromWorker ?? null}
                                 onChange={(next) =>
                                   setDateFilters((prev) => ({
@@ -2840,85 +2863,19 @@ export default function SrfList({
                         <div className="space-y-1">
                           <div className="flex items-center justify-center gap-1">
                             <span>MCS Doc</span>
-                            <HeaderFilter
-                              active={!!colFilters.mcsDocStatus}
-                              label={FILTER_LABELS.mcsDocStatus}
-                            >
-                              <Select
-                                value={colFilters.mcsDocStatus || "__all__"}
-                                onValueChange={(v) =>
-                                  updateFilter("mcsDocStatus", v)
-                                }
-                              >
-                                <SelectTrigger className="h-7 w-full text-xs px-2">
-                                  <SelectValue placeholder="All" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="__all__">All</SelectItem>
-                                  {mcsDocStatusOptions.map((o) => (
-                                    <SelectItem key={o} value={o}>
-                                      {o}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </HeaderFilter>
+                            <ValueListFilter {...valueFilter("mcsDocStatus")} />
                           </div>
                           <div className="flex items-center justify-center gap-1">
                             <span className="text-[9px] text-muted-foreground/70">
                               CWC
                             </span>
-                            <HeaderFilter
-                              active={!!colFilters.cwcApproval}
-                              label={FILTER_LABELS.cwcApproval}
-                            >
-                              <Select
-                                value={colFilters.cwcApproval || "__all__"}
-                                onValueChange={(v) =>
-                                  updateFilter("cwcApproval", v)
-                                }
-                              >
-                                <SelectTrigger className="h-7 w-full text-xs px-2">
-                                  <SelectValue placeholder="All" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="__all__">All</SelectItem>
-                                  {cwcApprovalOptions.map((o) => (
-                                    <SelectItem key={o} value={o}>
-                                      {o}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </HeaderFilter>
+                            <ValueListFilter {...valueFilter("cwcApproval")} />
                           </div>
                           <div className="flex items-center justify-center gap-1">
                             <span className="text-[9px] text-muted-foreground/70">
                               SRF Sub.
                             </span>
-                            <HeaderFilter
-                              active={!!colFilters.srfSubmission}
-                              label={FILTER_LABELS.srfSubmission}
-                            >
-                              <Select
-                                value={colFilters.srfSubmission || "__all__"}
-                                onValueChange={(v) =>
-                                  updateFilter("srfSubmission", v)
-                                }
-                              >
-                                <SelectTrigger className="h-7 w-full text-xs px-2">
-                                  <SelectValue placeholder="All" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="__all__">All</SelectItem>
-                                  {submissionOptions.map((o) => (
-                                    <SelectItem key={o} value={o}>
-                                      {o}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </HeaderFilter>
+                            <ValueListFilter {...valueFilter("srfSubmission")} />
                           </div>
                         </div>
                       </th>
@@ -2928,21 +2885,10 @@ export default function SrfList({
                         <div className="flex items-center justify-center gap-1">
                           <span>Invoice</span>
                           <div className="flex items-center gap-1">
-                            <HeaderFilter
-                              active={!!colFilters.invoiceNo}
-                              label={FILTER_LABELS.invoiceNo}
-                            >
-                              <Input
-                                value={colFilters.invoiceNo || ""}
-                                onChange={(e) => updateFilter("invoiceNo", e.target.value)}
-                                placeholder="Filter…"
-                                className="h-7 w-full text-xs px-2"
-                                autoFocus
-                              />
-                            </HeaderFilter>
+                            <ValueListFilter {...valueFilter("invoiceNo")} />
                             <DateTreeFilter
                               label="Invoice Date"
-                              dates={rows.map((r) => r.invoiceDate)}
+                              dates={dateValues.invoiceDate}
                               selected={dateFilters.invoiceDate ?? null}
                               onChange={(next) =>
                                 setDateFilters((prev) => ({
@@ -2970,29 +2916,7 @@ export default function SrfList({
                         <div className="space-y-1">
                           <div className="flex items-center justify-center gap-1">
                             <span>Payment</span>
-                            <HeaderFilter
-                              active={!!colFilters.paymentStatus}
-                              label={FILTER_LABELS.paymentStatus}
-                            >
-                              <Select
-                                value={colFilters.paymentStatus || "__all__"}
-                                onValueChange={(v) =>
-                                  updateFilter("paymentStatus", v)
-                                }
-                              >
-                                <SelectTrigger className="h-7 w-full text-xs px-2">
-                                  <SelectValue placeholder="All" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="__all__">All</SelectItem>
-                                  {paymentOptions.map((o) => (
-                                    <SelectItem key={o} value={o}>
-                                      {o}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </HeaderFilter>
+                            <ValueListFilter {...valueFilter("paymentStatus")} />
                           </div>
                           <div className="flex items-center justify-center gap-1">
                             <span className="text-[9px] text-muted-foreground/70">
@@ -3001,7 +2925,7 @@ export default function SrfList({
                             <div className="flex items-center gap-1">
                               <DateTreeFilter
                                 label="SC Submission Date"
-                                dates={rows.map((r) => r.scSubmissionDate)}
+                                dates={dateValues.scSubmissionDate}
                                 selected={dateFilters.scSubmissionDate ?? null}
                                 onChange={(next) =>
                                   setDateFilters((prev) => ({
@@ -3012,7 +2936,7 @@ export default function SrfList({
                               />
                               <DateTreeFilter
                                 label="ERP Date"
-                                dates={rows.map((r) => r.erpDate)}
+                                dates={dateValues.erpDate}
                                 selected={dateFilters.erpDate ?? null}
                                 onChange={(next) =>
                                   setDateFilters((prev) => ({
@@ -3030,29 +2954,7 @@ export default function SrfList({
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[180px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>Remark</span>
-                          <HeaderFilter
-                            active={!!colFilters.remarkPriority}
-                            label={FILTER_LABELS.remarkPriority}
-                          >
-                            <Select
-                              value={colFilters.remarkPriority || "__all__"}
-                              onValueChange={(v) =>
-                                updateFilter("remarkPriority", v)
-                              }
-                            >
-                              <SelectTrigger className="h-7 w-full text-xs px-2">
-                                <SelectValue placeholder="All" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__all__">All</SelectItem>
-                                {remarkPriorityOptions.map((o) => (
-                                  <SelectItem key={o} value={o}>
-                                    {o}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </HeaderFilter>
+                          <ValueListFilter {...valueFilter("remarkPriority")} />
                         </div>
                       </th>
                     )}
@@ -3060,7 +2962,16 @@ export default function SrfList({
                 )}
               </tr>
             </thead>
-            <tbody>
+            <tbody
+              onFocus={(e) => {
+                const id = rowIdOf(e.target);
+                if (id != null) claimRow(id);
+              }}
+              onBlur={(e) => {
+                const id = rowIdOf(e.target);
+                if (id != null) releaseRow(id);
+              }}
+            >
               {filteredRows.length === 0 ? (
                 <tr>
                   <td

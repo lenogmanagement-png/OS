@@ -74,6 +74,41 @@ function broadcastLockChange(
     );
 }
 
+// Writes the lock in synchronously, then fills in the parent id (needed
+// only so lock changes also reach the SRF list's room) once the lookup
+// comes back. Callers must have checked that the record is free, or held
+// by this same user, immediately before calling.
+async function acquire(
+  socketId: string,
+  user: RealtimeUser,
+  contractId: number,
+): Promise<void> {
+  const existing = locks.get(contractId);
+  if (existing) {
+    existing.socketIds.add(socketId);
+  } else {
+    locks.set(contractId, {
+      holder: user,
+      socketIds: new Set([socketId]),
+      parentContractId: null,
+    });
+  }
+  if (!socketLocks.has(socketId)) socketLocks.set(socketId, new Set());
+  socketLocks.get(socketId)!.add(contractId);
+
+  const lock = locks.get(contractId)!;
+  if (lock.parentContractId === null) {
+    const [row] = await db
+      .select({ parentContractId: contractsTable.parentContractId })
+      .from(contractsTable)
+      .where(eq(contractsTable.id, contractId));
+    // Still ours? A release could have landed during the lookup.
+    const current = locks.get(contractId);
+    if (current === lock) current.parentContractId = row?.parentContractId ?? null;
+  }
+  broadcastLockChange(contractId, locks.get(contractId)?.parentContractId ?? null);
+}
+
 function releaseSocketFromContract(socketId: string, contractId: number) {
   const lock = locks.get(contractId);
   if (!lock) return;
@@ -124,22 +159,11 @@ export function initRealtime(httpServer: HTTPServer): void {
 
       const existing = locks.get(id);
       if (!existing) {
-        // Nobody holds it — this socket's user acquires the lock. Look up
-        // the parent contract id once, purely so lock changes can also
-        // reach the SRF list view (a different "room") for its indicator.
-        const [row] = await db
-          .select({ parentContractId: contractsTable.parentContractId })
-          .from(contractsTable)
-          .where(eq(contractsTable.id, id));
-        const parentContractId = row?.parentContractId ?? null;
-        locks.set(id, {
-          holder: user,
-          socketIds: new Set([socket.id]),
-          parentContractId,
-        });
-        if (!socketLocks.has(socket.id)) socketLocks.set(socket.id, new Set());
-        socketLocks.get(socket.id)!.add(id);
-        broadcastLockChange(id, parentContractId);
+        // Nobody holds it — this socket's user acquires it. The entry goes
+        // in before the await, not after: two people opening the same
+        // record in the same tick would otherwise both see "not locked",
+        // both await, and both write themselves in as the holder.
+        await acquire(socket.id, user, id);
       } else if (existing.holder.id === user.id) {
         // Same user, another tab — join the existing lock rather than
         // fighting over it.
@@ -154,6 +178,68 @@ export function initRealtime(httpServer: HTTPServer): void {
         contractId: id,
         ...lockStatusFor(id, user.id),
       });
+
+      // Snapshot of the SRFs under this contract that are already being
+      // edited. "contract:lock-changed" only carries transitions, so
+      // without this a list opened after someone started editing shows
+      // their row as free until you try to touch it.
+      const childLocks: {
+        contractId: number;
+        locked: true;
+        holder: RealtimeUser;
+      }[] = [];
+      for (const [lockedId, lock] of locks) {
+        if (lock.parentContractId === id)
+          childLocks.push({
+            contractId: lockedId,
+            locked: true,
+            holder: lock.holder,
+          });
+      }
+      if (childLocks.length > 0)
+        socket.emit("contract:child-locks", {
+          parentContractId: id,
+          locks: childLocks,
+        });
+    });
+
+    // Row-level editing claim, used by the SRF list: focusing a cell takes
+    // the same whole-record lock the form takes when it's opened, so the
+    // two can't be held at once and a list edit can't race a form save.
+    // Unlike join-contract this is explicit — merely looking at the list
+    // must not lock all of its rows — and it answers over an ack so the
+    // client knows straight away whether it may edit.
+    socket.on(
+      "claim-record",
+      async (
+        contractId: unknown,
+        ack?: (res: { ok: boolean; holder: RealtimeUser | null }) => void,
+      ) => {
+        const id = Number(contractId);
+        if (!Number.isFinite(id)) {
+          ack?.({ ok: false, holder: null });
+          return;
+        }
+        const existing = locks.get(id);
+        if (existing && existing.holder.id !== user.id) {
+          ack?.({ ok: false, holder: existing.holder });
+          return;
+        }
+        // Claiming also joins the record's room, so the claimer sees any
+        // lock/update traffic for it even from a view that never joined —
+        // the dashboard drill-down lists SRFs from many contracts and
+        // joins none of them.
+        socket.join(`contract:${id}`);
+        await acquire(socket.id, user, id);
+        ack?.({ ok: true, holder: user });
+      },
+    );
+
+    socket.on("release-record", (contractId: unknown) => {
+      const id = Number(contractId);
+      if (!Number.isFinite(id)) return;
+      releaseSocketFromContract(socket.id, id);
+      socketLocks.get(socket.id)?.delete(id);
     });
 
     socket.on("leave-contract", (contractId: unknown) => {

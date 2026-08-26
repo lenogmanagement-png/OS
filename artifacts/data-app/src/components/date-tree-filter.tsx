@@ -82,6 +82,9 @@ function stateOf(all: string[], selected: Set<string>): CheckState {
   return "indeterminate";
 }
 
+/** Rows with no date at all are carried as "" — the "(Blanks)" entry. */
+export const BLANK_DATE = "";
+
 /**
  * selected === null means "no filter applied" (everything passes).
  * Once the user touches anything, it materializes into an explicit Set
@@ -103,10 +106,19 @@ export function DateTreeFilter({
     () => buildTree(dates.filter((d): d is string => !!d)),
     [dates],
   );
+  // Rows with nothing in the column get their own entry above the tree,
+  // so "which of these has no ERP date yet?" is a tick rather than
+  // something you have to eyeball down the column.
+  const hasBlanks = useMemo(
+    () => dates.some((d) => !d || !d.trim()),
+    [dates],
+  );
   const allDates = useMemo(
-    () =>
-      tree.flatMap((y) => y.months.flatMap((m) => m.days.map((d) => d.date))),
-    [tree],
+    () => [
+      ...(hasBlanks ? [BLANK_DATE] : []),
+      ...tree.flatMap((y) => y.months.flatMap((m) => m.days.map((d) => d.date))),
+    ],
+    [tree, hasBlanks],
   );
   const [open, setOpen] = useState(false);
   // Local draft so navigating the tree doesn't refilter the table on
@@ -205,6 +217,23 @@ export function DateTreeFilter({
             </div>
             <ScrollArea className="h-56">
               <div className="px-2 py-1">
+                {hasBlanks && (
+                  <label className="flex items-center gap-1.5 text-xs cursor-pointer py-0.5 italic text-muted-foreground">
+                    <Checkbox
+                      checked={draft.has(BLANK_DATE)}
+                      onCheckedChange={() =>
+                        setDraft((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(BLANK_DATE)) next.delete(BLANK_DATE);
+                          else next.add(BLANK_DATE);
+                          return next;
+                        })
+                      }
+                      className="h-3.5 w-3.5"
+                    />
+                    (Blanks)
+                  </label>
+                )}
                 {tree.map((y) => {
                   const yearDates = y.months.flatMap((m) =>
                     m.days.map((d) => d.date),
