@@ -11,6 +11,7 @@ import {
   ClipboardList,
   ChevronDown,
   Users,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +31,16 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Table,
   TableHeader,
   TableRow,
@@ -38,10 +49,12 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/components/auth-provider";
 import { ParkingLotWizard } from "@/components/parking-lot-wizard";
 import {
   listOpenActionItems,
   editOpenActionItem,
+  deleteOpenActionItem,
   effectiveDueDate,
   initialsOf,
   ACTION_ITEM_STATUSES,
@@ -96,8 +109,18 @@ function AssigneeChip({ name }: { name: string | null }) {
 export default function OpenActionItemsPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
   const [wizardOpen, setWizardOpen] = useState(false);
   const [attendanceOpen, setAttendanceOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<OpenActionItem | null>(
+    null,
+  );
+
+  // Mirrors requireHseSuperAdmin on the server, which is what actually
+  // enforces this. Everyone holding the HSE module can complete an item;
+  // removing the record of it having been raised stops here.
+  const canDelete =
+    user?.role === "super_admin" || user?.role === "hse_super_admin";
 
   const { data: items, isLoading } = useQuery({
     queryKey: ["open-action-items"],
@@ -124,6 +147,21 @@ export default function OpenActionItemsPage() {
     onError: (err: unknown) =>
       toast({
         title: "Failed to save",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      }),
+  });
+
+  const remove = useMutation({
+    mutationFn: (item: OpenActionItem) => deleteOpenActionItem(item.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["open-action-items"] });
+      setPendingDelete(null);
+      toast({ title: "Action item deleted" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Failed to delete",
         description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       }),
@@ -325,17 +363,18 @@ export default function OpenActionItemsPage() {
               <TableHead className="w-[140px]">Current Status</TableHead>
               <TableHead className="w-[140px]">Due Date</TableHead>
               <TableHead className="min-w-[180px]">Remark</TableHead>
+              {canDelete && <TableHead className="w-[48px]" />}
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && (
-              <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>
+              <TableRow><TableCell colSpan={canDelete ? 9 : 8} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>
             )}
             {!isLoading && all.length === 0 && (
-              <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">No action items yet.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={canDelete ? 9 : 8} className="text-center text-muted-foreground py-8">No action items yet.</TableCell></TableRow>
             )}
             {!isLoading && all.length > 0 && filtered.length === 0 && (
-              <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">No action items match these filters.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={canDelete ? 9 : 8} className="text-center text-muted-foreground py-8">No action items match these filters.</TableCell></TableRow>
             )}
             {filtered.map((i) => (
               <TableRow key={i.id}>
@@ -439,6 +478,19 @@ export default function OpenActionItemsPage() {
                     onSave={(v) => edit.mutate({ id: i.id, patch: { remark: v } })}
                   />
                 </TableCell>
+                {canDelete && (
+                  <TableCell>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                      onClick={() => setPendingDelete(i)}
+                      title="Delete action item"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </TableCell>
+                )}
               </TableRow>
             ))}
           </TableBody>
@@ -506,6 +558,55 @@ export default function OpenActionItemsPage() {
           </div>
         </CollapsibleContent>
       </Collapsible>
+
+      {/* Deletion is permanent and nothing records that the item ever
+          existed afterwards, so the confirmation names the exact item and
+          points at completing it as the normal way out. */}
+      <AlertDialog
+        open={pendingDelete !== null}
+        onOpenChange={(o) => {
+          if (!o) setPendingDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this action item?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete && (
+                <>
+                  <strong>
+                    {pendingDelete.description ??
+                      pendingDelete.itemAction ??
+                      pendingDelete.title}
+                  </strong>{" "}
+                  ({SOURCE_LABEL[pendingDelete.sourceType]}) will be removed
+                  permanently. This can't be undone, and the{" "}
+                  {SOURCE_LABEL[pendingDelete.sourceType].toLowerCase()} record
+                  it came from is left as it is. If the action was carried out,
+                  set it to Complete instead.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={remove.isPending}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                // Keep the dialog up until the request settles, so a failure
+                // surfaces against the item it belongs to.
+                e.preventDefault();
+                if (pendingDelete) remove.mutate(pendingDelete);
+              }}
+              disabled={remove.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {remove.isPending ? "Deleting…" : "Delete item"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <ParkingLotWizard open={wizardOpen} onOpenChange={setWizardOpen} />
     </div>

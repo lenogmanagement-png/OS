@@ -178,6 +178,9 @@ router.get("/contracts", async (req, res): Promise<void> => {
       profit: number;
       received: number;
       closed: number;
+      ongoing: number;
+      pendingToClose: number;
+      pendingToSc: number;
     }
   >();
   if (parentIds.length > 0) {
@@ -194,13 +197,29 @@ router.get("/contracts", async (req, res): Promise<void> => {
         profit: 0,
         received: 0,
         closed: 0,
+        ongoing: 0,
+        pendingToClose: 0,
+        pendingToSc: 0,
       };
       entry.poValue += computed.poValue ?? 0;
       entry.invoiceAmount += computed.invoiceAmount ?? 0;
       entry.profit += computed.profit ?? 0;
       entry.received += 1;
       // Same rule used everywhere else for "is this SRF actually done" — see srf-stages.ts's isFullyComplete.
-      if (child.srfSubmission === "Complete") entry.closed += 1;
+      const isClosed = child.srfSubmission === "Complete";
+      if (isClosed) entry.closed += 1;
+      else entry.ongoing += 1;
+      // Waiting on nothing but paperwork: the field work is signed off and
+      // the SRF still isn't closed, so every remaining step (SC, invoice,
+      // payment, submission) is office-side. Deliberately overlaps `ongoing`
+      // — it names the subset of it that is actionable here, not a separate
+      // lifecycle state.
+      if (child.jobCompleted === "Yes" && !isClosed) entry.pendingToClose += 1;
+      // Pending to SC keys off the SC *date*, never scStatus, which is only
+      // auto-derived when an SRF is saved through the form and so is null or
+      // stale on imported rows. Same rule as the dashboard's pendingToSc
+      // bucket and the contract Overview rollup.
+      if (!child.scSubmissionDate?.trim()) entry.pendingToSc += 1;
       childTotals.set(child.parentContractId, entry);
     }
   }
@@ -208,7 +227,14 @@ router.get("/contracts", async (req, res): Promise<void> => {
     const computed = computeFields(row);
     if (row.parentContractId) return computed; // only parents get aggregated totals
     const totals = childTotals.get(row.id);
-    if (!totals) return { ...computed, allSrfsClosed: false };
+    if (!totals)
+      return {
+        ...computed,
+        allSrfsClosed: false,
+        srfOngoing: 0,
+        srfPendingToClose: 0,
+        srfPendingToSc: 0,
+      };
     const margin =
       totals.invoiceAmount > 0 ? totals.profit / totals.invoiceAmount : null;
     const allSrfsClosed =
@@ -220,6 +246,9 @@ router.get("/contracts", async (req, res): Promise<void> => {
       profit: totals.profit,
       margin,
       allSrfsClosed,
+      srfOngoing: totals.ongoing,
+      srfPendingToClose: totals.pendingToClose,
+      srfPendingToSc: totals.pendingToSc,
     };
   }
 

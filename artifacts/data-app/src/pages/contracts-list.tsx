@@ -45,7 +45,40 @@ type ParentContract = {
   srfSubmission: string | null;
   section: string | null;
   allSrfsClosed?: boolean;
+  // SRF counts rolled up from the contract's children by GET /api/contracts.
+  // Cancelled SRFs are excluded from all three, same rule as the money
+  // totals above. Absent (not zero) on the flat, no-hierarchy data shape,
+  // which is why the strip that renders them is hidden rather than zeroed.
+  srfOngoing?: number;
+  srfPendingToClose?: number;
+  srfPendingToSc?: number;
 };
+
+// One SRF count on a contract card. Zero renders muted so a card with
+// nothing outstanding reads as settled at a glance instead of shouting
+// three colours at someone.
+function SrfCount({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone: string;
+}) {
+  return (
+    <div>
+      <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold whitespace-nowrap">
+        {label}
+      </p>
+      <p
+        className={`text-sm font-bold tabular-nums ${value > 0 ? tone : "text-muted-foreground/50"}`}
+      >
+        {value}
+      </p>
+    </div>
+  );
+}
 
 // Splits into alternating text/number chunks so "C24-7" sorts before
 // "C24-12" — a plain string compare would put "C24-12" first since "1" < "7".
@@ -70,6 +103,10 @@ function ParentCard({ c }: { c: ParentContract }) {
   const profitColor =
     c.profit != null && c.profit >= 0 ? "text-emerald-600" : "text-red-500";
   const lifecycle = contractLifecycleStatus(c, c.allSrfsClosed ?? null);
+  const hasSrfCounts =
+    c.srfOngoing != null ||
+    c.srfPendingToClose != null ||
+    c.srfPendingToSc != null;
   return (
     <Link href={`/contracts/${c.id}`}>
       <div className="bg-card border border-border rounded-xl p-5 flex flex-col gap-4 hover:shadow-lg hover:border-primary/30 transition-all cursor-pointer group">
@@ -144,6 +181,30 @@ function ParentCard({ c }: { c: ParentContract }) {
             </p>
           </div>
         </div>
+
+        {/* SRF breakdown — how much of the contract is still open, and what
+            it's waiting on. Ongoing is every SRF not yet closed; the other
+            two are subsets of it, not further lifecycle states, so they can
+            overlap each other and never sum to Ongoing. */}
+        {hasSrfCounts && (
+          <div className="grid grid-cols-3 gap-3 border-t border-border pt-3">
+            <SrfCount
+              label="SRF Ongoing"
+              value={c.srfOngoing ?? 0}
+              tone="text-emerald-600"
+            />
+            <SrfCount
+              label="Pending Close"
+              value={c.srfPendingToClose ?? 0}
+              tone="text-amber-600"
+            />
+            <SrfCount
+              label="Pending to SC"
+              value={c.srfPendingToSc ?? 0}
+              tone="text-orange-600"
+            />
+          </div>
+        )}
 
         {/* Footer row */}
         <div className="flex items-center justify-between pt-1">

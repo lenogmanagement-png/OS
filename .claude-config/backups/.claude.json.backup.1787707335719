@@ -33,7 +33,7 @@
     "remote-control": 18,
     "voice-mode": 28,
     "no-flicker": 28,
-    "dynamic-workflows": 28,
+    "dynamic-workflows": 31,
     "workflow-size-prompting-ambient": 28,
     "guest-passes": 28,
     "agents-view-multiclauding": 8,
@@ -45,7 +45,7 @@
     "custom-commands": 26,
     "auto-copy-config-hint": 30
   },
-  "promptQueueUseCount": 94,
+  "promptQueueUseCount": 96,
   "cachedGrowthBookFeatures": {
     "tengu_cobalt_plinth_hazel": false,
     "tengu_read_dedup_killswitch": false,
@@ -1253,7 +1253,7 @@
     "remote-control": 2,
     "voice-mode": 3,
     "no-flicker": 3,
-    "dynamic-workflows": 7,
+    "dynamic-workflows": 8,
     "workflow-size-prompting-ambient": 3,
     "guest-passes": 7,
     "agents-view-multiclauding": 5,

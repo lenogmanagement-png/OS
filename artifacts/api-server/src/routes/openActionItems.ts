@@ -1,7 +1,10 @@
 import { Router, type IRouter } from "express";
 import { eq, desc, inArray } from "drizzle-orm";
 import { db, openActionItemsTable, insertOpenActionItemSchema, inspectionScheduleTable, bocReportsTable, usersTable } from "@workspace/db";
-import { requireOperationOrSuperAdmin } from "../middlewares/auth";
+import {
+  requireOperationOrSuperAdmin,
+  requireHseSuperAdmin,
+} from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -177,6 +180,40 @@ router.patch("/hse/open-action-items/:id/close", async (req, res): Promise<void>
 
   const [shaped] = await withAssignees([withOverdue(updated)]);
   res.json(shaped);
+});
+
+/**
+ * Removing an action item, as opposed to completing it.
+ *
+ * The master list is a documentation trail like the UAUC register: closing an
+ * item records that the action was carried out, and that is what everyone
+ * holding the HSE module gets. Deleting one erases the fact that the action
+ * was ever raised, so it stops at the two super admin roles — the same line
+ * `DELETE /hse/uauc/:id` draws, enforced by the same middleware on top of the
+ * module check the whole router already sits behind.
+ *
+ * The source record is deliberately left alone. An item auto-exported from a
+ * failed inspection describes that inspection; deleting a duplicate or a test
+ * row must not silently mark the inspection's case closed, and the reverse
+ * cascade already exists — deleting the inspection removes its item. For a
+ * BOC, removing the item releases the one-item-per-BOC guard, so a wrongly
+ * entered action can simply be raised again.
+ */
+router.delete("/hse/open-action-items/:id", requireHseSuperAdmin, async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [deleted] = await db
+    .delete(openActionItemsTable)
+    .where(eq(openActionItemsTable.id, id))
+    .returning();
+  if (!deleted) {
+    res.status(404).json({ error: "Record not found" });
+    return;
+  }
+  res.json({ ok: true });
 });
 
 export default router;

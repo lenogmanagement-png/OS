@@ -135,6 +135,17 @@ export function updateOpenActionItem(id: number, input: Partial<InsertManualOpen
   return request<OpenActionItem>(`/api/hse/open-action-items/${id}`, { method: "PATCH", body: JSON.stringify(input) });
 }
 
+/**
+ * Removes the item outright. Restricted to HSE super admins by
+ * `requireHseSuperAdmin` on the server — the page hides the control for
+ * everyone else, but the server is what enforces it.
+ */
+export function deleteOpenActionItem(id: number) {
+  return request<{ ok: true }>(`/api/hse/open-action-items/${id}`, {
+    method: "DELETE",
+  });
+}
+
 export function closeOpenActionItem(id: number) {
   return request<OpenActionItem>(`/api/hse/open-action-items/${id}/close`, { method: "PATCH" });
 }

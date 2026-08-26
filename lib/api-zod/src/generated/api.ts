@@ -179,6 +179,9 @@ export const ListContractsResponseItem = zod.object({
   scStatus: zod.string().nullish(),
   cancelled: zod.boolean().optional(),
   allSrfsClosed: zod.boolean().optional(),
+  srfOngoing: zod.number().optional(),
+  srfPendingToClose: zod.number().optional(),
+  srfPendingToSc: zod.number().optional(),
 });
 export const ListContractsResponse = zod.array(ListContractsResponseItem);
 

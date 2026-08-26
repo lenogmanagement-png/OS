@@ -113,10 +113,11 @@ export const requireSuperAdmin: RequestHandler = (req, res, next) => {
  * including staff who hold the `hrms` module grant, gets them redacted. NRIC
  * is not part of this and stays visible to the whole module.
  *
- * `hse_super_admin` exists for exactly one reason — deleting UAUC reports.
- * Everything else in HSE is open to anyone holding the module, and a UAUC
- * report is a documentation trail: closing one is a status change, removing
- * one destroys the record of an observation. Only these two roles may do it.
+ * `hse_super_admin` exists for exactly one reason — deleting HSE records
+ * outright (UAUC reports, open action items). Everything else in HSE is open
+ * to anyone holding the module, because those records are a documentation
+ * trail: closing one is a status change, removing one destroys the record
+ * that the observation or action ever existed. Only these two roles may do it.
  */
 export const USER_ROLES = [
   "super_admin",
@@ -141,8 +142,8 @@ export function canReadCompensation(user: PublicUser): boolean {
  * May this user delete an HSE record outright, rather than close it?
  *
  * Deliberately narrow: holding the HSE module lets you file and close UAUC
- * reports, but removing one erases the observation itself, so it stops at
- * the two super admin roles.
+ * reports and action items, but removing one erases the observation or the
+ * action itself, so it stops at the two super admin roles.
  */
 export function canDeleteHseRecord(user: PublicUser): boolean {
   return user.role === "super_admin" || user.role === "hse_super_admin";
@@ -155,7 +156,7 @@ export const requireHseSuperAdmin: RequestHandler = (req, res, next) => {
   }
   if (!canDeleteHseRecord(req.user)) {
     res.status(403).json({
-      error: "Deleting a UAUC report is restricted to HSE super admins.",
+      error: "Deleting an HSE record is restricted to HSE super admins.",
     });
     return;
   }
