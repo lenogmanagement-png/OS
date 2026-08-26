@@ -453,19 +453,24 @@ const fullDayNormalHours = (dayOfWeek: number) => (dayOfWeek === 6 ? 6 : 8);
  * MCS's main row counts.
  *
  * A full day is 1 — eight hours Monday to Friday, six on a Saturday. What
- * happens to a SHORT day depends on how the SRF bills labour, and the two
- * kinds are billed differently enough that one answer would be wrong for the
- * other:
+ * happens to a SHORT day, and to a Saturday, depends on how the SRF bills
+ * labour, and the two kinds are billed differently enough that one answer
+ * would be wrong for the other:
  *
  *   **Daily Manpower** — a short day is not a day. It returns null, the hours
  *   stay in the Normal row, and the claim bills them at the SoR's hourly rate
  *   (`workingDays * dailyNormal + normal * hourlyNormal`). Four hours on a
- *   daily contract is four hours' pay, not half a day's.
+ *   daily contract is four hours' pay, not half a day's. A SATURDAY is never a
+ *   day here either, however many hours were worked: the daily rate is a
+ *   weekday rate, so Saturday's six hours belong in the Normal row and bill
+ *   hourly. That is why the Saturday six shows as hours rather than snapping
+ *   back to one day.
  *
  *   **Monthly Manpower** — a short day is a FRACTION of a day, to two
  *   decimals: four hours of an eight-hour day is 0.5. The person is engaged by
  *   the month, so attendance is measured in days worked rather than in hours
- *   billed, and half a day present has to read as half a day.
+ *   billed, and half a day present has to read as half a day. A full Saturday
+ *   is six hours and counts as the whole working day it is.
  *
  * Sunday returns 0 rather than null on purpose: it is never a working day, and
  * its hours belong in the Sun/PH row, but the distinction from "no data" is
@@ -478,6 +483,7 @@ function computeWorkingDay(
 ): number | null {
   if (normal == null || normal === 0) return null;
   if (dayOfWeek === 0) return 0;
+  if (dayOfWeek === 6 && !isMonthlyManpower) return null;
   const fullDay = fullDayNormalHours(dayOfWeek);
   if (normal >= fullDay) return 1;
   if (!isMonthlyManpower) return null;
@@ -1052,8 +1058,14 @@ export default function MCSEditor({
           const otn = num(sor?.otHourlyNormal);
           const ots = num(sor?.otHourlySunday);
           const mn = num(sor?.monthlyRate);
+          // The Month row bills a whole month's engagement, so it only starts
+          // at 1 for a Monthly Manpower SRF. A Daily Manpower SRF is billed on
+          // the day and hour rows underneath it, and defaulting its Month to 1
+          // charged a month's rate on top of the days actually worked. It
+          // stays an editable count — a daily SRF that genuinely carries a
+          // month line can still be typed up from 0.
           const defaults = [
-            mn > 0 ? 1 : 0,
+            mn > 0 && isMonthlyManpower ? 1 : 0,
             sums.workingDays,
             sums.normal,
             sums.ot,
@@ -1116,6 +1128,7 @@ export default function MCSEditor({
     directSorItems,
     positionOptions,
     isDirectSor,
+    isMonthlyManpower,
     claimOverrides,
   ]);
 

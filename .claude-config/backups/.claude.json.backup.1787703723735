@@ -18,9 +18,9 @@
     "status-line": 28,
     "prompt-queue": 2,
     "enter-to-steer-in-relatime": 22,
-    "frontend-design-plugin": 5,
+    "frontend-design-plugin": 30,
     "todo-list": 23,
-    "ide-upsell-external-terminal": 22,
+    "ide-upsell-external-terminal": 30,
     "install-github-app": 24,
     "install-slack-app": 24,
     "drag-and-drop-images": 25,
@@ -37,12 +37,13 @@
     "workflow-size-prompting-ambient": 28,
     "guest-passes": 28,
     "agents-view-multiclauding": 8,
-    "color-when-multi-clauding": 14,
+    "color-when-multi-clauding": 29,
     "artifact-duplicate": 28,
     "feedback-command": 21,
     "permissions": 22,
     "rename-conversation": 26,
-    "custom-commands": 26
+    "custom-commands": 26,
+    "auto-copy-config-hint": 30
   },
   "promptQueueUseCount": 94,
   "cachedGrowthBookFeatures": {
@@ -1058,32 +1059,32 @@
       ],
       "exampleFilesGeneratedAt": 1787292509395,
       "hasCompletedProjectOnboarding": true,
-      "lastCost": 22.489084000000002,
-      "lastAPIDuration": 1843394,
-      "lastAPIDurationWithoutRetries": 1842463,
-      "lastToolDuration": 482248,
-      "lastDuration": 4980499,
-      "lastStartTime": 1787578854216,
+      "lastCost": 0,
+      "lastAPIDuration": 0,
+      "lastAPIDurationWithoutRetries": 0,
+      "lastToolDuration": 0,
+      "lastDuration": 3598687,
+      "lastStartTime": 1787583838406,
       "lastLinesAdded": 0,
       "lastLinesRemoved": 0,
-      "lastTotalInputTokens": 2654,
-      "lastTotalOutputTokens": 135125,
-      "lastTotalCacheCreationInputTokens": 266503,
-      "lastTotalCacheReadInputTokens": 32865318,
+      "lastTotalInputTokens": 0,
+      "lastTotalOutputTokens": 0,
+      "lastTotalCacheCreationInputTokens": 0,
+      "lastTotalCacheReadInputTokens": 0,
       "lastTotalWebSearchRequests": 0,
-      "lastFpsAverage": 5.15,
-      "lastFpsLow1Pct": 54.78,
-      "lastModelUsage": {
-        "claude-opus-5": {
-          "inputTokens": 2654,
-          "outputTokens": 135125,
-          "cacheReadInputTokens": 32865318,
-          "cacheCreationInputTokens": 266503,
-          "webSearchRequests": 0,
-          "costUSD": 22.489084000000002
-        }
-      },
-      "lastSessionId": "0fb6c5ae-1ba1-4228-9d34-33c8cae9d9f8"
+      "lastFpsAverage": 0.01,
+      "lastFpsLow1Pct": 83.3,
+      "lastModelUsage": {},
+      "lastSessionId": "37858252-b668-4a68-b2da-4ceb6dd306d0",
+      "lastSessionMetrics": {
+        "frame_duration_ms_count": 31,
+        "frame_duration_ms_min": 0.27112999999962994,
+        "frame_duration_ms_max": 12.004159999999956,
+        "frame_duration_ms_avg": 1.4623815484061167,
+        "frame_duration_ms_p50": 0.7537080000620335,
+        "frame_duration_ms_p95": 6.147334500099532,
+        "frame_duration_ms_p99": 10.818142100019802
+      }
     }
   },
   "cachedExperimentFeatures": [
@@ -1263,9 +1264,9 @@
     "status-line": 2,
     "prompt-queue": 1,
     "enter-to-steer-in-relatime": 2,
-    "frontend-design-plugin": 2,
+    "frontend-design-plugin": 3,
     "todo-list": 2,
-    "ide-upsell-external-terminal": 3,
+    "ide-upsell-external-terminal": 4,
     "install-github-app": 3,
     "install-slack-app": 3,
     "drag-and-drop-images": 3,
@@ -1282,12 +1283,13 @@
     "workflow-size-prompting-ambient": 3,
     "guest-passes": 7,
     "agents-view-multiclauding": 5,
-    "color-when-multi-clauding": 2,
+    "color-when-multi-clauding": 3,
     "artifact-duplicate": 3,
     "feedback-command": 2,
     "permissions": 2,
     "rename-conversation": 2,
-    "custom-commands": 2
+    "custom-commands": 2,
+    "auto-copy-config-hint": 1
   },
   "passesUpsellSeenCount": 3,
   "hasVisitedPasses": false,
@@ -1301,8 +1303,8 @@
   "hasSeenAutoDefaultNotice": true,
   "skillUsage": {
     "dataviz": {
-      "usageCount": 2,
-      "lastUsedAt": 1787152214277
+      "usageCount": 3,
+      "lastUsedAt": 1787590229394
     },
     "update-config": {
       "usageCount": 1,
