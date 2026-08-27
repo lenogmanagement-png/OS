@@ -222,6 +222,10 @@ router.get("/hse/ppe/issuance", async (req, res): Promise<void> => {
       locationName: hseLocationsTable.name,
       employeeId: hsePpeIssuanceTable.employeeId,
       holderName: hsePpeIssuanceTable.holderName,
+      nric: hsePpeIssuanceTable.nric,
+      phone: hsePpeIssuanceTable.phone,
+      contractAttachedTo: hsePpeIssuanceTable.contractAttachedTo,
+      issuedBy: hsePpeIssuanceTable.issuedBy,
       role: hsePpeIssuanceTable.role,
       brand: hsePpeIssuanceTable.brand,
       size: hsePpeIssuanceTable.size,
@@ -229,6 +233,10 @@ router.get("/hse/ppe/issuance", async (req, res): Promise<void> => {
       quantity: hsePpeIssuanceTable.quantity,
       condition: hsePpeIssuanceTable.condition,
       remark: hsePpeIssuanceTable.remark,
+      returned: hsePpeIssuanceTable.returned,
+      returnedDate: hsePpeIssuanceTable.returnedDate,
+      returnCondition: hsePpeIssuanceTable.returnCondition,
+      returnRemark: hsePpeIssuanceTable.returnRemark,
     })
     .from(hsePpeIssuanceTable)
     .leftJoin(hsePpeItemsTable, eq(hsePpeIssuanceTable.itemId, hsePpeItemsTable.id))

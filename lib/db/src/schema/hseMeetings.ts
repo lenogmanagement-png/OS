@@ -36,6 +36,17 @@ export const hseMeetingsTable = pgTable("hse_meetings", {
   meetingDate: date("meeting_date").notNull(),
   meetingTime: text("meeting_time"),
   title: text("title"),
+  /** Where it was held. Printed on the report; free text, like the title. */
+  location: text("location"),
+
+  /**
+   * Overridden reference number for the meeting report — the same arrangement
+   * as toolbox meetings and inspections: null means the derived number is
+   * used (see meetingRefNo in hse-meetings-api), and only an HSE super admin
+   * can set it. One meeting produces one report, so the meeting is what
+   * carries the number rather than a separate report record.
+   */
+  refNo: text("ref_no"),
 
   /**
    * "open" while the meeting is being filled in, "closed" once it has been
@@ -83,8 +94,22 @@ export const hseParkingLotItemsTable = pgTable("hse_parking_lot_items", {
     .notNull()
     .references(() => hseMeetingsTable.id, { onDelete: "cascade" }),
 
+  /**
+   * What the item is, in a few words. Added after the fact — the parking lot
+   * originally carried only a description — so it stays nullable and the
+   * description is still what everything falls back to. `description` is now
+   * the detail: what was actually discussed and decided.
+   */
+  title: text("title"),
   description: text("description").notNull(),
   assigneeUserId: integer("assignee_user_id"),
+  /**
+   * A typed assignee, for the people who have no account here — most project
+   * team members don't. Sits alongside `assigneeUserId` rather than replacing
+   * it: picking a staff account still records the account, which is what lets
+   * the master list resolve a current name.
+   */
+  assigneeName: text("assignee_name"),
   assignedBy: text("assigned_by"),
   priority: text("priority").notNull().default("medium"),
   dueDate: date("due_date"),

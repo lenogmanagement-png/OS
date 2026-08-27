@@ -140,6 +140,11 @@ export interface PpeIssuanceRow {
   locationId: number | null;
   locationName: string | null;
   holderName: string;
+  nric: string | null;
+  phone: string | null;
+  /** CTR number or external project reference — see hse-contract-options. */
+  contractAttachedTo: string | null;
+  issuedBy: string | null;
   role: string | null;
   brand: string | null;
   size: string | null;
@@ -147,6 +152,11 @@ export interface PpeIssuanceRow {
   quantity: number;
   condition: string | null;
   remark: string | null;
+  /** Returned holdings are kept, not deleted — the register is the record. */
+  returned: boolean;
+  returnedDate: string | null;
+  returnCondition: string | null;
+  returnRemark: string | null;
   /** Derived from the issue date on every read. */
   monthsHeld: number | null;
 }
@@ -154,6 +164,10 @@ export interface PpeIssuanceRow {
 export interface PpeItem {
   id: number;
   name: string;
+  /** The name broken into its parts — null on items registered by hand. */
+  category: string | null;
+  variant: string | null;
+  size: string | null;
   unit: string;
   minStock: number;
   reorderLevel: number;
@@ -201,6 +215,19 @@ export const createPpeReceipt = (input: {
 export const createPpeIssuance = (input: Partial<PpeIssuanceRow>) =>
   request<unknown>("/api/hse/ppe/issuance", {
     method: "POST",
+    body: JSON.stringify(input),
+  });
+
+/**
+ * Edits one holding — in practice, recording that it came back. Merged
+ * server-side against the stored record, so a partial patch is safe.
+ */
+export const updatePpeIssuance = (
+  id: number,
+  input: Partial<PpeIssuanceRow>,
+) =>
+  request<PpeIssuanceRow>(`/api/hse/ppe/issuance/${id}`, {
+    method: "PATCH",
     body: JSON.stringify(input),
   });
 

@@ -22,6 +22,7 @@ export type PrintAreaKind =
   | "overtime-request"
   | "expense-claim"
   | "toolbox-meeting"
+  | "meeting-report"
   | "ppe-inspection"
   | "site-inspection"
   | "payroll-summary"

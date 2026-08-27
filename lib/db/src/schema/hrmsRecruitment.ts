@@ -42,6 +42,17 @@ export const hrmsRecruitmentRequestsTable = pgTable(
      * back to this.
      */
     level: text("level"),
+    /**
+     * Contract or permanent. What is being asked for is a different thing in
+     * each case — a fixed-term head against a project, or a permanent
+     * addition to the establishment — and the two are approved, budgeted and
+     * reported on separately.
+     *
+     * Nullable and additive: requests raised before this stay unanswered
+     * rather than being silently reported as one or the other.
+     */
+    employmentType: text("employment_type"),
+
     // How many people this request covers. The prototype implied one per
     // row; making it explicit avoids duplicating a request to hire two.
     headcount: integer("headcount").notNull().default(1),
@@ -100,6 +111,11 @@ export const RECRUITMENT_STATUSES = [
   "cancelled",
 ] as const;
 export type RecruitmentStatus = (typeof RECRUITMENT_STATUSES)[number];
+
+/** Stored as written — these are the labels the form shows. */
+export const RECRUITMENT_EMPLOYMENT_TYPES = ["Contract", "Permanent"] as const;
+export type RecruitmentEmploymentType =
+  (typeof RECRUITMENT_EMPLOYMENT_TYPES)[number];
 
 export const RECRUITMENT_LEVELS = [
   "Top Management",

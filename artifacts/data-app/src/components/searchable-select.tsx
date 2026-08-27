@@ -62,14 +62,14 @@ export function SearchableSelect({
             className,
           )}
         >
-          <span className="truncate">
+          <span className="truncate" title={selected?.label}>
             {selected ? selected.label : placeholder}
           </span>
           <ChevronsUpDown className="ml-1 h-3.5 w-3.5 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        className="p-0 w-[var(--radix-popover-trigger-width)]"
+        className="p-0 w-[var(--radix-popover-trigger-width)] min-w-64"
         align="start"
       >
         <Command>
@@ -77,7 +77,7 @@ export function SearchableSelect({
             placeholder={searchPlaceholder}
             className="h-9 text-sm"
           />
-          <CommandList className="max-h-56">
+          <CommandList className="max-h-72">
             <CommandEmpty>{emptyText}</CommandEmpty>
             <CommandGroup>
               {options.map((o) => (
@@ -88,15 +88,21 @@ export function SearchableSelect({
                     onChange(o.value);
                     setOpen(false);
                   }}
-                  className="text-sm"
+                  className="text-sm items-start"
                 >
                   <Check
                     className={cn(
-                      "mr-2 h-3.5 w-3.5",
+                      "mr-2 mt-0.5 h-3.5 w-3.5 shrink-0",
                       value === o.value ? "opacity-100" : "opacity-0",
                     )}
                   />
-                  <span className="truncate">{o.label}</span>
+                  {/* Options wrap rather than truncate: these lists hold
+                      contract and action-item descriptions long enough that a
+                      single clipped line is unreadable, and you cannot choose
+                      between two options whose visible halves are identical. */}
+                  <span className="whitespace-normal break-words leading-snug">
+                    {o.label}
+                  </span>
                 </CommandItem>
               ))}
             </CommandGroup>

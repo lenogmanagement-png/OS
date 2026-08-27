@@ -18,6 +18,8 @@ export const HSE_FORM_CODES = {
   ppeInspection: "LENOG-ISO-HSE-PPE",
   siteInspection: "LENOG-ISO-HSE-F05",
   scheduledWaste: "LENOG-ISO-HSE-F09",
+  /** HSE meeting minutes — the Open Action Item meeting report. */
+  meeting: "LENOG-ISO-HSE-F03",
 } as const;
 
 /**

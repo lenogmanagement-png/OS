@@ -11,7 +11,10 @@ import {
   ATTENDANCE_STATUSES,
   ACTION_PRIORITIES,
 } from "@workspace/db";
-import { requireOperationOrSuperAdmin } from "../middlewares/auth";
+import {
+  requireOperationOrSuperAdmin,
+  requireHseSuperAdmin,
+} from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -82,7 +85,10 @@ const meetingSchema = z.object({
   meetingDate: z.string().min(1),
   meetingTime: z.string().optional().nullable(),
   title: z.string().optional().nullable(),
+  location: z.string().optional().nullable(),
 });
+
+const nullIfBlank = (v: string | null | undefined) => v?.trim() || null;
 
 router.post("/hse/meetings", async (req, res): Promise<void> => {
   const parsed = meetingSchema.safeParse(req.body);
@@ -92,10 +98,123 @@ router.post("/hse/meetings", async (req, res): Promise<void> => {
   }
   const [created] = await db
     .insert(hseMeetingsTable)
-    .values(parsed.data)
+    .values({
+      meetingDate: parsed.data.meetingDate,
+      meetingTime: nullIfBlank(parsed.data.meetingTime),
+      title: nullIfBlank(parsed.data.title),
+      location: nullIfBlank(parsed.data.location),
+    })
     .returning();
   res.status(201).json({ ...created, attendance: [], items: [] });
 });
+
+/**
+ * Edits the meeting's own details. Separate from closure, and allowed on a
+ * closed meeting too: the report prints these, and a mistyped location is
+ * exactly the kind of thing noticed once the report is in front of someone.
+ */
+router.patch("/hse/meetings/:id", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [existing] = await db
+    .select()
+    .from(hseMeetingsTable)
+    .where(eq(hseMeetingsTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "Meeting not found" });
+    return;
+  }
+  const parsed = meetingSchema.safeParse({ ...existing, ...req.body });
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const [updated] = await db
+    .update(hseMeetingsTable)
+    .set({
+      meetingDate: parsed.data.meetingDate,
+      meetingTime: nullIfBlank(parsed.data.meetingTime),
+      title: nullIfBlank(parsed.data.title),
+      location: nullIfBlank(parsed.data.location),
+    })
+    .where(eq(hseMeetingsTable.id, id))
+    .returning();
+  res.json(updated);
+});
+
+/**
+ * Removes a meeting outright, with its attendance and parking lot (both
+ * cascade on the foreign key).
+ *
+ * Restricted to HSE super admins, and refused once the meeting has produced
+ * action items: those are the master record of work someone owes, and they
+ * name this meeting as where they came from. Deleting the meeting under them
+ * would leave the trail pointing at nothing — the same reason a UAUC report
+ * can only be deleted by these two roles.
+ */
+router.delete(
+  "/hse/meetings/:id",
+  requireHseSuperAdmin,
+  async (req, res): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    const promoted = await db
+      .select({ id: openActionItemsTable.id })
+      .from(openActionItemsTable)
+      .where(eq(openActionItemsTable.sourceMeetingId, id));
+    if (promoted.length > 0) {
+      res.status(409).json({
+        error: `This meeting has produced ${promoted.length} action item${
+          promoted.length === 1 ? "" : "s"
+        } in the master list. Delete those first if the meeting really should not exist.`,
+      });
+      return;
+    }
+    const [deleted] = await db
+      .delete(hseMeetingsTable)
+      .where(eq(hseMeetingsTable.id, id))
+      .returning();
+    if (!deleted) {
+      res.status(404).json({ error: "Meeting not found" });
+      return;
+    }
+    res.json({ ok: true });
+  },
+);
+
+/**
+ * Overrides the report's reference number. Same arrangement as the toolbox
+ * meeting's: an empty string clears the override and the derived number takes
+ * over again, and only an HSE super admin may set it.
+ */
+router.patch(
+  "/hse/meetings/:id/ref-no",
+  requireHseSuperAdmin,
+  async (req, res): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    const refNo = typeof req.body?.refNo === "string" ? req.body.refNo.trim() : "";
+    const [updated] = await db
+      .update(hseMeetingsTable)
+      .set({ refNo: refNo || null })
+      .where(eq(hseMeetingsTable.id, id))
+      .returning();
+    if (!updated) {
+      res.status(404).json({ error: "Meeting not found" });
+      return;
+    }
+    res.json(updated);
+  },
+);
 
 /**
  * Replaces the whole attendance list for a meeting. The list is edited as a
@@ -147,6 +266,8 @@ router.put("/hse/meetings/:id/attendance", async (req, res): Promise<void> => {
 const parkingLotSchema = z.object({
   description: z.string().min(1, "Description is required"),
   assigneeUserId: z.number().int().nullable().optional(),
+  title: z.string().optional().nullable(),
+  assigneeName: z.string().optional().nullable(),
   assignedBy: z.string().optional().nullable(),
   priority: z.enum(ACTION_PRIORITIES),
   dueDate: z.string().optional().nullable(),
@@ -168,9 +289,11 @@ router.post("/hse/meetings/:id/items", async (req, res): Promise<void> => {
     .insert(hseParkingLotItemsTable)
     .values({
       meetingId: id,
+      title: nullIfBlank(parsed.data.title),
       description: parsed.data.description,
       assigneeUserId: parsed.data.assigneeUserId ?? null,
-      assignedBy: parsed.data.assignedBy?.trim() || null,
+      assigneeName: nullIfBlank(parsed.data.assigneeName),
+      assignedBy: nullIfBlank(parsed.data.assignedBy),
       priority: parsed.data.priority,
       dueDate: parsed.data.dueDate || null,
       discussed: parsed.data.discussed ?? false,
@@ -201,9 +324,11 @@ router.patch("/hse/meetings/items/:itemId", async (req, res): Promise<void> => {
   const [updated] = await db
     .update(hseParkingLotItemsTable)
     .set({
+      title: nullIfBlank(parsed.data.title),
       description: parsed.data.description,
       assigneeUserId: parsed.data.assigneeUserId ?? null,
-      assignedBy: parsed.data.assignedBy?.trim() || null,
+      assigneeName: nullIfBlank(parsed.data.assigneeName),
+      assignedBy: nullIfBlank(parsed.data.assignedBy),
       priority: parsed.data.priority,
       dueDate: parsed.data.dueDate || null,
       discussed: parsed.data.discussed ?? false,
@@ -267,12 +392,17 @@ router.post("/hse/meetings/:id/close", async (req, res): Promise<void> => {
         sourceType: "parking_lot",
         sourceMeetingId: meeting.id,
         sourceParkingLotItemId: item.id,
-        // The list shows Description; title is kept non-null for the records
-        // that still read it, so it mirrors the description.
-        title: item.description.slice(0, 200),
+        // The item's own title where it has one, falling back to the
+        // description for the items raised before the parking lot had a title
+        // field. `title` is non-null on the master list, so it always gets
+        // something.
+        title: (item.title?.trim() || item.description).slice(0, 200),
         description: item.description,
         itemAction: item.description,
         assigneeUserId: item.assigneeUserId,
+        // A typed assignee has no account to resolve a name from, so it is
+        // carried as the PIC — which is what the master list falls back to.
+        pic: item.assigneeName?.trim() || null,
         priority: item.priority,
         currentStatus: "yet_to_start",
         dueDate: item.dueDate,

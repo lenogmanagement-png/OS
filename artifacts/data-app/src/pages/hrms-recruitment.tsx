@@ -54,6 +54,7 @@ import {
   listGrades,
   listEmployees,
   RECRUITMENT_STATUS_LABEL,
+  RECRUITMENT_EMPLOYMENT_TYPES,
   type RecruitmentRequest,
   type RecruitmentStatus,
 } from "@/lib/hrms-api";
@@ -79,6 +80,7 @@ const EMPTY = {
   position: "",
   departmentId: "",
   gradeId: "",
+  employmentType: "",
   headcount: "1",
   requestedDate: "",
   status: "open" as RecruitmentStatus,
@@ -154,6 +156,7 @@ export default function HrmsRecruitmentPage() {
       position: form.position,
       departmentId: form.departmentId ? Number(form.departmentId) : null,
       gradeId: form.gradeId ? Number(form.gradeId) : null,
+      employmentType: form.employmentType || null,
       headcount: Number(form.headcount) || 1,
       requestedDate: form.requestedDate || null,
       status: form.status,
@@ -202,6 +205,7 @@ export default function HrmsRecruitmentPage() {
       position: r.position,
       departmentId: r.departmentId ? String(r.departmentId) : "",
       gradeId: r.gradeId ? String(r.gradeId) : "",
+      employmentType: r.employmentType ?? "",
       headcount: String(r.headcount ?? 1),
       requestedDate: r.requestedDate ?? "",
       status: r.status,
@@ -365,6 +369,7 @@ export default function HrmsRecruitmentPage() {
               <TableHead className="text-xs">Position</TableHead>
               <TableHead className="text-xs text-center">Department</TableHead>
               <TableHead className="text-xs text-center">Grade</TableHead>
+              <TableHead className="text-xs text-center">Type</TableHead>
               <TableHead className="text-xs text-center">Requested</TableHead>
               <TableHead className="text-xs text-center">Status</TableHead>
               <TableHead className="text-xs text-right">Days</TableHead>
@@ -374,14 +379,14 @@ export default function HrmsRecruitmentPage() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={8} className="text-center text-xs py-8 text-muted-foreground">
+                <TableCell colSpan={9} className="text-center text-xs py-8 text-muted-foreground">
                   Loading…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={8} className="text-center text-xs py-8 text-muted-foreground">
+                <TableCell colSpan={9} className="text-center text-xs py-8 text-muted-foreground">
                   No requests match this filter.
                 </TableCell>
               </TableRow>
@@ -392,6 +397,7 @@ export default function HrmsRecruitmentPage() {
                 <TableCell className="text-xs font-medium">{r.position}</TableCell>
                 <TableCell className="text-xs text-center">{r.departmentName ?? "—"}</TableCell>
                 <TableCell className="text-xs text-center">{r.gradeLabel ?? "—"}</TableCell>
+                <TableCell className="text-xs text-center">{r.employmentType ?? "—"}</TableCell>
                 <TableCell className="text-xs text-center">{r.requestedDate ?? "—"}</TableCell>
                 <TableCell className="text-center">
                   <span
@@ -517,6 +523,22 @@ export default function HrmsRecruitmentPage() {
                   here — picking a grade replaces it.
                 </p>
               )}
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Employment Type</Label>
+              <Select
+                value={form.employmentType}
+                onValueChange={(v) => setForm({ ...form, employmentType: v })}
+              >
+                <SelectTrigger className="h-9">
+                  <SelectValue placeholder="Select…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {RECRUITMENT_EMPLOYMENT_TYPES.map((t) => (
+                    <SelectItem key={t} value={t}>{t}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Headcount</Label>

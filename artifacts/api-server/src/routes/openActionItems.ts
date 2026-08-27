@@ -34,9 +34,14 @@ function withOverdue<T extends {
  * Resolves assignee names in one query rather than joining, so an item whose
  * assignee account was deleted still lists — it simply has no name to show.
  */
-async function withAssignees<T extends { assigneeUserId: number | null }>(rows: T[]) {
+async function withAssignees<T extends { assigneeUserId: number | null; pic?: string | null }>(rows: T[]) {
+  // A typed assignee — someone with no account here, which is most of a
+  // project team — is held as the PIC. Resolving the account name first and
+  // falling back to it means both kinds of assignee reach the list, the
+  // filter and the report through one field.
   const ids = [...new Set(rows.map((r) => r.assigneeUserId).filter((v): v is number => v != null))];
-  if (ids.length === 0) return rows.map((r) => ({ ...r, assigneeName: null }));
+  if (ids.length === 0)
+    return rows.map((r) => ({ ...r, assigneeName: r.pic?.trim() || null }));
   const users = await db
     .select({ id: usersTable.id, firstName: usersTable.firstName, lastName: usersTable.lastName })
     .from(usersTable)
@@ -44,7 +49,10 @@ async function withAssignees<T extends { assigneeUserId: number | null }>(rows: 
   const byId = new Map(users.map((u) => [u.id, `${u.firstName} ${u.lastName}`.trim()]));
   return rows.map((r) => ({
     ...r,
-    assigneeName: r.assigneeUserId != null ? byId.get(r.assigneeUserId) ?? null : null,
+    assigneeName:
+      (r.assigneeUserId != null ? byId.get(r.assigneeUserId) : null) ??
+      r.pic?.trim() ??
+      null,
   }));
 }
 

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
@@ -12,6 +13,8 @@ import {
   ChevronDown,
   Users,
   Trash2,
+  Printer,
+  CalendarDays,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -66,8 +69,15 @@ import {
 import {
   listMeetings,
   listMeetingPeople,
+  deleteMeeting,
+  updateMeetingRefNo,
+  meetingRefNo,
   ATTENDANCE_LABEL,
+  type HseMeeting,
 } from "@/lib/hse-meetings-api";
+import { MeetingReportDocument } from "@/components/meeting-report-document";
+import { RefNoEditor } from "@/components/ref-no-editor";
+import { printArea } from "@/lib/print-utils";
 
 const SOURCE_LABEL: Record<OpenActionItem["sourceType"], string> = {
   inspection: "Inspection",
@@ -115,6 +125,15 @@ export default function OpenActionItemsPage() {
   const [pendingDelete, setPendingDelete] = useState<OpenActionItem | null>(
     null,
   );
+  const [meetingsOpen, setMeetingsOpen] = useState(false);
+  const [pendingMeetingDelete, setPendingMeetingDelete] =
+    useState<HseMeeting | null>(null);
+  /**
+   * The meeting whose report is being printed. The document is mounted only
+   * while this is set, so the page carries one hidden sheet at a time rather
+   * than one per meeting on record.
+   */
+  const [reportMeeting, setReportMeeting] = useState<HseMeeting | null>(null);
 
   // Mirrors requireHseSuperAdmin on the server, which is what actually
   // enforces this. Everyone holding the HSE module can complete an item;
@@ -166,6 +185,39 @@ export default function OpenActionItemsPage() {
         variant: "destructive",
       }),
   });
+
+  const removeMeeting = useMutation({
+    mutationFn: (meeting: HseMeeting) => deleteMeeting(meeting.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["hse-meetings"] });
+      setPendingMeetingDelete(null);
+      toast({ title: "Meeting deleted" });
+    },
+    // The server refuses with 409 once the meeting has produced action items,
+    // and says how many — surface its reason rather than a generic failure.
+    onError: (err: unknown) =>
+      toast({
+        title: "Failed to delete the meeting",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      }),
+  });
+
+  /**
+   * Mounts the report, then prints on the next frame — the portal has to be
+   * in the DOM before the print rules can find it.
+   */
+  function generateReport(meeting: HseMeeting) {
+    setReportMeeting(meeting);
+    setTimeout(
+      () =>
+        printArea("meeting-report", {
+          isolate: false,
+          fileName: meetingRefNo(meeting),
+        }),
+      80,
+    );
+  }
 
   // ── Filters ──────────────────────────────────────────────────────────
   const [search, setSearch] = useState("");
@@ -497,6 +549,102 @@ export default function OpenActionItemsPage() {
         </Table>
       </div>
 
+      {/* Meetings and their reports. One meeting is one report under one
+          reference number, however many items were discussed in it. */}
+      <Collapsible open={meetingsOpen} onOpenChange={setMeetingsOpen}>
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-xs hover:bg-muted/40 transition-colors"
+          >
+            <CalendarDays className="h-3.5 w-3.5 text-muted-foreground" />
+            <span className="font-medium">Meetings &amp; reports</span>
+            <span className="text-muted-foreground">
+              {(meetings ?? []).length} meeting{(meetings ?? []).length === 1 ? "" : "s"}
+            </span>
+            <ChevronDown
+              className={`ml-auto h-3.5 w-3.5 text-muted-foreground transition-transform ${meetingsOpen ? "" : "-rotate-90"}`}
+            />
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="overflow-hidden">
+          <div className="border border-t-0 rounded-b-lg max-h-[40vh] overflow-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[110px]">Date</TableHead>
+                  <TableHead>Title</TableHead>
+                  <TableHead className="w-[180px]">Location</TableHead>
+                  <TableHead className="w-[230px]">Report no.</TableHead>
+                  <TableHead className="w-[90px]">Discussed</TableHead>
+                  <TableHead className="w-[90px]">Status</TableHead>
+                  <TableHead className="w-[120px] text-right">Report</TableHead>
+                  {canDelete && <TableHead className="w-[48px]" />}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(meetings ?? []).length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={canDelete ? 8 : 7} className="text-center text-muted-foreground py-6 text-xs">
+                      No meetings recorded yet.
+                    </TableCell>
+                  </TableRow>
+                )}
+                {(meetings ?? []).map((m) => (
+                  <TableRow key={m.id}>
+                    <TableCell className="text-xs whitespace-nowrap">{m.meetingDate}</TableCell>
+                    <TableCell className="text-xs">{m.title || "HSE Meeting"}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {m.location || "—"}
+                    </TableCell>
+                    <TableCell className="text-[11px]">
+                      {/* Overridable by an HSE super admin, like every other
+                          controlled HSE form's number. */}
+                      <RefNoEditor
+                        value={meetingRefNo(m)}
+                        isOverridden={!!m.refNo?.trim()}
+                        onSave={(refNo) => updateMeetingRefNo(m.id, refNo)}
+                        invalidateKey={["hse-meetings"]}
+                      />
+                    </TableCell>
+                    <TableCell className="text-xs text-center">
+                      {m.items.filter((i) => i.discussed).length}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={m.status === "closed" ? "secondary" : "outline"} className="text-[9px]">
+                        {m.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-7 gap-1.5 text-[11px]"
+                        onClick={() => generateReport(m)}
+                      >
+                        <Printer className="h-3 w-3" /> Generate
+                      </Button>
+                    </TableCell>
+                    {canDelete && (
+                      <TableCell>
+                        <button
+                          type="button"
+                          className="text-muted-foreground hover:text-destructive"
+                          title="Delete meeting"
+                          onClick={() => setPendingMeetingDelete(m)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </TableCell>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+
       {/* Attendance history, collapsed by default — it is a reference record,
           not something the page is read for. */}
       <Collapsible open={attendanceOpen} onOpenChange={setAttendanceOpen}>
@@ -558,6 +706,69 @@ export default function OpenActionItemsPage() {
           </div>
         </CollapsibleContent>
       </Collapsible>
+
+      {/* Portalled to be a direct child of <body>: the print rule hides
+          body's other children, and nesting the sheet inside the page would
+          hide it along with them. */}
+      {reportMeeting &&
+        createPortal(
+          <div
+            className="meeting-report-print-area"
+            style={{
+              position: "fixed",
+              top: 0,
+              left: 0,
+              opacity: 0,
+              pointerEvents: "none",
+              zIndex: -1,
+            }}
+          >
+            <MeetingReportDocument meeting={reportMeeting} />
+          </div>,
+          document.body,
+        )}
+
+      <AlertDialog
+        open={pendingMeetingDelete !== null}
+        onOpenChange={(o) => {
+          if (!o) setPendingMeetingDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this meeting?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingMeetingDelete && (
+                <>
+                  <strong>
+                    {pendingMeetingDelete.title || "HSE Meeting"} —{" "}
+                    {pendingMeetingDelete.meetingDate}
+                  </strong>{" "}
+                  will be removed permanently, along with its attendance and
+                  its parking lot. Action items it already produced are kept,
+                  and while any exist the deletion is refused — delete those
+                  first if the meeting really should not exist.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removeMeeting.isPending}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                if (pendingMeetingDelete) removeMeeting.mutate(pendingMeetingDelete);
+              }}
+              disabled={removeMeeting.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {removeMeeting.isPending ? "Deleting…" : "Delete meeting"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Deletion is permanent and nothing records that the item ever
           existed afterwards, so the confirmation names the exact item and

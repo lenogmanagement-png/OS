@@ -5,11 +5,11 @@ import {
   safeManhoursTable,
   insertSafeManhoursSchema,
   safeManhoursProjectsTable,
-  insertSafeManhoursProjectSchema,
   contractsTable,
 } from "@workspace/db";
 import {
   requireOperationOrSuperAdmin,
+  requireHseSuperAdmin,
   canDeleteHseRecord,
 } from "../middlewares/auth";
 
@@ -49,37 +49,86 @@ router.get("/hse/safe-manhours", async (_req, res): Promise<void> => {
 
 // ── Grid rows: HSE annotations on contracts, plus HSE-added contracts ──
 
+/**
+ * Takes a Contract Management contract off the grid, or puts it back.
+ *
+ * The contract itself is never touched — that record belongs to Operation.
+ * What this writes is HSE's own annotation row, which is also what carries
+ * the location and remark, so hiding and restoring is one flag on a row that
+ * already exists (or is created for the purpose).
+ *
+ * Refused while the contract has manhours against it: those figures feed the
+ * HSE dashboard's incident rates, and a row disappearing from the grid would
+ * quietly change them. Clear the figures first, or leave the row and set its
+ * status to Cancelled.
+ */
+router.delete(
+  "/hse/safe-manhours/contracts/:contractId",
+  requireHseSuperAdmin,
+  async (req, res): Promise<void> => {
+    const contractId = Number(req.params.contractId);
+    if (!Number.isInteger(contractId)) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    const [{ count } = { count: 0 }] = await db
+      .select({ count: sql<number>`COUNT(*)::int` })
+      .from(safeManhoursTable)
+      .where(eq(safeManhoursTable.contractId, contractId));
+    if (count > 0) {
+      res.status(409).json({
+        error: `This contract has ${count} manhours ${
+          count === 1 ? "entry" : "entries"
+        } recorded against it. Clear those figures first, or set its status to Cancelled instead of removing it.`,
+      });
+      return;
+    }
+    const [existing] = await db
+      .select()
+      .from(safeManhoursProjectsTable)
+      .where(eq(safeManhoursProjectsTable.contractId, contractId));
+    if (existing) {
+      await db
+        .update(safeManhoursProjectsTable)
+        .set({ hidden: true, updatedAt: sql`now()` })
+        .where(eq(safeManhoursProjectsTable.id, existing.id));
+    } else {
+      await db
+        .insert(safeManhoursProjectsTable)
+        .values({ contractId, hidden: true });
+    }
+    res.json({ ok: true });
+  },
+);
+
+router.post(
+  "/hse/safe-manhours/contracts/:contractId/restore",
+  requireHseSuperAdmin,
+  async (req, res): Promise<void> => {
+    const contractId = Number(req.params.contractId);
+    if (!Number.isInteger(contractId)) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    await db
+      .update(safeManhoursProjectsTable)
+      .set({ hidden: false, updatedAt: sql`now()` })
+      .where(eq(safeManhoursProjectsTable.contractId, contractId));
+    res.json({ ok: true });
+  },
+);
+
 router.get("/hse/safe-manhours/projects", async (_req, res): Promise<void> => {
   const rows = await db.select().from(safeManhoursProjectsTable);
   res.json(rows);
 });
 
-/**
- * Creates a contract that has no Contract Management record. Linked rows are
- * never created here — they appear the moment someone annotates a contract,
- * through the upsert below.
- */
-router.post("/hse/safe-manhours/projects", async (req, res): Promise<void> => {
-  const parsed = insertSafeManhoursProjectSchema.safeParse({
-    ...req.body,
-    contractId: null,
-  });
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
-  if (!canDeleteHseRecord(req.user!) && parsed.data.projectStatus) {
-    res.status(403).json({
-      error: "Setting the project status is restricted to HSE super admins.",
-    });
-    return;
-  }
-  const [created] = await db
-    .insert(safeManhoursProjectsTable)
-    .values(parsed.data)
-    .returning();
-  res.status(201).json(created);
-});
+// Creating a contract with no Contract Management record used to be a POST
+// here, taking a name and nothing else. It is now the External Project
+// Register (routes/hseExternalProjects.ts): the same rows, but registered by
+// an HSE super admin with the fields — plant, client, reference, term — that
+// let a project stand in for a contract on this grid and in Manpower Entry
+// Monitoring. Left out rather than kept as a second, weaker way in.
 
 /**
  * Upserts the annotations for one grid row. A row linked to a contract may

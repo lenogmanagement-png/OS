@@ -95,6 +95,7 @@ export function ParkingLotWizard({
   );
   const [meetingTime, setMeetingTime] = useState("");
   const [title, setTitle] = useState("");
+  const [location, setLocation] = useState("");
   const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
   const [items, setItems] = useState<ParkingLotItem[]>([]);
   const [busy, setBusy] = useState(false);
@@ -110,6 +111,7 @@ export function ParkingLotWizard({
     setMeetingDate(new Date().toISOString().slice(0, 10));
     setMeetingTime("");
     setTitle("");
+    setLocation("");
     setAttendance([]);
     setItems([]);
   }
@@ -126,6 +128,7 @@ export function ParkingLotWizard({
       meetingDate,
       meetingTime: meetingTime.trim() || null,
       title: title.trim() || null,
+      location: location.trim() || null,
     });
     setMeetingId(created.id);
     queryClient.invalidateQueries({ queryKey: ["hse-meetings"] });
@@ -229,7 +232,7 @@ export function ParkingLotWizard({
 
         {step === 0 && (
           <div className="space-y-4 py-1">
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-4 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="pl-date">Meeting date</Label>
                 <Input
@@ -260,14 +263,25 @@ export function ParkingLotWizard({
                   disabled={meetingId != null}
                 />
               </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="pl-location">Location</Label>
+                <Input
+                  id="pl-location"
+                  placeholder="e.g. Meeting Room 2, Plant 1"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  disabled={meetingId != null}
+                />
+              </div>
             </div>
 
             <div className="border rounded-md overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
+                    <TableHead className="w-[220px]">From staff list</TableHead>
                     <TableHead>Name</TableHead>
-                    <TableHead className="w-[210px]">Position</TableHead>
+                    <TableHead className="w-[190px]">Position</TableHead>
                     <TableHead className="w-[140px]">Attendance</TableHead>
                     <TableHead className="w-10" />
                   </TableRow>
@@ -275,7 +289,7 @@ export function ParkingLotWizard({
                 <TableBody>
                   {attendance.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={4} className="text-center text-muted-foreground py-6 text-xs">
+                      <TableCell colSpan={5} className="text-center text-muted-foreground py-6 text-xs">
                         No one added yet.
                       </TableCell>
                     </TableRow>
@@ -287,28 +301,63 @@ export function ParkingLotWizard({
                           value={row.userId != null ? String(row.userId) : ""}
                           onChange={(v) => {
                             const person = (people ?? []).find((p) => String(p.id) === v);
+                            if (!person) return;
                             setAttendance((prev) =>
                               prev.map((r, i) =>
                                 i === index
                                   ? {
                                       ...r,
-                                      userId: person?.id ?? null,
-                                      name: person?.name ?? "",
+                                      userId: person.id,
+                                      name: person.name,
                                       // Position follows the name — it is the
                                       // person's, not a per-meeting choice.
-                                      position: person?.position ?? "",
+                                      position: person.position ?? "",
                                     }
                                   : r,
                               ),
                             );
                           }}
                           options={personOptions}
-                          placeholder="Select a name"
+                          placeholder="Pick to fill in"
                           searchPlaceholder="Search names…"
                         />
                       </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {row.position || "—"}
+                      <TableCell>
+                        {/* The name is typed, not picked. Most of a project
+                            team has no account here, and a meeting that can
+                            only record staff records the wrong meeting — the
+                            picker above just fills this in for the people who
+                            do have one. */}
+                        <Input
+                          className="h-8 text-xs"
+                          placeholder="Full name"
+                          value={row.name}
+                          onChange={(e) =>
+                            setAttendance((prev) =>
+                              prev.map((r, i) =>
+                                // Typing over a picked name detaches it from
+                                // the account, so the two can never disagree.
+                                i === index
+                                  ? { ...r, name: e.target.value, userId: null }
+                                  : r,
+                              ),
+                            )
+                          }
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Input
+                          className="h-8 text-xs"
+                          placeholder="Position"
+                          value={row.position}
+                          onChange={(e) =>
+                            setAttendance((prev) =>
+                              prev.map((r, i) =>
+                                i === index ? { ...r, position: e.target.value } : r,
+                              ),
+                            )
+                          }
+                        />
                       </TableCell>
                       <TableCell>
                         <Select
@@ -381,7 +430,8 @@ export function ParkingLotWizard({
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Description</TableHead>
+                      <TableHead className="w-[200px]">Title</TableHead>
+                      <TableHead>Details</TableHead>
                       <TableHead className="w-[160px]">Assignee</TableHead>
                       <TableHead className="w-[100px]">Priority</TableHead>
                       <TableHead className="w-[120px]">Due date</TableHead>
@@ -390,9 +440,12 @@ export function ParkingLotWizard({
                   <TableBody>
                     {discussed.map((i) => (
                       <TableRow key={i.id}>
+                        <TableCell className="text-xs font-medium">{i.title || "—"}</TableCell>
                         <TableCell className="text-xs">{i.description}</TableCell>
                         <TableCell className="text-xs">
-                          {(people ?? []).find((p) => p.id === i.assigneeUserId)?.name ?? "—"}
+                          {i.assigneeName ??
+                            (people ?? []).find((p) => p.id === i.assigneeUserId)?.name ??
+                            "—"}
                         </TableCell>
                         <TableCell className="text-xs">{PRIORITY_LABEL[i.priority] ?? i.priority}</TableCell>
                         <TableCell className="text-xs">{i.dueDate ?? "—"}</TableCell>
@@ -471,26 +524,31 @@ function ParkingLotStep({
   people: { value: string; label: string }[];
 }) {
   const { toast } = useToast();
-  const [draft, setDraft] = useState({
+  const EMPTY_DRAFT = {
+    title: "",
     description: "",
     assigneeUserId: "",
+    assigneeName: "",
     assignedBy: "",
     priority: "medium",
     dueDate: "",
-  });
+  };
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
 
   const add = useMutation({
     mutationFn: () =>
       addParkingLotItem(meetingId, {
+        title: draft.title.trim() || null,
         description: draft.description.trim(),
         assigneeUserId: draft.assigneeUserId ? Number(draft.assigneeUserId) : null,
+        assigneeName: draft.assigneeName.trim() || null,
         assignedBy: draft.assignedBy.trim() || null,
         priority: draft.priority,
         dueDate: draft.dueDate || null,
       }),
     onSuccess: (created) => {
       setItems((prev) => [...prev, created]);
-      setDraft({ description: "", assigneeUserId: "", assignedBy: "", priority: "medium", dueDate: "" });
+      setDraft(EMPTY_DRAFT);
     },
     onError: (err: unknown) =>
       toast({
@@ -516,23 +574,54 @@ function ParkingLotStep({
     <div className="space-y-4 py-1">
       <div className="border rounded-md p-3 space-y-3">
         <div className="space-y-1.5">
-          <Label className="text-xs">Description</Label>
+          <Label className="text-xs">Title</Label>
+          <Input
+            className="h-8 text-xs"
+            placeholder="e.g. Scaffolding access at Tank 12"
+            value={draft.title}
+            onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label className="text-xs">Details (action discussed)</Label>
           <Textarea
-            rows={2}
+            rows={3}
             className="text-xs"
-            placeholder="What was raised"
+            placeholder="What was raised, and what was agreed"
             value={draft.description}
             onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
           />
         </div>
-        <div className="grid grid-cols-4 gap-3">
+        <div className="grid grid-cols-5 gap-3">
           <div className="space-y-1.5">
             <Label className="text-xs">Assignee</Label>
+            {/* Typed, like the attendance name: an action is just as often
+                owned by someone on the project team with no account here. */}
+            <Input
+              className="h-8 text-xs"
+              placeholder="Name"
+              value={draft.assigneeName}
+              onChange={(e) =>
+                setDraft((d) => ({ ...d, assigneeName: e.target.value, assigneeUserId: "" }))
+              }
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">From staff list</Label>
             <SearchableSelect
               value={draft.assigneeUserId}
-              onChange={(v) => setDraft((d) => ({ ...d, assigneeUserId: v }))}
+              onChange={(v) =>
+                setDraft((d) => ({
+                  ...d,
+                  assigneeUserId: v,
+                  // Mirrors the picked account into the typed field, so the
+                  // row reads the same however the assignee was chosen.
+                  assigneeName:
+                    people.find((p) => p.value === v)?.label.split(" — ")[0] ?? d.assigneeName,
+                }))
+              }
               options={people}
-              placeholder="Select"
+              placeholder="Pick to fill in"
               searchPlaceholder="Search names…"
             />
           </div>
@@ -585,7 +674,8 @@ function ParkingLotStep({
           <TableHeader>
             <TableRow>
               <TableHead className="w-[70px]">Discussed</TableHead>
-              <TableHead>Description</TableHead>
+              <TableHead className="w-[200px]">Title</TableHead>
+              <TableHead>Details</TableHead>
               <TableHead className="w-[150px]">Assignee</TableHead>
               <TableHead className="w-[120px]">Assigned by</TableHead>
               <TableHead className="w-[90px]">Priority</TableHead>
@@ -596,7 +686,7 @@ function ParkingLotStep({
           <TableBody>
             {items.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted-foreground py-6 text-xs">
+                <TableCell colSpan={8} className="text-center text-muted-foreground py-6 text-xs">
                   Nothing in the parking lot yet.
                 </TableCell>
               </TableRow>
@@ -611,9 +701,12 @@ function ParkingLotStep({
                     }
                   />
                 </TableCell>
+                <TableCell className="text-xs font-medium">{item.title || "—"}</TableCell>
                 <TableCell className="text-xs">{item.description}</TableCell>
                 <TableCell className="text-xs">
-                  {people.find((p) => p.value === String(item.assigneeUserId))?.label ?? "—"}
+                  {item.assigneeName ||
+                    people.find((p) => p.value === String(item.assigneeUserId))?.label ||
+                    "—"}
                 </TableCell>
                 <TableCell className="text-xs">{item.assignedBy || "—"}</TableCell>
                 <TableCell className="text-xs">{PRIORITY_LABEL[item.priority] ?? item.priority}</TableCell>

@@ -14,6 +14,10 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { SearchableSelect } from "@/components/searchable-select";
 import {
+  useHseContractOptions,
+  useHseContractLabels as useContractLabels,
+} from "@/lib/hse-contract-options";
+import {
   SectionHeader,
   ReportCard,
   ChartCard,
@@ -259,55 +263,6 @@ function CertCell({ date, applicable }: { date: string | null; applicable: boole
   );
 }
 
-type ContractOption = { id: number; ctrNumber: string | null; description: string | null };
-
-async function fetchContractOptions(): Promise<ContractOption[]> {
-  const res = await fetch("/api/contracts", { credentials: "include" });
-  if (!res.ok) throw new Error(`Request failed (${res.status})`);
-  return res.json();
-}
-
-/**
- * Resolves a stored `contractAttachedTo` value to something a person can read.
- *
- * The column stores the CTR number, which is the right thing to *store* — it
- * is the stable identifier, it is what existing rows already hold, and it is
- * what Contract Management calls the contract. It is the wrong thing to
- * *show*: "CTR-00024937" on its own tells nobody which job it is, so the
- * roster, the filter, the readiness chart and the export all read as columns
- * of opaque codes.
- *
- * So the value stays the CTR number and the description is looked up for
- * display. A value with no matching contract — a hand-typed one from before
- * the picker existed, or a contract since removed — falls back to itself
- * rather than disappearing.
- */
-function useContractLabels() {
-  const { data: contracts } = useQuery({
-    queryKey: ["hse-manpower-contract-options"],
-    queryFn: fetchContractOptions,
-  });
-
-  return useMemo(() => {
-    const byValue = new Map<string, string>();
-    for (const c of contracts ?? []) {
-      const value = c.ctrNumber || `#${c.id}`;
-      if (c.description) byValue.set(value, c.description);
-    }
-    return {
-      /** The description alone — for a table cell or a chart axis. */
-      label: (stored: string | null | undefined) =>
-        stored ? (byValue.get(stored) ?? stored) : "",
-      /** Description with the CTR number after it, where both are wanted. */
-      full: (stored: string | null | undefined) => {
-        if (!stored) return "";
-        const d = byValue.get(stored);
-        return d ? `${d} (${stored})` : stored;
-      },
-    };
-  }, [contracts]);
-}
-
 /**
  * Contract picker for "attached to". The column is still free text (see the
  * schema comment on `contractAttachedTo`) — this only stops people typing the
@@ -316,10 +271,7 @@ function useContractLabels() {
  * editing an old record doesn't silently blank the field.
  */
 function ContractAttachedToField({ control }: { control: ReturnType<typeof useForm<FormValues>>["control"] }) {
-  const { data: contracts } = useQuery({
-    queryKey: ["hse-manpower-contract-options"],
-    queryFn: fetchContractOptions,
-  });
+  const options = useHseContractOptions();
 
   return (
     <div className="space-y-1.5">
@@ -329,26 +281,9 @@ function ContractAttachedToField({ control }: { control: ReturnType<typeof useFo
         name="contractAttachedTo"
         render={({ field }) => {
           const current = field.value ?? "";
-          // Deduped by CTR number: the stored value is the CTR string, so two
-          // contract rows sharing one CTR are the same choice here.
-          const seen = new Set<string>();
-          // The description leads and the CTR number follows in brackets:
-          // people pick the contract by what the job is, and a list sorted
-          // and scanned by an opaque code is a list nobody can choose from.
-          // The CTR number is still shown, and still searchable, because it
-          // is what gets stored and what Contract Management calls it.
-          const options = (contracts ?? [])
-            .map((c) => {
-              const value = c.ctrNumber || `#${c.id}`;
-              return {
-                value,
-                label: c.description ? `${c.description} (${value})` : value,
-              };
-            })
-            .filter((o) => !seen.has(o.value) && seen.add(o.value))
-            .sort((a, b) => a.label.localeCompare(b.label));
-          if (current && !options.some((o) => o.value === current)) {
-            options.unshift({
+          const list = options.map(({ value, label }) => ({ value, label }));
+          if (current && !list.some((o) => o.value === current)) {
+            list.unshift({
               value: current,
               label: `${current} (not in contract list)`,
             });
@@ -357,9 +292,9 @@ function ContractAttachedToField({ control }: { control: ReturnType<typeof useFo
             <SearchableSelect
               value={current}
               onChange={field.onChange}
-              options={options}
+              options={list}
               placeholder="Select a contract…"
-              searchPlaceholder="Search by CTR number or description…"
+              searchPlaceholder="Search by CTR number, reference or description…"
               emptyText="No matching contract."
             />
           );

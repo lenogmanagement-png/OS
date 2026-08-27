@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
+import { Link } from "wouter";
+import { deleteExternalProject } from "@/lib/hse-external-projects-api";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Activity, Building2, MapPin, Clock, Plus, Search, X, LayoutDashboard, Table2, CalendarPlus, Loader2, Upload } from "lucide-react";
+import { Activity, Building2, MapPin, Clock, Plus, Search, X, LayoutDashboard, Table2, CalendarPlus, Loader2, Upload, Trash2, RotateCcw, Archive } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -32,6 +32,16 @@ import {
 import { makeLookup } from "@/lib/hrms-import-columns";
 import { useToast } from "@/hooks/use-toast";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   SectionHeader,
   ReportCard,
   ChartCard,
@@ -57,8 +67,9 @@ import {
   listSafeManhoursContracts,
   listSafeManhoursEntries,
   listSafeManhoursProjects,
-  createSafeManhoursProject,
   saveSafeManhoursProjectMeta,
+  hideSafeManhoursContract,
+  restoreSafeManhoursContract,
   saveSafeManhours,
   isContractActive,
   WORKFORCE_TYPES,
@@ -84,16 +95,30 @@ type GridRow = {
   projectId: number | null;
   title: string;
   subtitle: string;
-  /** Within its contract term, or HSE-added (which has no term). */
+  /** Within its term today — a contract's, or a registered project's. */
   active: boolean;
+  /**
+   * The row's term, whichever kind of row it is. External Project Register
+   * entries carry contract dates of their own, so the month-by-month rules
+   * below apply to them exactly as they do to a Contract Management contract
+   * — which is the point of the register: inside HSE a project *is* a
+   * contract.
+   */
+  startDate: string | null;
+  endDate: string | null;
   contract: SafeManhoursContract | null;
   meta: SafeManhoursProject | null;
 };
 
-function monthInContractRange(c: SafeManhoursContract, year: number, month: number): boolean {
+function monthInTerm(
+  startDate: string | null,
+  endDate: string | null,
+  year: number,
+  month: number,
+): boolean {
   const cellDate = new Date(year, month - 1, 1);
-  if (c.contractStartDate && cellDate < new Date(new Date(c.contractStartDate).getFullYear(), new Date(c.contractStartDate).getMonth(), 1)) return false;
-  if (c.contractEndDate && cellDate > new Date(new Date(c.contractEndDate).getFullYear(), new Date(c.contractEndDate).getMonth(), 1)) return false;
+  if (startDate && cellDate < new Date(new Date(startDate).getFullYear(), new Date(startDate).getMonth(), 1)) return false;
+  if (endDate && cellDate > new Date(new Date(endDate).getFullYear(), new Date(endDate).getMonth(), 1)) return false;
   return true;
 }
 
@@ -284,9 +309,7 @@ function BacklogYearDialog({
                   // The same term check the grid applies per cell: a month
                   // outside the contract's own dates is not enterable here
                   // either, or the two screens would disagree.
-                  const inRange = row.contract
-                    ? monthInContractRange(row.contract, year, month)
-                    : true;
+                  const inRange = monthInTerm(row.startDate, row.endDate, year, month);
                   const monthTotal = WORKFORCE_TYPES.reduce(
                     (t, w) => t + (Number(draft[`${month}-${w}`]) || 0),
                     0,
@@ -526,76 +549,6 @@ function StatusCell({ row, canEdit }: { row: GridRow; canEdit: boolean }) {
   );
 }
 
-function AddContractDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-  const [name, setName] = useState("");
-  const [location, setLocation] = useState("");
-  const [subLocation, setSubLocation] = useState("");
-  const [remark, setRemark] = useState("");
-
-  const create = useMutation({
-    mutationFn: () =>
-      createSafeManhoursProject({
-        name: name.trim(),
-        location: location.trim() || null,
-        subLocation: subLocation.trim() || null,
-        remark: remark.trim() || null,
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["safe-manhours-projects"] });
-      onOpenChange(false);
-      setName("");
-      setLocation("");
-      setSubLocation("");
-      setRemark("");
-      toast({ title: "Contract added" });
-    },
-    onError: (err: unknown) =>
-      toast({ title: "Failed to add contract", description: String(err), variant: "destructive" }),
-  });
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Add contract</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4 py-2">
-          <p className="text-xs text-muted-foreground">
-            For work with no Contract Management record — HQ, shared facilities,
-            ad-hoc jobs. Contracts that do have one already appear in the grid
-            and don't need adding here.
-          </p>
-          <div className="space-y-1.5">
-            <Label htmlFor="sm-name">Contract name</Label>
-            <Input id="sm-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. HQ Office" />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="sm-location">Location</Label>
-              <Input id="sm-location" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. PCMSB Plant 1" />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="sm-sublocation">Sub location</Label>
-              <Input id="sm-sublocation" value={subLocation} onChange={(e) => setSubLocation(e.target.value)} placeholder="e.g. Workshop" />
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="sm-remark">Remark</Label>
-            <Textarea id="sm-remark" rows={2} value={remark} onChange={(e) => setRemark(e.target.value)} />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button onClick={() => create.mutate()} disabled={!name.trim() || create.isPending}>
-            Add contract
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 /**
  * The dashboard tab. It reads the same filtered rows and the same grid year
  * as the table, so switching tabs never changes which contracts are being
@@ -745,14 +698,79 @@ function SafeManhoursDashboard({
 export default function SafeManhoursPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
+  const { toast } = useToast();
+  const [pendingRemove, setPendingRemove] = useState<GridRow | null>(null);
   const canEditStatus = user?.role === "super_admin" || user?.role === "hse_super_admin";
+
+  /**
+   * Removing a row from the grid.
+   *
+   * The two kinds of row are removed differently, and have to be: a
+   * registered project is HSE's own record and is deleted outright, while a
+   * Contract Management contract is Operation's and is only taken off this
+   * list. Both are refused server-side while manhours exist against the row.
+   */
+  const removeRow = useMutation({
+    mutationFn: (row: GridRow) =>
+      row.projectId != null
+        ? deleteExternalProject(row.projectId)
+        : hideSafeManhoursContract(row.contractId!),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["safe-manhours-projects"] });
+      qc.invalidateQueries({ queryKey: ["safe-manhours-contracts"] });
+      qc.invalidateQueries({ queryKey: ["hse-external-projects"] });
+      setPendingRemove(null);
+      toast({ title: "Removed from the grid" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Could not remove it",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      }),
+  });
+
+  const unarchiveRow = useMutation({
+    mutationFn: (row: GridRow) =>
+      saveSafeManhoursProjectMeta({
+        contractId: row.contractId,
+        projectId: row.projectId,
+        location: row.meta?.location ?? null,
+        subLocation: row.meta?.subLocation ?? null,
+        remark: row.meta?.remark ?? null,
+        projectStatus: "ongoing",
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["safe-manhours-projects"] });
+      toast({ title: "Back on the grid" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Could not reopen it",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      }),
+  });
+
+  const restoreRow = useMutation({
+    mutationFn: (contractId: number) => restoreSafeManhoursContract(contractId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["safe-manhours-projects"] });
+      toast({ title: "Contract restored to the grid" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Could not restore it",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      }),
+  });
 
   const [year, setYear] = useState(new Date().getFullYear());
   const [backlogOpen, setBacklogOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [rangeFrom, setRangeFrom] = useState({ year: new Date().getFullYear(), month: 1 });
   const [rangeTo, setRangeTo] = useState({ year: new Date().getFullYear(), month: new Date().getMonth() + 1 });
-  const [addOpen, setAddOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState("dashboard");
 
@@ -778,8 +796,15 @@ export default function SafeManhoursPage() {
       if (p.contractId != null) metaByContract.set(p.contractId, p);
       else standalone.push(p);
     });
+    // A contract an HSE super admin has taken off the grid. The contract
+    // still exists in Contract Management — this is only HSE's list.
+    const hiddenContractIds = new Set(
+      (projects ?? []).filter((p) => p.hidden && p.contractId != null).map((p) => p.contractId!),
+    );
 
-    const fromContracts: GridRow[] = (contracts ?? []).map((c) => ({
+    const fromContracts: GridRow[] = (contracts ?? [])
+      .filter((c) => !hiddenContractIds.has(c.id))
+      .map((c) => ({
       key: `c${c.id}`,
       contractId: c.id,
       projectId: null,
@@ -788,18 +813,33 @@ export default function SafeManhoursPage() {
       title: c.description || c.ctrNumber || `Contract #${c.id}`,
       subtitle: [c.description ? c.ctrNumber : null, c.plant].filter(Boolean).join(" · ") || "—",
       active: isContractActive(c),
+      startDate: c.contractStartDate,
+      endDate: c.contractEndDate,
       contract: c,
       meta: metaByContract.get(c.id) ?? null,
     }));
 
+
+    // External Project Register entries. Labelled the same way round as a
+    // contract — description first, reference second — because to anyone
+    // entering manhours the two are the same kind of thing, and a grid that
+    // labels half its rows one way reads as two lists stapled together.
     const fromProjects: GridRow[] = standalone.map((p) => ({
       key: `p${p.id}`,
       contractId: null,
       projectId: p.id,
-      title: p.name || `Contract #${p.id}`,
-      subtitle: "Added in HSE",
-      // No Contract Management term to check against, so every month is open.
-      active: true,
+      title: p.name || `Project #${p.id}`,
+      subtitle:
+        [p.projectReference, p.plant, "External project"]
+          .filter(Boolean)
+          .join(" · "),
+      active:
+        p.projectStatus !== "cancelled" &&
+        p.projectStatus !== "completed" &&
+        (!p.contractEndDate ||
+          new Date(p.contractEndDate) >= new Date(new Date().toDateString())),
+      startDate: p.contractStartDate,
+      endDate: p.contractEndDate,
       contract: null,
       meta: p,
     }));
@@ -810,14 +850,48 @@ export default function SafeManhoursPage() {
     });
   }, [contracts, projects]);
 
+  /**
+   * Completed work archives itself.
+   *
+   * A contract whose status is Completed is finished reporting: leaving it on
+   * the grid means scrolling past finished work every month to reach the live
+   * rows, and the list only grows. Nothing is deleted or hidden — the rows
+   * move to the Archived tab with their figures, and setting the status back
+   * to Ongoing brings one straight back.
+   *
+   * Cancelled is deliberately NOT archived: a cancelled contract is already
+   * locked for entry and reads as a live exception worth seeing.
+   */
+  const archivedRows = useMemo(
+    () => allRows.filter((r) => r.meta?.projectStatus === "completed"),
+    [allRows],
+  );
+
+  /** The contracts taken off the grid, for the restore list. */
+  const hiddenContracts = useMemo(() => {
+    const hiddenIds = new Set(
+      (projects ?? []).filter((p) => p.hidden && p.contractId != null).map((p) => p.contractId!),
+    );
+    return (contracts ?? []).filter((c) => hiddenIds.has(c.id));
+  }, [contracts, projects]);
+
   // Contract search runs over everything that identifies a line — title,
   // CTR number/plant in the subtitle, and the location fields entered here —
   // so people can find a row by whichever of those they remember.
   const rows = useMemo(() => {
+    const live = allRows.filter((r) => r.meta?.projectStatus !== "completed");
     const q = search.trim().toLowerCase();
-    if (!q) return allRows;
-    return allRows.filter((r) =>
-      [r.title, r.subtitle, r.meta?.location, r.meta?.subLocation, r.contract?.ctrNumber]
+    if (!q) return live;
+    return live.filter((r) =>
+      [
+        r.title,
+        r.subtitle,
+        r.meta?.location,
+        r.meta?.subLocation,
+        r.contract?.ctrNumber,
+        r.meta?.projectReference,
+        r.meta?.client,
+      ]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q)),
     );
@@ -913,10 +987,15 @@ export default function SafeManhoursPage() {
         <span className="text-[11px] text-muted-foreground">
           Monthly manhours per contract, split by workforce type.
         </span>
+        {/* Contracts arrive from Contract Management and projects from the
+            External Project Register — neither is created here, so this is a
+            way through to the register rather than a second add form. */}
         <div className="ml-auto">
-          <Button onClick={() => setAddOpen(true)} className="gap-1.5">
-            <Plus className="h-4 w-4" /> Add contract
-          </Button>
+          <Link href="/hse/external-projects">
+            <Button variant="outline" className="gap-1.5">
+              <Plus className="h-4 w-4" /> External Project Register
+            </Button>
+          </Link>
         </div>
       </div>
 
@@ -1087,6 +1166,9 @@ export default function SafeManhoursPage() {
           <ReportTab value="grid" icon={<Table2 className="w-3.5 h-3.5" />}>
             Manhour Grid
           </ReportTab>
+          <ReportTab value="archived" icon={<Archive className="w-3.5 h-3.5" />}>
+            Archived ({archivedRows.length})
+          </ReportTab>
         </ReportTabsList>
 
         <TabsContent value="dashboard" className="mt-4">
@@ -1157,11 +1239,25 @@ export default function SafeManhoursPage() {
                     {wIndex === 0 && (
                       <>
                         <td rowSpan={3} className="p-2 sticky left-0 bg-background align-top">
-                          <p className="font-medium">{row.title}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {row.subtitle}
-                            {!row.active && " · expired"}
-                          </p>
+                          <div className="flex items-start gap-1.5">
+                            <div className="min-w-0">
+                              <p className="font-medium">{row.title}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {row.subtitle}
+                                {!row.active && " · expired"}
+                              </p>
+                            </div>
+                            {canEditStatus && (
+                              <button
+                                type="button"
+                                title="Remove from the grid"
+                                className="ml-auto shrink-0 text-muted-foreground hover:text-destructive"
+                                onClick={() => setPendingRemove(row)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </td>
                         <td rowSpan={3} className="p-1.5 align-top">
                           <MetaTextCell row={row} field="location" placeholder="Location" />
@@ -1179,7 +1275,7 @@ export default function SafeManhoursPage() {
                     </td>
                     {MONTH_LABELS.map((_, i) => {
                       const month = i + 1;
-                      const inRange = row.contract ? monthInContractRange(row.contract, year, month) : true;
+                      const inRange = monthInTerm(row.startDate, row.endDate, year, month);
                       return (
                         <td key={month} className="p-1.5 text-center">
                           <EditableCell
@@ -1223,9 +1319,158 @@ export default function SafeManhoursPage() {
         everyone else sees it as a badge.
       </p>
         </TabsContent>
+
+        <TabsContent value="archived" className="mt-4 space-y-4">
+          <ReportCard
+            title={`Archived — ${archivedRows.length} completed`}
+            bodyClassName="overflow-x-auto -mx-4 px-4"
+          >
+            {archivedRows.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-8 text-center">
+                Nothing archived yet. A contract or project archives itself
+                once its status is set to Completed.
+              </p>
+            ) : (
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-muted">
+                    <th className="text-left p-2 border-b-2">Contract / project</th>
+                    <th className="text-left p-2 border-b-2 w-[160px]">Location</th>
+                    <th className="text-right p-2 border-b-2 w-[130px]">Total manhours</th>
+                    <th className="text-left p-2 border-b-2 w-[200px]">Remark</th>
+                    {canEditStatus && <th className="p-2 border-b-2 w-[110px]" />}
+                  </tr>
+                </thead>
+                <tbody>
+                  {archivedRows.map((row) => {
+                    // Every year on record, not just the year on screen — an
+                    // archived contract's hours are a closed total, and which
+                    // year is selected above says nothing about it.
+                    const total = (entries ?? [])
+                      .filter((e) =>
+                        row.projectId != null
+                          ? e.projectId === row.projectId
+                          : e.contractId === row.contractId,
+                      )
+                      .reduce((sum, e) => sum + Number(e.manhours ?? 0), 0);
+                    return (
+                      <tr key={row.key} className="border-b">
+                        <td className="p-2">
+                          <p className="font-medium">{row.title}</p>
+                          <p className="text-[11px] text-muted-foreground">{row.subtitle}</p>
+                        </td>
+                        <td className="p-2 text-muted-foreground">
+                          {[row.meta?.location, row.meta?.subLocation].filter(Boolean).join(" · ") || "—"}
+                        </td>
+                        <td className="p-2 text-right tabular-nums">{total.toLocaleString()}</td>
+                        <td className="p-2 text-muted-foreground">{row.meta?.remark || "—"}</td>
+                        {canEditStatus && (
+                          <td className="p-2 text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 gap-1 text-[11px]"
+                              title="Set back to Ongoing and return it to the grid"
+                              onClick={() =>
+                                unarchiveRow.mutate(row)
+                              }
+                            >
+                              <RotateCcw className="h-3 w-3" /> Reopen
+                            </Button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </ReportCard>
+          <p className="text-[10px] text-muted-foreground">
+            Archiving is the status, not a separate flag: a row is here because
+            it is marked Completed, and Reopen sets it back to Ongoing. Figures
+            already entered are kept either way and still count towards the
+            dashboard.
+          </p>
+        </TabsContent>
       </Tabs>
 
-      <AddContractDialog open={addOpen} onOpenChange={setAddOpen} />
+      {/* Contracts an HSE super admin has taken off the grid. Listed rather
+          than forgotten, because removing one is otherwise a one-way door and
+          the contract itself still exists in Contract Management. */}
+      {canEditStatus && hiddenContracts.length > 0 && (
+        <div className="rounded-lg border p-3">
+          <p className="text-[11px] font-medium mb-2">
+            Removed from this grid ({hiddenContracts.length})
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {hiddenContracts.map((c) => (
+              <span
+                key={c.id}
+                className="inline-flex items-center gap-1.5 rounded border px-2 py-1 text-[11px]"
+              >
+                {c.description || c.ctrNumber || `Contract #${c.id}`}
+                <button
+                  type="button"
+                  title="Put it back on the grid"
+                  className="text-muted-foreground hover:text-foreground"
+                  onClick={() => restoreRow.mutate(c.id)}
+                >
+                  <RotateCcw className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <AlertDialog
+        open={pendingRemove !== null}
+        onOpenChange={(o) => {
+          if (!o) setPendingRemove(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this row from the grid?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingRemove && (
+                <>
+                  <strong>{pendingRemove.title}</strong>{" "}
+                  {pendingRemove.projectId != null ? (
+                    <>
+                      is a registered external project and will be deleted from
+                      the External Project Register — it disappears from here
+                      and from the manpower contract picker.
+                    </>
+                  ) : (
+                    <>
+                      comes from Contract Management, so it is only taken off
+                      this grid. The contract itself is untouched, and it can
+                      be put back from the list below.
+                    </>
+                  )}{" "}
+                  Either way, this is refused while manhours are recorded
+                  against the row.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removeRow.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                if (pendingRemove) removeRow.mutate(pendingRemove);
+              }}
+              disabled={removeRow.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {removeRow.isPending ? "Removing…" : "Remove"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

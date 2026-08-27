@@ -24,6 +24,7 @@ const selectShape = {
   gradeId: hrmsRecruitmentRequestsTable.gradeId,
   gradeCode: hrmsGradesTable.code,
   level: hrmsRecruitmentRequestsTable.level,
+  employmentType: hrmsRecruitmentRequestsTable.employmentType,
   headcount: hrmsRecruitmentRequestsTable.headcount,
   requestedDate: hrmsRecruitmentRequestsTable.requestedDate,
   status: hrmsRecruitmentRequestsTable.status,

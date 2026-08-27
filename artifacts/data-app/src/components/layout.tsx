@@ -45,6 +45,7 @@ import {
   Settings2,
   UserMinus,
   Recycle,
+  FolderKanban,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
@@ -191,6 +192,11 @@ const HSE_ITEMS: NavItem[] = [
         icon: ShieldAlert,
       },
       { href: "/hse/safe-manhours", label: "Safe Manhours", icon: ShieldAlert },
+      {
+        href: "/hse/external-projects",
+        label: "External Project Register",
+        icon: FolderKanban,
+      },
     ],
   },
   // Everything recorded from site activity, behind one toggle. href is

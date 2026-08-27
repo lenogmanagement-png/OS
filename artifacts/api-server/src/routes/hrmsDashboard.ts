@@ -223,9 +223,25 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
    * the bars stack — a month's total is the bar height, and the split says
    * whether growth came from permanent hiring or contract cover.
    *
+   * A hire here is the start of an *engagement period*, not only the day
+   * someone first joined: an employment history row's `start_date` counts too,
+   * so an ICS converting to FTE is a hire of an FTE that month. That is what
+   * HR asked for — the conversion is a position filled, and it is invisible if
+   * only `join_date` is counted.
+   *
+   * The two sources are deduplicated per person per date, because an
+   * employee's first period starts on their join date and would otherwise be
+   * counted twice. Where both exist the history row wins: it carries the type
+   * in force at the time, while `employees.employment_type` is what the person
+   * is *now* and would file an old intern period under FTE.
+   *
+   * Note this deliberately differs from `hiresByYear` below, which stays on
+   * `join_date` alone: that series is paired with exits to show net headcount
+   * growth, and a conversion adds nobody to the headcount.
+   *
    * Every month in the window is emitted, including the empty ones. Grouping
-   * `join_date` alone silently drops months with no hires, which closes the
-   * gaps up and makes a quiet quarter look like continuous hiring.
+   * the dates alone silently drops months with no hires, which closes the gaps
+   * up and makes a quiet quarter look like continuous hiring.
    */
   const hiresByMonth = rowsOf(
     await db.execute(sql`
@@ -235,18 +251,31 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
           date_trunc('month', CURRENT_DATE),
           interval '1 month'
         )::date AS m
+      ),
+      hire_events AS (
+        SELECT DISTINCT ON (employee_id, hire_date)
+               employee_id, hire_date, employment_type
+        FROM (
+          SELECT h.employee_id, h.start_date AS hire_date, h.employment_type, 1 AS pref
+          FROM employee_employment_history h
+          JOIN employees e ON e.id = h.employee_id
+          WHERE h.start_date IS NOT NULL ${empFilter("e")}
+          UNION ALL
+          SELECT e.id, e.join_date, e.employment_type, 2
+          FROM employees e
+          WHERE e.join_date IS NOT NULL ${empFilter("e")}
+        ) x
+        ORDER BY employee_id, hire_date, pref
       )
       SELECT to_char(months.m, 'Mon YY')                     AS month,
              months.m                                        AS sort_key,
-             count(e.id) FILTER (WHERE e.employment_type='FTE')::int    AS fte,
-             count(e.id) FILTER (WHERE e.employment_type='ICS')::int    AS ics,
-             count(e.id) FILTER (WHERE e.employment_type='Intern')::int AS intern,
-             count(e.id)::int                                AS total
+             count(v.employee_id) FILTER (WHERE v.employment_type='FTE')::int    AS fte,
+             count(v.employee_id) FILTER (WHERE v.employment_type='ICS')::int    AS ics,
+             count(v.employee_id) FILTER (WHERE v.employment_type='Intern')::int AS intern,
+             count(v.employee_id)::int                        AS total
       FROM months
-      LEFT JOIN employees e
-        ON e.join_date IS NOT NULL
-       AND date_trunc('month', e.join_date) = months.m
-       ${empFilter("e")}
+      LEFT JOIN hire_events v
+        ON date_trunc('month', v.hire_date) = months.m
       GROUP BY months.m ORDER BY months.m
     `),
   );

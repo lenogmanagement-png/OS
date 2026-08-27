@@ -1473,9 +1473,21 @@ function Stage1({
           <Controller
             name="section"
             control={control}
-            render={({ field }) => (
+            render={({ field }) => {
+              const current = field.value?.toString() ?? "";
+              // An SRF whose Section isn't in the parent's registry — which is
+              // most of the imported ones, tagged long before sections were
+              // keyed in — used to render as the bare "Select Section"
+              // placeholder, because Radix shows nothing for a value with no
+              // matching item. The value was still stored and still saved; it
+              // just looked like the SRF had no section at all. Keep it as an
+              // option of its own, flagged, so it displays as what it is and
+              // picking a registered section stays one click away.
+              const unregistered =
+                current !== "" && !parentSections.some((s) => s.name === current);
+              return (
               <Select
-                value={field.value?.toString() ?? ""}
+                value={current}
                 onValueChange={(v) => {
                   if (v === "__none__") {
                     field.onChange(null);
@@ -1500,6 +1512,11 @@ function Stage1({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__none__">— None —</SelectItem>
+                  {unregistered && (
+                    <SelectItem value={current}>
+                      {current} (not registered on the contract)
+                    </SelectItem>
+                  )}
                   {parentSections.map((s) => (
                     <SelectItem key={s.name} value={s.name}>
                       {s.name} ({s.ctrCode})
@@ -1507,16 +1524,27 @@ function Stage1({
                   ))}
                 </SelectContent>
               </Select>
-            )}
+              );
+            }}
           />
         </F>
       ) : (
         <F label="Section">
-          <Input
-            className="h-9 text-sm bg-muted/50 cursor-not-allowed"
-            placeholder="No sections registered on the parent contract yet"
-            readOnly
-            disabled
+          <Controller
+            name="section"
+            control={control}
+            render={({ field }) => (
+              // Same reasoning as above for a parent with no sections keyed in
+              // at all: show the SRF's stored Section rather than an empty box
+              // that reads as missing data.
+              <Input
+                className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+                value={field.value?.toString() ?? ""}
+                placeholder="No sections registered on the parent contract yet"
+                readOnly
+                disabled
+              />
+            )}
           />
         </F>
       )}

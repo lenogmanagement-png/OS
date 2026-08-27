@@ -5,6 +5,7 @@ import {
   integer,
   numeric,
   date,
+  boolean,
   timestamp,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
@@ -17,8 +18,24 @@ import { employeesTable } from "./employees";
  */
 export const hsePpeItemsTable = pgTable("hse_ppe_items", {
   id: serial("id").primaryKey(),
+  /**
+   * The full item as it reads on a shelf label — "Coverall — Dark Green (XL)".
+   * Unique, and still the thing every other table points at by id.
+   *
+   * The three columns below break that same name into its parts so the
+   * catalogue can be grouped and filtered by them (all helmets, every XL).
+   * They are additive and nullable: items registered before them keep working
+   * and simply have no breakdown. `name` stays the source of truth for
+   * display — deriving it from the parts would rewrite existing labels.
+   */
   name: text("name").notNull().unique(),
-  unit: text("unit").notNull().default("pcs"), // pcs | pairs
+  /** e.g. Safety Helmet, Coverall, Hand Glove, Respirator. */
+  category: text("category"),
+  /** The variant within the category — a colour, or a glove/respirator type. */
+  variant: text("variant"),
+  /** Where the item is sized: XS–5XL for coveralls, M/L/XL for gloves. */
+  size: text("size"),
+  unit: text("unit").notNull().default("pcs"), // pcs | pairs | box
   /** Below this, the item is critical. */
   minStock: integer("min_stock").notNull().default(0),
   /** At or below this, it should be reordered — always >= minStock. */
@@ -79,6 +96,22 @@ export const hsePpeIssuanceTable = pgTable("hse_ppe_issuance", {
     onDelete: "set null",
   }),
   holderName: text("holder_name").notNull(),
+  /**
+   * Who the PPE went to, beyond the name. The register is signed for and has
+   * to identify a person months later — most holders are site crew with no
+   * account and no employee record, so these are plain text rather than a
+   * link to anything.
+   */
+  nric: text("nric"),
+  phone: text("phone"),
+  /**
+   * The contract or external project the holder is working under, held as the
+   * CTR number / project reference — the same value `hse_manpower`'s
+   * contract_attached_to stores, and picked from the same list.
+   */
+  contractAttachedTo: text("contract_attached_to"),
+  /** The storekeeper who handed it over. */
+  issuedBy: text("issued_by"),
   role: text("role"),
   brand: text("brand"),
   size: text("size"),
@@ -87,9 +120,34 @@ export const hsePpeIssuanceTable = pgTable("hse_ppe_issuance", {
   /** Good | Fair | Poor — drives the replacement-due view. */
   condition: text("condition"),
   remark: text("remark"),
+
+  /**
+   * Return of the issued PPE.
+   *
+   * A returned holding is kept, not deleted: the register is the record that
+   * the person had the item, and for how long. `returned` is what the list
+   * filters on; the date and condition are what the return is actually worth
+   * recording for — an item back in poor condition is the signal to replace
+   * it rather than reissue it.
+   *
+   * Returning does not put the item back into on-hand stock. On-hand is
+   * received minus issued, and used PPE coming back is not new stock — if
+   * that is wanted it belongs as its own movement, not as a silent effect of
+   * ticking a box.
+   */
+  returned: boolean("returned").notNull().default(false),
+  returnedDate: date("returned_date"),
+  /** Condition it came back in — the same Good | Fair | Poor scale. */
+  returnCondition: text("return_condition"),
+  returnRemark: text("return_remark"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+/** The units stock is counted in. */
+export const PPE_UNITS = ["pcs", "pair", "box"] as const;
+/** The condition scale, on issue and on return. */
+export const PPE_CONDITIONS = ["Good", "Fair", "Poor"] as const;
 
 export const insertHsePpeItemSchema = createInsertSchema(hsePpeItemsTable);
 export const insertHsePpeReceiptSchema = createInsertSchema(hsePpeReceiptsTable);

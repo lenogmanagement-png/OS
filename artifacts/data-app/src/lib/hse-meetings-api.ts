@@ -1,3 +1,5 @@
+import { HSE_FORM_CODES, hseFormRefNo } from "@/lib/hse-form-ref";
+
 export const ATTENDANCE_STATUSES = [
   { value: "present", label: "Present" },
   { value: "late", label: "Late" },
@@ -27,8 +29,13 @@ export interface MeetingAttendance {
 export interface ParkingLotItem {
   id: number;
   meetingId: number;
+  /** Short label. Null on items raised before the field existed. */
+  title: string | null;
+  /** The detail — what was discussed and decided. */
   description: string;
   assigneeUserId: number | null;
+  /** A typed assignee, for people with no account here. */
+  assigneeName: string | null;
   assignedBy: string | null;
   priority: string;
   dueDate: string | null;
@@ -42,6 +49,9 @@ export interface HseMeeting {
   meetingDate: string;
   meetingTime: string | null;
   title: string | null;
+  location: string | null;
+  /** Overridden report reference number; null means the derived one. */
+  refNo: string | null;
   status: "open" | "closed";
   closedAt: string | null;
   createdAt: string;
@@ -84,10 +94,46 @@ export function createMeeting(input: {
   meetingDate: string;
   meetingTime?: string | null;
   title?: string | null;
+  location?: string | null;
 }) {
   return request<HseMeeting>("/api/hse/meetings", {
     method: "POST",
     body: JSON.stringify(input),
+  });
+}
+
+/** Edits the meeting's own details. Allowed on a closed meeting too. */
+export function updateMeeting(
+  meetingId: number,
+  input: Partial<{
+    meetingDate: string;
+    meetingTime: string | null;
+    title: string | null;
+    location: string | null;
+  }>,
+) {
+  return request<HseMeeting>(`/api/hse/meetings/${meetingId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * Removes the meeting, its attendance and its parking lot. HSE super admins
+ * only, and the server refuses with 409 once the meeting has produced action
+ * items in the master list.
+ */
+export function deleteMeeting(meetingId: number) {
+  return request<{ ok: true }>(`/api/hse/meetings/${meetingId}`, {
+    method: "DELETE",
+  });
+}
+
+/** Server-side this sits behind requireHseSuperAdmin. */
+export function updateMeetingRefNo(meetingId: number, refNo: string) {
+  return request<HseMeeting>(`/api/hse/meetings/${meetingId}/ref-no`, {
+    method: "PATCH",
+    body: JSON.stringify({ refNo }),
   });
 }
 
@@ -110,8 +156,10 @@ export function saveAttendance(
 export function addParkingLotItem(
   meetingId: number,
   input: {
+    title?: string | null;
     description: string;
     assigneeUserId?: number | null;
+    assigneeName?: string | null;
     assignedBy?: string | null;
     priority: string;
     dueDate?: string | null;
@@ -127,8 +175,10 @@ export function addParkingLotItem(
 export function updateParkingLotItem(
   itemId: number,
   input: Partial<{
+    title: string | null;
     description: string;
     assigneeUserId: number | null;
+    assigneeName: string | null;
     assignedBy: string | null;
     priority: string;
     dueDate: string | null;
@@ -154,3 +204,18 @@ export function closeMeeting(meetingId: number) {
 }
 
 export { MeetingApiError };
+
+/**
+ * The meeting report's reference number.
+ *
+ * One meeting produces one report, so the meeting's own number is the
+ * report's — derived from the meeting date and id in the same format every
+ * other controlled HSE form uses, unless an HSE super admin has overridden it.
+ */
+export const meetingRefNo = (meeting: {
+  id: number;
+  meetingDate?: string | null;
+  refNo?: string | null;
+}) =>
+  meeting.refNo?.trim() ||
+  hseFormRefNo(HSE_FORM_CODES.meeting, meeting.meetingDate, meeting.id);

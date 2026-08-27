@@ -709,6 +709,11 @@ export const RECRUITMENT_LEVELS = [
   "Non Executive",
 ] as const;
 
+/** Contract or permanent — what kind of head is being asked for. */
+export const RECRUITMENT_EMPLOYMENT_TYPES = ["Contract", "Permanent"] as const;
+export type RecruitmentEmploymentType =
+  (typeof RECRUITMENT_EMPLOYMENT_TYPES)[number];
+
 export interface RecruitmentRequest {
   id: number;
   rrfNo: string;
@@ -721,6 +726,8 @@ export interface RecruitmentRequest {
   level: string | null;
   /** Server-resolved: the linked grade code, else the legacy free-text level. */
   gradeLabel: string | null;
+  /** "Contract" | "Permanent"; null on requests raised before the field. */
+  employmentType: string | null;
   headcount: number;
   requestedDate: string | null;
   status: RecruitmentStatus;

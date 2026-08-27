@@ -277,6 +277,7 @@
   body.printing-expense-claim .expense-claim-print-area, body.printing-expense-claim .expense-claim-print-area * { visibility: visible !important; }
   body.printing-contract-dashboard .contract-dashboard-print-area, body.printing-contract-dashboard .contract-dashboard-print-area * { visibility: visible !important; }
   body.printing-toolbox-meeting .toolbox-meeting-print-area, body.printing-toolbox-meeting .toolbox-meeting-print-area * { visibility: visible !important; }
+  body.printing-meeting-report .meeting-report-print-area, body.printing-meeting-report .meeting-report-print-area * { visibility: visible !important; }
   body.printing-scheduled-waste .scheduled-waste-print-area, body.printing-scheduled-waste .scheduled-waste-print-area * { visibility: visible !important; }
   body.printing-ppe-inspection .ppe-inspection-print-area, body.printing-ppe-inspection .ppe-inspection-print-area * { visibility: visible !important; }
   body.printing-site-inspection .site-inspection-print-area, body.printing-site-inspection .site-inspection-print-area * { visibility: visible !important; }
@@ -442,6 +443,20 @@
     display: none !important;
   }
   .toolbox-meeting-print-area {
+    position: static !important;
+    opacity: 1 !important;
+    z-index: auto !important;
+    pointer-events: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  /* The HSE meeting report, same arrangement as the toolbox form above: it is
+     portalled to <body>, so siblings are removed rather than hidden to keep
+     the sheet on page one. */
+  body.printing-meeting-report > *:not(.meeting-report-print-area) {
+    display: none !important;
+  }
+  .meeting-report-print-area {
     position: static !important;
     opacity: 1 !important;
     z-index: auto !important;
