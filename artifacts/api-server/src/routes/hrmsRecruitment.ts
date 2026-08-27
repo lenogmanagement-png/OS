@@ -28,6 +28,7 @@ const selectShape = {
   filledEmployeeId: hrmsRecruitmentRequestsTable.filledEmployeeId,
   filledEmployeeName: employeesTable.fullName,
   filledEmployeeCode: employeesTable.empCode,
+  filledName: hrmsRecruitmentRequestsTable.filledName,
   requestedBy: hrmsRecruitmentRequestsTable.requestedBy,
   remark: hrmsRecruitmentRequestsTable.remark,
   createdAt: hrmsRecruitmentRequestsTable.createdAt,
@@ -52,11 +53,24 @@ type Row = {
   requestedDate: string | null;
   closedDate: string | null;
   status: string;
+  filledEmployeeName: string | null;
+  filledName: string | null;
 } & Record<string, unknown>;
 
 /** Time-to-fill is derived on read so it can never disagree with the dates. */
 function shape(r: Row) {
-  return { ...r, daysToFill: daysToFill(r.requestedDate, r.closedDate) };
+  return {
+    ...r,
+    daysToFill: daysToFill(r.requestedDate, r.closedDate),
+    /**
+     * One field for the client to render, resolved server-side so every page
+     * agrees on which of the two sources wins. The linked employee always
+     * takes precedence: it is the live record, so it follows a legal name
+     * change, while the typed name is a snapshot of what was known at offer.
+     */
+    filledByName: r.filledEmployeeName ?? r.filledName ?? null,
+    filledByLinked: r.filledEmployeeName != null,
+  };
 }
 
 router.get("/hrms/recruitment/requests", async (req, res): Promise<void> => {

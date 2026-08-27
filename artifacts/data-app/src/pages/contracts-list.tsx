@@ -4,9 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAuth } from "@/components/auth-provider";
 import {
   Search,
   ArrowRight,
+  Eye,
   Calendar,
   FileText,
   DollarSign,
@@ -288,6 +290,7 @@ function ParentListRow({ c }: { c: ParentContract }) {
 }
 
 export default function ContractsList() {
+  const { user } = useAuth();
   const [search, setSearch] = useState("");
   const [view, setView] = useState<"card" | "list">("card");
 
@@ -365,12 +368,25 @@ export default function ContractsList() {
               : `${rows.length} active contract${rows.length !== 1 ? "s" : ""}`}
           </p>
         </div>
-        <Link href="/contracts/new">
-          <Button size="sm" className="gap-1.5">
-            <TrendingUp className="w-4 h-4" />
-            New Contract
-          </Button>
-        </Link>
+        <div className="flex items-center gap-2">
+          {/* Super admin only, and deliberately not a per-card action: it
+              reads every contract at once, and it does it without taking the
+              editing lock that opening a contract normally takes. */}
+          {user?.role === "super_admin" && (
+            <Link href="/contracts/audit">
+              <Button size="sm" variant="outline" className="gap-1.5">
+                <Eye className="w-4 h-4" />
+                View All Contract Data
+              </Button>
+            </Link>
+          )}
+          <Link href="/contracts/new">
+            <Button size="sm" className="gap-1.5">
+              <TrendingUp className="w-4 h-4" />
+              New Contract
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {/* Search */}

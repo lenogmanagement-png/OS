@@ -1,3 +1,17 @@
-<svg width="180" height="180" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
-<rect width="180" height="180" rx="36" fill="#FF3C00"/>
+<svg width="180" height="180" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Lenog">
+  <!--
+    The Lenog "A" mark on its own, drawn as a square so it survives being
+    scaled to 16px.
+
+    The company lockup is a wide wordmark on a white plate. Squeezed into a
+    28px sidebar tile or a browser tab it rendered as an illegible smudge with
+    a white block behind it, which is what "the logo doesn't appear" was
+    describing. This is the mark alone, on a transparent ground, at the
+    brand's three greens: pale left stroke, dark right stroke, mid-green base
+    and droplet.
+  -->
+  <path d="M74.5 16 L47.5 92 Q45.5 97.5 51 97.5 L66 97.5 Q71 97.5 72.8 92.4 L94 33 Z" fill="#6FC5AB"/>
+  <path d="M100 16 L128.5 92 Q130.5 97.5 125 97.5 L110 97.5 Q105 97.5 103.2 92.4 L82 33 Z" fill="#0E6B54"/>
+  <path d="M90 63 Q104 84 104 92.5 A14 14 0 0 1 76 92.5 Q76 84 90 63 Z" fill="#0E6B54"/>
+  <path d="M64 118 Q65.8 111 72.5 111 L107.5 111 Q114.2 111 116 118 L127 150 L53 150 Z" fill="#13A87F"/>
 </svg>

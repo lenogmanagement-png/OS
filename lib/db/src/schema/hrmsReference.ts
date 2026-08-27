@@ -1,4 +1,12 @@
-import { pgTable, serial, text, integer, numeric, timestamp } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  serial,
+  text,
+  integer,
+  numeric,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -38,6 +46,56 @@ export const hrmsGradesTable = pgTable("hrms_grades", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+/**
+ * A team inside a department — "HSE" and "Warehouse" under Operation, "Payroll"
+ * under Human Resources.
+ *
+ * Deliberately NOT the existing `sub_departments` table. That one keys on a
+ * free-text `department` string matched against `users.department`, which is
+ * the *staff-account* department vocabulary — a separate list, maintained
+ * separately, that is not guaranteed to spell the HRMS department names the
+ * same way. It is also gated to super admins under `/admin/sub-departments`,
+ * because its job is shaping the registration form.
+ *
+ * This one hangs off `hrms_departments.id`, so renaming a department cannot
+ * orphan its teams, and it is managed by whoever holds the HRMS module
+ * alongside the departments and grades it sits with.
+ */
+export const hrmsSubDepartmentsTable = pgTable(
+  "hrms_sub_departments",
+  {
+    id: serial("id").primaryKey(),
+    departmentId: integer("department_id")
+      .notNull()
+      .references(() => hrmsDepartmentsTable.id),
+    name: text("name").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    active: integer("active").notNull().default(1),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => ({
+    // Unique per department, not globally: "Admin" under Finance and "Admin"
+    // under Operation are different teams and both are legitimate.
+    deptNameIdx: uniqueIndex("hrms_sub_dept_dept_name_idx").on(
+      t.departmentId,
+      t.name,
+    ),
+  }),
+);
+
+export const insertHrmsSubDepartmentSchema = createInsertSchema(
+  hrmsSubDepartmentsTable,
+  {
+    name: z.string().min(1, "Sub-department name is required"),
+  },
+).omit({ id: true, createdAt: true, updatedAt: true });
+
+export type HrmsSubDepartment = typeof hrmsSubDepartmentsTable.$inferSelect;
+export type InsertHrmsSubDepartment = z.infer<
+  typeof insertHrmsSubDepartmentSchema
+>;
 
 export const insertHrmsDepartmentSchema = createInsertSchema(hrmsDepartmentsTable, {
   name: z.string().min(1, "Department name is required"),

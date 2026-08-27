@@ -33,6 +33,7 @@ import Dashboard from "@/pages/dashboard";
 import DashboardSrfDrilldown from "@/pages/dashboard-srf-drilldown";
 import PersonalWorkspace from "@/pages/personal-workspace";
 import ContractsList from "@/pages/contracts-list";
+import ContractDataViewer from "@/pages/contract-data-viewer";
 import ContractForm from "@/pages/contract-form";
 import ContractWorkspace from "@/pages/contract-workspace";
 import TimesheetMCS from "@/pages/timesheet-mcs";
@@ -159,6 +160,10 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/contracts/:id/edit">
           <ContractForm />
+        </Route>
+        {/* Above /contracts/:id, or wouter reads "audit" as a contract id. */}
+        <Route path="/contracts/audit">
+          <SuperAdminRoute component={ContractDataViewer} />
         </Route>
         <Route path="/contracts/:id" component={ContractWorkspace} />
         <Route path="/board" component={Board} />

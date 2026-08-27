@@ -8,6 +8,7 @@ import {
   TrendingUp,
   Lock,
   Info,
+  Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +37,13 @@ import {
   TableBody,
   TableCell,
 } from "@/components/ui/table";
+import { useAuth } from "@/components/auth-provider";
+import { SpreadsheetImportDialog } from "@/components/spreadsheet-import-dialog";
+import {
+  canImportHrms,
+  makeLookup,
+  SURVEY_RESPONSE_IMPORT_COLUMNS,
+} from "@/lib/hrms-import-columns";
 import {
   LineChart,
   Line,
@@ -86,6 +94,9 @@ export default function HrmsSatisfactionPage() {
   const { toast } = useToast();
   const [roundOpen, setRoundOpen] = useState(false);
   const [respondOpen, setRespondOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const { user } = useAuth();
+  const mayImport = canImportHrms(user?.role);
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const { data: rounds } = useQuery({
@@ -189,6 +200,21 @@ export default function HrmsSatisfactionPage() {
 
   const openRound = (rounds ?? []).find((r) => r.status === "open");
 
+  /**
+   * Rounds resolve by name or by period label, since a spreadsheet of last
+   * year's results is as likely to say "2025 H2" as to repeat the round's
+   * full name.
+   */
+  const roundLookup = useMemo(
+    () => makeLookup(rounds, (r) => [r.name, r.periodLabel], "Survey round"),
+    [rounds],
+  );
+  const employeeLookup = useMemo(
+    () =>
+      makeLookup(employees, (e) => [e.empCode, e.nric, e.fullName], "Employee"),
+    [employees],
+  );
+
   return (
     <div className="p-6 space-y-5 max-w-[1600px] mx-auto">
       <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -211,6 +237,16 @@ export default function HrmsSatisfactionPage() {
               }}
             >
               <Send className="w-4 h-4" /> Record Response
+            </Button>
+          )}
+          {mayImport && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload className="w-4 h-4" /> Import
             </Button>
           )}
           <Button size="sm" className="gap-1.5" onClick={() => setRoundOpen(true)}>
@@ -573,6 +609,30 @@ export default function HrmsSatisfactionPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {mayImport && (
+        <SpreadsheetImportDialog
+          title="Import Survey Responses"
+          description="One row per response, naming the round it belongs to so a single file can cover several. Only an open round accepts responses, and an employee can answer a round once — both are reported per row rather than failing the file. Employee is optional: leave it blank for an anonymous response."
+          fileName="HRMS_Survey_Response_Import_Template"
+          columns={SURVEY_RESPONSE_IMPORT_COLUMNS}
+          createRow={(v) =>
+            submitResponse({
+              roundId: roundLookup(v.round as string, { required: true })!,
+              employeeId: employeeLookup(v.employee as string),
+              npsScore: (v.npsScore as number) ?? null,
+              esiScore: (v.esiScore as number) ?? null,
+              comment: (v.comment as string) ?? null,
+            })
+          }
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onImported={() => {
+            qc.invalidateQueries({ queryKey: ["hrms-survey-rounds"] });
+            qc.invalidateQueries({ queryKey: ["hrms-dashboard"] });
+          }}
+        />
+      )}
     </div>
   );
 }

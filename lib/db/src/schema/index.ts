@@ -53,6 +53,7 @@ export * from "./toolboxMeetings";
 export * from "./toolboxAttendees";
 export * from "./hrmsReference";
 export * from "./employees";
+export * from "./employeeEmploymentHistory";
 export * from "./hrmsTraining";
 export * from "./hrmsRecruitment";
 export * from "./hrmsSurvey";

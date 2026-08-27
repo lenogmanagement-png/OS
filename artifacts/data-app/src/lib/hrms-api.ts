@@ -8,8 +8,78 @@
 export type EmploymentType = "FTE" | "ICS" | "Intern";
 export type Gender = "Male" | "Female";
 
+/**
+ * Mirrors the server lists in `lib/db/src/schema/employees.ts`. The data-app
+ * has no dependency on `@workspace/db` (see the other `*-api.ts` clients), so
+ * closed lists are restated here rather than imported. Keep the two in step:
+ * the server rejects a value that is not on its own list.
+ */
+export const EDUCATION_LEVELS = [
+  "SPM",
+  "STPM",
+  "Certificate",
+  "Diploma",
+  "Advanced Diploma",
+  "Bachelor's Degree",
+  "Professional Certification",
+  "Master's Degree",
+  "Doctorate (PhD)",
+] as const;
+export type EducationLevel = (typeof EDUCATION_LEVELS)[number];
+
+/** Engagements with a contracted term: join date and end date are required. */
+export const FIXED_TERM_TYPES: EmploymentType[] = ["ICS", "Intern"];
+
+/** Every Malaysian state and federal territory. */
+export const MALAYSIAN_STATES = [
+  "Johor",
+  "Kedah",
+  "Kelantan",
+  "Melaka",
+  "Negeri Sembilan",
+  "Pahang",
+  "Perak",
+  "Perlis",
+  "Pulau Pinang",
+  "Sabah",
+  "Sarawak",
+  "Selangor",
+  "Terengganu",
+  "W.P. Kuala Lumpur",
+  "W.P. Labuan",
+  "W.P. Putrajaya",
+] as const;
+
+/**
+ * Values written before the full state list existed. A record holding one of
+ * these still selects the right option instead of showing an empty dropdown,
+ * and saving the form migrates it to the canonical name.
+ */
+const LOCATION_ALIASES: Record<string, string> = {
+  Labuan: "W.P. Labuan",
+  "Kuala Lumpur": "W.P. Kuala Lumpur",
+  Putrajaya: "W.P. Putrajaya",
+  Penang: "Pulau Pinang",
+  Malacca: "Melaka",
+};
+
+export function canonicalState(location: string | null | undefined): string {
+  if (!location) return "";
+  return LOCATION_ALIASES[location] ?? location;
+}
+
 export interface HrmsDepartment {
   id: number;
+  name: string;
+  sortOrder: number;
+  active: number;
+}
+
+export interface HrmsSubDepartment {
+  id: number;
+  departmentId: number;
+  /** Parent department name — "Warehouse" alone is ambiguous across two. */
+  departmentName: string | null;
   name: string;
   sortOrder: number;
   active: number;
@@ -30,9 +100,12 @@ export interface Employee {
   nric: string | null;
   dateOfBirth: string | null;
   gender: Gender | null;
+  educationLevel: string | null;
   education: string | null;
   departmentId: number | null;
   departmentName: string | null;
+  subDepartmentId: number | null;
+  subDepartmentName: string | null;
   gradeId: number | null;
   gradeCode: string | null;
   gradeLevel: string | null;
@@ -41,6 +114,8 @@ export interface Employee {
   employmentType: EmploymentType;
   location: string | null;
   joinDate: string | null;
+  /** Scheduled end of the contracted term — not the date they left. */
+  contractEndDate: string | null;
   exitDate: string | null;
   exitReason: string | null;
   email: string | null;
@@ -50,13 +125,38 @@ export interface Employee {
   age: number | null;
   /** Derived server-side: true while exitDate is null. */
   active: boolean;
+  /** Days until contractEndDate; negative once lapsed, null if open-ended. */
+  contractDaysRemaining: number | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export type EmployeeInput = Partial<
-  Omit<Employee, "id" | "age" | "active" | "createdAt" | "updatedAt" | "departmentName" | "gradeCode" | "gradeLevel" | "monthlyBand">
+  Omit<
+    Employee,
+    | "id"
+    | "age"
+    | "active"
+    | "contractDaysRemaining"
+    | "createdAt"
+    | "updatedAt"
+    | "departmentName"
+    | "subDepartmentName"
+    | "gradeCode"
+    | "gradeLevel"
+    | "monthlyBand"
+  >
 > & { empCode: string; fullName: string; employmentType: EmploymentType };
+
+/**
+ * Extra fields the employee PATCH accepts that do not live on the employee:
+ * they describe the transition being recorded, not the person.
+ */
+export interface EmploymentChangeInput {
+  /** Day the new arrangement takes effect. Defaults to today server-side. */
+  effectiveDate?: string;
+  changeReason?: string;
+}
 
 class HrmsApiError extends Error {
   status: number;
@@ -88,6 +188,37 @@ export function listDepartments(): Promise<HrmsDepartment[]> {
   return request<HrmsDepartment[]>("/api/hrms/departments");
 }
 
+/** @param departmentId narrow to one department's teams; omit for all. */
+export function listSubDepartments(
+  departmentId?: number,
+): Promise<HrmsSubDepartment[]> {
+  return request<HrmsSubDepartment[]>(
+    `/api/hrms/sub-departments${departmentId ? `?departmentId=${departmentId}` : ""}`,
+  );
+}
+
+export function createSubDepartment(input: {
+  departmentId: number;
+  name: string;
+  sortOrder?: number;
+  active?: number;
+}): Promise<HrmsSubDepartment> {
+  return request<HrmsSubDepartment>("/api/hrms/sub-departments", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateSubDepartment(
+  id: number,
+  input: Partial<{ name: string; departmentId: number; sortOrder: number; active: number }>,
+): Promise<HrmsSubDepartment> {
+  return request<HrmsSubDepartment>(`/api/hrms/sub-departments/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
 export function listGrades(): Promise<HrmsGrade[]> {
   return request<HrmsGrade[]>("/api/hrms/grades");
 }
@@ -111,7 +242,7 @@ export function createEmployee(input: EmployeeInput): Promise<Employee> {
 
 export function updateEmployee(
   id: number,
-  input: Partial<EmployeeInput>,
+  input: Partial<EmployeeInput> & EmploymentChangeInput,
 ): Promise<Employee> {
   return request<Employee>(`/api/hrms/employees/${id}`, {
     method: "PATCH",
@@ -149,6 +280,128 @@ export function listMissingNric(): Promise<
   { id: number; empCode: string; fullName: string }[]
 > {
   return request("/api/hrms/employees/link/missing-nric");
+}
+
+// ─── Reference data (departments & grades) ─────────────────────────────
+
+export function createDepartment(
+  input: { name: string; sortOrder?: number; active?: number },
+): Promise<HrmsDepartment> {
+  return request<HrmsDepartment>("/api/hrms/departments", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateDepartment(
+  id: number,
+  input: Partial<{ name: string; sortOrder: number; active: number }>,
+): Promise<HrmsDepartment> {
+  return request<HrmsDepartment>(`/api/hrms/departments/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function createGrade(
+  input: { code: string; level?: string | null; monthlyBand?: string | null; sortOrder?: number },
+): Promise<HrmsGrade> {
+  return request<HrmsGrade>("/api/hrms/grades", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateGrade(
+  id: number,
+  input: Partial<{ code: string; level: string | null; monthlyBand: string | null; sortOrder: number }>,
+): Promise<HrmsGrade> {
+  return request<HrmsGrade>(`/api/hrms/grades/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * Levels a grade can carry. These are the values already stored in
+ * `hrms_grades.level`, not the recruitment request levels — those say "Top
+ * Management" where this says "Management". The two lists were introduced
+ * separately; using the recruitment wording here would leave every G1–G5 row
+ * showing a blank level, because its stored value would not be on the list.
+ */
+export const GRADE_LEVELS = [
+  "Management",
+  "Executive",
+  "Non Executive",
+] as const;
+
+// ─── Employment history ────────────────────────────────────────────────
+
+export const EMPLOYMENT_CHANGE_REASONS = [
+  "Joined",
+  "Converted from Intern",
+  "Converted from ICS",
+  "Contract renewal",
+  "Promotion",
+  "Transfer",
+  "Grade change",
+  "Exit",
+] as const;
+
+export interface EmploymentPeriod {
+  /** Null only on a synthesised period — there is no row to edit. */
+  id: number | null;
+  employeeId: number;
+  employmentType: EmploymentType;
+  departmentId: number | null;
+  departmentName: string | null;
+  subDepartmentId: number | null;
+  subDepartmentName: string | null;
+  gradeId: number | null;
+  gradeCode: string | null;
+  position: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  changeReason: string | null;
+  remark: string | null;
+  /** True when inferred from the employee row because no history was recorded. */
+  synthetic: boolean;
+}
+
+export function listEmploymentHistory(
+  employeeId: number,
+): Promise<EmploymentPeriod[]> {
+  return request<EmploymentPeriod[]>(
+    `/api/hrms/employees/${employeeId}/history`,
+  );
+}
+
+export function createEmploymentPeriod(
+  employeeId: number,
+  input: {
+    employmentType: EmploymentType;
+    startDate: string;
+    endDate?: string | null;
+    departmentId?: number | null;
+    subDepartmentId?: number | null;
+    gradeId?: number | null;
+    position?: string | null;
+    changeReason?: string | null;
+    remark?: string | null;
+  },
+): Promise<EmploymentPeriod> {
+  return request<EmploymentPeriod>(
+    `/api/hrms/employees/${employeeId}/history`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function deleteEmploymentPeriod(
+  historyId: number,
+): Promise<{ ok: boolean }> {
+  return request(`/api/hrms/employees/history/${historyId}`, {
+    method: "DELETE",
+  });
 }
 
 // ─── Training ──────────────────────────────────────────────────────────
@@ -294,6 +547,27 @@ export function recordAttendance(
   });
 }
 
+export interface TrainingRecordInput {
+  employeeId: number;
+  courseId: number;
+  status: TrainingStatus;
+  sessionId?: number | null;
+  completedDate?: string | null;
+  /** Omit to let the server derive it from the course's validity period. */
+  expiryDate?: string | null;
+  hours?: string | number | null;
+  remark?: string | null;
+}
+
+export function createTrainingRecord(
+  input: TrainingRecordInput,
+): Promise<unknown> {
+  return request("/api/hrms/training/records", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 export function getMatrix(): Promise<{
   courses: HrmsCourse[];
   rows: MatrixRow[];
@@ -358,6 +632,12 @@ export interface RecruitmentRequest {
   filledEmployeeId: number | null;
   filledEmployeeName: string | null;
   filledEmployeeCode: string | null;
+  /** Typed name, used until the person exists in the directory. */
+  filledName: string | null;
+  /** Server-resolved: the linked employee's name, else the typed one. */
+  filledByName: string | null;
+  /** True when `filledByName` came from a linked employee record. */
+  filledByLinked: boolean;
   requestedBy: string | null;
   remark: string | null;
   /** Derived server-side from requestedDate → closedDate. */

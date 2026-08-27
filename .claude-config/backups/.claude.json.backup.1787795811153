@@ -12,8 +12,8 @@
     "new-user-warmup": 7,
     "plan-mode-for-complex-tasks": 20,
     "ultrareview-awareness": 28,
-    "default-permission-mode-config": 22,
-    "memory-command": 17,
+    "default-permission-mode-config": 32,
+    "memory-command": 32,
     "theme-command": 22,
     "status-line": 28,
     "prompt-queue": 2,
@@ -40,12 +40,12 @@
     "color-when-multi-clauding": 29,
     "artifact-duplicate": 28,
     "feedback-command": 21,
-    "permissions": 22,
+    "permissions": 32,
     "rename-conversation": 26,
     "custom-commands": 26,
     "auto-copy-config-hint": 30
   },
-  "promptQueueUseCount": 96,
+  "promptQueueUseCount": 97,
   "cachedGrowthBookFeatures": {
     "tengu-fable-off-switch": {
       "activated": false
@@ -1250,8 +1250,8 @@
     "new-user-warmup": 3,
     "plan-mode-for-complex-tasks": 2,
     "ultrareview-awareness": 4,
-    "default-permission-mode-config": 3,
-    "memory-command": 2,
+    "default-permission-mode-config": 4,
+    "memory-command": 3,
     "theme-command": 2,
     "status-line": 2,
     "prompt-queue": 1,
@@ -1278,7 +1278,7 @@
     "color-when-multi-clauding": 3,
     "artifact-duplicate": 3,
     "feedback-command": 2,
-    "permissions": 2,
+    "permissions": 3,
     "rename-conversation": 2,
     "custom-commands": 2,
     "auto-copy-config-hint": 1

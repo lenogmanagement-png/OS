@@ -135,6 +135,32 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
       GROUP BY location ORDER BY count(*) DESC
     `),
   );
+  /**
+   * Education LEVEL — the qualification tier, a closed list of nine values.
+   *
+   * Ordered by the tier itself rather than by count, because the categories
+   * are ordinal: SPM → Diploma → Degree → Master's is a scale, and sorting it
+   * by headcount destroys the only thing the reader is looking for. Employees
+   * recorded before the field existed group under "Not recorded", which is
+   * kept last so it never sits in the middle of the ladder.
+   */
+  const byEducationLevel = rowsOf(
+    await db.execute(sql`
+      WITH levels(name, ord) AS (
+        VALUES ('SPM',1), ('STPM',2), ('Certificate',3), ('Diploma',4),
+               ('Advanced Diploma',5), ('Bachelor''s Degree',6),
+               ('Professional Certification',7), ('Master''s Degree',8),
+               ('Doctorate (PhD)',9)
+      )
+      SELECT COALESCE(l.name, 'Not recorded') AS name,
+             count(*)::int                    AS value
+      FROM employees e
+      LEFT JOIN levels l ON l.name = e.education_level
+      WHERE e.exit_date IS NULL ${empFilter("e")}
+      GROUP BY l.name, l.ord
+      ORDER BY l.ord NULLS LAST
+    `),
+  );
   const byEducation = rowsOf(
     await db.execute(sql`
       SELECT COALESCE(education,'Unspecified') AS name, count(*)::int AS value
@@ -201,6 +227,67 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
       SELECT EXTRACT(YEAR FROM e.exit_date)::int AS year, count(*)::int AS exits
       FROM employees e WHERE e.exit_date IS NOT NULL ${empFilter("e")}
       GROUP BY 1 ORDER BY 1
+    `),
+  );
+  /**
+   * New hires per month for the last 24 months, split by employment type so
+   * the bars stack — a month's total is the bar height, and the split says
+   * whether growth came from permanent hiring or contract cover.
+   *
+   * Every month in the window is emitted, including the empty ones. Grouping
+   * `join_date` alone silently drops months with no hires, which closes the
+   * gaps up and makes a quiet quarter look like continuous hiring.
+   */
+  const hiresByMonth = rowsOf(
+    await db.execute(sql`
+      WITH months AS (
+        SELECT generate_series(
+          date_trunc('month', CURRENT_DATE) - interval '23 months',
+          date_trunc('month', CURRENT_DATE),
+          interval '1 month'
+        )::date AS m
+      )
+      SELECT to_char(months.m, 'Mon YY')                     AS month,
+             months.m                                        AS sort_key,
+             count(e.id) FILTER (WHERE e.employment_type='FTE')::int    AS fte,
+             count(e.id) FILTER (WHERE e.employment_type='ICS')::int    AS ics,
+             count(e.id) FILTER (WHERE e.employment_type='Intern')::int AS intern,
+             count(e.id)::int                                AS total
+      FROM months
+      LEFT JOIN employees e
+        ON e.join_date IS NOT NULL
+       AND date_trunc('month', e.join_date) = months.m
+       ${empFilter("e")}
+      GROUP BY months.m ORDER BY months.m
+    `),
+  );
+
+  /**
+   * Onboarding per month by department, over the same 24-month window.
+   *
+   * Same data as `hiresByMonth`, cut by department instead of type — HR reads
+   * the two together to see which teams the month's intake landed in.
+   */
+  const onboardingByDeptMonth = rowsOf(
+    await db.execute(sql`
+      WITH months AS (
+        SELECT generate_series(
+          date_trunc('month', CURRENT_DATE) - interval '23 months',
+          date_trunc('month', CURRENT_DATE),
+          interval '1 month'
+        )::date AS m
+      )
+      SELECT to_char(months.m, 'Mon YY')     AS month,
+             months.m                        AS sort_key,
+             d.name                          AS department,
+             count(e.id)::int                AS value
+      FROM months
+      LEFT JOIN employees e
+        ON e.join_date IS NOT NULL
+       AND date_trunc('month', e.join_date) = months.m
+       ${empFilter("e")}
+      LEFT JOIN hrms_departments d ON d.id = e.department_id
+      GROUP BY months.m, d.name ORDER BY months.m
     `),
   );
   const onboardingByDeptYear = rowsOf(
@@ -592,11 +679,19 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
       byGender,
       byLocation,
       byEducation,
+      byEducationLevel,
       byGrade,
       byAgeBand,
       gradeByDepartment,
     },
-    headcount: { headcountByYear, hiresByYear, exitsByYear, onboardingByDeptYear },
+    headcount: {
+      headcountByYear,
+      hiresByYear,
+      exitsByYear,
+      onboardingByDeptYear,
+      hiresByMonth,
+      onboardingByDeptMonth,
+    },
     // Absent, not empty, when the reader may not see salary bands — the
     // client keys the Payroll tab off its presence.
     ...(withComp

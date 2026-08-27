@@ -1,6 +1,14 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Briefcase, Plus, Pencil, Trash2, Link2, Clock } from "lucide-react";
+import {
+  Briefcase,
+  Plus,
+  Pencil,
+  Trash2,
+  Link2,
+  Clock,
+  Upload,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,6 +36,13 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/components/auth-provider";
+import { SpreadsheetImportDialog } from "@/components/spreadsheet-import-dialog";
+import {
+  canImportHrms,
+  makeLookup,
+  RECRUITMENT_IMPORT_COLUMNS,
+} from "@/lib/hrms-import-columns";
 import {
   listRequests,
   createRequest,
@@ -68,6 +83,7 @@ const EMPTY = {
   status: "open" as RecruitmentStatus,
   closedDate: "",
   filledEmployeeId: "",
+  filledName: "",
   requestedBy: "",
   remark: "",
 };
@@ -98,6 +114,9 @@ export default function HrmsRecruitmentPage() {
   const [editing, setEditing] = useState<RecruitmentRequest | null>(null);
   const [form, setForm] = useState({ ...EMPTY });
   const [statusFilter, setStatusFilter] = useState("__all__");
+  const [importOpen, setImportOpen] = useState(false);
+  const { user } = useAuth();
+  const mayImport = canImportHrms(user?.role);
 
   const { data: requests, isLoading } = useQuery({
     queryKey: ["hrms-rrf"],
@@ -107,11 +126,13 @@ export default function HrmsRecruitmentPage() {
     queryKey: ["hrms-rrf-summary"],
     queryFn: getRecruitmentSummary,
   });
-  const { data: departments } = useQuery({
+  // Both lists feed dropdowns. A failed request and an empty table render the
+  // same empty dropdown, so the error is kept and shown rather than dropped.
+  const { data: departments, error: departmentsError } = useQuery({
     queryKey: ["hrms-departments"],
     queryFn: listDepartments,
   });
-  const { data: employees } = useQuery({
+  const { data: employees, error: employeesError } = useQuery({
     queryKey: ["hrms-employees"],
     queryFn: () => listEmployees(),
   });
@@ -132,6 +153,7 @@ export default function HrmsRecruitmentPage() {
       status: form.status,
       closedDate: form.closedDate || null,
       filledEmployeeId: form.filledEmployeeId ? Number(form.filledEmployeeId) : null,
+      filledName: form.filledName.trim() || null,
       requestedBy: form.requestedBy || null,
       remark: form.remark || null,
     };
@@ -179,11 +201,21 @@ export default function HrmsRecruitmentPage() {
       status: r.status,
       closedDate: r.closedDate ?? "",
       filledEmployeeId: r.filledEmployeeId ? String(r.filledEmployeeId) : "",
+      filledName: r.filledName ?? "",
       requestedBy: r.requestedBy ?? "",
       remark: r.remark ?? "",
     });
     setOpen(true);
   }
+
+  const deptLookup = useMemo(
+    () => makeLookup(departments, (d) => [d.name], "Department"),
+    [departments],
+  );
+  const employeeLookup = useMemo(
+    () => makeLookup(employees, (e) => [e.empCode, e.nric], "Employee"),
+    [employees],
+  );
 
   const rows = useMemo(() => {
     const all = requests ?? [];
@@ -198,12 +230,25 @@ export default function HrmsRecruitmentPage() {
     return m;
   }, [summary]);
 
-  // Completed requests with nobody attached — the link that stops a new
-  // joiner being typed twice, once here and again in the directory.
+  /**
+   * Completed requests naming a hire who is not an employee record yet — the
+   * link that stops a new joiner being typed twice, here and in the directory.
+   *
+   * Counted separately from requests with no answer at all: a typed name is
+   * progress, and lumping the two together makes the banner tell HR to do work
+   * they have already done.
+   */
   const unlinked = useMemo(
     () =>
       (requests ?? []).filter(
-        (r) => r.status === "completed" && !r.filledEmployeeId,
+        (r) => r.status === "completed" && !r.filledEmployeeId && !!r.filledName,
+      ).length,
+    [requests],
+  );
+  const unanswered = useMemo(
+    () =>
+      (requests ?? []).filter(
+        (r) => r.status === "completed" && !r.filledByName,
       ).length,
     [requests],
   );
@@ -218,9 +263,21 @@ export default function HrmsRecruitmentPage() {
             HRMS
           </Badge>
         </div>
-        <Button size="sm" className="gap-1.5" onClick={openNew}>
-          <Plus className="w-4 h-4" /> New RRF
-        </Button>
+        <div className="flex gap-2">
+          {mayImport && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload className="w-4 h-4" /> Import
+            </Button>
+          )}
+          <Button size="sm" className="gap-1.5" onClick={openNew}>
+            <Plus className="w-4 h-4" /> New RRF
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
@@ -235,15 +292,23 @@ export default function HrmsRecruitmentPage() {
         />
       </div>
 
-      {unlinked > 0 && (
+      {(unlinked > 0 || unanswered > 0) && (
         <div className="flex items-start gap-2 rounded-lg border border-blue-300 bg-blue-50 dark:bg-blue-950/30 p-3 text-xs">
           <Link2 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-medium text-blue-900 dark:text-blue-200">
-              {unlinked} completed request{unlinked === 1 ? "" : "s"} not linked to
-              an employee
-            </p>
-            <p className="text-blue-800/80 dark:text-blue-300/80 mt-0.5">
+          <div className="space-y-0.5">
+            {unanswered > 0 && (
+              <p className="font-medium text-blue-900 dark:text-blue-200">
+                {unanswered} completed request{unanswered === 1 ? "" : "s"} do
+                not say who was hired
+              </p>
+            )}
+            {unlinked > 0 && (
+              <p className="font-medium text-blue-900 dark:text-blue-200">
+                {unlinked} completed request{unlinked === 1 ? "" : "s"} name a
+                hire who is not in the employee directory yet
+              </p>
+            )}
+            <p className="text-blue-800/80 dark:text-blue-300/80">
               Editing a completed request and picking who was hired connects it to
               the employee directory — that link is what lets time-to-fill and
               hiring-source reporting work without re-entering the person.
@@ -316,13 +381,22 @@ export default function HrmsRecruitmentPage() {
                   </span>
                 </TableCell>
                 <TableCell className="text-xs">
-                  {r.filledEmployeeName ? (
+                  {r.filledByLinked ? (
                     <span className="flex items-center gap-1">
                       <Link2 className="w-3 h-3 text-emerald-600" />
-                      {r.filledEmployeeName}
+                      {r.filledByName}
+                    </span>
+                  ) : r.filledByName ? (
+                    // Named but not linked — a real answer, just not one the
+                    // directory can join on yet.
+                    <span
+                      className="text-muted-foreground"
+                      title="Not linked to an employee record yet"
+                    >
+                      {r.filledByName}
                     </span>
                   ) : r.status === "completed" ? (
-                    <span className="text-blue-600/70">not linked</span>
+                    <span className="text-blue-600/70">not recorded</span>
                   ) : (
                     <span className="text-muted-foreground">—</span>
                   )}
@@ -406,6 +480,19 @@ export default function HrmsRecruitmentPage() {
                   ))}
                 </SelectContent>
               </Select>
+              {/* The list is a shared reference table, so an empty dropdown is
+                  a setup gap rather than a fault in this form — unless the
+                  request failed, which looks identical and is not. */}
+              {departmentsError ? (
+                <p className="text-[10px] text-destructive">
+                  Could not load departments: {departmentsError.message}
+                </p>
+              ) : (departments ?? []).length === 0 ? (
+                <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                  No departments set up yet — add them under Employee Directory
+                  → Departments &amp; Grades.
+                </p>
+              ) : null}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Level</Label>
@@ -474,27 +561,66 @@ export default function HrmsRecruitmentPage() {
                 Fills in automatically when set to Completed
               </p>
             </div>
+            {/* Two ways to answer "who filled this", because the honest
+                answer changes over time. At offer stage the hire is a name on
+                a letter; weeks later they are an employee record. Typing the
+                name works immediately and the link replaces it once the person
+                is onboarded. */}
             <div className="space-y-1.5 sm:col-span-2">
               <Label className="text-xs">Filled By</Label>
-              <Select
-                value={form.filledEmployeeId}
-                onValueChange={(v) => setForm({ ...form, filledEmployeeId: v })}
-              >
-                <SelectTrigger className="h-9">
-                  <SelectValue placeholder="Select the employee hired…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(employees ?? []).map((e) => (
-                    <SelectItem key={e.id} value={String(e.id)}>
-                      {e.empCode} — {e.fullName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-[10px] text-muted-foreground">
-                Links this request to the employee directory instead of retyping
-                their details here
-              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Input
+                  className="h-9"
+                  placeholder="Name of the person hired"
+                  value={form.filledName}
+                  onChange={(e) => setForm({ ...form, filledName: e.target.value })}
+                />
+                <div className="flex gap-2">
+                  <Select
+                    value={form.filledEmployeeId}
+                    onValueChange={(v) => setForm({ ...form, filledEmployeeId: v })}
+                  >
+                    <SelectTrigger className="h-9">
+                      <SelectValue
+                        placeholder={
+                          (employees ?? []).length === 0
+                            ? "No employees to link yet"
+                            : "…or link an employee record"
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(employees ?? []).map((e) => (
+                        <SelectItem key={e.id} value={String(e.id)}>
+                          {e.empCode} — {e.fullName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {form.filledEmployeeId && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-9 shrink-0"
+                      onClick={() => setForm({ ...form, filledEmployeeId: "" })}
+                    >
+                      Unlink
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {employeesError ? (
+                <p className="text-[10px] text-destructive">
+                  Could not load the employee list: {employeesError.message} —
+                  the name box still works and saves.
+                </p>
+              ) : (
+                <p className="text-[10px] text-muted-foreground">
+                  {form.filledEmployeeId
+                    ? "Linked to an employee record — their directory name is what the register and time-to-fill reporting will show."
+                    : "Type the name now; link the employee record once they are added to the directory, and the link takes over."}
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Requested By</Label>
@@ -527,6 +653,37 @@ export default function HrmsRecruitmentPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {mayImport && (
+        <SpreadsheetImportDialog
+          title="Import Recruitment Requests"
+          description="One row per RRF. Department is matched by name. 'Filled By' is a plain name — it is stored as typed and linked to an employee record later, since the person hired is often not in the directory yet."
+          fileName="HRMS_Recruitment_Request_Import_Template"
+          columns={RECRUITMENT_IMPORT_COLUMNS}
+          createRow={(v) => {
+            const { department: _d, filledName, ...rest } = v;
+            const name = ((filledName as string) ?? "").trim();
+            return createRequest({
+              ...rest,
+              departmentId: deptLookup(v.department as string),
+              filledName: name || null,
+              // If the typed name happens to match an employee code or NRIC
+              // exactly, link it straight away — but never on a name match,
+              // which is a suggestion rather than an identification.
+              filledEmployeeId: (() => {
+                try {
+                  return employeeLookup(name);
+                } catch {
+                  return null;
+                }
+              })(),
+            } as never);
+          }}
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onImported={invalidate}
+        />
+      )}
     </div>
   );
 }

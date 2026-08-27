@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "seed:hse-dev": "tsx ./src/seed-hse-dev.ts",
     "seed:contracts-dev": "tsx ./src/seed-contracts-dev.ts",
-    "db:sync": "tsx ./src/db-sync.ts"
+    "db:sync": "tsx ./src/db-sync.ts",
+    "seed:hrms-ref": "tsx ./src/seed-hrms-reference.ts"
   },
   "dependencies": {
     "@workspace/db": "workspace:*",

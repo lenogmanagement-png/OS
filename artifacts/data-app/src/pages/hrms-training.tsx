@@ -8,6 +8,7 @@ import {
   Users,
   Check,
   Target,
+  Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,15 +38,28 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/components/auth-provider";
+import { SpreadsheetImportDialog } from "@/components/spreadsheet-import-dialog";
+import {
+  canImportHrms,
+  makeLookup,
+  splitList,
+  COURSE_IMPORT_COLUMNS,
+  SESSION_IMPORT_COLUMNS,
+  TRAINING_RECORD_IMPORT_COLUMNS,
+} from "@/lib/hrms-import-columns";
 import {
   getMatrix,
   listCourses,
+  createCourse,
+  createTrainingRecord,
   listSessions,
   createSession,
   recordAttendance,
   listExpiring,
   getTrainingSummary,
   listEmployees,
+  listDepartments,
   TRAINING_STATUS_CODE,
   TRAINING_STATUS_LABEL,
   type TrainingStatus,
@@ -132,6 +146,11 @@ export default function HrmsTrainingPage() {
   const [attendSessionId, setAttendSessionId] = useState<number | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [deptFilter, setDeptFilter] = useState("__all__");
+  const [importOpen, setImportOpen] = useState<
+    null | "courses" | "sessions" | "records"
+  >(null);
+  const { user } = useAuth();
+  const mayImport = canImportHrms(user?.role);
 
   const { data: matrix, isLoading } = useQuery({
     queryKey: ["hrms-matrix"],
@@ -157,6 +176,35 @@ export default function HrmsTrainingPage() {
     queryKey: ["hrms-employees"],
     queryFn: () => listEmployees(),
   });
+  // Named `deptRows`, not `departments` — that name is already taken further
+  // down by the distinct department names derived from the matrix.
+  const { data: deptRows } = useQuery({
+    queryKey: ["hrms-departments"],
+    queryFn: listDepartments,
+  });
+
+  /** Everything an import needs to turn codes and names into ids. */
+  const courseLookup = useMemo(
+    () => makeLookup(courses, (c) => [c.code, c.name, c.shortName], "Course"),
+    [courses],
+  );
+  const employeeLookup = useMemo(
+    () =>
+      makeLookup(employees, (e) => [e.empCode, e.nric, e.fullName], "Employee"),
+    [employees],
+  );
+  const deptLookup = useMemo(
+    () => makeLookup(deptRows, (d) => [d.name], "Department"),
+    [deptRows],
+  );
+
+  const refreshTraining = () => {
+    qc.invalidateQueries({ queryKey: ["hrms-matrix"] });
+    qc.invalidateQueries({ queryKey: ["hrms-courses"] });
+    qc.invalidateQueries({ queryKey: ["hrms-sessions"] });
+    qc.invalidateQueries({ queryKey: ["hrms-expiring"] });
+    qc.invalidateQueries({ queryKey: ["hrms-training-summary"] });
+  };
 
   const [form, setForm] = useState({
     title: "",
@@ -257,9 +305,42 @@ export default function HrmsTrainingPage() {
             HRMS
           </Badge>
         </div>
-        <Button size="sm" className="gap-1.5" onClick={() => setSessionOpen(true)}>
-          <Plus className="w-4 h-4" /> New Session
-        </Button>
+        <div className="flex gap-2">
+          {/* Three separate imports rather than one, because the three files
+              are genuinely different shapes — a course catalogue, a schedule
+              of sessions, and the matrix of who holds what. */}
+          {mayImport && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => setImportOpen("courses")}
+              >
+                <Upload className="w-4 h-4" /> Courses
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => setImportOpen("sessions")}
+              >
+                <Upload className="w-4 h-4" /> Sessions
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => setImportOpen("records")}
+              >
+                <Upload className="w-4 h-4" /> Records
+              </Button>
+            </>
+          )}
+          <Button size="sm" className="gap-1.5" onClick={() => setSessionOpen(true)}>
+            <Plus className="w-4 h-4" /> New Session
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
@@ -506,6 +587,70 @@ export default function HrmsTrainingPage() {
           <TargetsPanel />
         </TabsContent>
       </Tabs>
+
+      {mayImport && (
+        <>
+          <SpreadsheetImportDialog
+            title="Import Course Catalogue"
+            description="One row per course. 'Required Departments' is a comma-separated list of department names — leave it blank to mean every department, which is what the catalogue already treats an empty value as."
+            fileName="HRMS_Course_Import_Template"
+            columns={COURSE_IMPORT_COLUMNS}
+            createRow={(v) => {
+              const names = splitList((v.requiredDepartments as string) ?? "");
+              const { requiredDepartments: _r, ...rest } = v;
+              return createCourse({
+                ...rest,
+                // Stored as ids, not names, so renaming a department later
+                // cannot orphan the requirement.
+                requiredDepartmentIds: names.length
+                  ? names.map((n) => deptLookup(n, { required: true })!)
+                  : null,
+              } as never);
+            }}
+            open={importOpen === "courses"}
+            onOpenChange={(v) => setImportOpen(v ? "courses" : null)}
+            onImported={refreshTraining}
+          />
+          <SpreadsheetImportDialog
+            title="Import Training Sessions"
+            description="One row per delivery of a course. The course is matched by code, name or short name and must already exist. Importing a session does not record who attended — use the Records import, or the attendance dialog on the session."
+            fileName="HRMS_Training_Session_Import_Template"
+            columns={SESSION_IMPORT_COLUMNS}
+            createRow={(v) => {
+              const { course: _c, ...rest } = v;
+              return createSession({
+                ...rest,
+                courseId: courseLookup(v.course as string),
+              } as never);
+            }}
+            open={importOpen === "sessions"}
+            onOpenChange={(v) => setImportOpen(v ? "sessions" : null)}
+            onImported={refreshTraining}
+          />
+          <SpreadsheetImportDialog
+            title="Import Training Records"
+            description="One row per employee and course — this is the competency matrix. Leave Expiry Date blank and the server derives it from the course's validity period; fill it in only for an externally-issued certificate that carries its own date."
+            fileName="HRMS_Training_Record_Import_Template"
+            columns={TRAINING_RECORD_IMPORT_COLUMNS}
+            createRow={(v) =>
+              createTrainingRecord({
+                employeeId: employeeLookup(v.employee as string, {
+                  required: true,
+                })!,
+                courseId: courseLookup(v.course as string, { required: true })!,
+                status: v.status as TrainingStatus,
+                completedDate: (v.completedDate as string) ?? null,
+                expiryDate: (v.expiryDate as string) ?? null,
+                hours: (v.hours as string) ?? null,
+                remark: (v.remark as string) ?? null,
+              })
+            }
+            open={importOpen === "records"}
+            onOpenChange={(v) => setImportOpen(v ? "records" : null)}
+            onImported={refreshTraining}
+          />
+        </>
+      )}
 
       {/* New session dialog */}
       <Dialog open={sessionOpen} onOpenChange={setSessionOpen}>

@@ -50,6 +50,22 @@ export const hrmsRecruitmentRequestsTable = pgTable(
       { onDelete: "set null" },
     ),
 
+    /**
+     * Who was hired, as plain text, for the window where that person is not
+     * an employee record yet.
+     *
+     * A request is closed the moment an offer is accepted, which is weeks
+     * before the joiner is onboarded into the directory — and the directory
+     * is also empty on day one of the module. Making `filledEmployeeId` the
+     * only way to answer "filled by whom" meant the field simply could not be
+     * completed in either case, so it went unanswered.
+     *
+     * The link is still the goal, not this column: once the person exists,
+     * setting `filledEmployeeId` takes over and the joined employee name is
+     * what gets displayed. This is the fallback, not a parallel truth.
+     */
+    filledName: text("filled_name"),
+
     requestedBy: text("requested_by"),
     remark: text("remark"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -97,6 +113,7 @@ export const insertHrmsRecruitmentRequestSchema = createInsertSchema(
     requestedDate: true,
     closedDate: true,
     filledEmployeeId: true,
+    filledName: true,
     requestedBy: true,
     remark: true,
   });
