@@ -74,7 +74,7 @@ import hseDashboardRouter from "./hseDashboard";
 import hseToolboxRouter from "./hseToolbox";
 import hseScheduledWasteRouter from "./hseScheduledWaste";
 import toolboxAttendanceRouter from "./toolboxAttendance";
-import { requireAuth } from "../middlewares/auth";
+import { requireAuth, enforceViewOnly } from "../middlewares/auth";
 const router: IRouter = Router();
 // Public — no session required.
 router.use(healthRouter);
@@ -97,6 +97,11 @@ router.use(toolboxAttendanceRouter);
 // Everything below requires an approved, authenticated user.
 // (adminUsersRouter layers requireSuperAdmin on top of this internally.)
 router.use(requireAuth);
+// Sits immediately behind the session gate so it covers every staff route
+// below, including the contract-side ones that have no module gate of their
+// own. Reads are untouched; only writes into a module the user holds
+// view-only are refused. See `enforceViewOnly`.
+router.use(enforceViewOnly);
 router.use(adminUsersRouter);
 router.use(processOwnershipRouter);
 router.use(accountProfileRouter);

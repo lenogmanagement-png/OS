@@ -28,6 +28,7 @@ export interface AccountProfile {
   // managed, which the server treats as full access — the page says so in
   // words rather than listing every module as if it had been chosen.
   moduleAccess: ModuleKey[] | null;
+  moduleViewOnly: ModuleKey[] | null;
   // The modules this person can actually open, after role and the
   // null-means-everything rule are applied.
   effectiveModules: ModuleKey[];

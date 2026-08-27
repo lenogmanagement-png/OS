@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth-provider";
+import { useCanWrite } from "@/components/module-scope";
 import { SpreadsheetImportDialog } from "@/components/spreadsheet-import-dialog";
 import {
   canImportHrms,
@@ -94,7 +95,8 @@ export default function HrmsAttritionPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const { user } = useAuth();
-  const mayImport = canImportHrms(user?.role);
+  const canWrite = useCanWrite();
+  const mayImport = canImportHrms(user?.role) && canWrite;
 
   const [search, setSearch] = useState("");
   const [yearFilter, setYearFilter] = useState("__all__");

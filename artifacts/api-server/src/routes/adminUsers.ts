@@ -208,19 +208,6 @@ router.patch(
       return;
     }
 
-    const raw = req.body?.moduleAccess;
-    if (!Array.isArray(raw) || !raw.every((m) => typeof m === "string")) {
-      res
-        .status(400)
-        .json({ error: "moduleAccess must be an array of module keys" });
-      return;
-    }
-    // Derived from MODULE_KEYS rather than repeated here — this list had
-    // already drifted out of sync once, which silently dropped grants for
-    // any module added after it was written.
-    const valid = new Set<string>(MODULE_KEYS);
-    const moduleAccess = raw.filter((m) => valid.has(m));
-
     const [existing] = await db
       .select()
       .from(usersTable)
@@ -235,10 +222,51 @@ router.patch(
         .json({ error: "Super admins already have access to every module" });
       return;
     }
+    const existingViewOnly = existing.moduleViewOnly ?? [];
+
+    const raw = req.body?.moduleAccess;
+    if (!Array.isArray(raw) || !raw.every((m) => typeof m === "string")) {
+      res
+        .status(400)
+        .json({ error: "moduleAccess must be an array of module keys" });
+      return;
+    }
+    // Derived from MODULE_KEYS rather than repeated here — this list had
+    // already drifted out of sync once, which silently dropped grants for
+    // any module added after it was written.
+    const valid = new Set<string>(MODULE_KEYS);
+    const moduleAccess = raw.filter((m) => valid.has(m));
+
+    /**
+     * Which of those grants are read-only.
+     *
+     * Optional: a caller that sends only `moduleAccess` — an older client, or
+     * a script — keeps whatever was already set rather than silently clearing
+     * every view-only mark on the account.
+     *
+     * Intersected with `moduleAccess`, so the two arrays cannot disagree: a
+     * module marked read-only but not granted is dropped rather than stored as
+     * a rule about a module the user cannot reach.
+     */
+    const rawViewOnly = req.body?.moduleViewOnly;
+    let moduleViewOnly = existingViewOnly;
+    if (rawViewOnly !== undefined) {
+      if (
+        !Array.isArray(rawViewOnly) ||
+        !rawViewOnly.every((m) => typeof m === "string")
+      ) {
+        res
+          .status(400)
+          .json({ error: "moduleViewOnly must be an array of module keys" });
+        return;
+      }
+      const granted = new Set(moduleAccess);
+      moduleViewOnly = rawViewOnly.filter((m) => granted.has(m));
+    }
 
     const [updated] = await db
       .update(usersTable)
-      .set({ moduleAccess, updatedBy: req.user!.id })
+      .set({ moduleAccess, moduleViewOnly, updatedBy: req.user!.id })
       .where(eq(usersTable.id, id))
       .returning();
 
@@ -290,6 +318,10 @@ router.patch("/admin/users/:id/role", async (req, res): Promise<void> => {
     .set({
       role,
       moduleAccess: role === "super_admin" ? null : existing.moduleAccess,
+      // Promoting to super admin clears the read-only marks as well as the
+      // grants — leaving them would be a rule about a role that ignores it,
+      // waiting to take effect if the account is ever demoted again.
+      moduleViewOnly: role === "super_admin" ? null : existing.moduleViewOnly,
       updatedBy: req.user!.id,
     })
     .where(eq(usersTable.id, id))

@@ -233,6 +233,37 @@ export type ModuleKey = (typeof MODULE_KEYS)[number];
 // could already use the app loses access the moment this ships. Once a
 // super admin explicitly sets a user's moduleAccess (even to []), only the
 // modules actually listed apply to them from then on.
+/**
+ * Is this module read-only for this user?
+ *
+ * View-only is a *narrowing* of a grant, never a grant of its own: a key here
+ * that is not also in `moduleAccess` does nothing, because the module was not
+ * reachable in the first place. Super admins and the two module super-admin
+ * roles are never read-only in the module they own — the role is the grant,
+ * and a role that could not act would be a contradiction.
+ */
+export function isModuleViewOnly(
+  user: PublicUser,
+  moduleKey: ModuleKey,
+): boolean {
+  if (user.role === "super_admin") return false;
+  if (user.role === "hr_super_admin" && moduleKey === "hrms") return false;
+  if (user.role === "hse_super_admin" && moduleKey === "hse") return false;
+  return user.moduleViewOnly?.includes(moduleKey) ?? false;
+}
+
+/** Anything that can change data. Everything else is a read. */
+export function isMutatingMethod(method: string): boolean {
+  return method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
+}
+
+/**
+ * The message a blocked write returns. One string so the client can recognise
+ * it, and so it reads the same wherever the block happened.
+ */
+export const VIEW_ONLY_ERROR =
+  "You have view-only access to this module. Ask a super admin for edit access.";
+
 export function hasModuleAccess(
   user: PublicUser,
   moduleKey: ModuleKey,
@@ -260,6 +291,13 @@ export function requireModule(moduleKey: ModuleKey): RequestHandler {
       });
       return;
     }
+    // View-only is enforced here rather than route by route, so it applies to
+    // every endpoint mounted behind this gate — including ones added later,
+    // which is the whole point of putting it at the gate.
+    if (isMutatingMethod(req.method) && isModuleViewOnly(req.user, moduleKey)) {
+      res.status(403).json({ error: VIEW_ONLY_ERROR });
+      return;
+    }
     next();
   };
 }
@@ -280,6 +318,14 @@ export const requireOperationOrSuperAdmin: RequestHandler = (
     next();
     return;
   }
+  // View-only applies however the user reached HSE — through an explicit
+  // grant or through being in Operation. Checked before both paths below, or
+  // an Operation user marked read-only would be let straight through on
+  // department alone.
+  if (isMutatingMethod(req.method) && isModuleViewOnly(req.user, "hse")) {
+    res.status(403).json({ error: VIEW_ONLY_ERROR });
+    return;
+  }
   if (hasModuleAccess(req.user, "hse")) {
     next();
     return;
@@ -288,6 +334,59 @@ export const requireOperationOrSuperAdmin: RequestHandler = (
     res
       .status(403)
       .json({ error: "This module is restricted to the Operation department" });
+    return;
+  }
+  next();
+};
+
+/**
+ * View-only enforcement for module surfaces that have no module gate of their
+ * own.
+ *
+ * Contract Management is the case this exists for: its routers are mounted
+ * behind `requireAuth` and nothing else, so every signed-in user can reach
+ * them. Adding `requireModule("contract_management")` there would *remove*
+ * access from anyone whose grants do not list it, which is a different and
+ * much larger change than the one being asked for. So this guard blocks
+ * writes without touching who can read.
+ *
+ * Matched on path prefix, which means it is only as complete as the map below.
+ * That is a deliberate trade: `requireModule` and `requireOperationOrSuperAdmin`
+ * already cover every module that has a gate, and this catches the rest by the
+ * one thing they reliably share — their URL. A prefix that is missing here
+ * fails *open* (the write is allowed), so the map is the thing to extend when
+ * a new top-level contract-side route appears.
+ */
+const VIEW_ONLY_PATH_PREFIXES: [string, ModuleKey][] = [
+  ["/contracts", "contract_management"],
+  ["/srf", "contract_management"],
+  ["/sor", "contract_management"],
+  ["/direct-sor", "contract_management"],
+  ["/support-services", "contract_management"],
+  ["/initial-quotations", "contract_management"],
+  ["/quotation-running-numbers", "contract_management"],
+  ["/proposals", "contract_management"],
+  ["/manpower", "contract_management"],
+  ["/timesheets", "contract_management"],
+  ["/transmittals", "contract_management"],
+  ["/attachments", "contract_management"],
+  ["/signatures", "contract_management"],
+  ["/jct-signatures", "contract_management"],
+  ["/contacts", "contract_management"],
+  ["/workspace", "contract_management"],
+  ["/activity", "system"],
+];
+
+export const enforceViewOnly: RequestHandler = (req, res, next) => {
+  if (!req.user || !isMutatingMethod(req.method)) {
+    next();
+    return;
+  }
+  const entry = VIEW_ONLY_PATH_PREFIXES.find(
+    ([prefix]) => req.path === prefix || req.path.startsWith(`${prefix}/`),
+  );
+  if (entry && isModuleViewOnly(req.user, entry[1])) {
+    res.status(403).json({ error: VIEW_ONLY_ERROR });
     return;
   }
   next();

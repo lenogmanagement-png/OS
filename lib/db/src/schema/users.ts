@@ -39,6 +39,23 @@ export const usersTable = pgTable("users", {
   // admin explicitly sets this (even to an empty array), only the listed modules apply.
   // Super admins always have full access regardless of this field.
   moduleAccess: text("module_access").array(),
+
+  /**
+   * Which of the granted modules are **read-only** for this user.
+   *
+   * A second array rather than a value encoded into `moduleAccess` ("hse:view")
+   * on purpose: every existing check is `moduleAccess.includes(key)`, and a
+   * decorated value would make all of them silently wrong — the module would
+   * stop being visible at all rather than becoming read-only. Keeping the two
+   * apart means "can they reach it" and "can they change it" are separate
+   * questions with separate answers, and the existing checks keep working
+   * untouched.
+   *
+   * Only meaningful for keys also present in `moduleAccess`; a key here that
+   * is not granted is inert. NULL and [] both mean "nothing is read-only",
+   * so this is additive — no existing account changes behaviour.
+   */
+  moduleViewOnly: text("module_view_only").array(),
   approvedBy: integer("approved_by"), // users.id of the super admin who actioned this
   approvedAt: timestamp("approved_at", { withTimezone: true }),
   // Account provenance, shown on the account profile page. Both are plain
@@ -89,6 +106,7 @@ export const insertUserSchema = createInsertSchema(usersTable)
     role: true,
     status: true,
     moduleAccess: true,
+    moduleViewOnly: true,
     approvedBy: true,
     approvedAt: true,
     // Profile detail fields are filled in by a super admin after the account

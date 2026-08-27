@@ -49,6 +49,8 @@ export interface PublicUser {
   status: UserStatus;
   // null = not yet managed by a super admin, treated as full access to every module.
   moduleAccess: ModuleKey[] | null;
+  /** Granted modules the user may read but not change. Null/[] means none. */
+  moduleViewOnly: ModuleKey[] | null;
   approvedBy: number | null;
   approvedAt: string | null;
   createdAt: string;
@@ -209,10 +211,15 @@ export function adminSetPasswordResetAllowance(id: number, allowed: boolean) {
   );
 }
 
-export function adminSetModuleAccess(id: number, moduleAccess: ModuleKey[]) {
+export function adminSetModuleAccess(
+  id: number,
+  moduleAccess: ModuleKey[],
+  /** Omit to leave the existing read-only marks alone. */
+  moduleViewOnly?: ModuleKey[],
+) {
   return request<PublicUser>(`/api/admin/users/${id}/module-access`, {
     method: "PATCH",
-    body: JSON.stringify({ moduleAccess }),
+    body: JSON.stringify({ moduleAccess, moduleViewOnly }),
   });
 }
 

@@ -47,6 +47,7 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth-provider";
+import { useCanWrite } from "@/components/module-scope";
 import { SpreadsheetImportDialog } from "@/components/spreadsheet-import-dialog";
 import {
   canImportHrms,
@@ -233,7 +234,8 @@ export default function HrmsEmployeesPage() {
     null,
   );
   const { user } = useAuth();
-  const mayImport = canImportHrms(user?.role);
+  const canWrite = useCanWrite();
+  const mayImport = canImportHrms(user?.role) && canWrite;
   /**
    * The same two roles that may import. Recording an exit stays available to
    * everyone who holds the module — this is the irreversible one.
@@ -523,7 +525,12 @@ export default function HrmsEmployeesPage() {
               <Settings2 className="w-4 h-4" /> Departments &amp; Grades
             </Link>
           </Button>
-          <Button onClick={openNew} size="sm" className="gap-1.5">
+          <Button
+            onClick={openNew}
+            size="sm"
+            className="gap-1.5"
+            disabled={!canWrite}
+          >
             <Plus className="w-4 h-4" /> Add Employee
           </Button>
         </div>

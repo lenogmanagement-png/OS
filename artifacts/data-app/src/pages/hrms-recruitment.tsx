@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth-provider";
+import { useCanWrite } from "@/components/module-scope";
 import { SpreadsheetImportDialog } from "@/components/spreadsheet-import-dialog";
 import {
   canImportHrms,
@@ -116,7 +117,8 @@ export default function HrmsRecruitmentPage() {
   const [statusFilter, setStatusFilter] = useState("__all__");
   const [importOpen, setImportOpen] = useState(false);
   const { user } = useAuth();
-  const mayImport = canImportHrms(user?.role);
+  const canWrite = useCanWrite();
+  const mayImport = canImportHrms(user?.role) && canWrite;
 
   const { data: requests, isLoading } = useQuery({
     queryKey: ["hrms-rrf"],
@@ -282,7 +284,12 @@ export default function HrmsRecruitmentPage() {
               <Upload className="w-4 h-4" /> Import
             </Button>
           )}
-          <Button size="sm" className="gap-1.5" onClick={openNew}>
+          <Button
+            size="sm"
+            className="gap-1.5"
+            onClick={openNew}
+            disabled={!canWrite}
+          >
             <Plus className="w-4 h-4" /> New RRF
           </Button>
         </div>

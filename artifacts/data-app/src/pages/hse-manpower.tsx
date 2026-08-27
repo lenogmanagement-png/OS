@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -268,6 +268,47 @@ async function fetchContractOptions(): Promise<ContractOption[]> {
 }
 
 /**
+ * Resolves a stored `contractAttachedTo` value to something a person can read.
+ *
+ * The column stores the CTR number, which is the right thing to *store* — it
+ * is the stable identifier, it is what existing rows already hold, and it is
+ * what Contract Management calls the contract. It is the wrong thing to
+ * *show*: "CTR-00024937" on its own tells nobody which job it is, so the
+ * roster, the filter, the readiness chart and the export all read as columns
+ * of opaque codes.
+ *
+ * So the value stays the CTR number and the description is looked up for
+ * display. A value with no matching contract — a hand-typed one from before
+ * the picker existed, or a contract since removed — falls back to itself
+ * rather than disappearing.
+ */
+function useContractLabels() {
+  const { data: contracts } = useQuery({
+    queryKey: ["hse-manpower-contract-options"],
+    queryFn: fetchContractOptions,
+  });
+
+  return useMemo(() => {
+    const byValue = new Map<string, string>();
+    for (const c of contracts ?? []) {
+      const value = c.ctrNumber || `#${c.id}`;
+      if (c.description) byValue.set(value, c.description);
+    }
+    return {
+      /** The description alone — for a table cell or a chart axis. */
+      label: (stored: string | null | undefined) =>
+        stored ? (byValue.get(stored) ?? stored) : "",
+      /** Description with the CTR number after it, where both are wanted. */
+      full: (stored: string | null | undefined) => {
+        if (!stored) return "";
+        const d = byValue.get(stored);
+        return d ? `${d} (${stored})` : stored;
+      },
+    };
+  }, [contracts]);
+}
+
+/**
  * Contract picker for "attached to". The column is still free text (see the
  * schema comment on `contractAttachedTo`) — this only stops people typing the
  * CTR number differently every time by picking it from Contract Management
@@ -291,14 +332,26 @@ function ContractAttachedToField({ control }: { control: ReturnType<typeof useFo
           // Deduped by CTR number: the stored value is the CTR string, so two
           // contract rows sharing one CTR are the same choice here.
           const seen = new Set<string>();
+          // The description leads and the CTR number follows in brackets:
+          // people pick the contract by what the job is, and a list sorted
+          // and scanned by an opaque code is a list nobody can choose from.
+          // The CTR number is still shown, and still searchable, because it
+          // is what gets stored and what Contract Management calls it.
           const options = (contracts ?? [])
-            .map((c) => ({
-              value: c.ctrNumber || `#${c.id}`,
-              label: `${c.ctrNumber || `#${c.id}`}${c.description ? ` — ${c.description}` : ""}`,
-            }))
-            .filter((o) => !seen.has(o.value) && seen.add(o.value));
+            .map((c) => {
+              const value = c.ctrNumber || `#${c.id}`;
+              return {
+                value,
+                label: c.description ? `${c.description} (${value})` : value,
+              };
+            })
+            .filter((o) => !seen.has(o.value) && seen.add(o.value))
+            .sort((a, b) => a.label.localeCompare(b.label));
           if (current && !options.some((o) => o.value === current)) {
-            options.unshift({ value: current, label: `${current} (not in contract list)` });
+            options.unshift({
+              value: current,
+              label: `${current} (not in contract list)`,
+            });
           }
           return (
             <SearchableSelect
@@ -428,13 +481,17 @@ function StatusBars({
  */
 function ManpowerDashboard({ records }: { records: HseManpower[] }) {
   const colors = useStatusStackColors();
+  const contractLabels = useContractLabels();
 
   // Readiness per contract. Unassigned people are their own row rather than
   // dropped — an unattached person is exactly the kind of gap this is for.
   const byContract = (() => {
     const map = new Map<string, Record<RosterStatus, number>>();
     for (const r of records) {
-      const key = r.contractAttachedTo || "Unassigned";
+      // Grouped by the description, not the CTR number — the axis is read by
+      // people, and two rows of the same contract still land together because
+      // the label is derived from one stored value.
+      const key = contractLabels.label(r.contractAttachedTo) || "Unassigned";
       if (!map.has(key)) map.set(key, emptyTally());
       map.get(key)![rosterStatus(r)]++;
     }
@@ -521,7 +578,7 @@ function ManpowerDashboard({ records }: { records: HseManpower[] }) {
           cols={["Person", "Contract", "Certificate", "Expires", "Days", "State"]}
           rows={upcoming.map((x) => [
             x.r.name,
-            x.r.contractAttachedTo || "—",
+            contractLabels.label(x.r.contractAttachedTo) || "—",
             x.c.label,
             x.date,
             x.days,
@@ -536,6 +593,7 @@ function ManpowerDashboard({ records }: { records: HseManpower[] }) {
 
 export default function HseManpowerPage() {
   const queryClient = useQueryClient();
+  const contractLabels = useContractLabels();
   const { toast } = useToast();
   const { user } = useAuth();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -609,10 +667,22 @@ export default function HseManpowerPage() {
     else createMutation.mutate(values);
   }
 
-  /** Every contract on the roster, so the filter can only offer real choices. */
+  /**
+   * Every contract on the roster, so the filter can only offer real choices.
+   *
+   * The value stays the stored CTR number — that is what the filter compares
+   * against — while the label is the description, sorted by what is shown
+   * rather than by the code behind it.
+   */
   const contractOptions = Array.from(
-    new Set((records ?? []).map((r) => r.contractAttachedTo).filter((c): c is string => !!c)),
-  ).sort();
+    new Set(
+      (records ?? [])
+        .map((r) => r.contractAttachedTo)
+        .filter((c): c is string => !!c),
+    ),
+  )
+    .map((value) => ({ value, label: contractLabels.label(value) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 
   // Name search and contract narrow the roster first; the KPI tiles count
   // what's left, so their numbers describe the scope on screen rather than
@@ -771,7 +841,9 @@ export default function HseManpowerPage() {
           <SelectContent>
             <SelectItem value="all">All contracts</SelectItem>
             {contractOptions.map((c) => (
-              <SelectItem key={c} value={c}>{c}</SelectItem>
+              <SelectItem key={c.value} value={c.value}>
+                {c.label}
+              </SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -878,7 +950,15 @@ export default function HseManpowerPage() {
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-center">{r.nric}</TableCell>
                   <TableCell className="text-center">{r.position}</TableCell>
-                  <TableCell className="text-center">{r.contractAttachedTo || "—"}</TableCell>
+                  <TableCell
+                    className="text-center"
+                    // The CTR number stays reachable on hover: it is what is
+                    // stored, and what anyone cross-checking against Contract
+                    // Management will be looking for.
+                    title={r.contractAttachedTo ?? ""}
+                  >
+                    {contractLabels.label(r.contractAttachedTo) || "—"}
+                  </TableCell>
                   <TableCell className="whitespace-nowrap text-center">{SPECIFICATION_LABEL[r.specification]}</TableCell>
                   <TableCell className="text-center" style={{ background: tints.cell(rs) }}>
                     <ValidityCell date={r.pimsValidity} />

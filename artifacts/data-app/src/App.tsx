@@ -11,6 +11,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import { AppLayout } from "@/components/layout";
 import { AuthProvider, useAuth } from "@/components/auth-provider";
+import { ModuleScope } from "@/components/module-scope";
 import type { ModuleKey } from "@/lib/auth-api";
 import HseToolbox from "@/pages/hse-toolbox";
 import HseScheduledWaste from "@/pages/hse-scheduled-waste";
@@ -126,7 +127,14 @@ function ModuleRoute({
     user.moduleAccess == null ||
     user.moduleAccess.includes(moduleKey);
   if (!allowed) return <NotFound />;
-  return <Component />;
+  // Wrapped rather than passed as a prop: the pages under here are deep, and
+  // threading a `canWrite` flag down through each one is exactly the kind of
+  // change that gets applied to four of five screens.
+  return (
+    <ModuleScope moduleKey={moduleKey}>
+      <Component />
+    </ModuleScope>
+  );
 }
 
 // HSE is a sub-department of Operation — restricted to that department, super admin always allowed.
@@ -140,7 +148,15 @@ function OperationRoute({
     user?.role === "super_admin" ||
     (user?.companyType === "lenog" && user?.department === "Operation");
   if (!allowed) return <NotFound />;
-  return <Component />;
+  // Scoped to "hse" for the same reason the server checks view-only inside
+  // `requireOperationOrSuperAdmin`: HSE is reached through the department
+  // rather than through a module grant, so without this the one module most
+  // likely to be handed out read-only would never know it.
+  return (
+    <ModuleScope moduleKey="hse">
+      <Component />
+    </ModuleScope>
+  );
 }
 
 function AuthenticatedRouter() {

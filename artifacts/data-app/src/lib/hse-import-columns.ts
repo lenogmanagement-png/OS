@@ -268,9 +268,13 @@ export const HSE_MANPOWER_IMPORT_COLUMNS: readonly ImportColumn[] = [
     parse: parseSpecification,
   },
   {
+    // The CTR number, matching what the picker stores. The register displays
+    // the contract's description against it, so importing a description here
+    // instead means the value has nothing to resolve against and shows as
+    // typed — usable, but it will not group or filter with the rest.
     key: "contractAttachedTo",
-    label: "Contract Attached To",
-    example: "PCMSB Maintenance",
+    label: "Contract Attached To (CTR number)",
+    example: "CTR-00024937",
   },
   // The five PIMS inputs. Blank is allowed at import — the record simply
   // reads as Incomplete until the certificate is filled in — but the

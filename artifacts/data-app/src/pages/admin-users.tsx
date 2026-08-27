@@ -189,9 +189,14 @@ function ManagementPanel({ user }: { user: PublicUser }) {
   const [moduleAccess, setModuleAccess] = useState<ModuleKey[]>(
     user.moduleAccess ?? MODULES.map((m) => m.key),
   );
+  /** Which of the granted modules are read-only. Never granted on its own. */
+  const [viewOnly, setViewOnly] = useState<ModuleKey[]>(
+    user.moduleViewOnly ?? [],
+  );
 
   const saveModuleAccess = useMutation({
-    mutationFn: (next: ModuleKey[]) => adminSetModuleAccess(user.id, next),
+    mutationFn: ({ access, view }: { access: ModuleKey[]; view: ModuleKey[] }) =>
+      adminSetModuleAccess(user.id, access, view),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-users"] });
       toast({ title: `Access updated for ${user.firstName} ${user.lastName}` });
@@ -209,8 +214,21 @@ function ManagementPanel({ user }: { user: PublicUser }) {
     const next = checked
       ? [...moduleAccess, key]
       : moduleAccess.filter((m) => m !== key);
+    // Revoking a module drops its read-only mark too: a rule about a module
+    // the user cannot reach is not a rule, and leaving it would quietly take
+    // effect again if the module were ever granted back.
+    const nextView = checked ? viewOnly : viewOnly.filter((m) => m !== key);
     setModuleAccess(next);
-    saveModuleAccess.mutate(next);
+    setViewOnly(nextView);
+    saveModuleAccess.mutate({ access: next, view: nextView });
+  }
+
+  function toggleViewOnly(key: ModuleKey, checked: boolean) {
+    const nextView = checked
+      ? [...viewOnly, key]
+      : viewOnly.filter((m) => m !== key);
+    setViewOnly(nextView);
+    saveModuleAccess.mutate({ access: moduleAccess, view: nextView });
   }
 
   const canReset = newPassword.length >= 8 && newPassword === confirmPassword;
@@ -292,20 +310,52 @@ function ManagementPanel({ user }: { user: PublicUser }) {
               ? "Not yet managed — this user currently has full access to every module."
               : "Only the checked modules below are accessible to this user."}
           </p>
-          <div className="flex flex-wrap gap-4 pt-1">
-            {MODULES.map((m) => (
-              <label
-                key={m.key}
-                className="flex items-center gap-2 text-sm cursor-pointer"
-              >
-                <Checkbox
-                  checked={moduleAccess.includes(m.key)}
-                  onCheckedChange={(c) => toggleModule(m.key, c === true)}
-                />
-                {m.label}
-              </label>
-            ))}
+          {/* Two columns rather than one: access and edit rights are separate
+              questions, and a single tri-state control would make "no access"
+              and "read-only" look like neighbouring settings when one of them
+              removes the module entirely. */}
+          <div className="pt-1 space-y-1.5">
+            <div className="grid grid-cols-[1fr_auto] gap-x-6 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <span>Module</span>
+              <span className="w-20 text-center">View only</span>
+            </div>
+            {MODULES.map((m) => {
+              const granted = moduleAccess.includes(m.key);
+              return (
+                <div
+                  key={m.key}
+                  className="grid grid-cols-[1fr_auto] gap-x-6 items-center"
+                >
+                  <label className="flex items-center gap-2 text-sm cursor-pointer">
+                    <Checkbox
+                      checked={granted}
+                      onCheckedChange={(c) => toggleModule(m.key, c === true)}
+                    />
+                    {m.label}
+                  </label>
+                  <div className="w-20 flex justify-center">
+                    <Checkbox
+                      // Meaningless without the grant, so it is disabled
+                      // rather than hidden — the column stays aligned and it
+                      // is obvious what enabling the module would offer.
+                      disabled={!granted}
+                      checked={granted && viewOnly.includes(m.key)}
+                      onCheckedChange={(c) => toggleViewOnly(m.key, c === true)}
+                      aria-label={`${m.label} view only`}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
+          <p className="text-[11px] text-muted-foreground">
+            View only lets someone open every screen in the module and read
+            everything, including exports and reports, but not add, edit or
+            delete. It is enforced on the server, so it holds regardless of
+            what the interface shows.
+            {user.role === "hr_super_admin" && " HR super admins always keep edit access to HRMS."}
+            {user.role === "hse_super_admin" && " HSE super admins always keep edit access to HSE."}
+          </p>
         </div>
       )}
 

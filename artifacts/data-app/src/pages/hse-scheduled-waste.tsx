@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth-provider";
+import { useCanWrite } from "@/components/module-scope";
 import { printArea } from "@/lib/print-utils";
 import { ScheduledWasteDocument } from "@/components/scheduled-waste-document";
 import {
@@ -109,6 +110,7 @@ export default function HseScheduledWastePage() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const { user } = useAuth();
+  const canWrite = useCanWrite();
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<ScheduledWaste | null>(null);
@@ -233,7 +235,12 @@ export default function HseScheduledWastePage() {
             HSE
           </Badge>
         </div>
-        <Button size="sm" className="gap-1.5" onClick={openNew}>
+        <Button
+          size="sm"
+          className="gap-1.5"
+          onClick={openNew}
+          disabled={!canWrite}
+        >
           <Plus className="w-4 h-4" /> New Disposal
         </Button>
       </div>
