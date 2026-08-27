@@ -336,3 +336,92 @@ export const BOC_IMPORT_COLUMNS: readonly ImportColumn[] = [
     example: "Briefed and corrected on the spot",
   },
 ];
+
+/* ── Safe manhours ────────────────────────────────────────────────────── */
+
+const MONTH_NAMES = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
+
+/**
+ * A month number from whatever the sheet calls it — "3", "Mar", "March",
+ * "MAC" (the Malay abbreviation). Returns null rather than guessing, which the
+ * required-field check then reports against the row.
+ */
+export const parseMonth = (v: string): number | null => {
+  const raw = v.trim().toLowerCase();
+  if (!raw) return null;
+  if (/^\d{1,2}$/.test(raw)) {
+    const n = Number(raw);
+    return n >= 1 && n <= 12 ? n : null;
+  }
+  // Malay abbreviations that do not share a prefix with the English name.
+  if (raw.startsWith("ogo")) return 8;
+  if (raw.startsWith("mac")) return 3;
+  if (raw.startsWith("dis")) return 12;
+  const i = MONTH_NAMES.findIndex((m) => m.startsWith(raw.slice(0, 3)));
+  return i === -1 ? null : i + 1;
+};
+
+/**
+ * The stored workforce value. "Internal" is what the grid labels `full_time`
+ * — the stored value predates the label — so the sheet's own word is accepted
+ * either way round.
+ */
+export const parseWorkforceType = (v: string): string | null => {
+  const raw = v.trim().toLowerCase().replace(/[\s_-]/g, "");
+  if (!raw) return null;
+  if (raw.startsWith("intern") || raw.startsWith("fulltime") || raw === "fte")
+    return "full_time";
+  if (raw.startsWith("contract")) return "contract";
+  if (raw.startsWith("free")) return "freelance";
+  return null;
+};
+
+/**
+ * Safe manhours, one row per contract / month / workforce type — the shape the
+ * figures are stored in, rather than the 12-column grid they are displayed in.
+ *
+ * A wide sheet with a column per month would be closer to the printed return,
+ * but it cannot carry the workforce split without becoming 36 columns, and a
+ * long sheet is what a spreadsheet can actually be filtered and totalled in.
+ *
+ * The endpoint behind this is an upsert on (contract, year, month, workforce),
+ * so re-importing a corrected file overwrites those figures rather than
+ * doubling them.
+ */
+export const SAFE_MANHOURS_IMPORT_COLUMNS: readonly ImportColumn[] = [
+  {
+    key: "contract",
+    label: "Contract (CTR number or name)*",
+    example: "CTR-00024937",
+    required: true,
+  },
+  { key: "year", label: "Year*", example: "2024", required: true },
+  {
+    key: "month",
+    label: "Month*",
+    example: "Mar",
+    required: true,
+    parse: parseMonth,
+  },
+  {
+    key: "workforceType",
+    label: "Workforce (Internal/Contract/Freelance)*",
+    example: "Contract",
+    required: true,
+    parse: parseWorkforceType,
+  },
+  { key: "manhours", label: "Manhours*", example: "1840", required: true },
+];

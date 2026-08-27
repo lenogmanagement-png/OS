@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Activity, Building2, MapPin, Clock, Plus, Search, X, LayoutDashboard, Table2 } from "lucide-react";
+import { Activity, Building2, MapPin, Clock, Plus, Search, X, LayoutDashboard, Table2, CalendarPlus, Loader2, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import {
@@ -21,6 +22,14 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { useAuth } from "@/components/auth-provider";
+import { SpreadsheetImportDialog } from "@/components/spreadsheet-import-dialog";
+import {
+  canImportHse,
+  SAFE_MANHOURS_IMPORT_COLUMNS,
+} from "@/lib/hse-import-columns";
+// The name→id resolver is generic; it happens to live beside the HRMS specs
+// because that module needed it first.
+import { makeLookup } from "@/lib/hrms-import-columns";
 import { useToast } from "@/hooks/use-toast";
 import {
   SectionHeader,
@@ -86,6 +95,267 @@ function monthInContractRange(c: SafeManhoursContract, year: number, month: numb
   if (c.contractStartDate && cellDate < new Date(new Date(c.contractStartDate).getFullYear(), new Date(c.contractStartDate).getMonth(), 1)) return false;
   if (c.contractEndDate && cellDate > new Date(new Date(c.contractEndDate).getFullYear(), new Date(c.contractEndDate).getMonth(), 1)) return false;
   return true;
+}
+
+/**
+ * Key a whole year of manhours for one contract in one pass.
+ *
+ * The grid is built for keeping up month by month: one cell, one save, on
+ * whatever year is on screen. Entering a backlog is the opposite shape of
+ * problem — twelve months × three workforce types for a contract that finished
+ * two years ago — and doing that through the grid means 36 separate blur-saves
+ * on cells you have to scroll to find.
+ *
+ * This is the same data through the same upsert endpoint, laid out as the
+ * thing being entered: a year, a contract, and a 12 × 3 block. Blank cells are
+ * skipped rather than written as zero, so a partial year stays partial and
+ * re-opening the dialog on a year that already has figures shows them for
+ * correction instead of wiping them.
+ */
+function BacklogYearDialog({
+  rows,
+  entryMap,
+  defaultYear,
+  yearOptions,
+  open,
+  onOpenChange,
+}: {
+  rows: GridRow[];
+  entryMap: Map<string, number>;
+  defaultYear: number;
+  yearOptions: number[];
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const [year, setYear] = useState(defaultYear);
+  const [rowKey, setRowKey] = useState<string>("");
+  /** `${month}-${workforceType}` → typed text. */
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+
+  const row = rows.find((r) => r.key === rowKey) ?? null;
+
+  /** Load whatever is already stored for this year, so edits are corrections. */
+  function loadExisting(nextRowKey: string, nextYear: number) {
+    const next: Record<string, string> = {};
+    if (nextRowKey) {
+      for (let m = 1; m <= 12; m++) {
+        for (const w of WORKFORCE_TYPES) {
+          const v = entryMap.get(`${nextRowKey}-${nextYear}-${m}-${w}`);
+          if (v != null) next[`${m}-${w}`] = String(v);
+        }
+      }
+    }
+    setDraft(next);
+  }
+
+  const filled = Object.entries(draft).filter(([, v]) => v.trim() !== "");
+
+  async function save() {
+    if (!row) return;
+    setSaving(true);
+    let ok = 0;
+    const failed: string[] = [];
+    // Sequential rather than parallel: these all hit one upsert endpoint that
+    // resolves a unique constraint per row, and firing 36 at once turns a
+    // deterministic sequence of writes into a pile-up for no gain on a form
+    // this size.
+    for (const [key, raw] of filled) {
+      const [monthStr, workforceType] = key.split("-");
+      const manhours = Number(raw);
+      if (!Number.isFinite(manhours) || manhours < 0) {
+        failed.push(`${MONTH_LABELS[Number(monthStr) - 1]} ${WORKFORCE_LABELS[workforceType as WorkforceType]}`);
+        continue;
+      }
+      try {
+        await saveSafeManhours({
+          contractId: row.contractId,
+          projectId: row.projectId,
+          year,
+          month: Number(monthStr),
+          workforceType: workforceType as WorkforceType,
+          manhours,
+        });
+        ok++;
+      } catch {
+        failed.push(`${MONTH_LABELS[Number(monthStr) - 1]} ${WORKFORCE_LABELS[workforceType as WorkforceType]}`);
+      }
+    }
+    setSaving(false);
+    queryClient.invalidateQueries({ queryKey: ["safe-manhours-entries"] });
+    if (failed.length === 0) {
+      toast({
+        title: `${ok} ${ok === 1 ? "figure" : "figures"} saved for ${year}`,
+        description: row.title,
+      });
+      onOpenChange(false);
+    } else {
+      toast({
+        title: `Saved ${ok}, failed ${failed.length}`,
+        description: failed.join(", "),
+        variant: "destructive",
+      });
+    }
+  }
+
+  const yearTotal = filled.reduce((t, [, v]) => t + (Number(v) || 0), 0);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Key in a full year</DialogTitle>
+          <DialogDescription className="text-xs">
+            For entering a backlog. Figures already recorded for the year load
+            in for correction; blank cells are left alone rather than saved as
+            zero, so a partial year stays partial.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Year
+            </span>
+            <Select
+              value={String(year)}
+              onValueChange={(v) => {
+                setYear(Number(v));
+                loadExisting(rowKey, Number(v));
+              }}
+            >
+              <SelectTrigger className="h-9 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {yearOptions.map((y) => (
+                  <SelectItem key={y} value={String(y)}>
+                    {y}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="flex flex-col gap-1 sm:col-span-2">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Contract
+            </span>
+            <Select
+              value={rowKey}
+              onValueChange={(v) => {
+                setRowKey(v);
+                loadExisting(v, year);
+              }}
+            >
+              <SelectTrigger className="h-9 text-xs">
+                <SelectValue placeholder="Select the contract…" />
+              </SelectTrigger>
+              <SelectContent>
+                {rows.map((r) => (
+                  <SelectItem key={r.key} value={r.key}>
+                    {r.title}
+                    {r.subtitle ? ` — ${r.subtitle}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+        </div>
+
+        {row ? (
+          <div className="border rounded-lg overflow-x-auto">
+            <table className="w-full text-xs border-collapse [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border">
+              <thead>
+                <tr className="bg-muted/50">
+                  <th className="p-2 text-left font-semibold">Month</th>
+                  {WORKFORCE_TYPES.map((w) => (
+                    <th key={w} className="p-2 font-semibold">
+                      {WORKFORCE_LABELS[w]}
+                    </th>
+                  ))}
+                  <th className="p-2 font-semibold">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {MONTH_LABELS.map((label, i) => {
+                  const month = i + 1;
+                  // The same term check the grid applies per cell: a month
+                  // outside the contract's own dates is not enterable here
+                  // either, or the two screens would disagree.
+                  const inRange = row.contract
+                    ? monthInContractRange(row.contract, year, month)
+                    : true;
+                  const monthTotal = WORKFORCE_TYPES.reduce(
+                    (t, w) => t + (Number(draft[`${month}-${w}`]) || 0),
+                    0,
+                  );
+                  return (
+                    <tr key={month} className={inRange ? "" : "opacity-40"}>
+                      <td className="p-2 font-medium whitespace-nowrap">{label}</td>
+                      {WORKFORCE_TYPES.map((w) => (
+                        <td key={w} className="p-1.5 text-center">
+                          <Input
+                            type="number"
+                            min={0}
+                            disabled={!inRange}
+                            className="h-7 w-24 text-xs px-1.5 mx-auto"
+                            value={draft[`${month}-${w}`] ?? ""}
+                            onChange={(e) =>
+                              setDraft((d) => ({
+                                ...d,
+                                [`${month}-${w}`]: e.target.value,
+                              }))
+                            }
+                          />
+                        </td>
+                      ))}
+                      <td className="p-2 text-center tabular-nums font-medium">
+                        {monthTotal ? monthTotal.toLocaleString() : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="bg-muted/50">
+                  <td className="p-2 font-semibold">Year total</td>
+                  <td colSpan={WORKFORCE_TYPES.length} />
+                  <td className="p-2 text-center font-bold tabular-nums">
+                    {yearTotal.toLocaleString()}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground py-8 text-center">
+            Pick a contract to key its figures in.
+          </p>
+        )}
+
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            disabled={!row || filled.length === 0 || saving}
+            onClick={save}
+          >
+            {saving ? (
+              <>
+                <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> Saving…
+              </>
+            ) : (
+              `Save ${filled.length} ${filled.length === 1 ? "figure" : "figures"}`
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function EditableCell({
@@ -474,9 +744,12 @@ function SafeManhoursDashboard({
 
 export default function SafeManhoursPage() {
   const { user } = useAuth();
+  const qc = useQueryClient();
   const canEditStatus = user?.role === "super_admin" || user?.role === "hse_super_admin";
 
   const [year, setYear] = useState(new Date().getFullYear());
+  const [backlogOpen, setBacklogOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [rangeFrom, setRangeFrom] = useState({ year: new Date().getFullYear(), month: 1 });
   const [rangeTo, setRangeTo] = useState({ year: new Date().getFullYear(), month: new Date().getMonth() + 1 });
   const [addOpen, setAddOpen] = useState(false);
@@ -584,7 +857,46 @@ export default function SafeManhoursPage() {
     activeRows.map((r) => r.meta?.location || r.contract?.plant).filter(Boolean),
   ).size;
 
-  const yearOptions = Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - 3 + i);
+  /**
+   * Years the grid can be pointed at.
+   *
+   * Ten back and two forward, rather than the three back it used to offer —
+   * backlogged manhours are exactly the case where the year you need is older
+   * than the window, and a year that is not in this list simply cannot be
+   * reached. Any year that already holds an entry is unioned in, so importing
+   * or keying older data than this range makes its year appear rather than
+   * hiding the rows that were just saved.
+   */
+  const mayImport = canImportHse(user?.role);
+
+  /**
+   * Resolves a contract name or CTR number to its position in `allRows`.
+   *
+   * Indexed rather than keyed by id because a grid row is one of two things —
+   * a Contract Management contract or an HSE-added project — and the import
+   * has to know which, so it can send `contractId` or `projectId` accordingly.
+   * The index carries that; a bare id would not.
+   */
+  const contractLookup = useMemo(
+    () =>
+      makeLookup(
+        allRows.map((r, i) => ({ ...r, id: i })),
+        (r: GridRow & { id: number }) => [
+          r.contract?.ctrNumber,
+          r.title,
+          r.meta?.name,
+        ],
+        "Contract",
+      ),
+    [allRows],
+  );
+
+  const yearOptions = useMemo(() => {
+    const now = new Date().getFullYear();
+    const span = Array.from({ length: 13 }, (_, i) => now - 10 + i);
+    const withData = (entries ?? []).map((e) => e.year);
+    return [...new Set([...span, ...withData, year])].sort((a, b) => b - a);
+  }, [entries, year]);
 
   const COLUMN_COUNT = 5 + MONTH_LABELS.length + 2; // row info + months + total + remark
 
@@ -664,6 +976,32 @@ export default function SafeManhoursPage() {
           </Select>
         </label>
 
+        <div className="flex flex-col gap-1">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            &nbsp;
+          </span>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs gap-1.5"
+              onClick={() => setBacklogOpen(true)}
+            >
+              <CalendarPlus className="w-3.5 h-3.5" /> Key in a year
+            </Button>
+            {mayImport && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs gap-1.5"
+                onClick={() => setImportOpen(true)}
+              >
+                <Upload className="w-3.5 h-3.5" /> Import
+              </Button>
+            )}
+          </div>
+        </div>
+
         <label className="flex flex-col gap-1 flex-1 min-w-[220px]">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
             Search contract
@@ -695,6 +1033,51 @@ export default function SafeManhoursPage() {
           </span>
         )}
       </div>
+
+      {mayImport && (
+        <SpreadsheetImportDialog
+          title="Import Safe Manhours"
+          description="One row per contract, month and workforce type. The contract is matched by its CTR number or name and must already be on the grid — a name that matches nothing is reported rather than creating a contract. Re-importing a corrected file overwrites those figures rather than doubling them."
+          fileName="Safe_Manhours_Import_Template"
+          columns={SAFE_MANHOURS_IMPORT_COLUMNS}
+          createRow={(v) => {
+            const idx = contractLookup(v.contract as string, { required: true })!;
+            const target = allRows[idx];
+            const year = Number(v.year);
+            if (!Number.isInteger(year) || year < 1990 || year > 2100) {
+              throw new Error(`"${v.year}" is not a usable year`);
+            }
+            const manhours = Number(v.manhours);
+            if (!Number.isFinite(manhours) || manhours < 0) {
+              throw new Error(`"${v.manhours}" is not a usable manhours figure`);
+            }
+            return saveSafeManhours({
+              contractId: target.contractId,
+              projectId: target.projectId,
+              year,
+              month: v.month as number,
+              workforceType: v.workforceType as WorkforceType,
+              manhours,
+            });
+          }}
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onImported={() =>
+            qc.invalidateQueries({ queryKey: ["safe-manhours-entries"] })
+          }
+        />
+      )}
+
+      <BacklogYearDialog
+        rows={allRows}
+        entryMap={entryMap}
+        // Opens on the year before this one — the reason to reach for it is
+        // almost always a year that has finished.
+        defaultYear={new Date().getFullYear() - 1}
+        yearOptions={yearOptions}
+        open={backlogOpen}
+        onOpenChange={setBacklogOpen}
+      />
 
       <Tabs value={tab} onValueChange={setTab}>
         <ReportTabsList>
@@ -745,7 +1128,18 @@ export default function SafeManhoursPage() {
               // A cancelled contract takes no new hours. Completed ones stay
               // open — the work finishing is exactly when the last month's
               // figures get entered.
-              const rowOpen = row.active && status !== "cancelled";
+              /**
+               * Whether this row accepts entry for the year on screen.
+               *
+               * Deliberately NOT `row.active`, which asks whether the contract
+               * is live *today* — applied to a historical year it locked every
+               * contract that has since finished, which is precisely the set
+               * whose past hours need keying in. Whether a given month was
+               * within the contract term is already decided per cell by
+               * `monthInContractRange` below, so the only thing left to block
+               * here is a cancelled contract.
+               */
+              const rowOpen = status !== "cancelled";
 
               return WORKFORCE_TYPES.map((workforce, wIndex) => {
                 const rowTotal = MONTH_LABELS.reduce(
