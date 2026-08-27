@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { sql } from "drizzle-orm";
 import { db } from "@workspace/db";
-import { requireModule, canReadCompensation } from "../middlewares/auth";
+import { requireModule } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -18,17 +18,6 @@ const rowsOf = (r: any) => (r.rows ?? r) as any[];
  * disagree with each other.
  */
 router.get("/hrms/dashboard", async (req, res): Promise<void> => {
-  /**
-   * Every payroll figure below is a sum of grade bands, so the whole block is
-   * compensation and is withheld from readers who may not see bands. It is
-   * omitted from the response entirely rather than zeroed — a department
-   * showing "RM 0" would be read as a fact about the department.
-   *
-   * Aggregation is not a substitute for the gate: a two-person department's
-   * monthly cost divided by its headcount is one person's band.
-   */
-  const withComp = canReadCompensation(req.user!);
-
   /**
    * Optional filters, mirroring the source report's sidebar: department,
    * employment type, position grade. Any combination, all optional.
@@ -290,6 +279,68 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
       GROUP BY months.m, d.name ORDER BY months.m
     `),
   );
+  /**
+   * Headcount per department at the close of each month, and of each year.
+   *
+   * A **stock**, not a flow — this is how many people the department had
+   * standing, not how many joined. `hiresByMonth` next to it is the flow; the
+   * two answer different questions and were previously conflated by charting
+   * onboarding and calling it department size.
+   *
+   * "Standing at the close of period P" is: joined on or before P ends, and
+   * either still here or left after P began. Someone who joins and leaves
+   * inside the same month is therefore counted in it, which is correct — they
+   * were on the payroll during it.
+   */
+  const headcountByDeptMonth = rowsOf(
+    await db.execute(sql`
+      WITH months AS (
+        SELECT generate_series(
+          date_trunc('month', CURRENT_DATE) - interval '23 months',
+          date_trunc('month', CURRENT_DATE),
+          interval '1 month'
+        )::date AS m
+      )
+      SELECT to_char(months.m, 'Mon YY')       AS period,
+             months.m                          AS sort_key,
+             COALESCE(d.name, 'Unassigned')    AS department,
+             count(e.id)::int                  AS value
+      FROM months
+      JOIN employees e
+        ON e.join_date IS NOT NULL
+       AND e.join_date <= (months.m + interval '1 month' - interval '1 day')
+       AND (e.exit_date IS NULL OR e.exit_date >= months.m)
+       ${empFilter("e")}
+      LEFT JOIN hrms_departments d ON d.id = e.department_id
+      GROUP BY months.m, d.name
+      ORDER BY months.m
+    `),
+  );
+
+  const headcountByDeptYear = rowsOf(
+    await db.execute(sql`
+      WITH years AS (
+        SELECT generate_series(
+          COALESCE(EXTRACT(YEAR FROM MIN(join_date))::int, EXTRACT(YEAR FROM CURRENT_DATE)::int),
+          EXTRACT(YEAR FROM CURRENT_DATE)::int
+        ) AS yr FROM employees
+      )
+      SELECT y.yr::text                      AS period,
+             y.yr                            AS sort_key,
+             COALESCE(d.name, 'Unassigned')  AS department,
+             count(e.id)::int                AS value
+      FROM years y
+      JOIN employees e
+        ON e.join_date IS NOT NULL
+       AND EXTRACT(YEAR FROM e.join_date) <= y.yr
+       AND (e.exit_date IS NULL OR EXTRACT(YEAR FROM e.exit_date) >= y.yr)
+       ${empFilter("e")}
+      LEFT JOIN hrms_departments d ON d.id = e.department_id
+      GROUP BY y.yr, d.name
+      ORDER BY y.yr
+    `),
+  );
+
   const onboardingByDeptYear = rowsOf(
     await db.execute(sql`
       SELECT EXTRACT(YEAR FROM e.join_date)::int AS year,
@@ -298,33 +349,6 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
       FROM employees e LEFT JOIN hrms_departments d ON d.id = e.department_id
       WHERE e.join_date IS NOT NULL ${empFilter("e")}
       GROUP BY 1,2 ORDER BY 1,2
-    `),
-  );
-
-  // ── Payroll (derived from grade bands, never per-person) ─────────────
-  const payrollByDepartment = !withComp ? [] : rowsOf(
-    await db.execute(sql`
-      SELECT COALESCE(d.name,'Unassigned') AS name,
-             count(*)::int                              AS headcount,
-             COALESCE(SUM(g.monthly_band),0)::numeric   AS monthly_cost,
-             CASE WHEN count(*) > 0
-                  THEN ROUND(COALESCE(SUM(g.monthly_band),0) / count(*), 2)
-                  ELSE 0 END                            AS avg_per_head
-      FROM employees e
-      LEFT JOIN hrms_departments d ON d.id = e.department_id
-      LEFT JOIN hrms_grades g      ON g.id = e.grade_id
-      WHERE e.exit_date IS NULL ${empFilter("e")}
-      GROUP BY d.name ORDER BY monthly_cost DESC
-    `),
-  );
-  const payrollByType = !withComp ? [] : rowsOf(
-    await db.execute(sql`
-      SELECT e.employment_type AS name,
-             count(*)::int AS headcount,
-             COALESCE(SUM(g.monthly_band),0)::numeric AS monthly_cost
-      FROM employees e LEFT JOIN hrms_grades g ON g.id = e.grade_id
-      WHERE e.exit_date IS NULL ${empFilter("e")}
-      GROUP BY e.employment_type ORDER BY monthly_cost DESC
     `),
   );
 
@@ -344,6 +368,40 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
       LEFT JOIN hrms_departments d ON d.id = r.department_id
       WHERE true ${deptFilter("r")}
       GROUP BY d.name ORDER BY count(*) DESC
+    `),
+  );
+
+  /**
+   * Every requisition that is not completed — what is still on HR's desk.
+   *
+   * The charts above count requisitions by status and department; a count does
+   * not tell you *which* ones, and "3 on hold" is not actionable until you know
+   * they are the QAQC Engineer, the Driver and the Sales Executive. Cancelled
+   * rows are included because the request was to see everything that is not
+   * completed, and the status column keeps them distinguishable from the ones
+   * still moving.
+   *
+   * `age_days` runs from the requested date to today for anything still open,
+   * and stops at the closed date for anything that is not — an on-hold request
+   * raised eight months ago is the one worth looking at first.
+   */
+  const openRequisitions = rowsOf(
+    await db.execute(sql`
+      SELECT r.rrf_no, r.position, r.level, r.headcount, r.status,
+             r.requested_date, r.closed_date, r.requested_by, r.remark,
+             COALESCE(d.name, 'Unassigned') AS department,
+             CASE WHEN r.requested_date IS NOT NULL
+                  THEN (COALESCE(r.closed_date, CURRENT_DATE) - r.requested_date)::int
+             END AS age_days
+      FROM hrms_recruitment_requests r
+      LEFT JOIN hrms_departments d ON d.id = r.department_id
+      WHERE r.status <> 'completed' ${deptFilter("r")}
+      ORDER BY
+        -- Still-moving requests first, then held, then the closed-unfilled
+        -- ones; oldest first inside each group.
+        CASE r.status WHEN 'open' THEN 0 WHEN 'on_hold' THEN 1
+                      WHEN 'not_completed' THEN 2 ELSE 3 END,
+        r.requested_date NULLS LAST
     `),
   );
 
@@ -428,36 +486,6 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
       WHERE e.exit_date IS NULL ${empFilter("e")}
       GROUP BY d.name, g.level, d.id
       ORDER BY MIN(d.sort_order) NULLS LAST
-    `),
-  );
-
-  /**
-   * Monthly payroll over the last 24 months, reconstructed from join/exit
-   * dates against grade bands. The prototype's equivalent chart was labelled
-   * "(Mock)" and was a hardcoded array; this is derived, so it moves when
-   * headcount does.
-   */
-  const payrollTrend = !withComp ? [] : rowsOf(
-    await db.execute(sql`
-      WITH months AS (
-        SELECT generate_series(
-          date_trunc('month', CURRENT_DATE) - interval '23 months',
-          date_trunc('month', CURRENT_DATE),
-          interval '1 month'
-        )::date AS m
-      )
-      SELECT to_char(months.m, 'Mon YY')                       AS month,
-             months.m                                          AS sort_key,
-             count(e.id)::int                                  AS headcount,
-             COALESCE(SUM(g.monthly_band),0)::numeric          AS monthly_cost
-      FROM months
-      LEFT JOIN employees e
-        ON e.join_date IS NOT NULL
-       AND e.join_date <= (months.m + interval '1 month' - interval '1 day')
-       AND (e.exit_date IS NULL OR e.exit_date >= months.m)
-       ${empFilter("e")}
-      LEFT JOIN hrms_grades g ON g.id = e.grade_id
-      GROUP BY months.m ORDER BY months.m
     `),
   );
 
@@ -691,19 +719,14 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
       onboardingByDeptYear,
       hiresByMonth,
       onboardingByDeptMonth,
+      headcountByDeptMonth,
+      headcountByDeptYear,
     },
-    // Absent, not empty, when the reader may not see salary bands — the
-    // client keys the Payroll tab off its presence.
-    ...(withComp
-      ? {
-          payroll: {
-            byDepartment: payrollByDepartment,
-            byType: payrollByType,
-            trend: payrollTrend,
-          },
-        }
-      : {}),
-    hiring: { byStatus: recruitmentByStatus, byDepartment: recruitmentByDepartment },
+    hiring: {
+      byStatus: recruitmentByStatus,
+      byDepartment: recruitmentByDepartment,
+      openRequisitions,
+    },
     training: {
       byDepartment: trainingByDepartment,
       byCategory: trainingByCategory,

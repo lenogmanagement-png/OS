@@ -120,18 +120,32 @@ export function useStatusColor(key: keyof typeof STATUS_COLORS): string {
   return STATUS_COLORS[key][dark ? "dark" : "light"];
 }
 
-/** Shared Recharts tooltip styling — recessive surface, never a series color. */
+/**
+ * Shared Recharts tooltip styling — recessive surface, never a series color.
+ *
+ * Sits on `--popover`, the elevated surface, rather than on `--card`: a
+ * tooltip drawn in the card's own colour has nothing separating it from the
+ * card it floats over, which is most obvious in dark mode where there is no
+ * useful drop shadow. Everything here is a token, so the dark variant needs no
+ * separate object and the geometry cannot drift between themes.
+ */
 export const tooltipStyle = {
-  background: "hsl(var(--card))",
-  border: "1px solid hsl(var(--border))",
-  borderRadius: 6,
+  background: "hsl(var(--popover))",
+  border: "1px solid hsl(var(--card-border))",
+  borderRadius: 8,
+  boxShadow: "0 4px 12px rgba(0,0,0,0.10)",
   fontSize: 11,
+  padding: "6px 10px",
 } as const;
 
-/** Recessive grid, per the mark spec. */
+/**
+ * Recessive grid, per the mark spec. Drawn at a fraction of the foreground
+ * rather than on `--border`, so it stays a hairline hint in light mode and
+ * does not disappear entirely against the darker card in dark mode.
+ */
 export const gridStyle = {
   strokeDasharray: "3 3",
-  stroke: "hsl(var(--border))",
+  stroke: "hsl(var(--foreground) / 0.12)",
 } as const;
 
 export const axisTick = { fontSize: 10, fill: "hsl(var(--muted-foreground))" } as const;

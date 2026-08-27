@@ -27,23 +27,110 @@ import { Table2, BarChart3, SlidersHorizontal, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAccents, type AccentKey } from "@/lib/chart-palette";
 
-/* ── Section heading ──────────────────────────────────────────────────── */
+/* ── Card surface ─────────────────────────────────────────────────────── */
 
-/** Uppercase condensed heading with the leading primary rule. */
-export function SectionHeader({
-  children,
+/**
+ * The one definition of "a card" on these pages.
+ *
+ * Every surface below composes this rather than repeating its own rounding,
+ * border and shadow — that repetition is what made the dashboard read as a
+ * pile of separate boxes instead of one system. Separation is carried by the
+ * border and a very soft shadow; heavier elevation competes with the charts
+ * for attention and looks worse in dark mode, where a drop shadow on a dark
+ * surface is nearly invisible anyway.
+ */
+export const CARD_SURFACE =
+  "bg-card border border-card-border rounded-[10px] shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+
+/* ── Page shell ───────────────────────────────────────────────────────── */
+
+/**
+ * The dashboard page frame: capped width, consistent outer padding, and one
+ * rhythm for the gaps between major sections.
+ *
+ * A component rather than a class string on each page so every reporting page
+ * is the same width and inset — they had drifted to three different values.
+ */
+export function DashboardShell({ children }: { children: ReactNode }) {
+  return (
+    <div className="mx-auto w-full max-w-[1720px] px-5 py-4 sm:px-6 space-y-4">
+      {children}
+    </div>
+  );
+}
+
+/* ── Page header ──────────────────────────────────────────────────────── */
+
+/**
+ * Compact page header: identity on the left, date and controls on the right,
+ * on one baseline.
+ *
+ * Fixed at 52px so the title, badge and date share a centre line and the row
+ * cannot grow when a status word appears next to the title.
+ */
+export function DashboardHeader({
+  icon,
+  title,
+  badge,
+  status,
   right,
 }: {
-  children: ReactNode;
+  icon?: ReactNode;
+  title: string;
+  badge?: ReactNode;
+  /** Transient text such as "Updating…" — must not change the header height. */
+  status?: ReactNode;
   right?: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-2.5 border-b-2 pb-2.5 mb-4">
-      <span className="w-1 h-5 rounded-sm bg-primary shrink-0" aria-hidden />
-      <h2 className="font-display text-[17px] font-bold uppercase tracking-[0.14em] leading-none">
-        {children}
-      </h2>
-      {right && <div className="ml-auto">{right}</div>}
+    <header className="flex h-[52px] items-center gap-2.5">
+      {icon && <span className="text-primary shrink-0">{icon}</span>}
+      <h1 className="font-display text-[21px] font-bold uppercase tracking-[0.14em] leading-none">
+        {title}
+      </h1>
+      {badge}
+      {status && (
+        <span className="text-[10px] text-muted-foreground">{status}</span>
+      )}
+      {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
+    </header>
+  );
+}
+
+/* ── Section heading ──────────────────────────────────────────────────── */
+
+/**
+ * Section title.
+ *
+ * Deliberately quieter than it was — it used to be uppercase, letterspaced and
+ * underlined with a 2px rule, which put a section label at roughly the same
+ * visual weight as the page title. It sits at level 3 of the hierarchy, below
+ * the page title and the filters, so it is a plain semibold line with a small
+ * accent tick and no rule.
+ */
+export function SectionHeader({
+  children,
+  subtitle,
+  right,
+}: {
+  children: ReactNode;
+  subtitle?: ReactNode;
+  right?: ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-2.5 mb-3">
+      <span className="w-[3px] h-4 rounded-full bg-primary shrink-0" aria-hidden />
+      <div className="min-w-0">
+        <h2 className="text-[18px] font-semibold leading-tight tracking-tight">
+          {children}
+        </h2>
+        {subtitle && (
+          <p className="text-[11px] text-muted-foreground leading-tight mt-0.5">
+            {subtitle}
+          </p>
+        )}
+      </div>
+      {right && <div className="ml-auto shrink-0">{right}</div>}
     </div>
   );
 }
@@ -86,10 +173,15 @@ export function KpiTile({
         ? { type: "button" as const, onClick, "aria-pressed": active }
         : {})}
       className={cn(
-        "relative overflow-hidden bg-card border rounded-lg px-3.5 py-3.5 shadow-sm transition-shadow hover:shadow-md",
+        CARD_SURFACE,
+        // Fixed height and a three-part column, so label / value / sub land on
+        // the same lines across the row whether or not a tile has a `sub` or
+        // an `icon`. Without this the tiles were the height of their own
+        // content and a six-up row came out ragged.
+        "relative overflow-hidden h-[98px] px-3.5 pt-3.5 pb-3 flex flex-col justify-between",
+        "transition-shadow hover:shadow-[0_2px_6px_rgba(0,0,0,0.07)]",
         onClick &&
           "text-left w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        active && "shadow-md",
       )}
       style={active ? { borderColor: color, background: `${color}0f` } : undefined}
     >
@@ -99,12 +191,12 @@ export function KpiTile({
         aria-hidden
       />
       <div className="flex items-start justify-between gap-2">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground leading-tight line-clamp-2">
           {label}
         </p>
         {icon && (
           <span
-            className="shrink-0 w-7 h-7 rounded-lg grid place-items-center"
+            className="shrink-0 w-6 h-6 rounded-md grid place-items-center"
             style={{ background: `${color}1f`, color }}
             aria-hidden
           >
@@ -112,13 +204,19 @@ export function KpiTile({
           </span>
         )}
       </div>
-      <p
-        className="font-display text-[30px] font-extrabold leading-none mt-1.5 tabular-nums"
-        style={{ color }}
-      >
-        {value}
-      </p>
-      {sub && <p className="text-[10px] text-muted-foreground mt-1">{sub}</p>}
+      <div>
+        <p
+          className="font-display text-[30px] font-extrabold leading-none tabular-nums"
+          style={{ color }}
+        >
+          {value}
+        </p>
+        {/* Rendered even when empty so the value sits at the same height on
+            every tile in the row. */}
+        <p className="text-[10px] text-muted-foreground mt-1 leading-tight truncate min-h-[13px]">
+          {sub ?? "\u00a0"}
+        </p>
+      </div>
     </Tag>
   );
 }
@@ -140,6 +238,9 @@ export function KpiRow({
     5: "xl:grid-cols-5",
     6: "xl:grid-cols-6",
   }[cols];
+  // 2-up on phones, 3-up on tablet and laptop, the full run only once there
+  // is width for it — six 160px tiles side by side on a 1280px laptop leaves
+  // no room for the labels.
   return (
     <div className={cn("grid grid-cols-2 md:grid-cols-3 gap-3", wide)}>
       {children}
@@ -592,8 +693,8 @@ export function ReportCard({
   bodyClassName?: string;
 }) {
   return (
-    <div className={cn("bg-card border rounded-lg p-4 shadow-sm", className)}>
-      <div className="mb-3">
+    <div className={cn(CARD_SURFACE, "p-4", className)}>
+      <div className="min-h-[34px] mb-2.5">
         <CardTitle>{title}</CardTitle>
       </div>
       <div className={bodyClassName}>{children}</div>
@@ -606,56 +707,217 @@ export function ReportCard({
  * validated light palette sits below 3:1 contrast on a near-white surface,
  * and the validator's contrast warning obliges visible relief rather than
  * being dismissable. Every chart therefore has a readable non-colour form.
+ *
+ * The header is one fixed-height band across every card — title (and optional
+ * subtitle) on the left, controls on the right, always in the same place. It
+ * is fixed rather than sized to its content because two cards side by side
+ * whose headers differ by one line end up with plots that start at different
+ * heights, which is most of what made the rows look misaligned.
+ *
+ * `actions` is for controls that belong to this chart, such as a month/year
+ * toggle. They sit beside the table toggle rather than floating inside the
+ * plot area.
  */
 export function ChartCard({
   title,
+  subtitle,
   children,
   table,
   height = 200,
   className,
+  actions,
   aside,
 }: {
   title: string;
+  /** One quiet line under the title — scope, caveat, what is being counted. */
+  subtitle?: ReactNode;
   children: ReactNode;
   table?: ReactNode;
+  /** Height of the plot area. Cards in the same row must share it. */
   height?: number;
   className?: string;
-  /** Content rendered between the title and the plot — a legend or note. */
+  /** Controls for this chart, rendered left of the table toggle. */
+  actions?: ReactNode;
+  /** @deprecated Use `subtitle` or `actions`; this sat between the header and
+   *  the plot and made otherwise-identical cards different heights. */
   aside?: ReactNode;
 }) {
   const [showTable, setShowTable] = useState(false);
   return (
-    <div className={cn("bg-card border rounded-lg p-4 shadow-sm", className)}>
-      <div className="flex items-center justify-between mb-3 gap-2">
-        <CardTitle>{title}</CardTitle>
-        {table && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 px-1.5 text-[10px] gap-1 text-muted-foreground shrink-0"
-            onClick={() => setShowTable((v) => !v)}
-            title={showTable ? "Show chart" : "Show data table"}
-          >
-            {showTable ? (
-              <>
-                <BarChart3 className="w-3 h-3" /> Chart
-              </>
-            ) : (
-              <>
-                <Table2 className="w-3 h-3" /> Table
-              </>
-            )}
-          </Button>
+    <div className={cn(CARD_SURFACE, "p-4 flex flex-col", className)}>
+      <div className="flex items-start justify-between gap-3 min-h-[34px] mb-2.5">
+        <div className="min-w-0">
+          <CardTitle>{title}</CardTitle>
+          {subtitle && (
+            <p className="text-[10.5px] text-muted-foreground leading-snug mt-1">
+              {subtitle}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {actions}
+          {table && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-1.5 text-[10px] gap-1 text-muted-foreground hover:text-foreground"
+              onClick={() => setShowTable((v) => !v)}
+              title={showTable ? "Show chart" : "Show data table"}
+            >
+              {showTable ? (
+                <>
+                  <BarChart3 className="w-3 h-3" /> Chart
+                </>
+              ) : (
+                <>
+                  <Table2 className="w-3 h-3" /> Table
+                </>
+              )}
+            </Button>
+          )}
+        </div>
+      </div>
+      {/*
+        `height` is the height of the whole card BODY, not of the plot. The
+        body is a fixed-height flex column: anything in `aside` — a budget
+        summary, a legend strip — takes its natural height and the plot takes
+        whatever is left. That is what lets a card carrying a summary block sit
+        at exactly the same height as the plain chart card beside it, instead
+        of being that block taller.
+      */}
+      <div
+        className="flex flex-col min-h-0"
+        style={{ height, width: "100%" }}
+      >
+        {aside && <div className="shrink-0">{aside}</div>}
+        {showTable && table ? (
+          <div className="flex-1 min-h-0 overflow-auto">{table}</div>
+        ) : (
+          <div className="flex-1 min-h-0">{children}</div>
         )}
       </div>
-      {aside}
-      {showTable && table ? (
-        <div style={{ maxHeight: height }} className="overflow-y-auto">
-          {table}
-        </div>
-      ) : (
-        <div style={{ width: "100%", height }}>{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Compact segmented control, for the in-header toggles.
+ *
+ * Sits on `surface-raised` rather than on the card, so it reads as a control
+ * on top of the card in both themes without needing a per-theme rule.
+ */
+export function SegmentedControl<T extends string>({
+  value,
+  onChange,
+  options,
+  label,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string }[];
+  label?: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex items-center rounded-md bg-surface-raised border border-card-border p-[2px]"
+    >
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          onClick={() => onChange(o.value)}
+          aria-pressed={value === o.value}
+          className={cn(
+            "px-2 py-[3px] text-[10px] font-medium rounded-[4px] transition-colors",
+            value === o.value
+              ? "bg-card text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ── Empty state ──────────────────────────────────────────────────────── */
+
+/**
+ * The one empty state for the reporting pages.
+ *
+ * Sized to its message, not to the chart card it replaces. A card that would
+ * be 330px tall when full has no reason to be 330px tall when it is empty —
+ * that is the single biggest source of dead space on these dashboards, and it
+ * makes "nothing here" look like "something failed to draw".
+ *
+ * `matchHeight` exists for the case where a row's alignment genuinely matters:
+ * an empty card sitting beside a populated one still has to reach the same
+ * bottom edge.
+ */
+export function EmptyState({
+  icon,
+  title,
+  children,
+  matchHeight,
+  className,
+}: {
+  icon?: ReactNode;
+  title: string;
+  /** One quiet supporting line. Optional — the title often says enough. */
+  children?: ReactNode;
+  /** Fill a fixed height instead of collapsing, to line up with a neighbour. */
+  matchHeight?: number;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center text-center px-6",
+        // Only claims a minimum when it is standing on its own; given a
+        // `matchHeight` or an `h-full` from the caller it fills the slot.
+        matchHeight == null && !className?.includes("h-full") && "min-h-[104px] py-6",
+        className,
       )}
+      style={matchHeight != null ? { height: matchHeight } : undefined}
+    >
+      {icon && (
+        <span className="text-muted-foreground/60 mb-2" aria-hidden>
+          {icon}
+        </span>
+      )}
+      <p className="text-[13px] font-medium text-foreground/80">{title}</p>
+      {children && (
+        <p className="text-[11px] text-muted-foreground mt-1 max-w-[38ch] leading-snug">
+          {children}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A card that holds only an empty state — compact, rather than a full-height
+ * analytics card with a message floating in the middle of it.
+ */
+export function EmptyCard({
+  icon,
+  title,
+  children,
+  className,
+}: {
+  icon?: ReactNode;
+  title: string;
+  children?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn(CARD_SURFACE, "px-4 py-3", className)}>
+      <EmptyState icon={icon} title={title}>
+        {children}
+      </EmptyState>
     </div>
   );
 }
@@ -692,7 +954,7 @@ export function DataTable({
                 // Opaque, not tinted: this header sticks while the body
                 // scrolls under it, and a translucent fill shows the rows
                 // through.
-                "bg-muted border-b-2 px-2.5 py-2 text-left sticky top-0 z-10",
+                "bg-surface-raised border-b border-card-border px-3 py-2.5 text-left sticky top-0 z-10",
                 i > 0 && "text-right",
               )}
             >
@@ -703,12 +965,17 @@ export function DataTable({
       </thead>
       <tbody>
         {rows.map((r, i) => (
-          <tr key={i} className="hover:bg-primary/[0.06]">
+          <tr
+            key={i}
+            className="border-b border-card-border last:border-0 hover:bg-surface-raised transition-colors"
+          >
             {r.map((v, j) => (
               <td
                 key={j}
                 className={cn(
-                  "px-2.5 py-2 border-b",
+                  // ~40px rows: tall enough to scan, short enough that a
+                  // twenty-row table does not become the page.
+                  "px-3 py-2.5 align-middle",
                   j > 0 && "text-right tabular-nums",
                 )}
               >
@@ -742,12 +1009,15 @@ export function FilterSelect({
   options: { value: string; label: string }[];
 }) {
   return (
-    <label className="flex flex-col gap-1">
-      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+    // Label beside the control, not stacked above it: stacked, each filter was
+    // two lines tall and the toolbar took as much height as a KPI card for
+    // three dropdowns' worth of content.
+    <label className="flex items-center gap-2 shrink-0">
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
         {label}
       </span>
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger className="h-8 w-[172px] text-xs">
+        <SelectTrigger className="h-9 w-[168px] text-xs bg-surface-raised">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -774,10 +1044,18 @@ export function FilterBar({
   onReset: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-end gap-3 bg-card border rounded-lg px-4 py-3 shadow-sm">
-      <div className="flex items-center gap-1.5 self-center mr-1">
+    // One surface, one row. `gap-y` is what lets the controls wrap onto a
+    // second line on a narrow screen instead of being squeezed — each keeps
+    // its own width rather than every dropdown shrinking together.
+    <div
+      className={cn(
+        CARD_SURFACE,
+        "flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2.5",
+      )}
+    >
+      <div className="flex items-center gap-1.5 mr-0.5 shrink-0">
         <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
-        <span className="font-display text-[12px] font-bold uppercase tracking-[0.12em]">
+        <span className="font-display text-[11px] font-bold uppercase tracking-[0.12em]">
           Filters
         </span>
       </div>
@@ -785,7 +1063,7 @@ export function FilterBar({
       <Button
         variant={active ? "default" : "outline"}
         size="sm"
-        className="h-8 text-xs gap-1.5"
+        className="h-9 text-[11px] gap-1.5 ml-auto shrink-0"
         onClick={onReset}
         disabled={!active}
       >
@@ -801,7 +1079,9 @@ export function FilterBar({
 /** Underlined tab strip, replacing the default pill group. */
 export function ReportTabsList({ children }: { children: ReactNode }) {
   return (
-    <TabsList className="h-auto w-full justify-start gap-0 rounded-none bg-transparent p-0 border-b overflow-x-auto flex">
+    // Scrolls sideways rather than wrapping on a narrow screen: a tab strip
+    // that reflows to two lines moves every tab the user was aiming at.
+    <TabsList className="h-auto w-full justify-start gap-0 rounded-none bg-transparent p-0 border-b border-card-border overflow-x-auto flex">
       {children}
     </TabsList>
   );
@@ -820,12 +1100,16 @@ export function ReportTab({
     <TabsTrigger
       value={value}
       className={cn(
-        "font-display text-[12px] font-semibold uppercase tracking-[0.12em]",
-        "gap-1.5 rounded-none border-b-2 border-transparent px-4 py-2.5 shadow-none",
-        "text-muted-foreground whitespace-nowrap shrink-0",
-        "hover:text-primary hover:bg-primary/[0.06]",
+        // Three cues on the active tab, not one: weight, colour and the
+        // underline. Colour alone would be the only thing distinguishing it,
+        // which is exactly the case a colour-blind reader loses.
+        "font-display text-[12px] uppercase tracking-[0.12em]",
+        "gap-1.5 rounded-none border-b-2 border-transparent px-3.5 py-2 shadow-none",
+        "font-medium text-muted-foreground whitespace-nowrap shrink-0",
+        "transition-colors hover:text-foreground",
         "data-[state=active]:border-primary data-[state=active]:text-primary",
-        "data-[state=active]:bg-primary/[0.06] data-[state=active]:shadow-none",
+        "data-[state=active]:font-bold data-[state=active]:bg-transparent",
+        "data-[state=active]:shadow-none",
       )}
     >
       {icon}

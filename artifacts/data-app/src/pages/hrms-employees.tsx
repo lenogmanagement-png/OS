@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { Link } from "wouter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -15,12 +16,12 @@ import {
   CalendarClock,
   Trash2,
   Upload,
+  ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   Select,
   SelectTrigger,
@@ -52,12 +53,12 @@ import {
   makeLookup,
   EMPLOYEE_IMPORT_COLUMNS,
   EMPLOYMENT_PERIOD_IMPORT_COLUMNS,
-  DEPARTMENT_IMPORT_COLUMNS,
-  SUB_DEPARTMENT_IMPORT_COLUMNS,
-  GRADE_IMPORT_COLUMNS,
 } from "@/lib/hrms-import-columns";
 import {
   listEmployees,
+  getDeleteImpact,
+  deleteEmployeePermanently,
+  updateEmploymentPeriod,
   listDepartments,
   listSubDepartments,
   listGrades,
@@ -65,12 +66,6 @@ import {
   updateEmployee,
   exitEmployee,
   listMissingNric,
-  createDepartment,
-  updateDepartment,
-  createSubDepartment,
-  updateSubDepartment,
-  createGrade,
-  updateGrade,
   listEmploymentHistory,
   createEmploymentPeriod,
   deleteEmploymentPeriod,
@@ -78,10 +73,11 @@ import {
   EDUCATION_LEVELS,
   MALAYSIAN_STATES,
   FIXED_TERM_TYPES,
-  GRADE_LEVELS,
   EMPLOYMENT_CHANGE_REASONS,
   type Employee,
   type EmploymentType,
+  type EmploymentPeriod,
+  type DeleteImpact,
 } from "@/lib/hrms-api";
 
 const EMPLOYMENT_TYPES = ["FTE", "ICS", "Intern"] as const;
@@ -166,6 +162,20 @@ function clean<T extends Record<string, unknown>>(v: T) {
 
 const TODAY = () => new Date().toISOString().slice(0, 10);
 
+/** A blank employment period, for both the add and the edit-in-place forms. */
+const EMPTY_PERIOD = {
+  employmentType: "ICS" as EmploymentType,
+  empCode: "",
+  startDate: "",
+  endDate: "",
+  departmentId: "",
+  subDepartmentId: "",
+  gradeId: "",
+  position: "",
+  changeReason: "",
+  remark: "",
+};
+
 function KpiTile({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="bg-card border rounded-lg p-3">
@@ -182,7 +192,7 @@ function ContractCell({ e }: { e: Employee }) {
   if (!e.contractEndDate) {
     return (
       <span className="text-muted-foreground">
-        {e.employmentType === "FTE" ? "Open-ended" : "—"}
+        {e.employmentType === "FTE" ? "Permanent" : "—"}
       </span>
     );
   }
@@ -212,7 +222,6 @@ export default function HrmsEmployeesPage() {
   const [search, setSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState("__all__");
   const [typeFilter, setTypeFilter] = useState("__all__");
-  const [refOpen, setRefOpen] = useState(false);
   const [historyFor, setHistoryFor] = useState<Employee | null>(null);
   /**
    * The date an employment change takes effect. Only surfaced once the form
@@ -220,12 +229,18 @@ export default function HrmsEmployeesPage() {
    * make correcting a phone number look like a transition.
    */
   const [effectiveDate, setEffectiveDate] = useState("");
-  const [changeReason, setChangeReason] = useState("");
   const [importOpen, setImportOpen] = useState<null | "employees" | "periods">(
     null,
   );
   const { user } = useAuth();
   const mayImport = canImportHrms(user?.role);
+  /**
+   * The same two roles that may import. Recording an exit stays available to
+   * everyone who holds the module — this is the irreversible one.
+   */
+  const mayDelete =
+    user?.role === "super_admin" || user?.role === "hr_super_admin";
+  const [deleting, setDeleting] = useState<Employee | null>(null);
 
   const { data: employees, isLoading } = useQuery({
     queryKey: ["hrms-employees"],
@@ -310,7 +325,6 @@ export default function HrmsEmployeesPage() {
   function openNew() {
     setEditing(null);
     setEffectiveDate("");
-    setChangeReason("");
     reset(EMPTY);
     setOpen(true);
   }
@@ -318,7 +332,6 @@ export default function HrmsEmployeesPage() {
   function openEdit(e: Employee) {
     setEditing(e);
     setEffectiveDate(TODAY());
-    setChangeReason("");
     reset({
       empCode: e.empCode,
       fullName: e.fullName,
@@ -351,6 +364,7 @@ export default function HrmsEmployeesPage() {
    * prompt, and is the same set of fields the server diffs to decide whether
    * to close one employment period and open another.
    */
+  const watchedCode = watch("empCode");
   const watchedDept = watch("departmentId");
   const watchedSubDept = watch("subDepartmentId");
   const watchedGrade = watch("gradeId");
@@ -359,6 +373,7 @@ export default function HrmsEmployeesPage() {
     if (!editing) return false;
     return (
       employmentType !== editing.employmentType ||
+      (watchedCode || "") !== editing.empCode ||
       (watchedDept ? Number(watchedDept) : null) !== editing.departmentId ||
       (watchedSubDept ? Number(watchedSubDept) : null) !==
         editing.subDepartmentId ||
@@ -368,6 +383,7 @@ export default function HrmsEmployeesPage() {
   }, [
     editing,
     employmentType,
+    watchedCode,
     watchedDept,
     watchedSubDept,
     watchedGrade,
@@ -395,10 +411,7 @@ export default function HrmsEmployeesPage() {
       gradeId: v.gradeId ? Number(v.gradeId) : null,
     };
     if (editing) {
-      if (employmentChanged) {
-        payload.effectiveDate = effectiveDate || TODAY();
-        if (changeReason) payload.changeReason = changeReason;
-      }
+      if (employmentChanged) payload.effectiveDate = effectiveDate || TODAY();
       updateMutation.mutate({ id: editing.id, input: payload });
     } else {
       createMutation.mutate(payload as never);
@@ -505,13 +518,10 @@ export default function HrmsEmployeesPage() {
               <Upload className="w-4 h-4" /> Import
             </Button>
           )}
-          <Button
-            onClick={() => setRefOpen(true)}
-            size="sm"
-            variant="outline"
-            className="gap-1.5"
-          >
-            <Settings2 className="w-4 h-4" /> Departments &amp; Grades
+          <Button asChild size="sm" variant="outline" className="gap-1.5">
+            <Link href="/hrms/reference">
+              <Settings2 className="w-4 h-4" /> Departments &amp; Grades
+            </Link>
           </Button>
           <Button onClick={openNew} size="sm" className="gap-1.5">
             <Plus className="w-4 h-4" /> Add Employee
@@ -556,12 +566,9 @@ export default function HrmsEmployeesPage() {
             <p className="text-blue-800/80 dark:text-blue-300/80 mt-0.5">
               The Department and Grade dropdowns stay empty until these lists
               exist. Open{" "}
-              <button
-                className="underline font-medium"
-                onClick={() => setRefOpen(true)}
-              >
+              <Link href="/hrms/reference" className="underline font-medium">
                 Departments &amp; Grades
-              </button>{" "}
+              </Link>{" "}
               to add them — they are shared by the recruitment, training and
               dashboard modules.
             </p>
@@ -748,6 +755,15 @@ export default function HrmsEmployeesPage() {
                     >
                       <UserMinus className="w-3.5 h-3.5" />
                     </button>
+                    {mayDelete && (
+                      <button
+                        onClick={() => setDeleting(e)}
+                        className="text-muted-foreground hover:text-destructive transition-colors"
+                        title="Delete permanently"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </TableCell>
               </TableRow>
@@ -765,8 +781,22 @@ export default function HrmsEmployeesPage() {
           </DialogHeader>
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Field label="Employee Code" error={errors.empCode?.message}>
-                <Input {...register("empCode")} placeholder="LENOG-001" className="h-9" />
+              {/* While editing, the staff number and employment type are set
+                  in the Employment Change panel below instead of here. Both
+                  are reissued on a conversion, and both need a date attached
+                  so the history records what the person was before. */}
+              <Field
+                label="Employee Code"
+                error={errors.empCode?.message}
+                hint={editing ? "Change it under Employment Change below" : undefined}
+              >
+                <Input
+                  {...register("empCode")}
+                  placeholder="LENOG-001"
+                  className="h-9"
+                  readOnly={!!editing}
+                  disabled={!!editing}
+                />
               </Field>
               <Field label="Full Name" error={errors.fullName?.message}>
                 <Input {...register("fullName")} className="h-9" />
@@ -920,22 +950,34 @@ export default function HrmsEmployeesPage() {
               <Field label="Position">
                 <Input {...register("position")} className="h-9" />
               </Field>
-              <Field label="Employment Type" error={errors.employmentType?.message}>
-                <Select
-                  value={employmentType}
-                  onValueChange={(v) => setValue("employmentType", v as never, { shouldDirty: true })}
-                >
-                  <SelectTrigger className="h-9">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {EMPLOYMENT_TYPES.map((t) => (
-                      <SelectItem key={t} value={t}>
-                        {t}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <Field
+                label="Employment Type"
+                error={errors.employmentType?.message}
+                hint={editing ? "Change it under Employment Change below" : undefined}
+              >
+                {editing ? (
+                  <Input value={employmentType} readOnly disabled className="h-9" />
+                ) : (
+                  <Select
+                    value={employmentType}
+                    onValueChange={(v) => {
+                      setValue("employmentType", v as never, { shouldDirty: true });
+                      if (v === "FTE")
+                        setValue("contractEndDate", "", { shouldDirty: true });
+                    }}
+                  >
+                    <SelectTrigger className="h-9">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {EMPLOYMENT_TYPES.map((t) => (
+                        <SelectItem key={t} value={t}>
+                          {t}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
               </Field>
               <Field label="State">
                 <Select
@@ -961,18 +1003,19 @@ export default function HrmsEmployeesPage() {
               >
                 <Input type="date" {...register("joinDate")} className="h-9" />
               </Field>
-              <Field
-                label="Contract End Date"
-                error={errors.contractEndDate?.message}
-                required={fixedTerm}
-                hint={
-                  fixedTerm
-                    ? `${employmentType} engagements run for a fixed term, so the end of that term is required`
-                    : "Leave blank for open-ended employment"
-                }
-              >
-                <Input type="date" {...register("contractEndDate")} className="h-9" />
-              </Field>
+              {/* Not shown at all for FTE. Permanent employment has no
+                  contracted end, so an empty box there is a question with no
+                  answer — and the server clears the column for FTE anyway. */}
+              {fixedTerm && (
+                <Field
+                  label="Contract End Date"
+                  error={errors.contractEndDate?.message}
+                  required
+                  hint={`${employmentType} engagements run for a fixed term, so the end of that term is required`}
+                >
+                  <Input type="date" {...register("contractEndDate")} className="h-9" />
+                </Field>
+              )}
               <Field label="Email">
                 <Input type="email" {...register("email")} className="h-9" />
               </Field>
@@ -981,16 +1024,60 @@ export default function HrmsEmployeesPage() {
               </Field>
             </div>
 
-            {/* Only shown when the edit actually moves the person between
-                types, departments, grades or positions — that is the change
-                the history table records, and it needs a date. */}
-            {employmentChanged && (
+            {/* Always present while editing, because this is where the two
+                fields a conversion changes now live. Changing either — or a
+                department, team, grade or position above — closes the period
+                in force and opens a new one from the effective date. The
+                reason is no longer asked for: the server names the transition
+                from what actually changed ("Converted from ICS"), which is
+                one fewer thing to fill in and one fewer thing to get wrong. */}
+            {editing && (
               <div className="rounded-lg border border-blue-300 bg-blue-50 dark:bg-blue-950/30 p-3 space-y-2.5">
                 <p className="text-xs font-medium text-blue-900 dark:text-blue-200">
-                  This changes their employment. It will be recorded as a new
-                  period in their history.
+                  Employment Change
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">New Employment Type</Label>
+                    <Select
+                      value={employmentType}
+                      onValueChange={(v) => {
+                        setValue("employmentType", v as never, {
+                          shouldDirty: true,
+                        });
+                        // Converting to FTE makes the contract end date
+                        // meaningless; leaving it in the form would submit a
+                        // value the server then discards.
+                        if (v === "FTE")
+                          setValue("contractEndDate", "", { shouldDirty: true });
+                      }}
+                    >
+                      <SelectTrigger className="h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {EMPLOYMENT_TYPES.map((t) => (
+                          <SelectItem key={t} value={t}>
+                            {t}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[10px] text-blue-800/80 dark:text-blue-300/80">
+                      Currently {editing.employmentType}
+                    </p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">New Employee Code</Label>
+                    <Input
+                      className="h-9"
+                      {...register("empCode")}
+                      placeholder={editing.empCode}
+                    />
+                    <p className="text-[10px] text-blue-800/80 dark:text-blue-300/80">
+                      Currently {editing.empCode}
+                    </p>
+                  </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs">Effective From</Label>
                     <Input
@@ -1000,31 +1087,22 @@ export default function HrmsEmployeesPage() {
                       onChange={(ev) => setEffectiveDate(ev.target.value)}
                     />
                     <p className="text-[10px] text-blue-800/80 dark:text-blue-300/80">
-                      The previous period is closed the day before this date.
+                      The previous period closes the day before.
                     </p>
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Reason</Label>
-                    <Select value={changeReason} onValueChange={setChangeReason}>
-                      <SelectTrigger className="h-9">
-                        <SelectValue
-                          placeholder={
-                            employmentType !== editing?.employmentType
-                              ? `Converted from ${editing?.employmentType}`
-                              : "Detect automatically"
-                          }
-                        />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {EMPLOYMENT_CHANGE_REASONS.map((r) => (
-                          <SelectItem key={r} value={r}>
-                            {r}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
                 </div>
+                {employmentChanged ? (
+                  <p className="text-[11px] text-blue-900 dark:text-blue-200">
+                    This will be saved as a new period in their employment
+                    history, with everything they were before kept on the
+                    closed one.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-blue-800/70 dark:text-blue-300/70">
+                    Nothing here has changed yet, so no history period will be
+                    written.
+                  </p>
+                )}
               </div>
             )}
 
@@ -1044,10 +1122,17 @@ export default function HrmsEmployeesPage() {
         </DialogContent>
       </Dialog>
 
-      <ReferenceDataDialog open={refOpen} onOpenChange={setRefOpen} />
       <EmploymentHistoryDialog
         employee={historyFor}
         onOpenChange={(v) => !v && setHistoryFor(null)}
+      />
+      <DeleteEmployeeDialog
+        employee={deleting}
+        onOpenChange={(v) => !v && setDeleting(null)}
+        onDeleted={() => {
+          setDeleting(null);
+          invalidate();
+        }}
       />
 
       {mayImport && (
@@ -1120,484 +1205,6 @@ function Field({
 }
 
 /**
- * Departments and grades, editable in the app.
- *
- * They were always tables rather than hardcoded lists so HR could change them
- * without a code change — but with no screen to edit them, that only meant the
- * dropdowns were empty and nobody could fill them. This is that screen.
- */
-function ReferenceDataDialog({
-  open,
-  onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange: (v: boolean) => void;
-}) {
-  const qc = useQueryClient();
-  const { toast } = useToast();
-  const { user } = useAuth();
-  const mayImport = canImportHrms(user?.role);
-  const [newDept, setNewDept] = useState("");
-  const [newGrade, setNewGrade] = useState("");
-  const [newGradeLevel, setNewGradeLevel] = useState("");
-  const [newSubDeptName, setNewSubDeptName] = useState("");
-  const [newSubDeptParent, setNewSubDeptParent] = useState("");
-  const [importOpen, setImportOpen] = useState<
-    null | "departments" | "subDepartments" | "grades"
-  >(null);
-
-  const { data: departments } = useQuery({
-    queryKey: ["hrms-departments"],
-    queryFn: listDepartments,
-    enabled: open,
-  });
-  const { data: subDepartments } = useQuery({
-    queryKey: ["hrms-sub-departments"],
-    queryFn: () => listSubDepartments(),
-    enabled: open,
-  });
-  const { data: grades } = useQuery({
-    queryKey: ["hrms-grades"],
-    queryFn: listGrades,
-    enabled: open,
-  });
-
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: ["hrms-departments"] });
-    qc.invalidateQueries({ queryKey: ["hrms-sub-departments"] });
-    qc.invalidateQueries({ queryKey: ["hrms-grades"] });
-    // Employee rows carry the joined department, team and grade names.
-    qc.invalidateQueries({ queryKey: ["hrms-employees"] });
-  };
-
-  const deptLookup = useMemo(
-    () => makeLookup(departments, (d) => [d.name], "Department"),
-    [departments],
-  );
-  const fail = (e: Error) =>
-    toast({ title: "Could not save", description: e.message, variant: "destructive" });
-
-  const addDept = useMutation({
-    mutationFn: () =>
-      createDepartment({
-        name: newDept.trim(),
-        sortOrder: (departments?.length ?? 0) + 1,
-      }),
-    onSuccess: () => {
-      setNewDept("");
-      refresh();
-    },
-    onError: fail,
-  });
-  const editDept = useMutation({
-    mutationFn: ({ id, input }: { id: number; input: Record<string, unknown> }) =>
-      updateDepartment(id, input),
-    onSuccess: refresh,
-    onError: fail,
-  });
-  const addSubDept = useMutation({
-    mutationFn: () =>
-      createSubDepartment({
-        departmentId: Number(newSubDeptParent),
-        name: newSubDeptName.trim(),
-        sortOrder:
-          (subDepartments ?? []).filter(
-            (sd) => String(sd.departmentId) === newSubDeptParent,
-          ).length + 1,
-      }),
-    onSuccess: () => {
-      setNewSubDeptName("");
-      refresh();
-    },
-    onError: fail,
-  });
-  const editSubDept = useMutation({
-    mutationFn: ({ id, input }: { id: number; input: Record<string, unknown> }) =>
-      updateSubDepartment(id, input),
-    onSuccess: refresh,
-    onError: fail,
-  });
-
-  const addGrade = useMutation({
-    mutationFn: () =>
-      createGrade({
-        code: newGrade.trim(),
-        level: newGradeLevel || null,
-        sortOrder: (grades?.length ?? 0) + 1,
-      }),
-    onSuccess: () => {
-      setNewGrade("");
-      setNewGradeLevel("");
-      refresh();
-    },
-    onError: fail,
-  });
-  const editGrade = useMutation({
-    mutationFn: ({ id, input }: { id: number; input: Record<string, unknown> }) =>
-      updateGrade(id, input),
-    onSuccess: refresh,
-    onError: fail,
-  });
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Departments &amp; Grades</DialogTitle>
-          <DialogDescription className="text-xs">
-            Shared by the employee directory, recruitment requests, training
-            targets and every dashboard chart. Renaming one here updates it
-            everywhere at once.
-          </DialogDescription>
-        </DialogHeader>
-
-        <Tabs defaultValue="departments">
-          <TabsList className="h-8">
-            <TabsTrigger value="departments" className="text-xs">
-              Departments
-            </TabsTrigger>
-            <TabsTrigger value="subDepartments" className="text-xs">
-              Sub-Departments
-            </TabsTrigger>
-            <TabsTrigger value="grades" className="text-xs">
-              Grades
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="departments" className="mt-3 space-y-3">
-            <div className="flex gap-2">
-              <Input
-                className="h-9"
-                placeholder="New department name"
-                value={newDept}
-                onChange={(e) => setNewDept(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && newDept.trim()) addDept.mutate();
-                }}
-              />
-              <Button
-                size="sm"
-                disabled={!newDept.trim() || addDept.isPending}
-                onClick={() => addDept.mutate()}
-              >
-                Add
-              </Button>
-            </div>
-            <div className="border rounded-lg divide-y">
-              {(departments ?? []).length === 0 && (
-                <p className="text-xs text-muted-foreground text-center py-6">
-                  No departments yet.
-                </p>
-              )}
-              {(departments ?? []).map((d) => (
-                <div key={d.id} className="flex items-center gap-2 p-2">
-                  <Input
-                    className="h-8 text-xs"
-                    defaultValue={d.name}
-                    onBlur={(e) => {
-                      const name = e.target.value.trim();
-                      if (name && name !== d.name)
-                        editDept.mutate({ id: d.id, input: { name } });
-                    }}
-                  />
-                  <Button
-                    size="sm"
-                    variant={d.active ? "outline" : "secondary"}
-                    className="h-8 text-[10px] shrink-0 w-24"
-                    onClick={() =>
-                      editDept.mutate({
-                        id: d.id,
-                        input: { active: d.active ? 0 : 1 },
-                      })
-                    }
-                  >
-                    {d.active ? "Active" : "Retired"}
-                  </Button>
-                </div>
-              ))}
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[10px] text-muted-foreground">
-                Departments are retired, never deleted — employees, requests and
-                survey responses point at them, and past records must keep
-                reading correctly.
-              </p>
-              {mayImport && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7 text-[10px] gap-1 shrink-0"
-                  onClick={() => setImportOpen("departments")}
-                >
-                  <Upload className="w-3 h-3" /> Import
-                </Button>
-              )}
-            </div>
-          </TabsContent>
-
-          <TabsContent value="subDepartments" className="mt-3 space-y-3">
-            <div className="flex gap-2">
-              <Select
-                value={newSubDeptParent}
-                onValueChange={setNewSubDeptParent}
-              >
-                <SelectTrigger className="h-9 w-48">
-                  <SelectValue placeholder="Department…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(departments ?? []).map((d) => (
-                    <SelectItem key={d.id} value={String(d.id)}>
-                      {d.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Input
-                className="h-9"
-                placeholder="New sub-department name"
-                value={newSubDeptName}
-                onChange={(e) => setNewSubDeptName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === "Enter" &&
-                    newSubDeptName.trim() &&
-                    newSubDeptParent
-                  )
-                    addSubDept.mutate();
-                }}
-              />
-              <Button
-                size="sm"
-                disabled={
-                  !newSubDeptName.trim() ||
-                  !newSubDeptParent ||
-                  addSubDept.isPending
-                }
-                onClick={() => addSubDept.mutate()}
-              >
-                Add
-              </Button>
-            </div>
-            <div className="border rounded-lg divide-y">
-              {(subDepartments ?? []).length === 0 && (
-                <p className="text-xs text-muted-foreground text-center py-6">
-                  No sub-departments yet. They're optional — add them only for
-                  departments that are actually divided into teams.
-                </p>
-              )}
-              {(subDepartments ?? []).map((sd) => (
-                <div key={sd.id} className="flex items-center gap-2 p-2">
-                  {/* The parent is shown, not editable. Moving a team between
-                      departments would strand everyone filed under it, so the
-                      API refuses it once anyone is. */}
-                  <span className="text-[11px] text-muted-foreground w-40 shrink-0 truncate">
-                    {sd.departmentName ?? "—"}
-                  </span>
-                  <Input
-                    className="h-8 text-xs"
-                    defaultValue={sd.name}
-                    onBlur={(e) => {
-                      const name = e.target.value.trim();
-                      if (name && name !== sd.name)
-                        editSubDept.mutate({ id: sd.id, input: { name } });
-                    }}
-                  />
-                  <Button
-                    size="sm"
-                    variant={sd.active ? "outline" : "secondary"}
-                    className="h-8 text-[10px] shrink-0 w-24"
-                    onClick={() =>
-                      editSubDept.mutate({
-                        id: sd.id,
-                        input: { active: sd.active ? 0 : 1 },
-                      })
-                    }
-                  >
-                    {sd.active ? "Active" : "Retired"}
-                  </Button>
-                </div>
-              ))}
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[10px] text-muted-foreground">
-                A sub-department belongs to one department, and an employee's
-                two must agree — the server rejects "Finance / Warehouse".
-              </p>
-              {mayImport && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7 text-[10px] gap-1 shrink-0"
-                  onClick={() => setImportOpen("subDepartments")}
-                >
-                  <Upload className="w-3 h-3" /> Import
-                </Button>
-              )}
-            </div>
-          </TabsContent>
-
-          <TabsContent value="grades" className="mt-3 space-y-3">
-            <div className="flex gap-2">
-              <Input
-                className="h-9 w-28"
-                placeholder="G1"
-                value={newGrade}
-                onChange={(e) => setNewGrade(e.target.value)}
-              />
-              <Select value={newGradeLevel} onValueChange={setNewGradeLevel}>
-                <SelectTrigger className="h-9">
-                  <SelectValue placeholder="Level…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {GRADE_LEVELS.map((l) => (
-                    <SelectItem key={l} value={l}>
-                      {l}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button
-                size="sm"
-                disabled={!newGrade.trim() || addGrade.isPending}
-                onClick={() => addGrade.mutate()}
-              >
-                Add
-              </Button>
-            </div>
-            <div className="border rounded-lg divide-y">
-              {(grades ?? []).length === 0 && (
-                <p className="text-xs text-muted-foreground text-center py-6">
-                  No grades yet.
-                </p>
-              )}
-              {(grades ?? []).map((g) => (
-                <div key={g.id} className="flex items-center gap-2 p-2">
-                  <Input
-                    className="h-8 text-xs w-24"
-                    defaultValue={g.code}
-                    onBlur={(e) => {
-                      const code = e.target.value.trim();
-                      if (code && code !== g.code)
-                        editGrade.mutate({ id: g.id, input: { code } });
-                    }}
-                  />
-                  <Select
-                    value={g.level ?? ""}
-                    onValueChange={(v) =>
-                      editGrade.mutate({ id: g.id, input: { level: v } })
-                    }
-                  >
-                    <SelectTrigger className="h-8 text-xs">
-                      <SelectValue placeholder="Level…" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {GRADE_LEVELS.map((l) => (
-                        <SelectItem key={l} value={l}>
-                          {l}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {/* Null band means either "not set" or "you may not see pay
-                      data" — the API returns null for both. Saying so beats an
-                      empty box the user reads as a missing value. */}
-                  <Input
-                    className="h-8 text-xs w-32"
-                    placeholder={g.monthlyBand == null ? "Band hidden" : "Band"}
-                    defaultValue={g.monthlyBand ?? ""}
-                    onBlur={(e) => {
-                      const raw = e.target.value.trim();
-                      if (raw === (g.monthlyBand ?? "")) return;
-                      editGrade.mutate({
-                        id: g.id,
-                        input: { monthlyBand: raw || null },
-                      });
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[10px] text-muted-foreground">
-                The monthly band is the salary scale for the grade, not a
-                person's pay. It is visible and editable only to super admins
-                and HR super admins; other accounts can still add and rename
-                grades.
-              </p>
-              {mayImport && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7 text-[10px] gap-1 shrink-0"
-                  onClick={() => setImportOpen("grades")}
-                >
-                  <Upload className="w-3 h-3" /> Import
-                </Button>
-              )}
-            </div>
-          </TabsContent>
-        </Tabs>
-
-        {mayImport && (
-          <>
-            <SpreadsheetImportDialog
-              title="Import Departments"
-              description="One row per department. A name that already exists is reported as a duplicate rather than creating a second one."
-              fileName="HRMS_Department_Import_Template"
-              columns={DEPARTMENT_IMPORT_COLUMNS}
-              createRow={(v) =>
-                createDepartment({
-                  name: v.name as string,
-                  sortOrder: (v.sortOrder as number) ?? undefined,
-                })
-              }
-              open={importOpen === "departments"}
-              onOpenChange={(v) => setImportOpen(v ? "departments" : null)}
-              onImported={refresh}
-            />
-            <SpreadsheetImportDialog
-              title="Import Sub-Departments"
-              description="One row per team, naming the department it belongs to. The department must already exist — this import will not create one, so a typo is reported instead of silently adding a department nobody meant."
-              fileName="HRMS_SubDepartment_Import_Template"
-              columns={SUB_DEPARTMENT_IMPORT_COLUMNS}
-              createRow={(v) =>
-                createSubDepartment({
-                  departmentId: deptLookup(v.department as string, {
-                    required: true,
-                  })!,
-                  name: v.name as string,
-                  sortOrder: (v.sortOrder as number) ?? undefined,
-                })
-              }
-              open={importOpen === "subDepartments"}
-              onOpenChange={(v) => setImportOpen(v ? "subDepartments" : null)}
-              onImported={refresh}
-            />
-            <SpreadsheetImportDialog
-              title="Import Grades"
-              description="One row per grade. The monthly band is the salary scale for the grade — leave the column blank to keep whatever is already set, since only super admins and HR super admins may write it."
-              fileName="HRMS_Grade_Import_Template"
-              columns={GRADE_IMPORT_COLUMNS}
-              createRow={(v) =>
-                createGrade({
-                  code: v.code as string,
-                  level: (v.level as string) ?? null,
-                  monthlyBand: (v.monthlyBand as string) ?? null,
-                  sortOrder: (v.sortOrder as number) ?? undefined,
-                })
-              }
-              open={importOpen === "grades"}
-              onOpenChange={(v) => setImportOpen(v ? "grades" : null)}
-              onImported={refresh}
-            />
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/**
  * One person's employment periods, and the place to backfill the ones that
  * predate the system.
  */
@@ -1614,46 +1221,90 @@ function EmploymentHistoryDialog({
   const mayImport = canImportHrms(user?.role);
   const [importOpen, setImportOpen] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState({
-    employmentType: "ICS" as EmploymentType,
-    startDate: "",
-    endDate: "",
-    position: "",
-    changeReason: "",
-  });
+  /** The period being rewritten in place, or null. HR super admins only. */
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [draft, setDraft] = useState({ ...EMPTY_PERIOD });
 
   const { data: periods, isLoading } = useQuery({
     queryKey: ["hrms-employee-history", employee?.id],
     queryFn: () => listEmploymentHistory(employee!.id),
     enabled: employee != null,
   });
-
-  const refresh = () =>
-    qc.invalidateQueries({ queryKey: ["hrms-employee-history", employee?.id] });
-
-  const addPeriod = useMutation({
-    mutationFn: () =>
-      createEmploymentPeriod(employee!.id, {
-        employmentType: draft.employmentType,
-        startDate: draft.startDate,
-        endDate: draft.endDate || null,
-        position: draft.position || null,
-        changeReason: draft.changeReason || null,
-      }),
-    onSuccess: () => {
-      setAdding(false);
-      setDraft({
-        employmentType: "ICS",
-        startDate: "",
-        endDate: "",
-        position: "",
-        changeReason: "",
-      });
-      refresh();
-    },
-    onError: (e: Error) =>
-      toast({ title: "Could not add period", description: e.message, variant: "destructive" }),
+  const { data: departments } = useQuery({
+    queryKey: ["hrms-departments"],
+    queryFn: listDepartments,
+    enabled: employee != null,
   });
+  const { data: subDepartments } = useQuery({
+    queryKey: ["hrms-sub-departments"],
+    queryFn: () => listSubDepartments(),
+    enabled: employee != null,
+  });
+  const { data: grades } = useQuery({
+    queryKey: ["hrms-grades"],
+    queryFn: listGrades,
+    enabled: employee != null,
+  });
+
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["hrms-employee-history", employee?.id] });
+    qc.invalidateQueries({ queryKey: ["hrms-employees"] });
+  };
+
+  /** Whether this reader may rewrite history — answered by the server. */
+  const mayEdit = periods?.[0]?.editable ?? false;
+
+  const draftPayload = () => ({
+    employmentType: draft.employmentType,
+    empCode: draft.empCode || null,
+    startDate: draft.startDate,
+    endDate: draft.endDate || null,
+    departmentId: draft.departmentId ? Number(draft.departmentId) : null,
+    subDepartmentId: draft.subDepartmentId ? Number(draft.subDepartmentId) : null,
+    gradeId: draft.gradeId ? Number(draft.gradeId) : null,
+    position: draft.position || null,
+    changeReason: draft.changeReason || null,
+    remark: draft.remark || null,
+  });
+
+  const closeDraft = () => {
+    setAdding(false);
+    setEditingId(null);
+    setDraft({ ...EMPTY_PERIOD });
+    refresh();
+  };
+
+  const savePeriod = useMutation({
+    mutationFn: () =>
+      editingId != null
+        ? updateEmploymentPeriod(editingId, draftPayload())
+        : createEmploymentPeriod(employee!.id, draftPayload()),
+    onSuccess: closeDraft,
+    onError: (e: Error) =>
+      toast({ title: "Could not save period", description: e.message, variant: "destructive" }),
+  });
+
+  /** Only the teams belonging to the department chosen in the draft. */
+  const draftSubDepts = (subDepartments ?? []).filter(
+    (sd) => String(sd.departmentId) === draft.departmentId,
+  );
+
+  function editPeriod(p: EmploymentPeriod) {
+    setAdding(false);
+    setEditingId(p.id);
+    setDraft({
+      employmentType: p.employmentType,
+      empCode: p.empCode ?? "",
+      startDate: p.startDate ?? "",
+      endDate: p.endDate ?? "",
+      departmentId: p.departmentId ? String(p.departmentId) : "",
+      subDepartmentId: p.subDepartmentId ? String(p.subDepartmentId) : "",
+      gradeId: p.gradeId ? String(p.gradeId) : "",
+      position: p.position ?? "",
+      changeReason: p.changeReason ?? "",
+      remark: p.remark ?? "",
+    });
+  }
 
   const removePeriod = useMutation({
     mutationFn: (id: number) => deleteEmploymentPeriod(id),
@@ -1675,7 +1326,9 @@ function EmploymentHistoryDialog({
             One record per person for their whole time here. A move from ICS or
             Intern to FTE is a new period below, not a second employee — that is
             what keeps their service length, training record and HSE
-            certificates attached to one person.
+            certificates attached to one person. HR super admins can edit any
+            period directly and add earlier ones, which is how service that
+            predates this system gets recorded.
           </DialogDescription>
         </DialogHeader>
 
@@ -1693,6 +1346,7 @@ function EmploymentHistoryDialog({
             <TableHeader>
               <TableRow>
                 <TableHead className="text-xs">Type</TableHead>
+                <TableHead className="text-xs">Staff No</TableHead>
                 <TableHead className="text-xs">Department</TableHead>
                 <TableHead className="text-xs">Sub-Dept</TableHead>
                 <TableHead className="text-xs">Position</TableHead>
@@ -1706,7 +1360,7 @@ function EmploymentHistoryDialog({
             <TableBody>
               {isLoading && (
                 <TableRow>
-                  <TableCell colSpan={9} className="text-center text-xs py-6 text-muted-foreground">
+                  <TableCell colSpan={10} className="text-center text-xs py-6 text-muted-foreground">
                     Loading…
                   </TableCell>
                 </TableRow>
@@ -1717,6 +1371,9 @@ function EmploymentHistoryDialog({
                     <Badge variant="outline" className="text-[10px]">
                       {p.employmentType}
                     </Badge>
+                  </TableCell>
+                  <TableCell className="text-xs font-mono">
+                    {p.empCode ?? "—"}
                   </TableCell>
                   <TableCell className="text-xs">{p.departmentName ?? "—"}</TableCell>
                   <TableCell className="text-xs">{p.subDepartmentName ?? "—"}</TableCell>
@@ -1730,17 +1387,26 @@ function EmploymentHistoryDialog({
                   </TableCell>
                   <TableCell className="text-xs">{p.changeReason ?? "—"}</TableCell>
                   <TableCell>
-                    {p.id != null && (
-                      <button
-                        onClick={() => {
-                          if (confirm("Delete this employment period?"))
-                            removePeriod.mutate(p.id!);
-                        }}
-                        className="text-muted-foreground hover:text-destructive transition-colors"
-                        title="Delete period"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                    {p.id != null && mayEdit && (
+                      <div className="flex gap-1 justify-end">
+                        <button
+                          onClick={() => editPeriod(p)}
+                          className="text-muted-foreground hover:text-primary transition-colors"
+                          title="Edit this period"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (confirm("Delete this employment period?"))
+                              removePeriod.mutate(p.id!);
+                          }}
+                          className="text-muted-foreground hover:text-destructive transition-colors"
+                          title="Delete period"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     )}
                   </TableCell>
                 </TableRow>
@@ -1749,8 +1415,13 @@ function EmploymentHistoryDialog({
           </Table>
         </div>
 
-        {adding ? (
+        {adding || editingId != null ? (
           <div className="border rounded-lg p-3 space-y-3">
+            <p className="text-xs font-medium">
+              {editingId != null
+                ? "Edit employment period"
+                : "Add an earlier period"}
+            </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs">Type</Label>
@@ -1773,6 +1444,26 @@ function EmploymentHistoryDialog({
                 </Select>
               </div>
               <div className="space-y-1.5">
+                <Label className="text-xs">Staff Number</Label>
+                <Input
+                  className="h-9"
+                  placeholder={employee?.empCode}
+                  value={draft.empCode}
+                  onChange={(e) => setDraft({ ...draft, empCode: e.target.value })}
+                />
+                <p className="text-[10px] text-muted-foreground">
+                  The number they carried then, if it differed.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Position</Label>
+                <Input
+                  className="h-9"
+                  value={draft.position}
+                  onChange={(e) => setDraft({ ...draft, position: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
                 <Label className="text-xs">From</Label>
                 <Input
                   type="date"
@@ -1790,18 +1481,72 @@ function EmploymentHistoryDialog({
                   onChange={(e) => setDraft({ ...draft, endDate: e.target.value })}
                 />
                 <p className="text-[10px] text-muted-foreground">
-                  Required — the current period is the one on their record.
+                  {editingId != null
+                    ? "Blank means this is the period in force."
+                    : "Required — the current period is the one on their record."}
                 </p>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Position</Label>
-                <Input
-                  className="h-9"
-                  value={draft.position}
-                  onChange={(e) => setDraft({ ...draft, position: e.target.value })}
-                />
+                <Label className="text-xs">Grade</Label>
+                <Select
+                  value={draft.gradeId}
+                  onValueChange={(v) => setDraft({ ...draft, gradeId: v })}
+                >
+                  <SelectTrigger className="h-9">
+                    <SelectValue placeholder="Select…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(grades ?? []).map((g) => (
+                      <SelectItem key={g.id} value={String(g.id)}>
+                        {g.code}
+                        {g.level ? ` — ${g.level}` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-              <div className="space-y-1.5 sm:col-span-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Department</Label>
+                <Select
+                  value={draft.departmentId}
+                  onValueChange={(v) =>
+                    // The team belongs to the old department; clear it rather
+                    // than leave a pair the server will reject.
+                    setDraft({ ...draft, departmentId: v, subDepartmentId: "" })
+                  }
+                >
+                  <SelectTrigger className="h-9">
+                    <SelectValue placeholder="Select…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(departments ?? []).map((d) => (
+                      <SelectItem key={d.id} value={String(d.id)}>
+                        {d.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Sub-Department</Label>
+                <Select
+                  value={draft.subDepartmentId}
+                  onValueChange={(v) => setDraft({ ...draft, subDepartmentId: v })}
+                  disabled={!draft.departmentId || draftSubDepts.length === 0}
+                >
+                  <SelectTrigger className="h-9">
+                    <SelectValue placeholder="Select…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {draftSubDepts.map((sd) => (
+                      <SelectItem key={sd.id} value={String(sd.id)}>
+                        {sd.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
                 <Label className="text-xs">Reason</Label>
                 <Select
                   value={draft.changeReason}
@@ -1819,19 +1564,39 @@ function EmploymentHistoryDialog({
                   </SelectContent>
                 </Select>
               </div>
+              <div className="space-y-1.5 sm:col-span-3">
+                <Label className="text-xs">Remark</Label>
+                <Input
+                  className="h-9"
+                  value={draft.remark}
+                  onChange={(e) => setDraft({ ...draft, remark: e.target.value })}
+                />
+              </div>
             </div>
             <div className="flex justify-end gap-2">
-              <Button size="sm" variant="outline" onClick={() => setAdding(false)}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setAdding(false);
+                  setEditingId(null);
+                  setDraft({ ...EMPTY_PERIOD });
+                }}
+              >
                 Cancel
               </Button>
               <Button
                 size="sm"
                 disabled={
-                  !draft.startDate || !draft.endDate || addPeriod.isPending
+                  !draft.startDate ||
+                  // A new period must be closed; an existing one may be the
+                  // open one, so only the add form insists on an end date.
+                  (editingId == null && !draft.endDate) ||
+                  savePeriod.isPending
                 }
-                onClick={() => addPeriod.mutate()}
+                onClick={() => savePeriod.mutate()}
               >
-                Add Period
+                {editingId != null ? "Save Period" : "Add Period"}
               </Button>
             </div>
           </div>
@@ -1847,14 +1612,19 @@ function EmploymentHistoryDialog({
                 <Upload className="w-4 h-4" /> Import periods
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1.5"
-              onClick={() => setAdding(true)}
-            >
-              <Plus className="w-4 h-4" /> Add earlier period
-            </Button>
+            {mayEdit && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => {
+                  setDraft({ ...EMPTY_PERIOD });
+                  setAdding(true);
+                }}
+              >
+                <Plus className="w-4 h-4" /> Add earlier period
+              </Button>
+            )}
           </div>
         )}
 
@@ -1968,5 +1738,164 @@ function EmploymentPeriodImportDialog({
       onOpenChange={onOpenChange}
       onImported={onImported}
     />
+  );
+}
+
+/**
+ * Permanent deletion, for HR super admins.
+ *
+ * Kept firmly apart from "record an exit", which is the ordinary way to remove
+ * someone and keeps every linked record intact. This one is for a row that
+ * should never have existed — a duplicate, a test entry, a mistyped hire that
+ * never joined.
+ *
+ * The dialog leads with what will actually happen rather than a generic "are
+ * you sure": the counts come from the server, split into rows that are
+ * destroyed with the employee and rows that survive with the link severed.
+ * Typing the employee code is what enables the button — the same value the
+ * server checks, so a mis-click on the wrong row cannot get through.
+ */
+function DeleteEmployeeDialog({
+  employee,
+  onOpenChange,
+  onDeleted,
+}: {
+  employee: Employee | null;
+  onOpenChange: (v: boolean) => void;
+  onDeleted: () => void;
+}) {
+  const { toast } = useToast();
+  const [confirmText, setConfirmText] = useState("");
+
+  const { data: impact, isLoading } = useQuery({
+    queryKey: ["hrms-delete-impact", employee?.id],
+    queryFn: () => getDeleteImpact(employee!.id),
+    enabled: employee != null,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteEmployeePermanently(employee!.id, employee!.empCode),
+    onSuccess: (res) => {
+      setConfirmText("");
+      onDeleted();
+      toast({
+        title: "Employee deleted",
+        description: `${res.empCode} — ${res.fullName} has been removed permanently.`,
+      });
+    },
+    onError: (e: Error) =>
+      toast({ title: "Could not delete", description: e.message, variant: "destructive" }),
+  });
+
+  const rows = (obj: Record<string, number> | undefined, labels: Record<string, string>) =>
+    Object.entries(obj ?? {})
+      .filter(([, n]) => n > 0)
+      .map(([k, n]) => `${n} ${labels[k] ?? k}`);
+
+  const destroyed = rows(impact?.destroyed, {
+    employmentPeriods: "employment period(s)",
+    trainingRecords: "training record(s)",
+  });
+  const unlinked = rows(impact?.unlinked, {
+    hseManpower: "HSE certificate record(s)",
+    manpowerUsers: "worker-portal login(s)",
+    manpower: "contract manpower row(s)",
+    ppeIssuances: "PPE issuance(s)",
+    surveyResponses: "survey response(s)",
+    recruitmentRequests: "recruitment request(s)",
+  });
+
+  return (
+    <Dialog
+      open={employee != null}
+      onOpenChange={(v) => {
+        onOpenChange(v);
+        if (!v) setConfirmText("");
+      }}
+    >
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-destructive">
+            <ShieldAlert className="w-4 h-4" />
+            Delete {employee?.fullName} permanently
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            This cannot be undone. If the person has simply left,{" "}
+            <strong>record an exit instead</strong> — that keeps their record,
+            their history and their training so headcount and reporting stay
+            correct.
+          </DialogDescription>
+        </DialogHeader>
+
+        {isLoading ? (
+          <p className="text-xs text-muted-foreground">Checking what this affects…</p>
+        ) : (
+          <div className="space-y-3 text-xs">
+            {destroyed.length > 0 && (
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2.5">
+                <p className="font-medium text-destructive">Deleted with them</p>
+                <ul className="mt-1 list-disc pl-4 text-destructive/90">
+                  {destroyed.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {unlinked.length > 0 && (
+              <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-2.5">
+                <p className="font-medium text-amber-900 dark:text-amber-200">
+                  Kept, but no longer linked to anyone
+                </p>
+                <ul className="mt-1 list-disc pl-4 text-amber-800/90 dark:text-amber-300/90">
+                  {unlinked.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-amber-800/80 dark:text-amber-300/80">
+                  These fall back to the name they store themselves, and will
+                  have to be matched to a person by hand if they are ever
+                  needed again.
+                </p>
+              </div>
+            )}
+            {destroyed.length === 0 && unlinked.length === 0 && (
+              <p className="text-muted-foreground">
+                Nothing else in the system points at this record.
+              </p>
+            )}
+
+            <div className="space-y-1.5">
+              <Label className="text-xs">
+                Type <span className="font-mono">{employee?.empCode}</span> to
+                confirm
+              </Label>
+              <Input
+                className="h-9"
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+                placeholder={employee?.empCode}
+                autoComplete="off"
+              />
+            </div>
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={
+              confirmText.trim() !== employee?.empCode || deleteMutation.isPending
+            }
+            onClick={() => deleteMutation.mutate()}
+          >
+            Delete permanently
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

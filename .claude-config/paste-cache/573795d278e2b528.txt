@@ -1,0 +1,1177 @@
+# Continue HR Analytics Dashboard Layout Improvement
+
+Continue improving the existing HR Analytics Dashboard.
+
+Apply the same professional layout system already established for the **Main Summary** tab to the following tabs:
+
+1. Demographics
+2. Hiring Pipeline
+3. Training
+
+Also use the same design system for the Satisfaction tab and any future analytics tabs.
+
+## VERY IMPORTANT
+
+This is a **LAYOUT AND UI PRESENTATION IMPROVEMENT ONLY**.
+
+Do NOT change:
+
+* Data
+* Calculations
+* Chart types
+* KPI logic
+* Filters
+* Chart series
+* Business logic
+* Database queries
+* Existing functionality
+* Table functionality
+* Navigation functionality
+
+You may improve:
+
+* Grid structure
+* Card proportions
+* Chart positioning
+* Card height
+* Empty-state presentation
+* Spacing
+* Alignment
+* Responsive layout
+* Light mode styling
+* Dark mode styling
+* Visual hierarchy
+
+The entire HR Analytics Dashboard should look like **one unified analytics application**.
+
+---
+
+# 1. KEEP THE GLOBAL DASHBOARD SHELL IDENTICAL
+
+All tabs must share exactly the same:
+
+* Header height
+* Header padding
+* Dashboard title position
+* Live Data badge position
+* Date position
+* Filter toolbar
+* Filter heights
+* Navigation tabs
+* Content starting position
+* Outer page margins
+* Section heading style
+* Card radius
+* Card borders
+* Card shadows
+* Chart header
+* Table button
+* Typography scale
+
+Switching between:
+
+Main Summary → Demographics → Hiring Pipeline → Satisfaction → Training
+
+should feel like changing the content inside the same application.
+
+There must be no layout jumping between tabs.
+
+---
+
+# 2. GLOBAL CONTENT GRID
+
+Use a consistent:
+
+**12-column responsive dashboard grid**
+
+Desktop:
+
+* Page padding: 20–24px
+* Card gap: 12–16px
+* Section gap: 16–20px
+* Card padding: 16–20px
+* Border radius: 8–12px
+
+Keep card edges perfectly aligned vertically and horizontally.
+
+Avoid random widths.
+
+---
+
+# DEMOGRAPHICS TAB
+
+# 3. DEMOGRAPHICS SECTION HEADER
+
+Keep:
+
+**Workforce Demographics**
+
+Use exactly the same section-header style as:
+
+**Main HR Summary**
+
+Do not create a different design language for this tab.
+
+Keep the section heading compact.
+
+---
+
+# 4. DEMOGRAPHICS FIRST ROW
+
+Current cards:
+
+* Gender Distribution
+* Age Distribution by Type
+* Position Grade Distribution
+
+Use:
+
+**4 columns / 4 columns / 4 columns**
+
+All three cards must have:
+
+* Same height
+* Same top alignment
+* Same internal padding
+* Same title position
+* Same Table button position
+* Same chart plotting area height
+
+Recommended card height:
+
+**285–320px**
+
+Do not allow chart contents to create different card heights.
+
+---
+
+# 5. GENDER DISTRIBUTION CARD
+
+The donut chart currently has too much unused card space.
+
+Improve the internal layout.
+
+Use approximately:
+
+* Header: 40–44px
+* Chart area: remaining height
+* Legend: compact bottom area
+
+Vertically center the donut chart inside the usable plotting area.
+
+Allow the donut to use more of the card height without touching card boundaries.
+
+Keep percentage labels clearly visible.
+
+Place the legend closer to the donut.
+
+Avoid a large empty gap between:
+
+Donut → Legend
+
+Do not change the donut chart type or values.
+
+---
+
+# 6. AGE DISTRIBUTION CARD
+
+The Age Distribution chart may sometimes contain very little data.
+
+The card should still look intentional even when the dataset is sparse.
+
+Do not allow the chart to appear stuck in one corner with a huge visually empty region.
+
+Use the full plotting width and height available.
+
+Keep:
+
+* Axis alignment
+* Legend position
+* Chart padding
+
+consistent with the other cards.
+
+Do NOT artificially add data.
+
+Do NOT change the chart type.
+
+The layout should gracefully support both sparse and dense datasets.
+
+---
+
+# 7. POSITION GRADE DISTRIBUTION
+
+Allow the bar chart to use almost the full card width.
+
+Keep sufficient bottom padding for grade labels.
+
+Avoid excessive blank margins on the left and right.
+
+Ensure:
+
+* Bar labels
+* Axis labels
+* Data labels
+
+remain inside the card.
+
+---
+
+# 8. DEMOGRAPHICS SECOND ROW
+
+Current cards:
+
+* Employee Locality by State
+* Grade Level by Department
+
+Use:
+
+**6 columns / 6 columns**
+
+Both cards must:
+
+* Have equal height
+* Start on exactly the same horizontal line
+* End on exactly the same horizontal line
+* Use the same header structure
+* Use the same internal chart padding
+
+Recommended height:
+
+**300–330px**
+
+---
+
+# 9. EMPLOYEE LOCALITY BY STATE
+
+Make better use of horizontal and vertical space.
+
+The chart should fill the available card area more naturally.
+
+Reduce excessive chart padding.
+
+Keep state labels readable.
+
+Give sufficient bottom space for rotated labels without creating unnecessary whitespace.
+
+---
+
+# 10. GRADE LEVEL BY DEPARTMENT
+
+Keep the stacked bar chart.
+
+Improve:
+
+* Plot-area width
+* Legend spacing
+* Axis-label spacing
+* Bottom padding
+
+The legend should sit closer to the visualization.
+
+Avoid excessive white space below the graph.
+
+---
+
+# HIRING PIPELINE TAB
+
+# 11. HIRING PIPELINE KPI ROW
+
+Current KPI cards:
+
+* Total Requests
+* On Hold
+* Open
+* Completed
+* Cancelled
+
+The current KPI cards occupy only a small portion of the available dashboard width.
+
+Redesign this row.
+
+Use the **entire available width**.
+
+Recommended desktop structure:
+
+**5 equal-width KPI cards**
+
+Example:
+
+| Total Requests | On Hold | Open | Completed | Cancelled |
+
+Each card should have:
+
+* Equal width
+* Equal height
+* Equal padding
+* Same number alignment
+* Same title alignment
+
+Recommended height:
+
+**72–90px**
+
+The cards should look like analytics KPI cards rather than small buttons.
+
+Increase the emphasis of the numerical value slightly.
+
+---
+
+# 12. HIRING KPI INTERNAL STRUCTURE
+
+Use:
+
+Small label
+
+**Large number**
+
+Optional small supporting status
+
+Keep colour accents associated with the existing statuses.
+
+Do not make the entire card heavily coloured.
+
+Use subtle colour accents instead.
+
+---
+
+# 13. HIRING ANALYTICS ROW
+
+Current charts:
+
+* Recruitment Status Overview
+* Requests by Department
+
+Keep:
+
+**6 columns / 6 columns**
+
+Both cards must have identical height.
+
+Recommended:
+
+**300–340px**
+
+Their chart headers must match the standard chart-card component.
+
+---
+
+# 14. RECRUITMENT STATUS OVERVIEW
+
+Let the chart occupy more of the available card.
+
+Reduce unnecessary margins around the plotting area.
+
+Maintain clear data labels above the bars.
+
+Use consistent bottom-axis spacing.
+
+---
+
+# 15. REQUESTS BY DEPARTMENT
+
+Keep equal plotting height with Recruitment Status Overview.
+
+Ensure long department names have enough bottom padding.
+
+Do not reduce the chart excessively just to fit the labels.
+
+Use responsive label positioning where currently supported.
+
+---
+
+# 16. REQUISITIONS NOT COMPLETED
+
+The current empty-state card is too large when there are no outstanding requisitions.
+
+Create a better **adaptive empty state**.
+
+When there are no records:
+
+Use a compact card approximately:
+
+**110–150px height**
+
+Centre the message vertically and horizontally.
+
+Example layout:
+
+Icon
+
+**All requisitions completed**
+
+Every requisition on record is currently completed.
+
+Do not create a huge empty white panel.
+
+If records exist, allow the card to expand naturally to display its existing content.
+
+Therefore:
+
+**Empty state = compact**
+
+**Populated state = standard data card**
+
+Do not change the underlying requisition logic.
+
+---
+
+# TRAINING TAB
+
+# 17. TRAINING KPI ROW
+
+Current KPIs:
+
+* Sessions This Year
+* Total Hours Delivered
+* Budget Used
+* Employees Trained
+* Avg Hours / Employee
+* Completion Rate
+
+Keep:
+
+**6 equal-width KPI cards**
+
+Use exactly the same KPI-card dimensions used on Main Summary.
+
+Recommended height:
+
+**90–105px**
+
+Keep the entire row perfectly aligned.
+
+Do not let longer values such as:
+
+**RM 5.0K**
+
+cause layout differences.
+
+---
+
+# 18. TRAINING FIRST ANALYTICS ROW
+
+Current:
+
+* Budget Utilisation by Category
+* Target vs Actual Hours by Department
+
+Use:
+
+**6 columns / 6 columns**
+
+Both cards should have the same height.
+
+Recommended:
+
+**310–350px**
+
+The cards currently feel slightly oversized relative to their actual chart content.
+
+Make the plotting areas fill the available card space properly.
+
+---
+
+# 19. BUDGET UTILISATION BY CATEGORY
+
+The current card contains significant unused white space.
+
+Improve the internal layout.
+
+Recommended structure:
+
+### Card Header
+
+Budget Utilisation by Category + Table button
+
+### Compact Budget Summary
+
+Category name on left
+
+Budget / no budget information on right
+
+### Chart
+
+Fill the remaining available area
+
+### Legend
+
+Compact bottom position
+
+Do not place a small chart at the top of a very large empty card.
+
+The bar chart should vertically occupy more of the card.
+
+Keep:
+
+* Budget
+* Spent
+
+legend close to the graph.
+
+---
+
+# 20. TARGET VS ACTUAL HOURS BY DEPARTMENT
+
+Use the full available plotting area.
+
+Keep:
+
+Target vs Actual
+
+legend directly below the chart.
+
+Improve spacing around angled department labels.
+
+Keep tooltip functionality unchanged.
+
+Make sure the graph and tooltip work identically in both light and dark modes.
+
+---
+
+# 21. TRAINING SECOND ANALYTICS ROW
+
+Current:
+
+* Training Hours by Department
+* Completed Training by Category
+
+Use:
+
+**6 columns / 6 columns**
+
+Equal width.
+
+Equal height.
+
+Recommended:
+
+**290–330px**
+
+---
+
+# 22. TRAINING HOURS BY DEPARTMENT
+
+Use the available plotting width efficiently.
+
+Reduce unnecessary horizontal chart margins.
+
+Keep value labels visible.
+
+Maintain enough bottom padding for angled department names.
+
+Move the graph slightly higher only if required to accommodate the labels.
+
+---
+
+# 23. COMPLETED TRAINING BY CATEGORY
+
+Maintain the existing comparison chart.
+
+Improve visual spacing between:
+
+Chart
+
+Legend
+
+Card bottom
+
+Avoid having the chart float in a large empty area.
+
+The chart should use approximately 75–80% of the available content area.
+
+---
+
+# 24. TRAINING BOTTOM ROW
+
+Current:
+
+* Planned Training
+* Recent Training Sessions
+
+The Recent Training Sessions table contains substantially more useful information than the Planned Training empty state.
+
+Therefore use:
+
+**Planned Training = 5 columns**
+
+**Recent Training Sessions = 7 columns**
+
+or preferably on wide desktop:
+
+**4 columns / 8 columns**
+
+Give the table more horizontal room.
+
+---
+
+# 25. PLANNED TRAINING EMPTY STATE
+
+When no training is planned, do not create an oversized blank panel.
+
+Use a compact, intentional empty-state layout.
+
+Example:
+
+Calendar icon
+
+**No training planned**
+
+No upcoming sessions have been scheduled.
+
+Centre it vertically and horizontally.
+
+When planned training exists, expand the card naturally to display its existing information.
+
+---
+
+# 26. RECENT TRAINING SESSIONS
+
+Give the table more horizontal width.
+
+Improve:
+
+* Column spacing
+* Header spacing
+* Row height
+* Cost alignment
+* Participant alignment
+* Date alignment
+
+Keep the table compact.
+
+Recommended row height:
+
+**38–44px**
+
+Do not allow the table to create excessive vertical whitespace.
+
+---
+
+# 27. STANDARD EMPTY STATE COMPONENT
+
+Create one reusable empty-state component for the entire HR dashboard.
+
+Use it for situations such as:
+
+* No planned training
+* No incomplete requisitions
+* No available analytics records
+* No hiring records
+* No satisfaction records
+
+The empty state should contain:
+
+Small icon
+
+**Short primary message**
+
+Optional small supporting text
+
+Do not display an almost-empty 300px chart card when there is no data.
+
+Empty states should usually be approximately:
+
+**110–160px**
+
+unless the surrounding layout requires matching another populated card.
+
+---
+
+# 28. CHART CARD INTERNAL GRID
+
+Every chart card should internally use:
+
+### Header
+
+40–44px
+
+### Optional subtitle / secondary information
+
+24–32px when required
+
+### Plot area
+
+flex: 1
+
+### Legend
+
+24–32px
+
+This will prevent charts from appearing randomly positioned inside cards.
+
+---
+
+# 29. TABLE BUTTON CONSISTENCY
+
+Every:
+
+**Table**
+
+button/link must appear in exactly the same top-right position.
+
+Use the same:
+
+* Icon
+* Font size
+* Spacing
+* Hover state
+* Light mode colour
+* Dark mode colour
+
+Do not position the Table button differently depending on the chart.
+
+---
+
+# 30. TAB NAVIGATION IMPROVEMENT
+
+Keep:
+
+Main Summary
+Demographics
+Hiring Pipeline
+Satisfaction
+Training
+
+Use one consistent active-tab indicator.
+
+Suggested styling:
+
+Inactive:
+Neutral text and transparent background
+
+Hover:
+Very subtle background
+
+Active:
+
+* Slightly stronger text
+* Accent colour
+* Subtle background
+* 2px bottom border or left/right accent
+
+Do not heavily box each tab.
+
+The navigation should remain lightweight.
+
+---
+
+# 31. REMOVE EXCESSIVE UPPERCASE FEEL
+
+Maintain the existing corporate condensed typography if it is part of the design system, but improve readability.
+
+Use uppercase mainly for:
+
+* Small labels
+* Small chart headings if required
+
+Avoid using extremely letter-spaced uppercase text for larger headings.
+
+For example:
+
+**WORKFORCE DEMOGRAPHICS**
+
+can visually display as:
+
+**Workforce Demographics**
+
+if typography permits.
+
+Prioritize readability.
+
+Do not change business terminology.
+
+---
+
+# 32. LIGHT MODE
+
+Apply the same improved Light Mode across all tabs.
+
+Use:
+
+### Main page
+
+Soft neutral background
+
+### Cards
+
+White / near-white
+
+### Main text
+
+Dark neutral
+
+### Secondary text
+
+Medium grey
+
+### Borders
+
+Very light neutral
+
+### Shadows
+
+Very subtle
+
+Avoid making every card look heavily outlined.
+
+The charts should remain the strongest visual elements.
+
+---
+
+# 33. DARK MODE
+
+Build the same layout in a proper dark theme.
+
+Do NOT invert the screen.
+
+Use:
+
+### Page background
+
+Deep neutral/navy charcoal
+
+### Standard card
+
+Slightly lighter dark surface
+
+### Elevated controls
+
+One level lighter
+
+### Borders
+
+Subtle visible dark-mode border
+
+### Main text
+
+Near-white
+
+### Secondary text
+
+Soft grey
+
+### Muted text
+
+Lower-contrast grey
+
+### Gridlines
+
+Subtle dark-mode gridlines
+
+### Tooltips
+
+Dark elevated surfaces with clear text
+
+---
+
+# 34. DARK MODE CHART REQUIREMENTS
+
+Ensure all existing chart types remain clearly readable.
+
+Specifically update theme-aware:
+
+* Axis text
+* Gridlines
+* Data labels
+* Tooltips
+* Legend labels
+* Chart backgrounds
+* Hover states
+* Donut labels
+* Table borders
+* Table headers
+
+Do not fundamentally recolour the existing chart series.
+
+Maintain the existing visual identity of:
+
+* Teal
+* Blue
+* Orange
+* Gold
+* Purple
+* Red
+
+Only make small theme-aware adjustments where necessary for contrast.
+
+---
+
+# 35. DARK MODE FILTERS
+
+Dropdowns and controls must have proper dark-mode surfaces.
+
+Do not leave white dropdowns inside a dark dashboard.
+
+Update:
+
+* Department
+* Employment Type
+* Position Grade
+* Reset
+* Month/Year controls
+* Table buttons
+* Search fields
+* Any future date selector
+
+The component dimensions must stay identical between themes.
+
+---
+
+# 36. ZERO LAYOUT SHIFT BETWEEN THEMES
+
+Switching:
+
+Light → Dark
+
+or
+
+Dark → Light
+
+must NEVER cause:
+
+* Card resizing
+* Chart resizing
+* Text repositioning
+* Border-size changes
+* Padding changes
+* Navigation movement
+* Filter movement
+* Dashboard width changes
+
+Theme switching changes colours only.
+
+---
+
+# 37. REDUCE EXCESSIVE VERTICAL SCROLLING
+
+Make the dashboard information-dense without making it cramped.
+
+Avoid unnecessarily tall cards.
+
+Aim to allow users to see as much meaningful information as possible within one desktop screen.
+
+Particularly review cards that contain:
+
+* Sparse graphs
+* Empty states
+* Small data sets
+
+They should not consume the same vertical space as information-heavy components unless alignment requires it.
+
+---
+
+# 38. STANDARD HEIGHT SYSTEM
+
+Where practical, use standardized card height groups.
+
+### KPI
+
+90–105px
+
+### Small / Empty State
+
+110–160px
+
+### Standard Analytics
+
+290–330px
+
+### Large Analytics
+
+320–360px
+
+### Table / Content Cards
+
+Auto height with sensible minimum
+
+Do not assign arbitrary different heights to every card.
+
+---
+
+# 39. CONSISTENT ALIGNMENT
+
+Audit the entire HR Analytics Dashboard.
+
+Make sure:
+
+* Card left edges line up
+* Card right edges line up
+* Card bottoms line up within rows
+* Chart titles line up
+* Table buttons line up
+* Legends use consistent spacing
+* Section headings use consistent margins
+* KPI numbers use consistent baselines
+* Filters align vertically
+
+Fix all small alignment inconsistencies.
+
+---
+
+# 40. RESPONSIVE DESIGN
+
+### Large Desktop > 1400px
+
+Use the full structured layout.
+
+Demographics:
+
+4 / 4 / 4
+6 / 6
+
+Hiring:
+
+5 KPI cards across
+6 / 6 analytics
+12-column requisition section
+
+Training:
+
+6 KPI cards across
+6 / 6
+6 / 6
+4 / 8 bottom content
+
+---
+
+### Laptop
+
+Allow:
+
+KPI cards = 3 + 3
+
+Demographics = charts may become 6 / 6 and remaining card full width where required.
+
+Hiring status KPI cards may wrap intelligently.
+
+---
+
+### Tablet
+
+Use approximately:
+
+2 KPI cards per row
+
+Analytics cards:
+1–2 per row
+
+---
+
+### Mobile
+
+Use:
+
+1 card per row
+
+Filters wrap vertically
+
+Tabs horizontally scroll
+
+Tables horizontally scroll inside their containers
+
+Charts remain contained inside cards
+
+Never allow page-level horizontal overflow.
+
+---
+
+# 41. APPLY TO SATISFACTION TAB
+
+Even though its contents may differ, apply the same design principles automatically to the Satisfaction tab.
+
+Use:
+
+* Same page shell
+* Same KPI cards
+* Same chart cards
+* Same spacing
+* Same empty states
+* Same grid
+* Same table components
+* Same light/dark themes
+
+Do not independently redesign Satisfaction with a different style.
+
+---
+
+# 42. CENTRALIZE THE DESIGN SYSTEM
+
+If not already implemented, create shared reusable UI components/tokens for:
+
+* DashboardPage
+* DashboardSection
+* DashboardGrid
+* KPIGrid
+* KPICard
+* AnalyticsCard
+* ChartCard
+* ChartHeader
+* EmptyState
+* DataTable
+* FilterToolbar
+* DashboardTabs
+* ThemeToggle
+* SegmentedControl
+
+And centralized tokens for:
+
+* Surface colour
+* Background colour
+* Text colours
+* Border colours
+* Gridline colours
+* Shadow
+* Border radius
+* Card padding
+* Grid gap
+* KPI height
+* Analytics-card height
+
+Do not duplicate separate CSS for every dashboard tab where the same component can be reused.
+
+---
+
+# 43. MOST IMPORTANT VISUAL IMPROVEMENTS
+
+Prioritize these changes first:
+
+1. Make the Hiring Pipeline KPI row use the full width.
+2. Reduce oversized empty-state cards.
+3. Make charts fill their available cards better.
+4. Standardize card heights per row.
+5. Align all chart headers and Table buttons.
+6. Give Recent Training Sessions more width than empty Planned Training.
+7. Improve Gender Distribution chart utilization.
+8. Reduce excessive empty space in Budget Utilisation.
+9. Make every dashboard tab use exactly the same grid system.
+10. Ensure Light and Dark Mode have identical geometry.
+
+---
+
+# FINAL OBJECTIVE
+
+After these changes, the user should feel that:
+
+**Main Summary, Demographics, Hiring Pipeline, Satisfaction and Training are five views of one professionally designed HR analytics platform.**
+
+The dashboard should resemble a mature enterprise HR SaaS product.
+
+Design characteristics:
+
+* Professional
+* Compact
+* Clean
+* Data-focused
+* Executive-friendly
+* Consistent
+* Modern
+* Responsive
+* High information density
+* Minimal unnecessary whitespace
+* Excellent Light Mode
+* Excellent Dark Mode
+
+Do not redesign the dashboard from scratch.
+
+**Refine the existing dashboard and preserve all working functionality.**

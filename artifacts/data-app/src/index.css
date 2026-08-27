@@ -16,6 +16,12 @@
   --color-card: hsl(var(--card));
   --color-card-foreground: hsl(var(--card-foreground));
   --color-card-border: hsl(var(--card-border));
+  /* One step above `card`, for things that sit on top of a card: segmented
+     controls, sticky table headers, hovered rows. Light mode steps *down*
+     into grey and dark mode steps *up* into light, so "elevated" is a single
+     idea rather than two opposite ones the components have to know about. */
+  --color-surface-raised: hsl(var(--surface-raised));
+  --color-surface-sunken: hsl(var(--surface-sunken));
 
   --color-popover: hsl(var(--popover));
   --color-popover-foreground: hsl(var(--popover-foreground));
@@ -81,10 +87,14 @@
   --elevate-1: rgba(0,0,0, .03);
   --elevate-2: rgba(0,0,0, .08);
 
-  --background: 0 0% 97%;
+  --background: 220 16% 96%;
   --foreground: 220 15% 18%;
   --border: 220 13% 90%;
   --card: 0 0% 100%;
+  /* Light mode: the page is grey, cards are white, so "raised" reads as a
+     faint grey inset rather than as more white. */
+  --surface-raised: 220 14% 97%;
+  --surface-sunken: 220 16% 94%;
   --card-foreground: 220 15% 18%;
   --card-border: 220 13% 90%;
   --sidebar: 166 85% 12%;
@@ -142,10 +152,15 @@
   --elevate-1: rgba(255,255,255, .04);
   --elevate-2: rgba(255,255,255, .09);
 
-  --background: 220 15% 7%;
+  --background: 220 18% 7%;
   --foreground: 220 10% 96%;
   --border: 220 15% 16%;
-  --card: 220 15% 9%;
+  --card: 220 16% 10%;
+  /* Dark mode layers upward: canvas 7% → card 10% → raised 14%. Each step is
+     large enough to separate the surfaces without any of them reading as a
+     lighter *colour*. */
+  --surface-raised: 220 15% 14%;
+  --surface-sunken: 220 18% 5%;
   --card-foreground: 220 10% 96%;
   --card-border: 220 15% 16%;
   --sidebar: 166 55% 8%;

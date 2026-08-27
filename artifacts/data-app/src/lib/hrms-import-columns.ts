@@ -288,8 +288,10 @@ export const EMPLOYEE_IMPORT_COLUMNS: readonly ImportColumn[] = [
     parse: parseDate,
   },
   {
+    // Required for ICS and Intern; ignored for FTE, which is permanent and has
+    // no contracted end — the server clears the column for it either way.
     key: "contractEndDate",
-    label: "Contract End Date",
+    label: "Contract End Date (ICS/Intern only)",
     example: "2026-02-28",
     parse: parseDate,
   },
@@ -380,13 +382,35 @@ export const GRADE_IMPORT_COLUMNS: readonly ImportColumn[] = [
     label: `Level (${GRADE_LEVELS.join(" / ")})`,
     example: "Executive",
   },
-  {
-    key: "monthlyBand",
-    label: "Monthly Band",
-    example: "4200",
-    parse: parseDecimal,
-  },
   { key: "sortOrder", label: "Sort Order", example: "10", parse: parseNumber },
+];
+
+/**
+ * Exits, for recording resignations in bulk.
+ *
+ * This does not create anyone — it records an exit against employees who are
+ * already in the directory, so the row is matched by code or NRIC and a name
+ * that matches nobody is reported rather than silently adding a person.
+ */
+export const EXIT_IMPORT_COLUMNS: readonly ImportColumn[] = [
+  {
+    key: "employee",
+    label: "Employee Code or NRIC*",
+    example: "LENOG-001",
+    required: true,
+  },
+  {
+    key: "exitDate",
+    label: "Exit Date*",
+    example: "2026-06-30",
+    required: true,
+    parse: parseDate,
+  },
+  {
+    key: "exitReason",
+    label: "Reason",
+    example: "Resignation — better offer",
+  },
 ];
 
 /* ── Recruitment ───────────────────────────────────────────────────────── */

@@ -1,0 +1,625 @@
+# Improve HR Analytics Dashboard Layout
+
+Redesign the **layout and visual hierarchy only** of my existing HR Analytics Dashboard.
+
+Use the current dashboard as the baseline. The dashboard already has the correct data, charts, KPIs, tabs, filters, and functions.
+
+## IMPORTANT RESTRICTIONS
+
+Do **NOT** change:
+
+* Existing calculations
+* KPI values
+* Data sources
+* Chart types
+* Chart data
+* Filter logic
+* Tabs or tab functions
+* Table functions
+* Existing navigation
+* Existing business logic
+* Existing chart series
+* Existing dashboard features
+
+The objective is purely to improve:
+
+* Layout
+* Spacing
+* Alignment
+* Proportion
+* Responsiveness
+* Card sizing
+* Visual hierarchy
+* Light mode
+* Dark mode
+
+---
+
+# 1. OVERALL DASHBOARD STRUCTURE
+
+Use a clean **12-column responsive dashboard grid**.
+
+Desktop layout:
+
+* Maximum content width: approximately 1600–1800px
+* Outer horizontal padding: 20–24px
+* Vertical spacing between major sections: 16–20px
+* Gap between cards: 12–16px
+* Card internal padding: 16–20px
+* Border radius: 8–12px
+
+Avoid excessive empty space.
+
+The dashboard should feel:
+
+* Compact
+* Professional
+* Modern
+* Executive-friendly
+* Similar in quality to modern SaaS dashboards such as Asana, Linear, Stripe, Monday.com or modern Power BI executive dashboards
+
+Do not make the dashboard overly decorative.
+
+---
+
+# 2. HEADER
+
+Make the top header more compact.
+
+Current information such as:
+
+**HR ANALYTICS DASHBOARD | Live Data**
+
+should remain on the left.
+
+Place the current date and any secondary controls on the right.
+
+Recommended header height:
+
+**48–56px**
+
+Avoid having unnecessary vertical whitespace around the title.
+
+Maintain strong alignment between:
+
+* Dashboard title
+* Live Data badge
+* Date
+* Any future header actions
+
+---
+
+# 3. FILTER BAR
+
+Redesign the filter section into a single clean horizontal toolbar.
+
+Structure:
+
+**Filters | Department | Employment Type | Position Grade | Reset**
+
+Keep all filters vertically aligned and approximately the same height.
+
+Recommended control height:
+
+**36–40px**
+
+The filter bar should be visually separated from the dashboard content, but should not occupy too much vertical space.
+
+Use:
+
+* One compact surface/card
+* 12–16px internal padding
+* 12px spacing between controls
+
+Make the **Reset** button align to the far right.
+
+On smaller screens, allow the filters to wrap naturally instead of becoming compressed.
+
+---
+
+# 4. NAVIGATION TABS
+
+Keep the existing tabs:
+
+* Main Summary
+* Demographics
+* Hiring Pipeline
+* Satisfaction
+* Training
+
+Reduce excessive vertical spacing around the tabs.
+
+Use a clean horizontal navigation bar.
+
+Active tab should have stronger emphasis through:
+
+* Text weight
+* Small underline
+* Subtle background
+* Accent indicator
+
+Do not use oversized tab elements.
+
+Place the tabs directly below the filter toolbar with approximately:
+
+**8–12px spacing**
+
+---
+
+# 5. SECTION HEADER
+
+Simplify the current:
+
+**MAIN HR SUMMARY**
+
+section heading.
+
+Give each dashboard section a consistent section-title component.
+
+Recommended structure:
+
+**Main HR Summary**
+
+Optional small supporting text underneath if required in the future.
+
+Use approximately:
+
+* 18–20px section heading
+* Medium/semi-bold weight
+* 12px margin below heading
+
+Avoid large unnecessary blank areas around section headings.
+
+---
+
+# 6. KPI CARDS
+
+Keep all existing KPI cards:
+
+* Total Headcount
+* Active FTE
+* Active ICS
+* Active Interns
+* Average Age
+* Attrition Rate
+
+Arrange all 6 cards in one clean row on large desktop screens.
+
+Use:
+
+**6 equal-width cards**
+
+All KPI cards must have:
+
+* Exactly the same height
+* Exactly the same padding
+* Consistent title position
+* Consistent KPI number position
+* Consistent description position
+
+Recommended height:
+
+**90–105px**
+
+Internal hierarchy:
+
+Small KPI Label
+
+**Large KPI Value**
+
+Small supporting description
+
+Increase emphasis on the KPI value while keeping the card compact.
+
+Do not let some KPI cards appear visually larger or smaller than others.
+
+---
+
+# 7. FIRST ANALYTICS ROW
+
+Create a balanced three-card layout.
+
+### Card 1
+
+Department Headcount
+
+### Card 2
+
+Headcount Growth by Year
+
+### Card 3
+
+Employee Education Level
+
+Recommended grid:
+
+**4 columns / 4 columns / 4 columns**
+
+or, if the growth chart requires slightly more room:
+
+**4 columns / 5 columns / 3 columns**
+
+All three cards must have:
+
+* Same top alignment
+* Same height
+* Same card-header height
+* Same internal padding
+* Consistent chart margins
+
+Recommended height:
+
+**300–330px**
+
+Do not allow one card to become noticeably taller than the others.
+
+---
+
+# 8. CHART CARD HEADER STANDARD
+
+Create one reusable chart-card header style.
+
+Structure:
+
+**Chart Title**                                    **Table**
+
+Optional subtitle appears immediately beneath the title.
+
+For example:
+
+**Employee Count per Department**
+
+Showing the 6 largest of 8 departments — the rest are in table view.
+
+The Table button/icon should always appear in the same position:
+
+**Top-right corner of every chart card**
+
+Keep chart titles aligned consistently throughout the dashboard.
+
+---
+
+# 9. CHART AREA UTILIZATION
+
+Several cards currently contain large unused spaces.
+
+Improve how the chart itself occupies the available card space.
+
+Requirements:
+
+* Reduce unnecessary chart margins
+* Vertically centre charts where appropriate
+* Give plots more usable height
+* Keep legends close to their relevant charts
+* Do not place legends unnecessarily far below the chart
+* Prevent axis labels from touching card boundaries
+* Maintain consistent chart padding
+
+Do not change the chart type or chart data.
+
+Only improve the chart's positioning and available plotting area.
+
+---
+
+# 10. SECOND ANALYTICS ROW
+
+Keep:
+
+### New Hires by Month
+
+and
+
+### Employee Count per Department
+
+Use a balanced:
+
+**6 columns / 6 columns**
+
+layout.
+
+Both cards must have:
+
+* Equal height
+* Equal width
+* Same header structure
+* Same padding
+* Same chart plotting height
+
+Recommended height:
+
+**320–360px**
+
+Do not let one chart appear visually heavier than the other.
+
+---
+
+# 11. MONTH / YEAR TOGGLE
+
+For controls such as:
+
+**Month | Year**
+
+place the toggle inside the chart header area at the upper-right.
+
+Keep it on the same horizontal alignment as the chart title where possible.
+
+Do not allow the toggle to float randomly inside the chart area.
+
+Use a compact segmented control.
+
+---
+
+# 12. VISUAL HIERARCHY
+
+The dashboard hierarchy should clearly be:
+
+### Level 1
+
+Dashboard title
+
+### Level 2
+
+Filters / navigation
+
+### Level 3
+
+Section title
+
+### Level 4
+
+KPI cards
+
+### Level 5
+
+Detailed analytics cards
+
+A user should be able to visually understand this hierarchy immediately.
+
+---
+
+# 13. LIGHT MODE
+
+The dashboard must retain a dedicated **Light Mode**.
+
+Recommended visual structure:
+
+Background:
+Very light neutral grey rather than pure white.
+
+Cards:
+White or near-white.
+
+Borders:
+Subtle neutral borders.
+
+Text hierarchy:
+
+* Primary text = dark
+* Secondary text = medium grey
+* Muted/helper text = lighter grey
+
+Cards should be separated mainly using:
+
+* Subtle borders
+* Very soft shadows
+* Background contrast
+
+Avoid heavy shadows.
+
+The overall appearance should be clean and bright without appearing washed out.
+
+---
+
+# 14. DARK MODE
+
+Create a true Dark Mode version of the exact same layout.
+
+Do not simply invert the colours.
+
+Use a layered dark interface.
+
+Recommended hierarchy:
+
+Main background:
+Deep dark neutral/navy.
+
+Card surfaces:
+Slightly lighter than the main background.
+
+Elevated surfaces:
+Slightly brighter than standard cards.
+
+Borders:
+Subtle lighter dark-grey borders.
+
+Primary text:
+Near white.
+
+Secondary text:
+Soft grey.
+
+Muted text:
+Lower contrast grey.
+
+Charts must remain readable in dark mode.
+
+Update:
+
+* Gridlines
+* Axis labels
+* Tooltip backgrounds
+* Card borders
+* Dropdowns
+* Inputs
+* Tab states
+* Segmented controls
+* Table buttons
+
+to have sufficient dark-mode contrast.
+
+Do NOT completely redesign the existing chart colour identity.
+
+Only adjust colours where necessary for dark-mode readability.
+
+---
+
+# 15. LIGHT/DARK MODE CONSISTENCY
+
+Light Mode and Dark Mode must use the **exact same dimensions and layout**.
+
+Switching themes must NOT cause:
+
+* Cards to resize
+* Text to move
+* Charts to resize
+* Layout shifts
+* Different spacing
+* Different border thickness
+* Different component dimensions
+
+Only theme variables should change.
+
+Use centralized theme tokens/CSS variables rather than separate duplicated layouts.
+
+---
+
+# 16. RESPONSIVE BEHAVIOUR
+
+### Large Desktop
+
+6 KPI cards per row.
+
+3 analytics cards per row.
+
+2 large analytics cards per row.
+
+### Laptop
+
+Allow KPI cards to become:
+
+3 + 3
+
+if horizontal space becomes too tight.
+
+### Tablet
+
+KPI cards:
+
+2 per row.
+
+Analytics cards:
+
+1–2 per row depending on available width.
+
+### Mobile
+
+Use:
+
+1 card per row.
+
+Filters should wrap or collapse appropriately.
+
+Navigation tabs may horizontally scroll.
+
+Never allow charts or cards to overflow the viewport.
+
+---
+
+# 17. CONSISTENT CARD SYSTEM
+
+Create one reusable dashboard-card system.
+
+Every analytics card should use the same:
+
+* Border radius
+* Border
+* Background
+* Header spacing
+* Title typography
+* Table action position
+* Padding
+* Footer/legend spacing
+
+The dashboard should look like one coordinated system rather than individual charts placed inside separate boxes.
+
+---
+
+# 18. REDUCE VISUAL CLUTTER
+
+Reduce unnecessary:
+
+* Borders
+* Divider lines
+* Empty areas
+* Large margins
+* Repeated decorative elements
+
+Use whitespace intentionally.
+
+The design should feel information-dense without becoming crowded.
+
+---
+
+# 19. FINAL PAGE LAYOUT
+
+The preferred structure should be:
+
+**Header**
+
+**Filter Toolbar**
+
+**Navigation Tabs**
+
+**Main HR Summary**
+
+**KPI Row**
+6 KPI cards
+
+**Analytics Row 1**
+Department Headcount | Headcount Growth | Education Level
+
+**Analytics Row 2**
+New Hires by Month | Employee Count by Department
+
+Continue the same layout system for the other dashboard tabs.
+
+---
+
+# 20. IMPLEMENTATION REQUIREMENT
+
+Refactor the frontend styling/layout where necessary, but preserve the existing application logic.
+
+Use reusable components for:
+
+* DashboardCard
+* KPI Card
+* Chart Card
+* Section Header
+* Filter Toolbar
+* Tab Navigation
+* Theme Toggle / Theme variables
+
+Do not recreate working components unnecessarily.
+
+Prioritize improving the existing components.
+
+---
+
+# FINAL DESIGN OBJECTIVE
+
+The finished dashboard should feel like a **professional corporate HR analytics platform**, not a collection of individual charts.
+
+It should be:
+
+* Cleaner
+* More compact
+* Better aligned
+* Better proportioned
+* Easier to scan
+* More executive-friendly
+* Consistent across all dashboard tabs
+* Equally polished in Light Mode and Dark Mode
+
+Again:
+
+**Do not change the data, calculations, functionality, business logic, or chart types. Improve the dashboard layout and Light/Dark Mode presentation only.**

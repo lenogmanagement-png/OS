@@ -89,7 +89,6 @@ export interface HrmsGrade {
   id: number;
   code: string;
   level: string | null;
-  monthlyBand: string | null;
   sortOrder: number;
 }
 
@@ -109,7 +108,6 @@ export interface Employee {
   gradeId: number | null;
   gradeCode: string | null;
   gradeLevel: string | null;
-  monthlyBand: string | null;
   position: string | null;
   employmentType: EmploymentType;
   location: string | null;
@@ -144,7 +142,6 @@ export type EmployeeInput = Partial<
     | "subDepartmentName"
     | "gradeCode"
     | "gradeLevel"
-    | "monthlyBand"
   >
 > & { empCode: string; fullName: string; employmentType: EmploymentType };
 
@@ -250,6 +247,79 @@ export function updateEmployee(
   });
 }
 
+export interface ExitedEmployee extends Employee {
+  /** Whole months from join to exit; null when the join date was never set. */
+  tenureMonths: number | null;
+}
+
+export interface AttritionReport {
+  rows: ExitedEmployee[];
+  summary: {
+    totalExits: number;
+    exitsLast12Months: number;
+    activeHeadcount: number;
+    /** Exits in the last 12 months over current active headcount. */
+    attritionRate: number | null;
+    avgTenureMonths: number | null;
+  };
+  byYear: { year: number; value: number }[];
+  byDepartment: { name: string; value: number }[];
+  byReason: { name: string; value: number }[];
+}
+
+export function getAttrition(): Promise<AttritionReport> {
+  return request<AttritionReport>("/api/hrms/attrition");
+}
+
+/** Clear an exit — they did not leave after all, or they came back. */
+export function reinstateEmployee(id: number): Promise<{ ok: boolean }> {
+  return request(`/api/hrms/employees/${id}/reinstate`, { method: "POST" });
+}
+
+/** Tenure as "2y 4m", or a dash when the join date was never recorded. */
+export function formatTenure(months: number | null): string {
+  if (months == null) return "—";
+  const y = Math.floor(months / 12);
+  const m = months % 12;
+  if (y === 0) return `${m}m`;
+  return m === 0 ? `${y}y` : `${y}y ${m}m`;
+}
+
+/** What a permanent delete would destroy or unlink. */
+export interface DeleteImpact {
+  employee: { id: number; empCode: string; fullName: string };
+  /** Rows that go with the employee — these cascade. */
+  destroyed: { employmentPeriods: number; trainingRecords: number };
+  /** Rows that survive with their `employee_id` set to null. */
+  unlinked: {
+    hseManpower: number;
+    manpowerUsers: number;
+    manpower: number;
+    ppeIssuances: number;
+    surveyResponses: number;
+    recruitmentRequests: number;
+  };
+}
+
+export function getDeleteImpact(id: number): Promise<DeleteImpact> {
+  return request<DeleteImpact>(`/api/hrms/employees/${id}/delete-impact`);
+}
+
+/**
+ * Destroy the record outright. Not the ordinary way to remove someone —
+ * `exitEmployee` is — and not reversible. `confirm` must be the employee's own
+ * code; the server rejects anything else.
+ */
+export function deleteEmployeePermanently(
+  id: number,
+  confirm: string,
+): Promise<{ ok: boolean; empCode: string; fullName: string }> {
+  return request(
+    `/api/hrms/employees/${id}/permanent?confirm=${encodeURIComponent(confirm)}`,
+    { method: "DELETE" },
+  );
+}
+
 /** Records an exit date rather than deleting — history must survive. */
 export function exitEmployee(
   id: number,
@@ -304,7 +374,7 @@ export function updateDepartment(
 }
 
 export function createGrade(
-  input: { code: string; level?: string | null; monthlyBand?: string | null; sortOrder?: number },
+  input: { code: string; level?: string | null; sortOrder?: number },
 ): Promise<HrmsGrade> {
   return request<HrmsGrade>("/api/hrms/grades", {
     method: "POST",
@@ -314,7 +384,7 @@ export function createGrade(
 
 export function updateGrade(
   id: number,
-  input: Partial<{ code: string; level: string | null; monthlyBand: string | null; sortOrder: number }>,
+  input: Partial<{ code: string; level: string | null; sortOrder: number }>,
 ): Promise<HrmsGrade> {
   return request<HrmsGrade>(`/api/hrms/grades/${id}`, {
     method: "PATCH",
@@ -323,11 +393,14 @@ export function updateGrade(
 }
 
 /**
- * Levels a grade can carry. These are the values already stored in
- * `hrms_grades.level`, not the recruitment request levels — those say "Top
- * Management" where this says "Management". The two lists were introduced
- * separately; using the recruitment wording here would leave every G1–G5 row
- * showing a blank level, because its stored value would not be on the list.
+ * Suggested grade levels, offered as autocomplete — the field itself is free
+ * text and accepts anything typed into it.
+ *
+ * These are the values already stored in `hrms_grades.level`, not the
+ * recruitment request levels, which say "Top Management" where this says
+ * "Management". The two lists were introduced separately and neither derives
+ * from the other, which is most of why this is not a closed list: one built
+ * from the recruitment wording would have shown every G1–G5 row as blank.
  */
 export const GRADE_LEVELS = [
   "Management",
@@ -353,6 +426,8 @@ export interface EmploymentPeriod {
   id: number | null;
   employeeId: number;
   employmentType: EmploymentType;
+  /** The staff number carried during this period; a conversion reissues it. */
+  empCode: string | null;
   departmentId: number | null;
   departmentName: string | null;
   subDepartmentId: number | null;
@@ -366,6 +441,21 @@ export interface EmploymentPeriod {
   remark: string | null;
   /** True when inferred from the employee row because no history was recorded. */
   synthetic: boolean;
+  /** Whether the signed-in user may rewrite this period — HR super admins only. */
+  editable: boolean;
+}
+
+export interface EmploymentPeriodInput {
+  employmentType: EmploymentType;
+  startDate: string;
+  endDate?: string | null;
+  empCode?: string | null;
+  departmentId?: number | null;
+  subDepartmentId?: number | null;
+  gradeId?: number | null;
+  position?: string | null;
+  changeReason?: string | null;
+  remark?: string | null;
 }
 
 export function listEmploymentHistory(
@@ -378,22 +468,23 @@ export function listEmploymentHistory(
 
 export function createEmploymentPeriod(
   employeeId: number,
-  input: {
-    employmentType: EmploymentType;
-    startDate: string;
-    endDate?: string | null;
-    departmentId?: number | null;
-    subDepartmentId?: number | null;
-    gradeId?: number | null;
-    position?: string | null;
-    changeReason?: string | null;
-    remark?: string | null;
-  },
+  input: EmploymentPeriodInput,
 ): Promise<EmploymentPeriod> {
   return request<EmploymentPeriod>(
     `/api/hrms/employees/${employeeId}/history`,
     { method: "POST", body: JSON.stringify(input) },
   );
+}
+
+/** Rewrite a recorded period. HR super admins only — the server enforces it. */
+export function updateEmploymentPeriod(
+  historyId: number,
+  input: Partial<EmploymentPeriodInput>,
+): Promise<EmploymentPeriod> {
+  return request<EmploymentPeriod>(`/api/hrms/employees/history/${historyId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
 }
 
 export function deleteEmploymentPeriod(

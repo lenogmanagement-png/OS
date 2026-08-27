@@ -42,6 +42,8 @@ import {
   FileStack,
   CalendarCheck,
   Building2,
+  Settings2,
+  UserMinus,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
@@ -330,6 +332,16 @@ const HRMS_ITEMS: NavItem[] = [
     icon: Users,
   },
   {
+    href: "/hrms/attrition",
+    label: "Resigned & Attrition",
+    icon: UserMinus,
+  },
+  {
+    href: "/hrms/reference",
+    label: "Departments & Grades",
+    icon: Settings2,
+  },
+  {
     href: "/hrms/training",
     label: "Training & Competency",
     icon: GraduationCap,
@@ -343,11 +355,6 @@ const HRMS_ITEMS: NavItem[] = [
     href: "/hrms/satisfaction",
     label: "Employee Satisfaction",
     icon: Star,
-  },
-  {
-    href: "/hrms/linking",
-    label: "Record Linking",
-    icon: Link2,
   },
 ];
 

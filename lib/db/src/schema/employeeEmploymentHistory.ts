@@ -64,6 +64,16 @@ export const employeeEmploymentHistoryTable = pgTable(
     // The snapshot in force during this period. Stored as IDs, not names, so
     // a department rename still reads correctly in history.
     employmentType: text("employment_type").notNull(),
+    /**
+     * The staff number the person carried during this period.
+     *
+     * Converting from ICS to FTE reissues the code — LENOGCS005 becomes
+     * LENOG-040 — and the old number is what every document, timesheet and
+     * certificate filed before the conversion still says. Keeping it here is
+     * the only place that mapping survives, since `employees.emp_code` is
+     * unique and holds one value: the current one.
+     */
+    empCode: text("emp_code"),
     departmentId: integer("department_id").references(
       () => hrmsDepartmentsTable.id,
     ),
@@ -116,6 +126,7 @@ export const insertEmployeeEmploymentHistorySchema = createInsertSchema(
 )
   .omit({ id: true, createdAt: true, updatedAt: true })
   .partial({
+    empCode: true,
     departmentId: true,
     subDepartmentId: true,
     gradeId: true,
@@ -145,9 +156,14 @@ export type InsertEmployeeEmploymentHistory = z.infer<
  * education and photo deliberately are not here — correcting a phone number
  * is not an employment event, and treating it as one would bury the real
  * transitions in noise.
+ *
+ * `empCode` is here because a conversion reissues it, and the form only offers
+ * it inside the Employment Change panel — so a code edit is always a stated
+ * transition rather than an incidental one.
  */
 export const HISTORY_TRACKED_FIELDS = [
   "employmentType",
+  "empCode",
   "departmentId",
   "subDepartmentId",
   "gradeId",

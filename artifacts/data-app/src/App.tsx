@@ -56,11 +56,12 @@ import InitialQuotation from "@/pages/initial-quotation";
 import InitialQuotationEditor from "@/pages/initial-quotation-editor";
 import AiAssistant from "@/pages/ai-assistant";
 import HrmsEmployees from "@/pages/hrms-employees";
+import HrmsReference from "@/pages/hrms-reference";
+import HrmsAttrition from "@/pages/hrms-attrition";
 import HrmsTraining from "@/pages/hrms-training";
 import HrmsRecruitment from "@/pages/hrms-recruitment";
 import HrmsSatisfaction from "@/pages/hrms-satisfaction";
 import HrmsDashboard from "@/pages/hrms-dashboard";
-import HrmsLinking from "@/pages/hrms-linking";
 import HseDashboard from "@/pages/hse-dashboard";
 import HseRiskRegister from "@/pages/hse-risk-register";
 import HsePpe from "@/pages/hse-ppe";
@@ -246,6 +247,12 @@ function AuthenticatedRouter() {
         <Route path="/hrms/employees">
           <ModuleRoute moduleKey="hrms" component={HrmsEmployees} />
         </Route>
+        <Route path="/hrms/attrition">
+          <ModuleRoute moduleKey="hrms" component={HrmsAttrition} />
+        </Route>
+        <Route path="/hrms/reference">
+          <ModuleRoute moduleKey="hrms" component={HrmsReference} />
+        </Route>
         <Route path="/hrms/training">
           <ModuleRoute moduleKey="hrms" component={HrmsTraining} />
         </Route>
@@ -276,9 +283,6 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/hse/competency">
           <OperationRoute component={HseCompetency} />
-        </Route>
-        <Route path="/hrms/linking">
-          <ModuleRoute moduleKey="hrms" component={HrmsLinking} />
         </Route>
         <Route path="/hse/manpower">
           <OperationRoute component={HseManpowerPage} />

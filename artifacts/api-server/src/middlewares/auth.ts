@@ -163,6 +163,44 @@ export const requireHseSuperAdmin: RequestHandler = (req, res, next) => {
   next();
 };
 
+/**
+ * May this user destroy an employee record outright, rather than record an
+ * exit against it?
+ *
+ * Deliberately narrow, and narrower than who may create one. `employees` is
+ * the person master: deleting a row cascades away that person's employment
+ * history and every training/competency record they hold, and severs the links
+ * from their HSE certificate record, worker-portal login, PPE issuances and
+ * survey responses. Recording an exit is the normal way to remove someone from
+ * the active workforce and keeps all of that intact — this is for the case an
+ * exit cannot fix, a row created in error.
+ *
+ * Same shape as `canDeleteHseRecord`: the module grant lets you file and close
+ * records, but erasing one stops at the role that owns the module.
+ */
+export function canDeleteEmployee(user: PublicUser): boolean {
+  return user.role === "super_admin" || user.role === "hr_super_admin";
+}
+
+/**
+ * Gate for the destructive and history-rewriting HRMS operations: permanent
+ * employee deletion, and editing an employment period after the fact.
+ */
+export const requireHrSuperAdmin: RequestHandler = (req, res, next) => {
+  if (!req.user) {
+    res.status(401).json({ error: "Not authenticated" });
+    return;
+  }
+  if (!canDeleteEmployee(req.user)) {
+    res.status(403).json({
+      error:
+        "This is restricted to HR super admins. Recording an exit is available to everyone who holds the HRMS module.",
+    });
+    return;
+  }
+  next();
+};
+
 export const requireCompensation: RequestHandler = (req, res, next) => {
   if (!req.user) {
     res.status(401).json({ error: "Not authenticated" });

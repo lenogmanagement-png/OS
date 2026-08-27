@@ -18,24 +18,22 @@ import {
 } from "@workspace/db";
 import {
   requireModule,
-  canReadCompensation,
-  requireCompensation,
+  canDeleteEmployee,
+  requireHrSuperAdmin,
 } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
-// Whole module is gated on the "hrms" grant. Two fields here are sensitive
-// and they are treated differently on purpose:
+// Whole module is gated on the "hrms" grant.
 //
-//  - `nric` rides on the module grant alone. Matching a person across HRMS,
-//    HSE and the manpower portal is done on NRIC, so the linking workflow
-//    needs it visible to whoever works in the module.
-//  - `monthlyBand` (the grade's salary band) does NOT. It is redacted for
-//    everyone except super admins and HR super admins — see `canReadCompensation`.
+// `nric` rides on that grant alone. Matching a person across HRMS, HSE and the
+// manpower portal is done on NRIC, so the linking workflow needs it visible to
+// whoever works in the module.
 //
-// Note `hasModuleAccess` treats `moduleAccess === null` as "grant everything",
-// so any staff account a super admin has never explicitly managed holds the
-// module. That is exactly why compensation needs its own gate on top.
+// There is no compensation gate here any more, because there is no
+// compensation: salary bands were removed from the product, so no endpoint in
+// this file returns pay data. The destructive operations keep their own gate
+// (`requireHrSuperAdmin`).
 router.use("/hrms", requireModule("hrms"));
 
 /**
@@ -60,7 +58,6 @@ const employeeSelect = {
   gradeId: employeesTable.gradeId,
   gradeCode: hrmsGradesTable.code,
   gradeLevel: hrmsGradesTable.level,
-  monthlyBand: hrmsGradesTable.monthlyBand,
   position: employeesTable.position,
   employmentType: employeesTable.employmentType,
   location: employeesTable.location,
@@ -79,19 +76,11 @@ type EmployeeRow = Record<string, unknown> & {
   dateOfBirth: string | null;
   contractEndDate: string | null;
   exitDate: string | null;
-  monthlyBand: string | null;
 };
 
-/**
- * @param withCompensation whether this reader may see the salary band. When
- * false the field is set to null rather than deleted, so the response shape
- * is identical either way and the client has no "is it missing or am I not
- * allowed?" branch to get wrong.
- */
-function shape(row: EmployeeRow, withCompensation: boolean) {
+function shape(row: EmployeeRow) {
   return {
     ...row,
-    monthlyBand: withCompensation ? row.monthlyBand : null,
     age: ageFrom(row.dateOfBirth),
     // An employee is active until they have an exit date. Rows are never
     // deleted, so historical headcount stays correct.
@@ -350,39 +339,51 @@ router.patch("/hrms/sub-departments/:id", async (req, res): Promise<void> => {
   }
 });
 
-// The grade list is needed by every employee form, so it stays open to the
-// module — but `monthlyBand` is the salary band itself, and returning the
-// table verbatim would hand over the whole pay scale and make the redaction
-// in `shape()` pointless.
-router.get("/hrms/grades", async (req, res): Promise<void> => {
+// Grades are a job-level scale — a code and a level, no pay data — so the
+// whole list rides on the module grant with nothing withheld.
+router.get("/hrms/grades", async (_req, res): Promise<void> => {
   const rows = await db
-    .select()
+    .select({
+      id: hrmsGradesTable.id,
+      code: hrmsGradesTable.code,
+      level: hrmsGradesTable.level,
+      sortOrder: hrmsGradesTable.sortOrder,
+    })
     .from(hrmsGradesTable)
     .orderBy(asc(hrmsGradesTable.sortOrder), asc(hrmsGradesTable.code));
-  const withComp = canReadCompensation(req.user!);
-  res.json(rows.map((r) => ({ ...r, monthlyBand: withComp ? r.monthlyBand : null })));
+  res.json(rows);
 });
 
-// Writing a band is compensation control, not employee administration.
-router.post("/hrms/grades", requireCompensation, async (req, res): Promise<void> => {
+router.post("/hrms/grades", async (req, res): Promise<void> => {
   const parsed = insertHrmsGradeSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const [created] = await db.insert(hrmsGradesTable).values(parsed.data).returning();
-  res.status(201).json(created);
+  try {
+    const [created] = await db
+      .insert(hrmsGradesTable)
+      .values(parsed.data)
+      .returning({
+        id: hrmsGradesTable.id,
+        code: hrmsGradesTable.code,
+        level: hrmsGradesTable.level,
+        sortOrder: hrmsGradesTable.sortOrder,
+      });
+    res.status(201).json(created);
+  } catch (err: any) {
+    if (err?.cause?.code === "23505" || err?.code === "23505") {
+      res.status(409).json({ error: "A grade with that code already exists." });
+      return;
+    }
+    throw err;
+  }
 });
 
 /**
- * Editing a grade's code, level or ordering is employee administration and
- * rides on the module grant; editing its band is not, so `monthlyBand` is
- * dropped from the payload for readers who cannot see bands.
- *
- * Dropped rather than rejected: those readers are sent `monthlyBand: null` on
- * every read, so a form they submit will faithfully echo that null back. Were
- * it honoured, opening the grade editor and saving an unrelated field would
- * silently erase the pay scale.
+ * Renaming a grade or moving it between levels reaches every employee at once,
+ * which is the point of it being a table. There is no DELETE — employees point
+ * at these rows.
  */
 router.patch("/hrms/grades/:id", async (req, res): Promise<void> => {
   const id = Number(req.params.id);
@@ -398,10 +399,7 @@ router.patch("/hrms/grades/:id", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Grade not found" });
     return;
   }
-  const withComp = canReadCompensation(req.user!);
-  const incoming = { ...req.body };
-  if (!withComp) delete incoming.monthlyBand;
-  const parsed = insertHrmsGradeSchema.safeParse({ ...existing, ...incoming });
+  const parsed = insertHrmsGradeSchema.safeParse({ ...existing, ...req.body });
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
@@ -411,8 +409,13 @@ router.patch("/hrms/grades/:id", async (req, res): Promise<void> => {
       .update(hrmsGradesTable)
       .set({ ...parsed.data, updatedAt: new Date() })
       .where(eq(hrmsGradesTable.id, id))
-      .returning();
-    res.json({ ...updated, monthlyBand: withComp ? updated.monthlyBand : null });
+      .returning({
+        id: hrmsGradesTable.id,
+        code: hrmsGradesTable.code,
+        level: hrmsGradesTable.level,
+        sortOrder: hrmsGradesTable.sortOrder,
+      });
+    res.json(updated);
   } catch (err: any) {
     if (err?.cause?.code === "23505" || err?.code === "23505") {
       res.status(409).json({ error: "A grade with that code already exists." });
@@ -454,6 +457,7 @@ async function openPeriod(employeeId: number) {
 
 type EmploymentSnapshot = {
   employmentType: string;
+  empCode: string | null;
   departmentId: number | null;
   subDepartmentId: number | null;
   gradeId: number | null;
@@ -462,6 +466,7 @@ type EmploymentSnapshot = {
 
 const snapshotOf = (r: any): EmploymentSnapshot => ({
   employmentType: r.employmentType,
+  empCode: r.empCode ?? null,
   departmentId: r.departmentId ?? null,
   subDepartmentId: r.subDepartmentId ?? null,
   gradeId: r.gradeId ?? null,
@@ -481,6 +486,10 @@ function describeChange(
 ): string {
   if (before.employmentType !== after.employmentType)
     return `Converted from ${before.employmentType}`;
+  // A reissued staff number with no other change is still worth naming — it
+  // is the mapping someone will come looking for later.
+  if (before.empCode !== after.empCode)
+    return `Staff number changed from ${before.empCode}`;
   if (before.gradeId !== after.gradeId) return "Grade change";
   if (
     before.departmentId !== after.departmentId ||
@@ -543,6 +552,7 @@ const historySelect = {
   id: employeeEmploymentHistoryTable.id,
   employeeId: employeeEmploymentHistoryTable.employeeId,
   employmentType: employeeEmploymentHistoryTable.employmentType,
+  empCode: employeeEmploymentHistoryTable.empCode,
   departmentId: employeeEmploymentHistoryTable.departmentId,
   departmentName: hrmsDepartmentsTable.name,
   subDepartmentId: employeeEmploymentHistoryTable.subDepartmentId,
@@ -583,8 +593,7 @@ function historyQuery() {
 router.get("/hrms/employees", async (req, res): Promise<void> => {
   const rows = await baseQuery().orderBy(asc(employeesTable.empCode));
   const includeExited = req.query["includeExited"] === "true";
-  const withComp = canReadCompensation(req.user!);
-  const shaped = rows.map((r) => shape(r as EmployeeRow, withComp));
+  const shaped = rows.map((r) => shape(r as EmployeeRow));
   res.json(includeExited ? shaped : shaped.filter((r) => r.active));
 });
 
@@ -599,7 +608,7 @@ router.get("/hrms/employees/:id", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Employee not found" });
     return;
   }
-  res.json(shape(row as EmployeeRow, canReadCompensation(req.user!)));
+  res.json(shape(row as EmployeeRow));
 });
 
 router.post("/hrms/employees", async (req, res): Promise<void> => {
@@ -635,7 +644,7 @@ router.post("/hrms/employees", async (req, res): Promise<void> => {
       console.error("[hrms] failed to open initial employment period", histErr);
     }
     const [row] = await baseQuery().where(eq(employeesTable.id, created.id));
-    res.status(201).json(shape(row as EmployeeRow, canReadCompensation(req.user!)));
+    res.status(201).json(shape(row as EmployeeRow));
   } catch (err: any) {
     // Surface the duplicate-key case as a readable message rather than a
     // raw Postgres constraint string in the toast.
@@ -710,7 +719,7 @@ router.patch("/hrms/employees/:id", async (req, res): Promise<void> => {
     }
 
     const [row] = await baseQuery().where(eq(employeesTable.id, id));
-    res.json(shape(row as EmployeeRow, canReadCompensation(req.user!)));
+    res.json(shape(row as EmployeeRow));
   } catch (err: any) {
     if (err?.cause?.code === "23505" || err?.code === "23505") {
       res.status(409).json({
@@ -770,6 +779,228 @@ router.delete("/hrms/employees/:id", async (req, res): Promise<void> => {
 });
 
 /**
+ * Everyone who has left, with how long they stayed.
+ *
+ * A separate endpoint rather than a client-side filter of `?includeExited=true`
+ * for two reasons: tenure is a date calculation that belongs next to the data,
+ * and the summary underneath it (exits per year, per department, per reason)
+ * has to be computed over the whole set, not over whatever page the client is
+ * showing.
+ *
+ * Tenure is measured from `join_date`, which means *continuous service* — an
+ * intern who converted to FTE has one tenure spanning both, because that is
+ * what a long-service calculation is asking for. The employment history is
+ * where the split lives.
+ */
+router.get("/hrms/attrition", async (req, res): Promise<void> => {
+  const rows = await baseQuery()
+    .where(sql`${employeesTable.exitDate} IS NOT NULL`)
+    .orderBy(desc(employeesTable.exitDate));
+
+  const shaped = rows.map((r) => {
+    const row = shape(r as EmployeeRow);
+    const join = (r as EmployeeRow).joinDate as string | null;
+    const exit = (r as EmployeeRow).exitDate as string | null;
+    // Whole months between joining and leaving; null when the join date was
+    // never recorded, rather than a zero that would drag the average down.
+    let tenureMonths: number | null = null;
+    if (join && exit) {
+      const a = new Date(join + "T00:00:00");
+      const b = new Date(exit + "T00:00:00");
+      if (!isNaN(a.getTime()) && !isNaN(b.getTime())) {
+        const months =
+          (b.getFullYear() - a.getFullYear()) * 12 +
+          (b.getMonth() - a.getMonth()) -
+          (b.getDate() < a.getDate() ? 1 : 0);
+        tenureMonths = months >= 0 ? months : null;
+      }
+    }
+    return { ...row, tenureMonths };
+  });
+
+  const [summary] = (await db.execute(sql`
+    SELECT
+      count(*)::int AS total_exits,
+      count(*) FILTER (WHERE exit_date >= CURRENT_DATE - interval '12 months')::int AS exits_last_12m,
+      (SELECT count(*)::int FROM employees WHERE exit_date IS NULL) AS active_headcount
+    FROM employees WHERE exit_date IS NOT NULL
+  `)).rows as Record<string, number>[];
+
+  const byYear = (await db.execute(sql`
+    SELECT EXTRACT(YEAR FROM exit_date)::int AS year, count(*)::int AS value
+    FROM employees WHERE exit_date IS NOT NULL
+    GROUP BY 1 ORDER BY 1
+  `)).rows;
+
+  const byDepartment = (await db.execute(sql`
+    SELECT COALESCE(d.name, 'Unassigned') AS name, count(*)::int AS value
+    FROM employees e LEFT JOIN hrms_departments d ON d.id = e.department_id
+    WHERE e.exit_date IS NOT NULL
+    GROUP BY d.name ORDER BY count(*) DESC
+  `)).rows;
+
+  const byReason = (await db.execute(sql`
+    SELECT COALESCE(NULLIF(TRIM(exit_reason), ''), 'Not recorded') AS name,
+           count(*)::int AS value
+    FROM employees WHERE exit_date IS NOT NULL
+    GROUP BY 1 ORDER BY count(*) DESC
+  `)).rows;
+
+  const tenures = shaped
+    .map((r) => r.tenureMonths)
+    .filter((t): t is number => t != null);
+
+  res.json({
+    rows: shaped,
+    summary: {
+      totalExits: summary?.total_exits ?? 0,
+      exitsLast12Months: summary?.exits_last_12m ?? 0,
+      activeHeadcount: summary?.active_headcount ?? 0,
+      /**
+       * Exits in the last 12 months over current active headcount — the same
+       * definition the HRMS dashboard tile uses, so the two agree. Null rather
+       * than 0 when there is nobody to divide by, so an empty system does not
+       * read as "0% attrition".
+       */
+      attritionRate:
+        summary?.active_headcount > 0
+          ? Number(
+              (
+                (summary.exits_last_12m / summary.active_headcount) *
+                100
+              ).toFixed(1),
+            )
+          : null,
+      avgTenureMonths: tenures.length
+        ? Number(
+            (tenures.reduce((a, b) => a + b, 0) / tenures.length).toFixed(1),
+          )
+        : null,
+    },
+    byYear,
+    byDepartment,
+    byReason,
+  });
+});
+
+/**
+ * Undo an exit — the person did not actually leave, or came back.
+ *
+ * Clearing the date is all that is needed: `active` is derived from it, so the
+ * row rejoins headcount immediately and every chart follows. The employment
+ * period that was closed on the exit stays closed; a return is a new period,
+ * not a reopening of the old one.
+ */
+router.post("/hrms/employees/:id/reinstate", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [updated] = await db
+    .update(employeesTable)
+    .set({ exitDate: null, exitReason: null, updatedAt: new Date() })
+    .where(eq(employeesTable.id, id))
+    .returning();
+  if (!updated) {
+    res.status(404).json({ error: "Employee not found" });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+/**
+ * What a permanent delete would destroy or unlink, counted before it happens.
+ *
+ * Deleting an employee is not one action — the foreign keys make it several,
+ * and they do different things. Two tables cascade and the rows are gone; five
+ * are `ON DELETE SET NULL`, so the record survives with the link severed and
+ * falls back to the name it stores locally. Nobody should have to know which
+ * is which to answer "is this safe", so the confirmation is shown the counts.
+ */
+router.get("/hrms/employees/:id/delete-impact", requireHrSuperAdmin, async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [employee] = await baseQuery().where(eq(employeesTable.id, id));
+  if (!employee) {
+    res.status(404).json({ error: "Employee not found" });
+    return;
+  }
+  const [counts] = (await db.execute(sql`
+    SELECT
+      (SELECT count(*)::int FROM employee_employment_history WHERE employee_id = ${id}) AS employment_periods,
+      (SELECT count(*)::int FROM hrms_training_records       WHERE employee_id = ${id}) AS training_records,
+      (SELECT count(*)::int FROM hse_manpower                WHERE employee_id = ${id}) AS hse_manpower,
+      (SELECT count(*)::int FROM manpower_users              WHERE employee_id = ${id}) AS manpower_users,
+      (SELECT count(*)::int FROM manpower                    WHERE employee_id = ${id}) AS manpower,
+      (SELECT count(*)::int FROM hse_ppe_issuance            WHERE employee_id = ${id}) AS ppe_issuances,
+      (SELECT count(*)::int FROM hrms_survey_responses       WHERE employee_id = ${id}) AS survey_responses,
+      (SELECT count(*)::int FROM hrms_recruitment_requests   WHERE filled_employee_id = ${id}) AS recruitment_requests
+  `)).rows as Record<string, number>[];
+  res.json({
+    employee: { id: employee.id, empCode: employee.empCode, fullName: employee.fullName },
+    // Rows that go with the employee.
+    destroyed: {
+      employmentPeriods: counts.employment_periods,
+      trainingRecords: counts.training_records,
+    },
+    // Rows that survive with `employee_id` set to null.
+    unlinked: {
+      hseManpower: counts.hse_manpower,
+      manpowerUsers: counts.manpower_users,
+      manpower: counts.manpower,
+      ppeIssuances: counts.ppe_issuances,
+      surveyResponses: counts.survey_responses,
+      recruitmentRequests: counts.recruitment_requests,
+    },
+  });
+});
+
+/**
+ * Destroy an employee record outright.
+ *
+ * The ordinary way to remove someone is `DELETE /hrms/employees/:id`, which
+ * records an exit and keeps the row so headcount history stays correct. This
+ * is the other thing — for a record created in error, a duplicate, a test row
+ * — and it is not reversible.
+ *
+ * Guarded three ways rather than one, because the ordinary delete on this
+ * resource is non-destructive and muscle memory is a real hazard: the HR super
+ * admin role, a distinct `/permanent` path, and `?confirm=<empCode>` echoing
+ * back the code of the row being destroyed.
+ */
+router.delete("/hrms/employees/:id/permanent", requireHrSuperAdmin, async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [existing] = await db
+    .select()
+    .from(employeesTable)
+    .where(eq(employeesTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "Employee not found" });
+    return;
+  }
+  const confirm = req.query["confirm"];
+  if (confirm !== existing.empCode) {
+    res.status(400).json({
+      error: `To delete this record permanently, confirm with the employee code ${existing.empCode}.`,
+    });
+    return;
+  }
+  await db.delete(employeesTable).where(eq(employeesTable.id, id));
+  console.warn(
+    `[hrms] employee ${existing.empCode} (${existing.fullName}) permanently deleted by user ${req.user!.id}`,
+  );
+  res.json({ ok: true, empCode: existing.empCode, fullName: existing.fullName });
+});
+
+/**
  * The employment periods of one person, newest first.
  *
  * Employees created before this table existed have no rows at all, so the
@@ -792,8 +1023,12 @@ router.get("/hrms/employees/:id/history", async (req, res): Promise<void> => {
   const rows = await historyQuery()
     .where(eq(employeeEmploymentHistoryTable.employeeId, id))
     .orderBy(desc(employeeEmploymentHistoryTable.startDate));
+  // Whether this reader may rewrite what they are looking at, so the client
+  // shows editable fields or plain text rather than offering controls that
+  // would 403 on save.
+  const editable = canDeleteEmployee(req.user!);
   if (rows.length > 0) {
-    res.json(rows.map((r) => ({ ...r, synthetic: false })));
+    res.json(rows.map((r) => ({ ...r, synthetic: false, editable })));
     return;
   }
   res.json([
@@ -801,6 +1036,7 @@ router.get("/hrms/employees/:id/history", async (req, res): Promise<void> => {
       id: null,
       employeeId: id,
       employmentType: employee.employmentType,
+      empCode: employee.empCode,
       departmentId: employee.departmentId,
       departmentName: employee.departmentName,
       subDepartmentId: employee.subDepartmentId,
@@ -814,6 +1050,7 @@ router.get("/hrms/employees/:id/history", async (req, res): Promise<void> => {
       remark: null,
       createdAt: employee.createdAt,
       synthetic: true,
+      editable,
     },
   ]);
 });
@@ -823,7 +1060,7 @@ router.get("/hrms/employees/:id/history", async (req, res): Promise<void> => {
  * system, or an ICS term that was served before the person was ever entered
  * here, cannot be produced by diffing edits.
  */
-router.post("/hrms/employees/:id/history", async (req, res): Promise<void> => {
+router.post("/hrms/employees/:id/history", requireHrSuperAdmin, async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) {
     res.status(400).json({ error: "Invalid id" });
@@ -869,7 +1106,7 @@ router.post("/hrms/employees/:id/history", async (req, res): Promise<void> => {
 });
 
 /** Correct a recorded period — a mistyped date or the wrong reason. */
-router.patch("/hrms/employees/history/:historyId", async (req, res): Promise<void> => {
+router.patch("/hrms/employees/history/:historyId", requireHrSuperAdmin, async (req, res): Promise<void> => {
   const historyId = Number(req.params.historyId);
   if (!Number.isInteger(historyId)) {
     res.status(400).json({ error: "Invalid id" });
@@ -902,7 +1139,7 @@ router.patch("/hrms/employees/history/:historyId", async (req, res): Promise<voi
 });
 
 /** Remove a period entered in error. The employee row is untouched. */
-router.delete("/hrms/employees/history/:historyId", async (req, res): Promise<void> => {
+router.delete("/hrms/employees/history/:historyId", requireHrSuperAdmin, async (req, res): Promise<void> => {
   const historyId = Number(req.params.historyId);
   if (!Number.isInteger(historyId)) {
     res.status(400).json({ error: "Invalid id" });

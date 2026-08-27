@@ -4,7 +4,6 @@ import {
   LayoutDashboard,
   Users,
   Briefcase,
-  Wallet,
   GraduationCap,
   Star,
   TrendingUp,
@@ -12,6 +11,9 @@ import {
   Send,
   Smile,
   Frown,
+  CheckCircle2,
+  CalendarClock,
+  Info,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -36,19 +38,21 @@ import {
   tooltipStyle,
   gridStyle,
   axisTick,
-  UNSPECIFIED_COLOR,
-  useIsDark,
   type AccentKey,
 } from "@/lib/chart-palette";
 import { listDepartments, listGrades } from "@/lib/hrms-api";
 import {
+  DashboardShell,
+  DashboardHeader,
+  SegmentedControl,
+  EmptyState,
+  EmptyCard,
   SectionHeader,
   FilterBar,
   FilterSelect,
   KpiTile,
   KpiRow,
   StatTile,
-  Chip,
   ProgressRow,
   ChartCard,
   ReportCard,
@@ -57,15 +61,55 @@ import {
   ReportTab,
 } from "@/components/report-ui";
 
+/**
+ * Ringgit formatting. Still needed by the Training tab, which reports course
+ * budget and spend — those are departmental costs, not anyone's pay.
+ */
 const MYR = (n: number) => `RM ${Math.round(n).toLocaleString("en-MY")}`;
 
 /** Compact form for KPI tiles, where "RM 128,400" would wrap. */
 const MYRk = (n: number) =>
   n >= 1000 ? `RM ${(n / 1000).toFixed(1)}K` : `RM ${Math.round(n)}`;
 
-/** Chart heights, matching the two sizes the source report uses. */
-const CH = 200;
-const CH_LG = 255;
+/**
+ * The standard card-height system.
+ *
+ * These are **plot** heights, not card heights. A card is the plot plus a
+ * fixed 34px header band, 10px of gap and 32px of padding — 76px — so any row
+ * whose cards share one of these constants comes out the same height overall.
+ * Setting card heights directly is what let neighbouring cards drift apart
+ * whenever one of them grew a subtitle.
+ *
+ *   CH     standard analytics  → card ≈ 310px
+ *   CH_LG  large analytics     → card ≈ 348px
+ *   CH_SM  content / list card → card ≈ 268px
+ */
+const CH = 234;
+const CH_LG = 272;
+const CH_SM = 192;
+
+/** Column spans, so a row's shape is written the same way everywhere. */
+const COL_4 = "lg:col-span-4";
+const COL_6 = "lg:col-span-6";
+const COL_8 = "lg:col-span-8";
+
+/**
+ * One row of analytics cards: a 12-column grid on desktop that collapses to a
+ * single column below it, so a card is never squeezed under its legible width.
+ */
+function Row({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`grid grid-cols-1 lg:grid-cols-12 gap-3 ${className ?? ""}`}>
+      {children}
+    </div>
+  );
+}
 
 interface DashboardData {
   /** What the server actually applied, plus the panels that could not honour it. */
@@ -85,12 +129,20 @@ interface DashboardData {
     avg_age: string | null;
     attrition_rate: string | null;
   };
+  /**
+   * Fields added after the first release of this page are typed optional on
+   * purpose. The API server is deployed as a bundle and restarts separately
+   * from the frontend, so there is a window where a browser running today's
+   * client talks to yesterday's server. A missing array must render an empty
+   * chart, not take the whole dashboard down with it — every read of one goes
+   * through `?? []`.
+   */
   demographics: {
     byDepartment: { name: string; value: number }[];
     byGender: { name: string; value: number }[];
     byLocation: { name: string; value: number }[];
     byEducation: { name: string; value: number }[];
-    byEducationLevel: { name: string; value: number }[];
+    byEducationLevel?: { name: string; value: number }[];
     byGrade: { name: string; value: number }[];
     byAgeBand: { band: string; employment_type: string; value: number }[];
     gradeByDepartment: { department: string; level: string; value: number }[];
@@ -100,37 +152,45 @@ interface DashboardData {
     hiresByYear: { year: number; hires: number }[];
     exitsByYear: { year: number; exits: number }[];
     onboardingByDeptYear: { year: number; department: string; value: number }[];
-    hiresByMonth: {
+    hiresByMonth?: {
       month: string;
       fte: number;
       ics: number;
       intern: number;
       total: number;
     }[];
-    onboardingByDeptMonth: {
+    onboardingByDeptMonth?: {
       month: string;
       department: string | null;
       value: number;
     }[];
-  };
-  /**
-   * Absent entirely when the signed-in user may not see grade salary bands
-   * (server withholds it — see canReadCompensation). Its presence is what
-   * decides whether the Payroll tab exists at all.
-   */
-  payroll?: {
-    byDepartment: {
-      name: string;
-      headcount: number;
-      monthly_cost: string;
-      avg_per_head: string;
+    headcountByDeptMonth?: {
+      period: string;
+      department: string;
+      value: number;
     }[];
-    byType: { name: string; headcount: number; monthly_cost: string }[];
-    trend: { month: string; headcount: number; monthly_cost: string }[];
+    headcountByDeptYear?: {
+      period: string;
+      department: string;
+      value: number;
+    }[];
   };
   hiring: {
     byStatus: { name: string; value: number }[];
     byDepartment: { name: string; value: number }[];
+    openRequisitions?: {
+      rrf_no: string;
+      position: string;
+      department: string;
+      level: string | null;
+      headcount: number;
+      status: string;
+      requested_date: string | null;
+      closed_date: string | null;
+      requested_by: string | null;
+      remark: string | null;
+      age_days: number | null;
+    }[];
   };
   training: {
     byDepartment: {
@@ -184,6 +244,20 @@ interface DashboardData {
   };
 }
 
+/**
+ * The database stores statuses underscored (`on_hold`); those are storage
+ * values, not English. Every place this dashboard shows one goes through here,
+ * so a chart axis never reads "on_hold" at a person.
+ */
+const STATUS_LABEL: Record<string, string> = {
+  open: "Open",
+  completed: "Completed",
+  on_hold: "On Hold",
+  not_completed: "Not Completed",
+  cancelled: "Cancelled",
+};
+const statusLabel = (s: string) => STATUS_LABEL[s] ?? s;
+
 /** Accent rotation for tiles built from a variable-length list. */
 const ACCENT_CYCLE: AccentKey[] = [
   "teal",
@@ -206,12 +280,12 @@ function CategoryBar({
 }) {
   return (
     <ResponsiveContainer>
-      <BarChart data={data} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}>
+      <BarChart barCategoryGap={2} barGap={2} data={data} margin={{ top: 10, right: 6, left: -20, bottom: 0 }}>
         <CartesianGrid {...gridStyle} vertical={false} />
         <XAxis dataKey="name" tick={axisTick} interval={0} angle={-18} textAnchor="end" height={52} />
         <YAxis tick={axisTick} allowDecimals={false} />
         <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-        <Bar dataKey="value" fill={color} radius={[4, 4, 0, 0]} maxBarSize={38}>
+        <Bar dataKey="value" fill={color} radius={[4, 4, 0, 0]}>
           {labelled && (
             <LabelList
               dataKey="value"
@@ -223,6 +297,23 @@ function CategoryBar({
       </BarChart>
     </ResponsiveContainer>
   );
+}
+
+/**
+ * Lighten a #rrggbb toward white by `amount` (0–1).
+ *
+ * Used to extend the categorical palette when a chart has more categories than
+ * it has hues. Clamped so a heavily-shaded step never washes out to invisible
+ * against a light surface.
+ */
+function shadeHex(hex: string, amount: number): string {
+  const a = Math.min(Math.max(amount, 0), 0.6);
+  const n = parseInt(hex.replace("#", ""), 16);
+  const mix = (c: number) => Math.round(c + (255 - c) * a);
+  const r = mix((n >> 16) & 255);
+  const g = mix((n >> 8) & 255);
+  const b = mix(n & 255);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
 }
 
 /**
@@ -240,38 +331,37 @@ function ShareDonut({
   data: { name: string; value: number }[];
   colors: readonly string[];
 }) {
-  const dark = useIsDark();
   const total = data.reduce((s, r) => s + r.value, 0);
   const pct = (v: number) => (total > 0 ? (v / total) * 100 : 0);
-  // The palette holds six hues and is documented as never cycled — slot 7
-  // reusing slot 1's colour puts two different departments in the same
-  // colour on one ring. Past six the tail folds into a neutral "Other"
-  // instead; the card's table view still lists every category in full.
-  const slices =
-    data.length > colors.length
-      ? [
-          ...data.slice(0, colors.length),
-          {
-            name: `Other (${data.length - colors.length})`,
-            value: data
-              .slice(colors.length)
-              .reduce((t, r) => t + r.value, 0),
-          },
-        ]
-      : data;
-  const sliceColor = (i: number) =>
-    i < colors.length
-      ? colors[i]
-      : UNSPECIFIED_COLOR[dark ? "dark" : "light"];
+  /**
+   * Every category gets its own slice — nothing is folded into "Other".
+   *
+   * That needs more colours than the palette has. Rather than cycling it,
+   * which would give two departments the identical fill, slices past the sixth
+   * take the same hue shifted in lightness: adjacent slices still differ in
+   * hue, and a slice differs from its same-hue twin six positions away by
+   * being visibly lighter. The legend names every slice, and the table view
+   * carries the exact figures, so the colour is doing recognition work rather
+   * than carrying the value on its own.
+   */
+  const slices = data;
+  const sliceColor = (i: number) => {
+    const base = colors[i % colors.length];
+    const lap = Math.floor(i / colors.length);
+    return lap === 0 ? base : shadeHex(base, lap * 0.28);
+  };
   return (
     <ResponsiveContainer>
-      <PieChart>
+      <PieChart margin={{ top: 2, right: 2, bottom: 0, left: 2 }}>
         <Pie
           data={slices}
           cx="50%"
-          cy="45%"
-          innerRadius="50%"
-          outerRadius="78%"
+          // Centred on the plot area above the legend rather than on the card,
+          // and grown to fill it: the ring used to sit high with a band of
+          // dead space between it and the legend.
+          cy="46%"
+          innerRadius="52%"
+          outerRadius="88%"
           dataKey="value"
           paddingAngle={2}
           labelLine={false}
@@ -290,7 +380,11 @@ function ShareDonut({
             name,
           ]}
         />
-        <Legend iconSize={8} iconType="circle" wrapperStyle={{ fontSize: 10 }} />
+        <Legend
+          iconSize={8}
+          iconType="circle"
+          wrapperStyle={{ fontSize: 10, paddingTop: 0, lineHeight: "16px" }}
+        />
       </PieChart>
     </ResponsiveContainer>
   );
@@ -324,11 +418,31 @@ function WaterfallTooltip({ active, payload }: any) {
 }
 
 /** Centred message filling a chart slot that has nothing to plot yet. */
-function EmptyPlot({ children }: { children: React.ReactNode }) {
+/**
+ * A chart slot with nothing to plot.
+ *
+ * Fills the plot area rather than collapsing, because it sits inside a row
+ * whose other cards are full — the alignment is worth more here than the
+ * saved height. A card that is empty *as a whole* uses `EmptyCard`, which does
+ * collapse.
+ */
+function EmptyPlot({
+  icon,
+  title,
+  children,
+}: {
+  icon?: React.ReactNode;
+  title?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="h-full flex items-center justify-center text-center px-6">
-      <p className="text-xs text-muted-foreground">{children}</p>
-    </div>
+    <EmptyState
+      icon={icon ?? <Info className="w-5 h-5" />}
+      title={title ?? "Nothing to show yet"}
+      className="h-full"
+    >
+      {children}
+    </EmptyState>
   );
 }
 
@@ -340,6 +454,10 @@ export default function HrmsDashboardPage() {
   const [departmentId, setDepartmentId] = useState("all");
   const [employmentType, setEmploymentType] = useState("all");
   const [gradeId, setGradeId] = useState("all");
+  /** Month or year buckets for the per-department headcount chart. */
+  const [headcountGrain, setHeadcountGrain] = useState<"month" | "year">(
+    "month",
+  );
   const filtersActive =
     departmentId !== "all" || employmentType !== "all" || gradeId !== "all";
 
@@ -467,6 +585,48 @@ export default function HrmsDashboardPage() {
   );
 
   /**
+   * Headcount per department at each period end — the size of each team over
+   * time, rather than what arrived during the period.
+   *
+   * Pivoted from the long form the server returns; a department with nobody in
+   * a given period simply has no row, which becomes a 0 here so the stack does
+   * not develop holes.
+   */
+  const headcountByDept = useMemo(() => {
+    if (!data) return { rows: [], depts: [] as string[] };
+    const src =
+      headcountGrain === "year"
+        ? (data.headcount.headcountByDeptYear ?? [])
+        : (data.headcount.headcountByDeptMonth ?? []);
+    // Ranked by headcount in the most recent period, so the six that get a
+    // line are the six that matter rather than the six that sorted first
+    // alphabetically. Ties fall back to the total across the window.
+    const periods = [...new Set(src.map((r) => r.period))];
+    const latest = periods[periods.length - 1];
+    const weight = new Map<string, [number, number]>();
+    for (const r of src) {
+      const [last, total] = weight.get(r.department) ?? [0, 0];
+      weight.set(r.department, [
+        r.period === latest ? r.value : last,
+        total + r.value,
+      ]);
+    }
+    const depts = [...weight.keys()].sort((a, b) => {
+      const [al, at] = weight.get(a)!;
+      const [bl, bt] = weight.get(b)!;
+      return bl - al || bt - at || a.localeCompare(b);
+    });
+    const rows = periods.map((p) => {
+      const row: Record<string, string | number> = { period: p };
+      depts.forEach((d) => {
+        row[d] = src.find((r) => r.period === p && r.department === d)?.value ?? 0;
+      });
+      return row;
+    });
+    return { rows, depts };
+  }, [data, headcountGrain]);
+
+  /**
    * Onboarding per month, stacked by department.
    *
    * `department` is null for a month with no hires at all — the query emits
@@ -475,7 +635,7 @@ export default function HrmsDashboardPage() {
    */
   const onboardingByMonth = useMemo(() => {
     if (!data) return { rows: [], depts: [] as string[] };
-    const src = data.headcount.onboardingByDeptMonth;
+    const src = data.headcount.onboardingByDeptMonth ?? [];
     const depts = [
       ...new Set(
         src.filter((r) => r.department && r.value > 0).map((r) => r.department!),
@@ -509,14 +669,6 @@ export default function HrmsDashboardPage() {
     return { rows, levels };
   }, [data]);
 
-  const payrollTotal = useMemo(
-    () =>
-      (data?.payroll?.byType ?? []).reduce(
-        (s, r) => s + Number(r.monthly_cost || 0),
-        0,
-      ),
-    [data],
-  );
 
   const trainingBudgetTotals = useMemo(() => {
     const rows = data?.training.budget ?? [];
@@ -528,9 +680,9 @@ export default function HrmsDashboardPage() {
 
   if (isLoading || !data) {
     return (
-      <div className="p-6 max-w-[1700px] mx-auto">
+      <DashboardShell>
         <p className="text-sm text-muted-foreground">Loading dashboard…</p>
-      </div>
+      </DashboardShell>
     );
   }
 
@@ -541,27 +693,26 @@ export default function HrmsDashboardPage() {
   const sat = data.satisfaction.latest;
 
   return (
-    <div className="p-6 space-y-5 max-w-[1700px] mx-auto">
-      {/* ── Page header ── */}
-      <div className="flex items-center gap-2.5 flex-wrap">
-        <LayoutDashboard className="w-5 h-5 text-primary" />
-        <h1 className="font-display text-[22px] font-bold uppercase tracking-[0.16em] leading-none">
-          HR Analytics Dashboard
-        </h1>
-        <Badge variant="outline" className="text-[10px]">
-          Live data
-        </Badge>
-        {isFetching && (
-          <span className="text-[10px] text-muted-foreground">Updating…</span>
-        )}
-        <span className="ml-auto text-[11px] font-semibold text-primary bg-primary/10 border border-primary/20 rounded-md px-3 py-1.5">
-          {new Date().toLocaleDateString("en-MY", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-          })}
-        </span>
-      </div>
+    <DashboardShell>
+      <DashboardHeader
+        icon={<LayoutDashboard className="w-5 h-5" />}
+        title="HR Analytics Dashboard"
+        badge={
+          <Badge variant="outline" className="text-[10px]">
+            Live data
+          </Badge>
+        }
+        status={isFetching ? "Updating…" : undefined}
+        right={
+          <span className="text-[11px] font-semibold text-primary bg-primary/10 border border-primary/20 rounded-md px-3 py-1.5 whitespace-nowrap">
+            {new Date().toLocaleDateString("en-MY", {
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            })}
+          </span>
+        }
+      />
 
       {/* ── Filters ── */}
       <FilterBar active={filtersActive} onReset={resetFilters}>
@@ -612,7 +763,7 @@ export default function HrmsDashboardPage() {
         </p>
       )}
 
-      <Tabs defaultValue="summary">
+      <Tabs defaultValue="summary" className="space-y-0">
         <ReportTabsList>
           <ReportTab value="summary" icon={<LayoutDashboard className="w-3.5 h-3.5" />}>
             Main Summary
@@ -626,18 +777,13 @@ export default function HrmsDashboardPage() {
           <ReportTab value="satisfaction" icon={<Star className="w-3.5 h-3.5" />}>
             Satisfaction
           </ReportTab>
-          {data.payroll && (
-            <ReportTab value="payroll" icon={<Wallet className="w-3.5 h-3.5" />}>
-              Payroll
-            </ReportTab>
-          )}
           <ReportTab value="training" icon={<GraduationCap className="w-3.5 h-3.5" />}>
             Training
           </ReportTab>
         </ReportTabsList>
 
         {/* ── Summary ─────────────────────────────────────────────────── */}
-        <TabsContent value="summary" className="mt-5">
+        <TabsContent value="summary" className="mt-4 space-y-3">
           <SectionHeader>Main HR Summary</SectionHeader>
 
           <KpiRow>
@@ -659,19 +805,11 @@ export default function HrmsDashboardPage() {
             />
           </KpiRow>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 mt-3.5">
+          <Row className="mt-3">
             <ChartCard
+              className={COL_4}
               title="Department Headcount"
               height={CH}
-              aside={
-                data.demographics.byDepartment.length > 6 ? (
-                  <p className="text-[10px] text-muted-foreground mb-1">
-                    The {data.demographics.byDepartment.length - 6} smallest
-                    departments are grouped as "Other" — the table view lists
-                    every one.
-                  </p>
-                ) : undefined
-              }
               table={
                 <DataTable
                   cols={["Department", "Headcount", "Share"]}
@@ -705,7 +843,8 @@ export default function HrmsDashboardPage() {
                 was the curve" but "what did each year add or take away", and
                 a floating step answers that directly. */}
             <ChartCard
-              title="Employee Count by Year"
+              className={COL_4}
+              title="Headcount Growth by Year"
               height={CH}
               table={
                 <DataTable
@@ -730,8 +869,10 @@ export default function HrmsDashboardPage() {
               ) : (
                 <ResponsiveContainer>
                   <BarChart
+                    barCategoryGap={2}
+                    barGap={2}
                     data={headcountWaterfall}
-                    margin={{ top: 16, right: 12, left: -18, bottom: 4 }}
+                    margin={{ top: 12, right: 10, left: -20, bottom: 0 }}
                   >
                     <CartesianGrid {...gridStyle} vertical={false} />
                     <XAxis dataKey="label" tick={axisTick} />
@@ -748,7 +889,7 @@ export default function HrmsDashboardPage() {
                       fill="transparent"
                       isAnimationActive={false}
                     />
-                    <Bar dataKey="rise" stackId="w" fill={palette[0]} maxBarSize={34}>
+                    <Bar dataKey="rise" stackId="w" fill={palette[0]}>
                       <LabelList
                         dataKey="net"
                         position="top"
@@ -756,7 +897,7 @@ export default function HrmsDashboardPage() {
                         style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
                       />
                     </Bar>
-                    <Bar dataKey="fall" stackId="w" fill={palette[5]} maxBarSize={34}>
+                    <Bar dataKey="fall" stackId="w" fill={palette[5]}>
                       <LabelList
                         dataKey="net"
                         position="top"
@@ -764,7 +905,7 @@ export default function HrmsDashboardPage() {
                         style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
                       />
                     </Bar>
-                    <Bar dataKey="total" stackId="w" fill={palette[2]} maxBarSize={34}>
+                    <Bar dataKey="total" stackId="w" fill={palette[2]}>
                       <LabelList
                         dataKey="total"
                         position="top"
@@ -781,23 +922,33 @@ export default function HrmsDashboardPage() {
                 bar per job title; the level is a ladder, so it is drawn in
                 ladder order rather than sorted by count. */}
             <ChartCard
+              className={COL_4}
               title="Employee Education Level"
               height={CH}
               table={
                 <DataTable
                   cols={["Education Level", "Count"]}
-                  rows={data.demographics.byEducationLevel.map((r) => [
+                  rows={(data.demographics.byEducationLevel ?? []).map((r) => [
                     r.name,
                     r.value,
                   ])}
                 />
               }
             >
+              {(data.demographics.byEducationLevel ?? []).length === 0 ? (
+                <EmptyPlot>
+                  No education level has been recorded yet. It is a field on the
+                  employee record — the Field of Study box is a different thing
+                  and does not fill this in.
+                </EmptyPlot>
+              ) : (
               <ResponsiveContainer>
                 <BarChart
-                  data={data.demographics.byEducationLevel}
+                  barCategoryGap={2}
+                  barGap={2}
+                  data={data.demographics.byEducationLevel ?? []}
                   layout="vertical"
-                  margin={{ top: 4, right: 24, left: 76, bottom: 4 }}
+                  margin={{ top: 4, right: 26, left: 72, bottom: 0 }}
                 >
                   <CartesianGrid {...gridStyle} horizontal={false} />
                   <XAxis type="number" tick={axisTick} allowDecimals={false} />
@@ -808,7 +959,7 @@ export default function HrmsDashboardPage() {
                     width={74}
                   />
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Bar dataKey="value" fill={palette[2]} radius={[0, 4, 4, 0]} maxBarSize={14}>
+                  <Bar dataKey="value" fill={palette[2]} radius={[0, 4, 4, 0]}>
                     <LabelList
                       dataKey="value"
                       position="right"
@@ -817,16 +968,18 @@ export default function HrmsDashboardPage() {
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
+              )}
             </ChartCard>
-          </div>
+          </Row>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+          <Row className="mt-3">
             {/* Stacked, not grouped: the month's intake is the bar height and
                 the split says what kind of intake it was. Every month in the
                 window is plotted, including the empty ones — dropping them
                 would close the gaps and make a quiet quarter read as steady
                 hiring. */}
             <ChartCard
+              className={COL_6}
               title="New Hires by Month"
               height={CH_LG}
               table={
@@ -844,8 +997,10 @@ export default function HrmsDashboardPage() {
             >
               <ResponsiveContainer>
                 <BarChart
+                  barCategoryGap={2}
+                  barGap={2}
                   data={hiresByMonth}
-                  margin={{ top: 14, right: 8, left: -18, bottom: 4 }}
+                  margin={{ top: 10, right: 6, left: -20, bottom: 0 }}
                 >
                   <CartesianGrid {...gridStyle} vertical={false} />
                   <XAxis
@@ -858,97 +1013,153 @@ export default function HrmsDashboardPage() {
                   />
                   <YAxis tick={axisTick} allowDecimals={false} />
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="FTE" stackId="hire" fill={palette[0]} maxBarSize={26} />
-                  <Bar dataKey="ICS" stackId="hire" fill={palette[2]} maxBarSize={26} />
-                  <Bar dataKey="Intern" stackId="hire" fill={palette[1]} maxBarSize={26} />
+                  <Legend wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
+                  <Bar dataKey="FTE" stackId="hire" fill={palette[0]} />
+                  <Bar dataKey="ICS" stackId="hire" fill={palette[2]} />
+                  <Bar dataKey="Intern" stackId="hire" fill={palette[1]} />
                 </BarChart>
               </ResponsiveContainer>
             </ChartCard>
 
-            {/* Same intake as the chart on the left, cut by department. The
-                palette holds six hues and is never cycled, so departments
-                past the sixth are named in the table view rather than being
-                given a colour that already means another team. */}
+            {/* Headcount, not intake: how big each team was at the close of
+                each period. The chart on the left is the flow that moves this
+                one.
+
+                Lines rather than a stack, because this is a level per team and
+                a stack answers a different question. In a stacked bar only the
+                bottom series sits on the axis — every band above it is
+                displaced by the ones below, so "did Engineering grow?" cannot
+                be read off it without doing arithmetic. Separate lines put
+                every department on the same baseline and make the trend the
+                thing you see. The total is still available in the table view.
+
+                The palette holds six hues and is never cycled, so teams past
+                the sixth are named in the table rather than being given a
+                colour that already means another department. */}
             <ChartCard
-              title="Employee Onboarding by Month and Department"
+              className={COL_6}
+              title="Employee Count per Department"
               height={CH_LG}
-              aside={
-                onboardingByMonth.depts.length > 6 ? (
-                  <p className="text-[10px] text-muted-foreground mb-1">
-                    Showing the first 6 of {onboardingByMonth.depts.length}{" "}
-                    departments — the rest are in the table view.
-                  </p>
-                ) : undefined
+              subtitle={
+                headcountByDept.depts.length > 6
+                  ? `Showing the 6 largest of ${headcountByDept.depts.length} departments — the rest are in the table view.`
+                  : "Headcount standing at the close of each period."
+              }
+              // In the header beside the table toggle, not floating above the
+              // plot — where it used to sit it pushed this card's plot down
+              // and left it shorter than the one next to it.
+              actions={
+                <SegmentedControl<"month" | "year">
+                  label="Granularity"
+                  value={headcountGrain}
+                  onChange={(v) => setHeadcountGrain(v)}
+                  options={[
+                    { value: "month", label: "Month" },
+                    { value: "year", label: "Year" },
+                  ]}
+                />
               }
               table={
                 <DataTable
-                  cols={["Month", ...onboardingByMonth.depts]}
-                  rows={onboardingByMonth.rows.map((r) => [
-                    r.month as string,
-                    ...onboardingByMonth.depts.map((d) => r[d] as number),
+                  cols={[
+                    headcountGrain === "year" ? "Year" : "Month",
+                    ...headcountByDept.depts,
+                    "Total",
+                  ]}
+                  rows={headcountByDept.rows.map((r) => [
+                    r.period as string,
+                    ...headcountByDept.depts.map((d) => r[d] as number),
+                    headcountByDept.depts.reduce(
+                      (t, d) => t + ((r[d] as number) ?? 0),
+                      0,
+                    ),
                   ])}
                 />
               }
             >
-              {onboardingByMonth.depts.length === 0 ? (
+              {headcountByDept.depts.length === 0 ? (
                 <EmptyPlot>
-                  No one has been onboarded into a department in the last 24
-                  months.
+                  Headcount by department needs join dates on the employee
+                  records.
                 </EmptyPlot>
               ) : (
                 <ResponsiveContainer>
-                  <BarChart
-                    data={onboardingByMonth.rows}
-                    margin={{ top: 14, right: 8, left: -18, bottom: 4 }}
+                  <LineChart
+                    data={headcountByDept.rows}
+                    margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
                   >
                     <CartesianGrid {...gridStyle} vertical={false} />
                     <XAxis
-                      dataKey="month"
+                      dataKey="period"
                       tick={{ ...axisTick, fontSize: 9 }}
-                      interval={1}
-                      angle={-35}
-                      textAnchor="end"
-                      height={52}
+                      interval={headcountGrain === "year" ? 0 : 1}
+                      angle={headcountGrain === "year" ? 0 : -35}
+                      textAnchor={headcountGrain === "year" ? "middle" : "end"}
+                      height={headcountGrain === "year" ? 24 : 52}
                     />
                     <YAxis tick={axisTick} allowDecimals={false} />
-                    <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend wrapperStyle={{ fontSize: 10 }} />
-                    {onboardingByMonth.depts.slice(0, 6).map((d, i) => (
-                      <Bar
+                    <RTooltip contentStyle={tooltipStyle} />
+                    <Legend wrapperStyle={{ fontSize: 10, paddingTop: 2 }} iconSize={8} iconType="circle" />
+                    {headcountByDept.depts.slice(0, 6).map((d, i) => (
+                      <Line
                         key={d}
+                        type="monotone"
                         dataKey={d}
-                        stackId="dept"
-                        fill={palette[i % palette.length]}
-                        maxBarSize={26}
+                        stroke={palette[i % palette.length]}
+                        strokeWidth={2}
+                        // No dot per point at monthly granularity: 24 markers
+                        // per line across six lines is noise, and the shape is
+                        // what the chart is for. The active dot still marks
+                        // whatever the tooltip is reading.
+                        dot={headcountGrain === "year" ? { r: 3 } : false}
+                        activeDot={{ r: 4 }}
                       />
                     ))}
-                  </BarChart>
+                  </LineChart>
                 </ResponsiveContainer>
               )}
             </ChartCard>
-          </div>
+          </Row>
         </TabsContent>
 
         {/* ── Demographics ────────────────────────────────────────────── */}
-        <TabsContent value="demographics" className="mt-5">
+        <TabsContent value="demographics" className="mt-4 space-y-3">
           <SectionHeader>Workforce Demographics</SectionHeader>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+          <Row>
             <ChartCard
+              className={COL_4}
               title="Gender Distribution"
               height={CH}
               table={
                 <DataTable
-                  cols={["Gender", "Count"]}
-                  rows={data.demographics.byGender.map((r) => [r.name, r.value])}
+                  cols={["Gender", "Count", "Share"]}
+                  rows={(() => {
+                    const total = data.demographics.byGender.reduce(
+                      (t, r) => t + r.value,
+                      0,
+                    );
+                    return data.demographics.byGender.map((r) => [
+                      r.name,
+                      r.value,
+                      total > 0 ? `${((r.value / total) * 100).toFixed(1)}%` : "—",
+                    ]);
+                  })()}
                 />
               }
             >
-              <CategoryBar data={data.demographics.byGender} color={palette[4]} />
+              {data.demographics.byGender.length === 0 ? (
+                <EmptyPlot>No gender has been recorded yet.</EmptyPlot>
+              ) : (
+                <ShareDonut
+                  data={data.demographics.byGender}
+                  colors={palette}
+                />
+              )}
             </ChartCard>
 
             <ChartCard
+              className={COL_4}
               title="Age Distribution by Type"
               height={CH}
               table={
@@ -970,21 +1181,22 @@ export default function HrmsDashboardPage() {
                 </EmptyPlot>
               ) : (
                 <ResponsiveContainer>
-                  <BarChart data={ageByType} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}>
+                  <BarChart barCategoryGap={2} barGap={2} data={ageByType} margin={{ top: 10, right: 6, left: -20, bottom: 0 }}>
                     <CartesianGrid {...gridStyle} vertical={false} />
                     <XAxis dataKey="band" tick={axisTick} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="FTE" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={22} />
-                    <Bar dataKey="ICS" fill={palette[1]} radius={[4, 4, 0, 0]} maxBarSize={22} />
-                    <Bar dataKey="Intern" fill={palette[2]} radius={[4, 4, 0, 0]} maxBarSize={22} />
+                    <Legend wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
+                    <Bar dataKey="FTE" fill={palette[0]} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="ICS" fill={palette[1]} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="Intern" fill={palette[2]} radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               )}
             </ChartCard>
 
             <ChartCard
+              className={COL_4}
               title="Position Grade Distribution"
               height={CH}
               table={
@@ -996,10 +1208,11 @@ export default function HrmsDashboardPage() {
             >
               <CategoryBar data={data.demographics.byGrade} color={palette[3]} />
             </ChartCard>
-          </div>
+          </Row>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+          <Row className="mt-3">
             <ChartCard
+              className={COL_6}
               title="Employee Locality by State"
               height={CH_LG}
               table={
@@ -1013,6 +1226,7 @@ export default function HrmsDashboardPage() {
             </ChartCard>
 
             <ChartCard
+              className={COL_6}
               title="Grade Level by Department"
               height={CH_LG}
               table={
@@ -1026,55 +1240,65 @@ export default function HrmsDashboardPage() {
               }
             >
               <ResponsiveContainer>
-                <BarChart data={gradeByDept.rows} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}>
+                <BarChart barCategoryGap={2} barGap={2} data={gradeByDept.rows} margin={{ top: 10, right: 6, left: -20, bottom: 0 }}>
                   <CartesianGrid {...gridStyle} vertical={false} />
                   <XAxis dataKey="department" tick={axisTick} interval={0} angle={-18} textAnchor="end" height={52} />
                   <YAxis tick={axisTick} allowDecimals={false} />
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Legend wrapperStyle={{ fontSize: 10 }} />
+                  <Legend wrapperStyle={{ fontSize: 10, paddingTop: 2 }} iconSize={8} iconType="circle" />
                   {gradeByDept.levels.map((l, i) => (
                     <Bar
                       key={l}
                       dataKey={l}
                       stackId="grade"
                       fill={palette[i % palette.length]}
-                      maxBarSize={38}
                     />
                   ))}
                 </BarChart>
               </ResponsiveContainer>
             </ChartCard>
-          </div>
+          </Row>
         </TabsContent>
 
         {/* ── Hiring ──────────────────────────────────────────────────── */}
-        <TabsContent value="hiring" className="mt-5">
+        <TabsContent value="hiring" className="mt-4 space-y-3">
           <SectionHeader>Hiring Pipeline</SectionHeader>
 
-          <div className="flex gap-2.5 flex-wrap mb-4">
-            <Chip
+          {/* KPI cards, not chips. As inline chips these were sized to their
+              own text, so five status counts occupied about a third of the
+              width and read as buttons rather than as figures — the same data
+              at the same weight as the Main Summary KPIs makes the two tabs
+              scan alike. The row is `cols` wide so it fills the dashboard. */}
+          <KpiRow cols={6}>
+            <KpiTile
               label="Total Requests"
               value={data.hiring.byStatus.reduce((s, r) => s + r.value, 0)}
+              sub="All requisitions on record"
               accent="teal"
             />
             {data.hiring.byStatus.map((s, i) => (
-              <Chip
+              <KpiTile
                 key={s.name}
-                label={s.name}
+                label={statusLabel(s.name)}
                 value={s.value}
+                sub={`${statusLabel(s.name)} requisitions`}
                 accent={ACCENT_CYCLE[(i + 1) % ACCENT_CYCLE.length]}
               />
             ))}
-          </div>
+          </KpiRow>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+          <Row>
             <ChartCard
+              className={COL_6}
               title="Recruitment Status Overview"
               height={CH_LG}
               table={
                 <DataTable
                   cols={["Status", "Requests"]}
-                  rows={data.hiring.byStatus.map((r) => [r.name, r.value])}
+                  rows={data.hiring.byStatus.map((r) => [
+                    statusLabel(r.name),
+                    r.value,
+                  ])}
                 />
               }
             >
@@ -1086,14 +1310,19 @@ export default function HrmsDashboardPage() {
               ) : (
                 <ResponsiveContainer>
                   <BarChart
-                    data={data.hiring.byStatus}
-                    margin={{ top: 14, right: 8, left: -18, bottom: 4 }}
+                    barCategoryGap={2}
+                    barGap={2}
+                    data={data.hiring.byStatus.map((r) => ({
+                      ...r,
+                      name: statusLabel(r.name),
+                    }))}
+                    margin={{ top: 10, right: 6, left: -20, bottom: 0 }}
                   >
                     <CartesianGrid {...gridStyle} vertical={false} />
                     <XAxis dataKey="name" tick={axisTick} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={44}>
+                    <Bar dataKey="value" radius={[4, 4, 0, 0]}>
                       {data.hiring.byStatus.map((_, i) => (
                         <Cell key={i} fill={palette[i % palette.length]} />
                       ))}
@@ -1109,6 +1338,7 @@ export default function HrmsDashboardPage() {
             </ChartCard>
 
             <ChartCard
+              className={COL_6}
               title="Requests by Department"
               height={CH_LG}
               table={
@@ -1120,11 +1350,59 @@ export default function HrmsDashboardPage() {
             >
               <CategoryBar data={data.hiring.byDepartment} color={palette[2]} />
             </ChartCard>
-          </div>
+          </Row>
+
+          {/* The charts above count requisitions; a count is not actionable
+              until you know which ones. Everything not completed is listed
+              here, still-moving first and oldest within each group, so the
+              request that has been sitting longest is at the top. */}
+          {/* Adaptive: a compact card when there is nothing outstanding, a
+              full data card when there is. An empty state has no reason to
+              occupy the height its populated form would. */}
+          {(data.hiring.openRequisitions ?? []).length === 0 ? (
+            <EmptyCard
+              className="mt-3"
+              icon={<CheckCircle2 className="w-5 h-5" />}
+              title="All requisitions completed"
+            >
+              Every requisition on record has been filled and closed.
+            </EmptyCard>
+          ) : (
+            <ReportCard title="Requisitions Not Completed" className="mt-3">
+              <div className="overflow-x-auto">
+                <DataTable
+                  cols={[
+                    "RRF No",
+                    "Position",
+                    "Department",
+                    "Level",
+                    "Heads",
+                    "Requested",
+                    "Age",
+                    "Status",
+                    "Requested By",
+                  ]}
+                  rows={(data.hiring.openRequisitions ?? []).map((r) => [
+                    r.rrf_no,
+                    r.position,
+                    r.department,
+                    r.level ?? "—",
+                    r.headcount,
+                    r.requested_date ?? "—",
+                    // Days open for anything still moving; days it took to
+                    // stop for anything that already has.
+                    r.age_days != null ? `${r.age_days}d` : "—",
+                    statusLabel(r.status),
+                    r.requested_by ?? "—",
+                  ])}
+                />
+              </div>
+            </ReportCard>
+          )}
         </TabsContent>
 
         {/* ── Satisfaction ────────────────────────────────────────────── */}
-        <TabsContent value="satisfaction" className="mt-5">
+        <TabsContent value="satisfaction" className="mt-4 space-y-3">
           <SectionHeader
             right={
               sat && (
@@ -1194,8 +1472,9 @@ export default function HrmsDashboardPage() {
             </p>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+          <Row className="mt-3">
             <ChartCard
+              className={COL_6}
               title="ENP by Department"
               height={CH}
               table={
@@ -1218,14 +1497,16 @@ export default function HrmsDashboardPage() {
               ) : (
                 <ResponsiveContainer>
                   <BarChart
+                    barCategoryGap={2}
+                    barGap={2}
                     data={data.satisfaction.byDepartment.filter((r) => r.reportable)}
-                    margin={{ top: 14, right: 8, left: -18, bottom: 4 }}
+                    margin={{ top: 10, right: 6, left: -20, bottom: 0 }}
                   >
                     <CartesianGrid {...gridStyle} vertical={false} />
                     <XAxis dataKey="department" tick={axisTick} interval={0} angle={-18} textAnchor="end" height={52} />
                     <YAxis tick={axisTick} />
                     <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Bar dataKey="nps" name="ENP" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={38}>
+                    <Bar dataKey="nps" name="ENP" fill={palette[0]} radius={[4, 4, 0, 0]}>
                       <LabelList dataKey="nps" position="top" style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
                     </Bar>
                   </BarChart>
@@ -1234,6 +1515,7 @@ export default function HrmsDashboardPage() {
             </ChartCard>
 
             <ChartCard
+              className={COL_6}
               title="ESI by Department"
               height={CH}
               table={
@@ -1254,23 +1536,25 @@ export default function HrmsDashboardPage() {
               ) : (
                 <ResponsiveContainer>
                   <BarChart
+                    barCategoryGap={2}
+                    barGap={2}
                     data={data.satisfaction.byDepartment.filter((r) => r.reportable)}
-                    margin={{ top: 14, right: 8, left: -18, bottom: 4 }}
+                    margin={{ top: 10, right: 6, left: -20, bottom: 0 }}
                   >
                     <CartesianGrid {...gridStyle} vertical={false} />
                     <XAxis dataKey="department" tick={axisTick} interval={0} angle={-18} textAnchor="end" height={52} />
                     <YAxis domain={[0, 5]} tick={axisTick} />
                     <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Bar dataKey="esi" name="ESI" fill={palette[1]} radius={[4, 4, 0, 0]} maxBarSize={38}>
+                    <Bar dataKey="esi" name="ESI" fill={palette[1]} radius={[4, 4, 0, 0]}>
                       <LabelList dataKey="esi" position="top" style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               )}
             </ChartCard>
-          </div>
+          </Row>
 
-          <div className="mt-3.5">
+          <div className="mt-3">
             <ChartCard
               title="ENP and ESI Trend Over Time"
               height={CH_LG}
@@ -1287,12 +1571,12 @@ export default function HrmsDashboardPage() {
               }
             >
               <ResponsiveContainer>
-                <LineChart data={satTrend} margin={{ top: 14, right: 16, left: -18, bottom: 4 }}>
+                <LineChart data={satTrend} margin={{ top: 10, right: 12, left: -20, bottom: 0 }}>
                   <CartesianGrid {...gridStyle} vertical={false} />
                   <XAxis dataKey="period" tick={axisTick} />
                   <YAxis domain={[50, 100]} tick={axisTick} />
                   <RTooltip contentStyle={tooltipStyle} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Legend wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
                   <Line
                     type="monotone"
                     dataKey="ENP"
@@ -1329,188 +1613,8 @@ export default function HrmsDashboardPage() {
           </p>
         </TabsContent>
 
-        {/* ── Payroll ─────────────────────────────────────────────────── */}
-        {data.payroll && (() => {
-          const payroll = data.payroll!;
-          return (
-          <TabsContent value="payroll" className="mt-5">
-            <SectionHeader>Payroll Overview</SectionHeader>
-  
-            <KpiRow>
-              <KpiTile
-                label="Total Monthly Cost"
-                value={MYRk(payrollTotal)}
-                sub={`${h.total} active employees`}
-                accent="teal"
-              />
-              {payroll.byType.slice(0, 3).map((t, i) => (
-                <KpiTile
-                  key={t.name}
-                  label={`${t.name} Payroll`}
-                  value={MYRk(Number(t.monthly_cost))}
-                  sub={`${t.headcount} people`}
-                  accent={ACCENT_CYCLE[(i + 1) % ACCENT_CYCLE.length]}
-                />
-              ))}
-              <KpiTile
-                label="Avg Cost / Head"
-                value={h.total > 0 ? MYRk(payrollTotal / h.total) : "—"}
-                sub="Per employee"
-                accent="purple"
-              />
-              <KpiTile
-                label="Annual Projection"
-                value={MYRk(payrollTotal * 12)}
-                sub="× 12 months"
-                accent="orange"
-              />
-            </KpiRow>
-  
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
-              <ChartCard
-                title="Monthly Cost by Department"
-                height={CH_LG}
-                table={
-                  <DataTable
-                    cols={["Department", "Headcount", "Monthly", "Avg/Head"]}
-                    rows={payroll.byDepartment.map((r) => [
-                      r.name,
-                      r.headcount,
-                      MYR(Number(r.monthly_cost)),
-                      MYR(Number(r.avg_per_head)),
-                    ])}
-                  />
-                }
-              >
-                <ResponsiveContainer>
-                  <BarChart
-                    data={payroll.byDepartment.map((r) => ({
-                      name: r.name,
-                      value: Number(r.monthly_cost),
-                    }))}
-                    margin={{ top: 14, right: 8, left: 4, bottom: 4 }}
-                  >
-                    <CartesianGrid {...gridStyle} vertical={false} />
-                    <XAxis dataKey="name" tick={axisTick} interval={0} angle={-18} textAnchor="end" height={52} />
-                    <YAxis tick={axisTick} tickFormatter={(v) => `${v / 1000}k`} />
-                    <RTooltip
-                      contentStyle={tooltipStyle}
-                      formatter={(v: number) => MYR(v)}
-                      cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }}
-                    />
-                    <Bar dataKey="value" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={38} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </ChartCard>
-  
-              <ChartCard
-                title="Payroll Split by Employment Type"
-                height={CH_LG}
-                table={
-                  <DataTable
-                    cols={["Type", "Headcount", "Monthly"]}
-                    rows={payroll.byType.map((r) => [
-                      r.name,
-                      r.headcount,
-                      MYR(Number(r.monthly_cost)),
-                    ])}
-                  />
-                }
-              >
-                <ResponsiveContainer>
-                  <BarChart
-                    data={payroll.byType.map((r) => ({
-                      name: r.name,
-                      value: Number(r.monthly_cost),
-                    }))}
-                    margin={{ top: 14, right: 8, left: 4, bottom: 4 }}
-                  >
-                    <CartesianGrid {...gridStyle} vertical={false} />
-                    <XAxis dataKey="name" tick={axisTick} />
-                    <YAxis tick={axisTick} tickFormatter={(v) => `${v / 1000}k`} />
-                    <RTooltip
-                      contentStyle={tooltipStyle}
-                      formatter={(v: number) => MYR(v)}
-                      cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }}
-                    />
-                    <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={44}>
-                      {payroll.byType.map((_, i) => (
-                        <Cell key={i} fill={palette[i % palette.length]} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </ChartCard>
-            </div>
-  
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
-              <ChartCard
-                title="Monthly Payroll Trend (last 24 months)"
-                height={CH_LG}
-                table={
-                  <DataTable
-                    cols={["Month", "Headcount", "Monthly Cost"]}
-                    rows={payroll.trend.map((r) => [
-                      r.month,
-                      r.headcount,
-                      MYR(Number(r.monthly_cost)),
-                    ])}
-                  />
-                }
-              >
-                <ResponsiveContainer>
-                  <LineChart
-                    data={payroll.trend.map((r) => ({
-                      month: r.month,
-                      cost: Number(r.monthly_cost),
-                    }))}
-                    margin={{ top: 14, right: 16, left: 4, bottom: 4 }}
-                  >
-                    <CartesianGrid {...gridStyle} vertical={false} />
-                    <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} interval={2} />
-                    <YAxis tick={axisTick} tickFormatter={(v) => `${v / 1000}k`} />
-                    <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => MYR(v)} />
-                    <Line
-                      type="monotone"
-                      dataKey="cost"
-                      name="Monthly payroll"
-                      stroke={palette[0]}
-                      strokeWidth={2}
-                      dot={false}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </ChartCard>
-  
-              <ReportCard
-                title="Cost by Department"
-                bodyClassName="overflow-y-auto max-h-[255px] -mx-4 px-4"
-              >
-                <DataTable
-                  cols={["Department", "Headcount", "Monthly Cost", "Avg / Head"]}
-                  rows={payroll.byDepartment.map((r) => [
-                    r.name,
-                    r.headcount,
-                    MYR(Number(r.monthly_cost)),
-                    MYR(Number(r.avg_per_head)),
-                  ])}
-                  empty="No employees with a grade band yet."
-                />
-              </ReportCard>
-            </div>
-  
-            <p className="text-[10px] text-muted-foreground mt-3 italic text-center">
-              Payroll is derived from the grade band on each employee, not from
-              individual salaries — no per-person pay is stored in this system. The
-              trend is reconstructed from join and exit dates, so it is only as
-              accurate as those dates.
-            </p>
-          </TabsContent>
-          );
-        })()}
-
         {/* ── Training ────────────────────────────────────────────────── */}
-        <TabsContent value="training" className="mt-5">
+        <TabsContent value="training" className="mt-4 space-y-3">
           <SectionHeader>Training Management</SectionHeader>
 
           <KpiRow>
@@ -1564,8 +1668,9 @@ export default function HrmsDashboardPage() {
             />
           </KpiRow>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+          <Row className="mt-3">
             <ChartCard
+              className={COL_6}
               title="Budget Utilisation by Category"
               height={160}
               table={
@@ -1578,9 +1683,12 @@ export default function HrmsDashboardPage() {
                   ])}
                 />
               }
+              // The compact budget summary the brief asks for, above the
+              // chart; the plot flexes into what is left, so this card still
+              // matches the height of the one beside it.
               aside={
                 data.training.budget.length > 0 && (
-                  <div className="mb-3.5">
+                  <div className="mb-2.5">
                     {data.training.budget.map((b, i) => (
                       <ProgressRow
                         key={b.name}
@@ -1603,26 +1711,29 @@ export default function HrmsDashboardPage() {
               ) : (
                 <ResponsiveContainer>
                   <BarChart
+                    barCategoryGap={2}
+                    barGap={2}
                     data={data.training.budget.map((r) => ({
                       name: r.name,
                       Budget: Number(r.budget),
                       Spent: Number(r.spent),
                     }))}
-                    margin={{ top: 14, right: 8, left: 4, bottom: 4 }}
+                    margin={{ top: 10, right: 6, left: -8, bottom: 0 }}
                   >
                     <CartesianGrid {...gridStyle} vertical={false} />
                     <XAxis dataKey="name" tick={axisTick} />
                     <YAxis tick={axisTick} tickFormatter={(v) => `${v / 1000}k`} />
                     <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => MYR(v)} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="Budget" fill={palette[3]} radius={[4, 4, 0, 0]} maxBarSize={26} />
-                    <Bar dataKey="Spent" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={26} />
+                    <Legend wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
+                    <Bar dataKey="Budget" fill={palette[3]} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="Spent" fill={palette[0]} radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               )}
             </ChartCard>
 
             <ChartCard
+              className={COL_6}
               title="Target vs Actual Hours by Department"
               height={CH_LG}
               table={
@@ -1638,21 +1749,22 @@ export default function HrmsDashboardPage() {
               }
             >
               <ResponsiveContainer>
-                <BarChart data={data.training.targets} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}>
+                <BarChart barCategoryGap={2} barGap={2} data={data.training.targets} margin={{ top: 10, right: 6, left: -20, bottom: 0 }}>
                   <CartesianGrid {...gridStyle} vertical={false} />
                   <XAxis dataKey="name" tick={axisTick} interval={0} angle={-18} textAnchor="end" height={52} />
                   <YAxis tick={axisTick} allowDecimals={false} />
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="target_hours" name="Target" fill={palette[3]} radius={[4, 4, 0, 0]} maxBarSize={22} />
-                  <Bar dataKey="actual_hours" name="Actual" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={22} />
+                  <Legend wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
+                  <Bar dataKey="target_hours" name="Target" fill={palette[3]} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="actual_hours" name="Actual" fill={palette[0]} radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </ChartCard>
-          </div>
+          </Row>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+          <Row className="mt-3">
             <ChartCard
+              className={COL_6}
               title="Training Hours by Department"
               height={CH}
               table={
@@ -1677,6 +1789,7 @@ export default function HrmsDashboardPage() {
             </ChartCard>
 
             <ChartCard
+              className={COL_6}
               title="Completed Training by Category"
               height={CH}
               table={
@@ -1692,57 +1805,83 @@ export default function HrmsDashboardPage() {
             >
               <ResponsiveContainer>
                 <BarChart
+                  barCategoryGap={2}
+                  barGap={2}
                   data={data.training.byCategory}
-                  margin={{ top: 14, right: 8, left: -18, bottom: 4 }}
+                  margin={{ top: 10, right: 6, left: -20, bottom: 0 }}
                 >
                   <CartesianGrid {...gridStyle} vertical={false} />
                   <XAxis dataKey="name" tick={axisTick} />
                   <YAxis tick={axisTick} allowDecimals={false} />
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="completed" name="Completed" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={26} />
-                  <Bar dataKey="hours" name="Hours" fill={palette[3]} radius={[4, 4, 0, 0]} maxBarSize={26} />
+                  <Legend wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
+                  <Bar dataKey="completed" name="Completed" fill={palette[0]} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="hours" name="Hours" fill={palette[3]} radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </ChartCard>
-          </div>
+          </Row>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
-            <ReportCard
-              title="Planned Training"
-              bodyClassName="overflow-y-auto max-h-[290px] -mx-4 px-4"
-            >
-              <DataTable
-                cols={["Programme", "Date", "Trainer", "Budget"]}
-                rows={data.training.plannedSessions.map((r) => [
-                  r.title,
-                  r.session_date ?? "—",
-                  r.trainer ?? "—",
-                  r.budget ? MYR(Number(r.budget)) : "—",
-                ])}
-                empty="No sessions planned yet."
-              />
-            </ReportCard>
+          {/* 4/8, not 6/6: the sessions table has five columns of real data
+              and the planned list is usually empty or near-empty, so the width
+              goes where the information is. */}
+          <Row className="mt-3 items-start">
+            {data.training.plannedSessions.length === 0 ? (
+              <EmptyCard
+                className={COL_4}
+                icon={<CalendarClock className="w-5 h-5" />}
+                title="No training planned"
+              >
+                No upcoming sessions have been scheduled.
+              </EmptyCard>
+            ) : (
+              <ReportCard
+                className={COL_4}
+                title="Planned Training"
+                bodyClassName="overflow-y-auto max-h-[290px] -mx-4 px-4"
+              >
+                <DataTable
+                  cols={["Programme", "Date", "Trainer", "Budget"]}
+                  rows={data.training.plannedSessions.map((r) => [
+                    r.title,
+                    r.session_date ?? "—",
+                    r.trainer ?? "—",
+                    r.budget ? MYR(Number(r.budget)) : "—",
+                  ])}
+                />
+              </ReportCard>
+            )}
 
-            <ReportCard
-              title="Recent Training Sessions"
-              bodyClassName="overflow-y-auto max-h-[290px] -mx-4 px-4"
-            >
-              <DataTable
-                cols={["Programme", "Date", "Category", "Participants", "Cost"]}
-                rows={data.training.recentSessions.map((r) => [
-                  r.title,
-                  r.session_date ?? "—",
-                  r.category ?? "—",
-                  r.attendees,
-                  r.cost ? MYR(Number(r.cost)) : "—",
-                ])}
-                empty="No completed sessions yet."
-              />
-            </ReportCard>
-          </div>
+            {data.training.recentSessions.length === 0 ? (
+              <EmptyCard
+                className={COL_8}
+                icon={<GraduationCap className="w-5 h-5" />}
+                title="No completed sessions yet"
+              >
+                Sessions appear here once they are marked completed on the
+                Training page.
+              </EmptyCard>
+            ) : (
+              <ReportCard
+                className={COL_8}
+                title="Recent Training Sessions"
+                bodyClassName="overflow-x-auto overflow-y-auto max-h-[290px] -mx-4 px-4"
+              >
+                <DataTable
+                  cols={["Programme", "Date", "Category", "Participants", "Cost"]}
+                  rows={data.training.recentSessions.map((r) => [
+                    r.title,
+                    r.session_date ?? "—",
+                    r.category ?? "—",
+                    r.attendees,
+                    r.cost ? MYR(Number(r.cost)) : "—",
+                  ])}
+                />
+              </ReportCard>
+            )}
+          </Row>
         </TabsContent>
       </Tabs>
-    </div>
+    </DashboardShell>
   );
 }

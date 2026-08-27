@@ -340,13 +340,18 @@ export default function HrmsRecruitmentPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="text-xs">RRF No</TableHead>
+              {/* RRF No, Department, Level, Requested and Status are short,
+                  uniform values — centring them lines the column up and stops
+                  the eye tracking a ragged left edge across the row. Position
+                  stays left-aligned because it is free text of varying length,
+                  which centring makes harder to scan, and Days stays right so
+                  the digits align. */}
+              <TableHead className="text-xs text-center">RRF No</TableHead>
               <TableHead className="text-xs">Position</TableHead>
-              <TableHead className="text-xs">Department</TableHead>
-              <TableHead className="text-xs">Level</TableHead>
-              <TableHead className="text-xs">Requested</TableHead>
-              <TableHead className="text-xs">Status</TableHead>
-              <TableHead className="text-xs">Filled By</TableHead>
+              <TableHead className="text-xs text-center">Department</TableHead>
+              <TableHead className="text-xs text-center">Level</TableHead>
+              <TableHead className="text-xs text-center">Requested</TableHead>
+              <TableHead className="text-xs text-center">Status</TableHead>
               <TableHead className="text-xs text-right">Days</TableHead>
               <TableHead className="text-xs w-20"></TableHead>
             </TableRow>
@@ -354,52 +359,31 @@ export default function HrmsRecruitmentPage() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={9} className="text-center text-xs py-8 text-muted-foreground">
+                <TableCell colSpan={8} className="text-center text-xs py-8 text-muted-foreground">
                   Loading…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={9} className="text-center text-xs py-8 text-muted-foreground">
+                <TableCell colSpan={8} className="text-center text-xs py-8 text-muted-foreground">
                   No requests match this filter.
                 </TableCell>
               </TableRow>
             )}
             {rows.map((r) => (
               <TableRow key={r.id}>
-                <TableCell className="text-xs font-mono">{r.rrfNo}</TableCell>
+                <TableCell className="text-xs font-mono text-center">{r.rrfNo}</TableCell>
                 <TableCell className="text-xs font-medium">{r.position}</TableCell>
-                <TableCell className="text-xs">{r.departmentName ?? "—"}</TableCell>
-                <TableCell className="text-xs">{r.level ?? "—"}</TableCell>
-                <TableCell className="text-xs">{r.requestedDate ?? "—"}</TableCell>
-                <TableCell>
+                <TableCell className="text-xs text-center">{r.departmentName ?? "—"}</TableCell>
+                <TableCell className="text-xs text-center">{r.level ?? "—"}</TableCell>
+                <TableCell className="text-xs text-center">{r.requestedDate ?? "—"}</TableCell>
+                <TableCell className="text-center">
                   <span
                     className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${STATUS_STYLE[r.status]}`}
                   >
                     {RECRUITMENT_STATUS_LABEL[r.status]}
                   </span>
-                </TableCell>
-                <TableCell className="text-xs">
-                  {r.filledByLinked ? (
-                    <span className="flex items-center gap-1">
-                      <Link2 className="w-3 h-3 text-emerald-600" />
-                      {r.filledByName}
-                    </span>
-                  ) : r.filledByName ? (
-                    // Named but not linked — a real answer, just not one the
-                    // directory can join on yet.
-                    <span
-                      className="text-muted-foreground"
-                      title="Not linked to an employee record yet"
-                    >
-                      {r.filledByName}
-                    </span>
-                  ) : r.status === "completed" ? (
-                    <span className="text-blue-600/70">not recorded</span>
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  )}
                 </TableCell>
                 <TableCell className="text-xs text-right tabular-nums">
                   {r.daysToFill != null ? (

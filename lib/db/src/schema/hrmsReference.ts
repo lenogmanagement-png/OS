@@ -29,11 +29,7 @@ export const hrmsDepartmentsTable = pgTable("hrms_departments", {
 });
 
 /**
- * Salary is held as a band per grade, not per person. The HRMS dashboard
- * derives every payroll figure from grade alone, so this reproduces it
- * exactly while keeping individual salaries out of the system entirely —
- * a per-person table can be added later behind a tighter permission if
- * real payroll is ever brought in.
+ * Grades are a job-level scale — code plus level. No pay data.
  */
 export const hrmsGradesTable = pgTable("hrms_grades", {
   id: serial("id").primaryKey(),
@@ -41,6 +37,18 @@ export const hrmsGradesTable = pgTable("hrms_grades", {
   // "Executive" | "Non Executive" | "Management" — drives the hiring-level
   // breakdown and keeps recruitment requests consistent with employees.
   level: text("level"),
+  /**
+   * @deprecated Salary bands were removed from the product. Nothing reads or
+   * writes this: it is absent from every API response, from the grade editor
+   * and from the dashboard, which no longer reports payroll at all.
+   *
+   * The column is still declared **only** so the schema keeps matching the
+   * live database. Deleting the declaration would make `drizzle-kit push` see
+   * a column in the database that the schema does not have, which it treats as
+   * a DROP — and `db:sync` then refuses to apply *anything*, blocking every
+   * later additive change until someone resolves it. Dropping it for real is a
+   * production data event and needs a deliberate, separate migration.
+   */
   monthlyBand: numeric("monthly_band", { precision: 12, scale: 2 }),
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -101,9 +109,16 @@ export const insertHrmsDepartmentSchema = createInsertSchema(hrmsDepartmentsTabl
   name: z.string().min(1, "Department name is required"),
 }).omit({ id: true, createdAt: true, updatedAt: true });
 
+// `monthlyBand` is omitted, not optional: the API must not accept a value for
+// a field the product no longer has.
 export const insertHrmsGradeSchema = createInsertSchema(hrmsGradesTable, {
   code: z.string().min(1, "Grade code is required"),
-}).omit({ id: true, createdAt: true, updatedAt: true });
+}).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  monthlyBand: true,
+});
 
 export type HrmsDepartment = typeof hrmsDepartmentsTable.$inferSelect;
 export type HrmsGrade = typeof hrmsGradesTable.$inferSelect;

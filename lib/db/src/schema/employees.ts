@@ -93,6 +93,10 @@ export const employeesTable = pgTable("employees", {
    * a scheduled end that is known on day one and is required for them (see
    * the refinement on `insertEmployeeSchema`).
    *
+   * Always NULL for FTE, which is permanent employment and has no contracted
+   * end. The schema strips it on write rather than trusting the caller, so a
+   * conversion from ICS cannot leave a stale end date behind.
+   *
    * Deliberately NOT `exitDate`: a contract ending next March is a fact about
    * a currently-active employee. Writing it into `exitDate` would drop them
    * out of headcount today, because `active` is derived from that column.
@@ -220,7 +224,7 @@ const baseEmployeeSchema = createInsertSchema(employeesTable, {
  * merges the full record before validating, so the rule would fire on an edit
  * to an unrelated field of a person who left two years ago.
  */
-export const insertEmployeeSchema = baseEmployeeSchema.superRefine((v, ctx) => {
+const employeeRules = baseEmployeeSchema.superRefine((v, ctx) => {
   const fixedTerm = (FIXED_TERM_TYPES as readonly string[]).includes(
     v.employmentType,
   );
@@ -248,6 +252,22 @@ export const insertEmployeeSchema = baseEmployeeSchema.superRefine((v, ctx) => {
     });
   }
 });
+
+/**
+ * FTE is permanent employment, so it has no contracted end — the column is
+ * cleared rather than merely left optional.
+ *
+ * Stripped on write rather than rejected because the case that produces it is
+ * the ordinary one: converting an ICS employee to FTE leaves their old
+ * contract end date sitting on the record, and refusing the save would block
+ * the very transition the module exists to support. For FTE the value carries
+ * no meaning, so dropping it loses nothing — same treatment the server already
+ * gives Stage 9 `expectedPayment` and `contracts.mcsHasOt`.
+ */
+export const insertEmployeeSchema = employeeRules.transform((v) => ({
+  ...v,
+  contractEndDate: v.employmentType === "FTE" ? null : v.contractEndDate,
+}));
 
 export type Employee = typeof employeesTable.$inferSelect;
 export type InsertEmployee = z.infer<typeof insertEmployeeSchema>;
