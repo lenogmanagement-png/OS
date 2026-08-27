@@ -44,6 +44,7 @@ import {
   Building2,
   Settings2,
   UserMinus,
+  Recycle,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
@@ -208,6 +209,11 @@ const HSE_ITEMS: NavItem[] = [
         href: "/hse/toolbox",
         label: "Toolbox Meeting",
         icon: ShieldAlert,
+      },
+      {
+        href: "/hse/scheduled-waste",
+        label: "Scheduled Waste",
+        icon: Recycle,
       },
       {
         href: "/hse/awareness",

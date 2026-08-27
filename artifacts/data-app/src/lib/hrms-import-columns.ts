@@ -9,7 +9,6 @@ import {
   canonicalState,
   EMPLOYMENT_CHANGE_REASONS,
   GRADE_LEVELS,
-  RECRUITMENT_LEVELS,
 } from "@/lib/hrms-api";
 
 /**
@@ -431,11 +430,11 @@ export const RECRUITMENT_IMPORT_COLUMNS: readonly ImportColumn[] = [
     parse: parseRecruitmentStatus,
   },
   { key: "department", label: "Department", example: "Engineering" },
-  {
-    key: "level",
-    label: `Level (${RECRUITMENT_LEVELS.join(" / ")})`,
-    example: "Executive",
-  },
+  // Matched by code against `hrms_grades`, the same list the employee record
+  // picks from. The old free-text "Level" column is gone: a request and the
+  // person eventually hired for it should be comparable without matching on
+  // two different vocabularies.
+  { key: "grade", label: "Grade", example: "G9" },
   { key: "headcount", label: "Headcount", example: "1", parse: parseNumber },
   {
     key: "requestedDate",

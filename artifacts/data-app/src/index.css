@@ -277,6 +277,7 @@
   body.printing-expense-claim .expense-claim-print-area, body.printing-expense-claim .expense-claim-print-area * { visibility: visible !important; }
   body.printing-contract-dashboard .contract-dashboard-print-area, body.printing-contract-dashboard .contract-dashboard-print-area * { visibility: visible !important; }
   body.printing-toolbox-meeting .toolbox-meeting-print-area, body.printing-toolbox-meeting .toolbox-meeting-print-area * { visibility: visible !important; }
+  body.printing-scheduled-waste .scheduled-waste-print-area, body.printing-scheduled-waste .scheduled-waste-print-area * { visibility: visible !important; }
   body.printing-ppe-inspection .ppe-inspection-print-area, body.printing-ppe-inspection .ppe-inspection-print-area * { visibility: visible !important; }
   body.printing-site-inspection .site-inspection-print-area, body.printing-site-inspection .site-inspection-print-area * { visibility: visible !important; }
   body.printing-payroll-summary .payroll-summary-print-area, body.printing-payroll-summary .payroll-summary-print-area * { visibility: visible !important; }
@@ -441,6 +442,20 @@
     display: none !important;
   }
   .toolbox-meeting-print-area {
+    position: static !important;
+    opacity: 1 !important;
+    z-index: auto !important;
+    pointer-events: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  /* Same treatment as the toolbox form above, and for the same reason: the
+     document is portalled to <body>, and siblings are removed rather than
+     hidden so they do not push the sheet onto a later page behind blanks. */
+  body.printing-scheduled-waste > *:not(.scheduled-waste-print-area) {
+    display: none !important;
+  }
+  .scheduled-waste-print-area {
     position: static !important;
     opacity: 1 !important;
     z-index: auto !important;

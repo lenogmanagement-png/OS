@@ -13,6 +13,7 @@ import { AppLayout } from "@/components/layout";
 import { AuthProvider, useAuth } from "@/components/auth-provider";
 import type { ModuleKey } from "@/lib/auth-api";
 import HseToolbox from "@/pages/hse-toolbox";
+import HseScheduledWaste from "@/pages/hse-scheduled-waste";
 import ToolboxAttendancePage from "@/pages/toolbox-attendance";
 import Login from "@/pages/login";
 import Register from "@/pages/register";
@@ -307,6 +308,10 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/hse/toolbox">
           <OperationRoute component={HseToolbox} />
+        </Route>
+
+        <Route path="/hse/scheduled-waste">
+          <OperationRoute component={HseScheduledWaste} />
         </Route>
         <Route path="/hse/boc">
           <OperationRoute component={BocPage} />

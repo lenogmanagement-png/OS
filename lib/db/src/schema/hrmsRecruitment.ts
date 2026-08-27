@@ -10,7 +10,7 @@ import {
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { employeesTable } from "./employees";
-import { hrmsDepartmentsTable } from "./hrmsReference";
+import { hrmsDepartmentsTable, hrmsGradesTable } from "./hrmsReference";
 
 /**
  * Recruitment Request Form (RRF) register.
@@ -28,8 +28,19 @@ export const hrmsRecruitmentRequestsTable = pgTable(
     rrfNo: text("rrf_no").notNull(),
     position: text("position").notNull(),
     departmentId: integer("department_id").references(() => hrmsDepartmentsTable.id),
-    // Executive | Non Executive | Top Management — mirrors hrms_grades.level
-    // so a request can be compared against the grade eventually filled.
+    /**
+     * The grade being recruited for — G9, G12 — pointing at the same table the
+     * employee record does, so a request can be compared against the grade
+     * eventually filled without matching on a string.
+     */
+    gradeId: integer("grade_id").references(() => hrmsGradesTable.id),
+    /**
+     * @deprecated Superseded by `gradeId`. Held the broad band ("Executive",
+     * "Non Executive") that recruitment used before grades were available
+     * here, and is kept so historical requests still say what they said. New
+     * requests leave it null; readers prefer the joined grade code and fall
+     * back to this.
+     */
     level: text("level"),
     // How many people this request covers. The prototype implied one per
     // row; making it explicit avoids duplicating a request to hire two.
@@ -108,6 +119,7 @@ export const insertHrmsRecruitmentRequestSchema = createInsertSchema(
   .omit({ id: true, createdAt: true, updatedAt: true })
   .partial({
     departmentId: true,
+    gradeId: true,
     level: true,
     headcount: true,
     requestedDate: true,

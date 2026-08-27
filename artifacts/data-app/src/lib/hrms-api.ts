@@ -715,7 +715,12 @@ export interface RecruitmentRequest {
   position: string;
   departmentId: number | null;
   departmentName: string | null;
+  gradeId: number | null;
+  gradeCode: string | null;
+  /** @deprecated The broad band recruitment used before grades — read `gradeLabel`. */
   level: string | null;
+  /** Server-resolved: the linked grade code, else the legacy free-text level. */
+  gradeLabel: string | null;
   headcount: number;
   requestedDate: string | null;
   status: RecruitmentStatus;

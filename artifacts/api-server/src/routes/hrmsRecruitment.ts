@@ -4,6 +4,7 @@ import {
   db,
   hrmsRecruitmentRequestsTable,
   hrmsDepartmentsTable,
+  hrmsGradesTable,
   employeesTable,
   insertHrmsRecruitmentRequestSchema,
   daysToFill,
@@ -20,6 +21,8 @@ const selectShape = {
   position: hrmsRecruitmentRequestsTable.position,
   departmentId: hrmsRecruitmentRequestsTable.departmentId,
   departmentName: hrmsDepartmentsTable.name,
+  gradeId: hrmsRecruitmentRequestsTable.gradeId,
+  gradeCode: hrmsGradesTable.code,
   level: hrmsRecruitmentRequestsTable.level,
   headcount: hrmsRecruitmentRequestsTable.headcount,
   requestedDate: hrmsRecruitmentRequestsTable.requestedDate,
@@ -44,6 +47,10 @@ function baseQuery() {
       eq(hrmsRecruitmentRequestsTable.departmentId, hrmsDepartmentsTable.id),
     )
     .leftJoin(
+      hrmsGradesTable,
+      eq(hrmsRecruitmentRequestsTable.gradeId, hrmsGradesTable.id),
+    )
+    .leftJoin(
       employeesTable,
       eq(hrmsRecruitmentRequestsTable.filledEmployeeId, employeesTable.id),
     );
@@ -55,6 +62,8 @@ type Row = {
   status: string;
   filledEmployeeName: string | null;
   filledName: string | null;
+  gradeCode: string | null;
+  level: string | null;
 } & Record<string, unknown>;
 
 /** Time-to-fill is derived on read so it can never disagree with the dates. */
@@ -70,6 +79,12 @@ function shape(r: Row) {
      */
     filledByName: r.filledEmployeeName ?? r.filledName ?? null,
     filledByLinked: r.filledEmployeeName != null,
+    /**
+     * One field for the client to render. The linked grade wins; the old free
+     * text `level` is the fallback, so requests raised before grades were
+     * available here still show what they were raised for.
+     */
+    gradeLabel: r.gradeCode ?? r.level ?? null,
   };
 }
 

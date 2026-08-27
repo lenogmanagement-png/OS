@@ -50,9 +50,9 @@ import {
   deleteRequest,
   getRecruitmentSummary,
   listDepartments,
+  listGrades,
   listEmployees,
   RECRUITMENT_STATUS_LABEL,
-  RECRUITMENT_LEVELS,
   type RecruitmentRequest,
   type RecruitmentStatus,
 } from "@/lib/hrms-api";
@@ -77,7 +77,7 @@ const EMPTY = {
   rrfNo: "",
   position: "",
   departmentId: "",
-  level: "",
+  gradeId: "",
   headcount: "1",
   requestedDate: "",
   status: "open" as RecruitmentStatus,
@@ -132,6 +132,10 @@ export default function HrmsRecruitmentPage() {
     queryKey: ["hrms-departments"],
     queryFn: listDepartments,
   });
+  const { data: grades } = useQuery({
+    queryKey: ["hrms-grades"],
+    queryFn: listGrades,
+  });
   const { data: employees, error: employeesError } = useQuery({
     queryKey: ["hrms-employees"],
     queryFn: () => listEmployees(),
@@ -147,7 +151,7 @@ export default function HrmsRecruitmentPage() {
       rrfNo: form.rrfNo,
       position: form.position,
       departmentId: form.departmentId ? Number(form.departmentId) : null,
-      level: form.level || null,
+      gradeId: form.gradeId ? Number(form.gradeId) : null,
       headcount: Number(form.headcount) || 1,
       requestedDate: form.requestedDate || null,
       status: form.status,
@@ -195,7 +199,7 @@ export default function HrmsRecruitmentPage() {
       rrfNo: r.rrfNo,
       position: r.position,
       departmentId: r.departmentId ? String(r.departmentId) : "",
-      level: r.level ?? "",
+      gradeId: r.gradeId ? String(r.gradeId) : "",
       headcount: String(r.headcount ?? 1),
       requestedDate: r.requestedDate ?? "",
       status: r.status,
@@ -211,6 +215,10 @@ export default function HrmsRecruitmentPage() {
   const deptLookup = useMemo(
     () => makeLookup(departments, (d) => [d.name], "Department"),
     [departments],
+  );
+  const gradeLookup = useMemo(
+    () => makeLookup(grades, (g) => [g.code], "Grade"),
+    [grades],
   );
   const employeeLookup = useMemo(
     () => makeLookup(employees, (e) => [e.empCode, e.nric], "Employee"),
@@ -349,7 +357,7 @@ export default function HrmsRecruitmentPage() {
               <TableHead className="text-xs text-center">RRF No</TableHead>
               <TableHead className="text-xs">Position</TableHead>
               <TableHead className="text-xs text-center">Department</TableHead>
-              <TableHead className="text-xs text-center">Level</TableHead>
+              <TableHead className="text-xs text-center">Grade</TableHead>
               <TableHead className="text-xs text-center">Requested</TableHead>
               <TableHead className="text-xs text-center">Status</TableHead>
               <TableHead className="text-xs text-right">Days</TableHead>
@@ -376,7 +384,7 @@ export default function HrmsRecruitmentPage() {
                 <TableCell className="text-xs font-mono text-center">{r.rrfNo}</TableCell>
                 <TableCell className="text-xs font-medium">{r.position}</TableCell>
                 <TableCell className="text-xs text-center">{r.departmentName ?? "—"}</TableCell>
-                <TableCell className="text-xs text-center">{r.level ?? "—"}</TableCell>
+                <TableCell className="text-xs text-center">{r.gradeLabel ?? "—"}</TableCell>
                 <TableCell className="text-xs text-center">{r.requestedDate ?? "—"}</TableCell>
                 <TableCell className="text-center">
                   <span
@@ -479,22 +487,29 @@ export default function HrmsRecruitmentPage() {
               ) : null}
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Level</Label>
+              <Label className="text-xs">Grade</Label>
               <Select
-                value={form.level}
-                onValueChange={(v) => setForm({ ...form, level: v })}
+                value={form.gradeId}
+                onValueChange={(v) => setForm({ ...form, gradeId: v })}
               >
                 <SelectTrigger className="h-9">
                   <SelectValue placeholder="Select…" />
                 </SelectTrigger>
                 <SelectContent>
-                  {RECRUITMENT_LEVELS.map((l) => (
-                    <SelectItem key={l} value={l}>
-                      {l}
+                  {(grades ?? []).map((g) => (
+                    <SelectItem key={g.id} value={String(g.id)}>
+                      {g.code}
+                      {g.level ? ` — ${g.level}` : ""}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {editing?.gradeId == null && editing?.level && (
+                <p className="text-[10px] text-muted-foreground">
+                  Was raised as "{editing.level}" before grades were available
+                  here — picking a grade replaces it.
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Headcount</Label>
@@ -645,11 +660,12 @@ export default function HrmsRecruitmentPage() {
           fileName="HRMS_Recruitment_Request_Import_Template"
           columns={RECRUITMENT_IMPORT_COLUMNS}
           createRow={(v) => {
-            const { department: _d, filledName, ...rest } = v;
+            const { department: _d, grade: _g, filledName, ...rest } = v;
             const name = ((filledName as string) ?? "").trim();
             return createRequest({
               ...rest,
               departmentId: deptLookup(v.department as string),
+              gradeId: gradeLookup(v.grade as string),
               filledName: name || null,
               // If the typed name happens to match an employee code or NRIC
               // exactly, link it straight away — but never on a name match,
