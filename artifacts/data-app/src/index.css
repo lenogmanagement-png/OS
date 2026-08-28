@@ -553,33 +553,27 @@
   }
 
   /* ── HSE / HRMS dashboards → PDF ────────────────────────────────────
-     Unlike every other print area in this file these are not purpose-built
-     documents: they are the live dashboard, printed as it stands. The page
-     is landscape because a dashboard is laid out across (KPI rows of four
-     to six, charts two abreast) and portrait would shrink it to nothing.
+     These are not purpose-built documents like everything else in this
+     file: they are the live dashboard, and the print has to reproduce the
+     desktop composition rather than re-flow it for paper. The export pins
+     the area to a fixed desktop canvas and `zoom`s that canvas onto the
+     sheet — the same technique the CWC certificate uses — so what comes out
+     is the same geometry at a smaller size. The canvas width, the page size
+     and the zoom are injected together by DashboardPdfButton.
 
-     The panels are force-mounted by the page while exporting (see
-     DashboardPdfButton), so all of them are here — each tab starts its own
-     page, and no card is allowed to break across a page boundary. */
+     The column rules that stop it re-flowing are NOT in here: they have to
+     apply during the on-screen preparation pass too, so they sit with
+     `.dashboard-print-prep` below. */
   .hse-dashboard-print-area,
   .hrms-dashboard-print-area {
-    page: dashboard-landscape;
     position: static !important;
-    width: 100% !important;
-    max-width: none !important;
-    padding: 0 !important;
-    margin: 0 !important;
+    margin: 0 auto !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
-  /* Tab buttons are navigation — there is nothing to click on paper. */
-  .hse-dashboard-print-area [role="tablist"],
-  .hrms-dashboard-print-area [role="tablist"] {
-    display: none !important;
-  }
   /* One tab per page. Adjacent-sibling rather than a plain rule on every
-     panel, so the first tab keeps the title and filter row company on
-     page 1 instead of being pushed onto page 2 behind a break. */
+     panel, so the first tab keeps the header, filters and tab strip company
+     on page 1 instead of being pushed onto page 2 behind a break. */
   .hse-dashboard-print-area [role="tabpanel"] + [role="tabpanel"],
   .hrms-dashboard-print-area [role="tabpanel"] + [role="tabpanel"] {
     break-before: page;
@@ -587,10 +581,6 @@
   .hse-dashboard-print-area .report-surface,
   .hrms-dashboard-print-area .report-surface {
     break-inside: avoid;
-  }
-  @page dashboard-landscape {
-    size: A4 landscape;
-    margin: 8mm;
   }
   .initial-quotation-print-area {
     position: absolute;
@@ -702,16 +692,69 @@
   .print\:hidden { display: none !important; }
   .print-only { display: block !important; }
 }
-/* Set on a dashboard while it is being exported to PDF.
+/* ── Exporting a dashboard to PDF ──────────────────────────────────────
+   Set on the dashboard only while an export is running, and gone the moment
+   the print dialog closes — so none of this touches the dashboard as anyone
+   normally sees it.
 
-   The export force-mounts every tab panel, but Radix still marks the ones
-   you are not looking at `hidden`. A hidden box has no width, and Recharts
-   sizes each plot from its container's measured width — so a chart that has
-   never been laid out draws nothing at all, on screen or on paper. Showing
-   the panels for real (briefly, while the button reads "Preparing…") is what
-   gives every chart a width to measure before the print dialog opens. */
+   It does two jobs, and both have to apply on screen as well as on paper.
+
+   1. UNHIDE EVERY TAB. Radix leaves the panels you are not looking at
+      `hidden`; the export force-mounts them all. A hidden box has no width,
+      and Recharts sizes each plot from its container's measured width — a
+      panel that has never been laid out draws nothing at all.
+
+   2. PIN THE COLUMNS. Tailwind's responsive grids are min-width media
+      queries against the viewport, and neither pass can be trusted to be
+      wide enough: an A4 landscape page is ~1077px and the operator's window
+      may be narrower still, both under `xl` (1280px). Left alone a four-up
+      KPI row printed three-up, the analytics stacked, and the Safety Index
+      dropped out of its right-hand column onto a page of its own.
+
+      Every column run these dashboards use is restated here, in ascending
+      order — sm, md, lg, xl — so an element carrying several ends on the
+      widest, exactly as a desktop viewport resolves it. And because these
+      are plain rules rather than print-only ones, the on-screen preparation
+      pass lays out identically to the print: the charts measure themselves
+      at the width they will be printed at. */
 .dashboard-print-prep [role="tabpanel"][hidden] {
   display: block !important;
+}
+.dashboard-print-prep .sm\:grid-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+.dashboard-print-prep .md\:grid-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+.dashboard-print-prep .lg\:grid-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+.dashboard-print-prep .lg\:grid-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+.dashboard-print-prep .lg\:grid-cols-12 {
+  grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+}
+.dashboard-print-prep .lg\:grid-cols-\[auto_1fr\] {
+  grid-template-columns: auto 1fr !important;
+}
+.dashboard-print-prep .xl\:grid-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+.dashboard-print-prep .xl\:grid-cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+.dashboard-print-prep .xl\:grid-cols-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+}
+.dashboard-print-prep .xl\:grid-cols-6 {
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+}
+/* The Overview's own two regions: main area, then the Safety Index. This is
+   the rule that keeps the index a right-hand column instead of dropping it
+   under the charts or onto its own page. */
+.dashboard-print-prep .xl\:grid-cols-\[minmax\(0\,1fr\)_320px\] {
+  grid-template-columns: minmax(0, 1fr) 320px !important;
 }
 
 /* Removes the up/down spinner arrows specifically on the SRF list's

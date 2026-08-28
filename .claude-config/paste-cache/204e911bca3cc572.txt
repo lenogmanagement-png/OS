@@ -1,0 +1,410 @@
+Redesign the layout of the HSE Summary Dashboard to have the same professional, management-level dashboard structure and visual hierarchy as the SOP Development / DSO dashboard reference provided.
+
+IMPORTANT: This is a LAYOUT/UI improvement only.
+
+Do NOT:
+
+Change the existing colour palette.
+Change the meaning of any colours.
+Change existing data, formulas, calculations, filters, functionality, navigation, database logic, or APIs.
+Remove any existing HSE information or dashboard modules.
+Introduce a new brand colour.
+
+Keep the existing HSE green, blue, purple, orange/red and neutral colours exactly as currently used.
+
+1. Overall Design Direction
+
+Make the HSE dashboard feel like a polished executive management dashboard, using the SOP Development dashboard as the layout reference.
+
+The page should have:
+
+Stronger information hierarchy
+Clear section grouping
+Consistent card dimensions
+Consistent spacing and padding
+Better alignment
+Less visual clutter
+Larger usable content areas
+More deliberate use of whitespace
+Clear separation between executive information and detailed analysis
+
+Do not simply make everything smaller. Reorganise the information intelligently.
+
+2. Page Header
+
+Simplify the top of the HSE dashboard.
+
+Use a header structure similar to the DSO dashboard:
+
+HSE MS Dashboard
+
+Add a small professional subtitle underneath such as:
+
+Health, Safety & Environment Management System Performance Overview
+
+Keep the:
+
+Live Data indicator
+Current date
+Export PDF button
+
+Position the date and Export PDF controls neatly on the upper-right side.
+
+Reduce unnecessary empty vertical space in the header.
+
+3. Filters
+
+Keep the existing:
+
+Year
+Location
+Project
+Reset
+
+But redesign the filter area as a cleaner compact management filter bar.
+
+Requirements:
+
+Consistent control height
+Consistent widths
+Proper horizontal alignment
+Smaller unnecessary gaps
+Clear but subtle filter labels
+Reset button positioned neatly at the far right
+
+The filters should look integrated with the dashboard rather than like a separate oversized panel.
+
+4. Navigation Tabs
+
+Keep all current tabs:
+
+Overview / General Indicator / Safe Manhour / UAUC / Audit & Inspection / Incidents / Leading & Lagging / Risk / PPE / Plant Entry
+
+Do not change their functionality.
+
+Improve:
+
+spacing
+alignment
+active-state visibility
+icon/text alignment
+
+Keep the existing colours.
+
+Make this navigation visually lighter so it does not compete with the actual dashboard content.
+
+5. Executive KPI Row
+
+Reorganise the first section to resemble the KPI row used in the SOP Development dashboard.
+
+Create one clean horizontal row of management KPI cards.
+
+Prioritise:
+
+Safe Days
+Total Safe Hours
+Active Locations
+UAUC Submissions
+HSE Safety Index / overall safety performance
+
+Cards should have:
+
+Same height
+Consistent width
+KPI label at top
+Large number/value
+Small explanatory text underneath
+Optional icon positioned consistently
+Existing colour accents retained
+
+Avoid oversized icons or excessive decorative elements.
+
+The KPI number must be the dominant element.
+
+6. Secondary Status Indicators
+
+Under the main KPI cards, create a clean compact status row for:
+
+Open Incidents
+Open Action Items
+Overdue Actions
+Toolbox Meetings
+BOC Observations
+
+Make these smaller than the main KPI cards.
+
+Use them as management alert/status chips or mini-cards, similar to secondary metrics in a professional dashboard.
+
+Keep existing status colours.
+
+Numbers should be visually prominent but not compete with the primary KPIs.
+
+7. Add an Executive HSE Performance Summary Section
+
+Similar to the 80% SOP Target Progress section in the DSO dashboard, create a prominent full-width HSE performance summary section immediately after the KPI area.
+
+Do not invent data.
+
+Use existing HSE metrics to create the visual structure.
+
+Where appropriate, display:
+
+Overall HSE status
+Safe manhour progress
+Open vs closed HSE activities
+Current outstanding actions
+Incident status
+
+If there is no suitable single numerical target, do not manufacture one. Instead create a structured HSE Performance Snapshot using existing data.
+
+The objective is to give management an immediate understanding of:
+
+“Are we doing well, and where is attention required?”
+
+8. Create an “HSE Performance Health” Management Insight Card
+
+Add a full-width management insight card similar to the SOP Development Health section.
+
+Use only existing calculated information.
+
+Example structure:
+
+HSE Performance Health
+
+[STATUS BADGE]
+
+Short automatically generated summary:
+
+“Current HSE performance remains stable with no open incidents. However, 3 overdue actions require management attention.”
+
+Then show 3 management indicators:
+
+MAIN ATTENTION
+Overdue Actions
+
+ACTIVITY STATUS
+Action Closure
+
+MANAGEMENT ATTENTION
+3 overdue items
+
+The wording and figures must dynamically follow actual dashboard data.
+
+Do not hard-code the example text.
+
+9. Main Analytics Grid
+
+Rearrange the existing charts into a balanced professional grid similar to the lower section of the DSO dashboard.
+
+Use approximately:
+
+60% left / 40% right
+
+or
+
+55% / 45%
+
+depending on the chart.
+
+Avoid having three small charts squeezed into equal-width boxes when one chart needs more horizontal space.
+
+Suggested first analytics row:
+
+Left – Manhour Trend
+
+Give this chart more width.
+It is a major performance trend and should receive visual priority.
+
+Right – HSE Activity Closure
+
+Display closure performance clearly.
+Keep progress indicators aligned.
+Increase spacing between activity categories.
+
+Suggested second analytics row:
+
+Left – UAUC Classification
+
+Right – Safety Index Indicators
+
+Total Manhours
+TRCF
+LTIF
+FAR
+
+Alternatively, place the Safety Index directly below the executive KPI section if it provides stronger management value.
+
+10. Improve the HSE Safety Index Section
+
+The current Safety Index card feels detached from the rest of the dashboard.
+
+Integrate it into the overall dashboard grid.
+
+Create a clear section heading such as:
+
+HSE Safety Performance Indicators
+
+Keep:
+
+Total Manhours
+TRCF
+LTIF
+FAR
+
+Use a consistent 2 × 2 metric layout.
+
+Improve the value hierarchy:
+
+Metric Name
+
+Large Value
+
+Small unit / definition
+
+Keep the existing colours and calculations.
+
+11. Standardise All Cards
+
+Apply one consistent card system across the page:
+
+Same border radius
+Same border styling
+Same shadow intensity
+Same heading spacing
+Same internal padding
+Consistent chart title position
+Consistent table button position
+
+Use the SOP Development dashboard as the reference for card proportions.
+
+Avoid cards with unnecessarily large empty areas.
+
+12. Typography Hierarchy
+
+Do not change the overall branding or colour.
+
+Improve only typography hierarchy.
+
+Use approximately:
+
+Page title: strongest
+
+Section heading: medium emphasis
+
+Card heading: small uppercase/semibold
+
+KPI number: large and bold
+
+Supporting text: smaller and muted
+
+Reduce excessive letter spacing where it hurts readability.
+
+Maintain the existing dashboard's overall font character.
+
+13. Empty States
+
+Empty states such as:
+
+“No manhours recorded yet”
+
+should remain, but they should look intentionally designed.
+
+Centre the message properly and use subtle styling.
+
+Do not allow an empty chart to make the entire card look unfinished.
+
+Keep the card dimensions consistent even when there is no data.
+
+14. Spacing System
+
+Apply a consistent spacing system throughout the page.
+
+Suggested:
+
+20–24px main page margins
+16–20px between dashboard cards
+16–20px card padding
+8–12px between related elements
+24–32px between major sections
+
+Avoid irregular spacing.
+
+All card edges should align to a common grid.
+
+15. Dashboard Width
+
+Make better use of the available desktop screen width.
+
+The page should feel similar to the SOP Development dashboard:
+
+wide
+organised
+structured
+dense enough for management use
+but not crowded
+
+Avoid leaving unused areas beside charts.
+
+16. Responsive Behaviour
+
+Desktop is the primary design.
+
+For smaller screens:
+
+KPI cards may wrap
+Analytics sections can change from 2 columns to 1 column
+Navigation can horizontally scroll
+Filters can wrap cleanly
+
+Do not compromise the desktop dashboard to optimise mobile.
+
+17. Final Target Structure
+
+The final Overview page should visually follow this sequence:
+
+Header
+
+Compact Filters
+
+Navigation
+
+Dashboard Overview
+
+Primary Management KPIs
+
+Secondary HSE Status Indicators
+
+HSE Performance Snapshot / Overall Progress
+
+HSE Performance Health / Management Insight
+
+Manhour Trend + HSE Activity Closure
+
+UAUC Classification + HSE Safety Performance Indicators
+
+Additional detailed HSE analytics below
+
+This should create a natural information flow:
+
+Overall Status → Problems → Trends → Analysis → Detail
+
+18. Critical Requirement
+
+DO NOT MODIFY THE COLOUR THEME.
+
+The objective is to make the HSE Dashboard look as polished, structured and management-oriented as the SOP Development Dashboard through layout, spacing, sizing, alignment, hierarchy and component organisation only.
+
+Preserve all existing:
+
+colours
+calculations
+functionality
+filters
+charts
+database connections
+navigation
+information
+
+Refactor the UI components if necessary to achieve the improved layout, but ensure no existing functionality is broken.
+
+Before completing the change, verify that every existing HSE dashboard metric and function remains accessible.

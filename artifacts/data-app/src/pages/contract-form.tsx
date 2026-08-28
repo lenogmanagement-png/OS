@@ -2936,6 +2936,7 @@ function Stage6({
   quotationValue,
   mcsClaimValue,
   setValue,
+  ctrNumber,
   invoiceNo,
   invoiceDate,
   srfReference,
@@ -2958,6 +2959,8 @@ function Stage6({
   quotationValue?: number | null;
   mcsClaimValue?: number | null;
   setValue?: (name: keyof FormValues, value: any, options?: any) => void;
+  /** The SRF's own CTR Code, printed on the invoice as Contract No. */
+  ctrNumber?: string | null;
   invoiceNo?: string | null;
   invoiceDate?: string | null;
   srfReference?: string | null;
@@ -3339,6 +3342,7 @@ function Stage6({
         <InvoiceDocument
           contractId={contractId}
           parentContractId={parentContractId}
+          ctrNumber={ctrNumber}
           invoiceNo={invoiceNo}
           invoiceDate={invoiceDate}
           srfReference={srfReference}
@@ -4741,6 +4745,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                     quotationValue={vals.quotationValue}
                     mcsClaimValue={vals.mcsClaimValue}
                     setValue={setValue}
+                    ctrNumber={vals.ctrNumber}
                     invoiceNo={vals.invoiceNo}
                     invoiceDate={vals.invoiceDate}
                     srfReference={vals.srfReference}

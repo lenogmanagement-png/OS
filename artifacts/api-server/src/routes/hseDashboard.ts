@@ -24,7 +24,14 @@ const rowsOf = (r: any) => (r.rows ?? r) as any[];
 const INCIDENT_CATEGORIES: {
   key: string;
   label: string;
+  /** Substring spellings — matched anywhere in the free-text type. */
   match: string[];
+  /**
+   * Spellings that must match the whole field. Short codes only: "LOC" as a
+   * substring hits "location", which would sweep half the register into
+   * Loss of Containment.
+   */
+  exact?: string[];
   recordable?: boolean;
 }[] = [
   { key: "fatality", label: "Fatality", match: ["fatality", "fatal"] },
@@ -37,18 +44,46 @@ const INCIDENT_CATEGORIES: {
   { key: "assetDamage", label: "Asset Damage", match: ["asset", "property damage", "equipment damage"] },
   { key: "zeto", label: "ZeTo Rule Breach", match: ["zeto", "zero tolerance"] },
   { key: "nonConformance", label: "Non-Conformance", match: ["non-conformance", "nonconformance", "nc"] },
-  { key: "occupational", label: "Occupational Illness", match: ["occupational", "illness"] },
-  { key: "infringement", label: "Infringement", match: ["infringement", "violation"] },
+  { key: "occupational", label: "Occupational Illness", match: ["occupational", "illness", "disease"] },
+  { key: "infringement", label: "Infringement", match: ["infringement", "violation", "security breach"] },
+  // Added for the Safety Index table on the dashboard's summary page. Until
+  // an incident is actually typed one of these spellings it lands in
+  // "other" exactly as before — nothing is re-labelled retrospectively.
+  {
+    key: "rwc",
+    label: "Restricted Workday Case",
+    match: ["restricted work", "restricted duty"],
+    exact: ["rwc"],
+    // Deliberately NOT marked recordable. By the industry definition a
+    // restricted workday case is one, but TRCF here has always meant
+    // LTI + MTC + FAC (see the note above), and quietly widening a KPI that
+    // gets reported to the client is not this change's business. Flip it
+    // only as a decision someone has actually taken.
+  },
+  {
+    key: "lopc",
+    label: "Loss of Primary Containment",
+    match: ["loss of primary containment", "primary containment"],
+    exact: ["lopc"],
+  },
+  {
+    key: "loc",
+    label: "Loss of Containment",
+    match: ["loss of containment"],
+    exact: ["loc"],
+  },
 ];
 
 function categorise(incidentType: string | null): string {
   const t = (incidentType ?? "").trim().toLowerCase();
   if (!t) return "other";
   for (const c of INCIDENT_CATEGORIES) {
+    if (c.exact?.some((m) => t === m)) return c.key;
     if (c.match.some((m) => t === m || t.includes(m))) return c.key;
   }
   return "other";
 }
+
 
 /**
  * Every figure the HSE MS dashboard shows, derived from live tables.
@@ -175,6 +210,20 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
     totalManhours > 0
       ? Math.round((recordable / totalManhours) * 200000 * 100) / 100
       : null;
+
+  /**
+   * The two other frequency rates the Safety Index table reports, on the
+   * bases the industry states them: LTIF per 1,000,000 manhours and FAR per
+   * 100,000,000 (IOGP), against TRCF's per 200,000 above. The table prints
+   * the basis next to each so the three can never be read as comparable
+   * numbers. Null rather than 0 with no manhours, same reasoning as TRCF.
+   */
+  const rate = (cases: number, per: number) =>
+    totalManhours > 0
+      ? Math.round((cases / totalManhours) * per * 100) / 100
+      : null;
+  const ltif = rate(byCategory.lti ?? 0, 1_000_000);
+  const far = rate(byCategory.fatality ?? 0, 100_000_000);
 
   const incidentsByLocation = Object.entries(
     incidentRows.reduce((acc: Record<string, number>, r: any) => {
@@ -653,6 +702,12 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       ]),
       byLocation: incidentsByLocation,
       bySeverity: incidentsBySeverity,
+      /**
+       * The summary page's Safety Index box: exposure and the three
+       * frequency rates, together so they can't disagree with each other.
+       * Per-category case counts are `categories` above.
+       */
+      safetyIndex: { manhours: totalManhours, trcf, ltif, far },
       byYear: incidentsByYear,
       byMonth: incidentsByMonth,
       register: incidentRegister,

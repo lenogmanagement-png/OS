@@ -1,0 +1,695 @@
+Redesign HSE MS Dashboard — Layout & UI Only
+
+Redesign the HSE MS Dashboard Overview page into a polished, professional executive management dashboard.
+
+This is a layout and visual hierarchy improvement only.
+
+CRITICAL RESTRICTIONS
+
+Do NOT change:
+
+Existing colour palette
+Existing colour meanings
+Data
+Calculations
+Formulas
+API/database connections
+Filters
+Navigation functionality
+Chart calculations
+Existing modules/pages
+
+Keep all existing HSE colours exactly as they are.
+
+You may reorganise, resize and restyle the layout, cards, spacing and typography.
+
+1. TARGET VISUAL STYLE
+
+The dashboard should look like a modern corporate executive reporting system, not a collection of independent widgets.
+
+The desired characteristics are:
+
+Clean white/light background
+Very subtle grey borders
+Soft card shadows
+Moderate rounded corners
+Compact but comfortable spacing
+Strong horizontal alignment
+Consistent card heights
+Consistent internal padding
+Clear information hierarchy
+High information density without looking crowded
+Management-level appearance
+Minimal decorative elements
+No excessive gradients
+No oversized icons
+No unnecessary animations
+
+The dashboard should feel similar to a professional Power BI / enterprise management dashboard, but retain the current application's identity.
+
+2. INFORMATION HIERARCHY
+
+The screen must follow this hierarchy:
+
+Level 1 — Overall HSE condition
+
+Management should immediately know:
+
+Are we safe?
+How many safe hours?
+Any incidents?
+Any overdue actions?
+
+Level 2 — Areas requiring management attention
+
+Show:
+
+Overdue actions
+Open actions
+Incident status
+Closure performance
+
+Level 3 — Trends and analysis
+
+Show:
+
+Manhour trends
+UAUC classification
+HSE activity closure
+Safety performance indicators
+
+Level 4 — Detailed information
+
+Detailed tables and additional analytics should appear further down the page.
+
+Do not give every component equal visual importance.
+
+3. HEADER
+
+Redesign the top header to be compact and professional.
+
+Left:
+
+HSE MS Dashboard
+
+Underneath add:
+
+Health, Safety & Environment Management System Performance Overview
+
+Keep the Live Data indicator close to the title.
+
+Right side:
+
+28 August 2026
+
+Export PDF
+
+Make the date look like a subtle pill/badge.
+
+Keep Export PDF as a clean secondary button.
+
+Reduce unnecessary vertical height.
+
+4. FILTER BAR
+
+Directly below the title create one clean horizontal filter container.
+
+Include:
+
+Year | Location | Project
+
+with Reset on the far right.
+
+Requirements:
+
+Single horizontal row on desktop
+Approximately 56–64px tall
+Consistent dropdown heights
+Labels aligned vertically
+Consistent spacing
+Subtle border
+White background
+Very light shadow or no shadow
+
+Do not make the filter panel visually dominant.
+
+5. NAVIGATION
+
+Keep:
+
+Overview
+General Indicator
+Safe Manhour
+UAUC
+Audit & Inspection
+Incidents
+Leading & Lagging
+Risk
+PPE
+Plant Entry
+
+Create a slim horizontal navigation bar.
+
+The active page should be indicated using the existing active green colour.
+
+Use:
+
+Thin active underline
+Slightly stronger active text
+Smaller icons
+Consistent spacing
+
+The navigation should visually sit behind the actual dashboard information rather than compete with it.
+
+6. PAGE TITLE
+
+After navigation:
+
+Dashboard Overview
+
+Keep the heading simple.
+
+Use a small existing green accent line beside the title if desired.
+
+Then immediately start the KPI section.
+
+Avoid excessive empty space.
+
+7. PRIMARY KPI ROW
+
+Create 5 KPI cards in one row on standard desktop displays.
+
+Suggested:
+
+KPI    Priority
+Safe Days    Primary
+Total Safe Hours    Primary
+Active Locations    Primary
+UAUC Submissions    Primary
+HSE Safety Status / Index    Primary
+
+All 5 cards should:
+
+Have identical height
+Use consistent internal padding
+Align perfectly horizontally
+Have a small label at the top
+Have a large KPI number
+Have short supporting text underneath
+Use small icons only
+
+Example card structure:
+
+TOTAL SAFE HOURS
+
+125,600
+
+Cumulative, all sites
+
+The number should be approximately 2–2.5× larger than the label.
+
+Existing KPI colours can be used as small accents such as:
+
+Top border
+Icon background
+KPI value
+
+Do not fill entire KPI cards with strong colours.
+
+8. SECONDARY MANAGEMENT STATUS ROW
+
+Immediately below the KPI cards create a row of smaller status cards:
+
+Open Incidents | Open Action Items | Overdue Actions | Toolbox Meetings | BOC Observations
+
+These should be much smaller than the primary KPI cards.
+
+Example:
+
+Open Incidents 0
+
+Overdue Actions 3
+
+Keep the number on the right.
+
+Use existing red/orange/green/blue status colours.
+
+These should behave visually like management alerts, not full KPI cards.
+
+9. ADD A LARGE “HSE PERFORMANCE SNAPSHOT”
+
+Below the status row create a full-width management summary card.
+
+This should be one of the most important components on the page.
+
+Heading:
+
+HSE Performance Snapshot
+
+Under the heading provide a concise summary of current performance using EXISTING dashboard data.
+
+Example layout:
+
+Overall HSE Status
+
+[ GOOD / ATTENTION REQUIRED / CRITICAL ]
+
+Then show a strong horizontal performance/progress visual.
+
+Underneath show 3–4 summary values such as:
+
+Safe Manhours
+
+Action Closure
+
+Incident Status
+
+Overdue Actions
+
+Do not invent a numerical target if no official target exists.
+
+If no overall percentage is available, use actual HSE status information instead.
+
+10. ADD “HSE PERFORMANCE HEALTH”
+
+Create another full-width card directly below Performance Snapshot.
+
+Heading:
+
+HSE Performance Health
+
+Add a small status badge beside the heading:
+
+GOOD
+
+or
+
+ATTENTION REQUIRED
+
+or
+
+CRITICAL
+
+Status must be determined from available dashboard information.
+
+Below that, display one short management narrative.
+
+Example:
+
+“No open incidents have been recorded. However, 3 overdue actions currently require management attention.”
+
+Do not hard-code this sentence.
+
+Generate it dynamically using current dashboard values.
+
+Below the narrative divide the card into 3 equal management insight columns:
+
+MAIN BOTTLENECK
+
+Overdue Actions
+
+ACTIVITY CLOSURE
+
+3 / 6
+
+MANAGEMENT ATTENTION
+
+3 overdue items
+
+Keep this section compact.
+
+It should help management understand the main concern within approximately 5 seconds.
+
+11. MAIN ANALYTICS SECTION
+
+Do not use three equally sized charts in one row.
+
+Use a professional asymmetric 60/40 or 55/45 dashboard grid.
+
+ROW 1
+
+LEFT — approximately 60% width
+
+Manhour Trend
+
+Give the trend chart enough horizontal space.
+
+Card structure:
+
+MANHOUR TREND
+
+Small Table button on the upper-right.
+
+Chart below.
+
+This should be one of the largest analytical charts.
+
+RIGHT — approximately 40% width
+
+HSE Activity Closure
+
+Keep:
+
+Inspections Closed
+UAUC Closed
+Action Items Closed
+Incidents Closed
+
+Use clean horizontal progress bars.
+
+Structure:
+
+Inspections Closed ███████░░░ 7/10
+
+Bars and numbers must align.
+
+12. SECOND ANALYTICS ROW
+
+Use approximately 50 / 50.
+
+LEFT — UAUC Classification
+
+Keep the donut chart.
+
+Improve:
+
+Chart size
+Legend spacing
+Vertical centering
+Category alignment
+
+Avoid a very small donut surrounded by excessive whitespace.
+
+RIGHT — HSE Safety Performance Indicators
+
+Move the existing:
+
+Total Manhours
+TRCF
+LTIF
+FAR
+
+into a professional card.
+
+Heading:
+
+HSE Safety Performance Indicators
+
+Under the heading:
+
+Covering all years · all locations
+
+Then use a 2 × 2 grid:
+
+Total Manhours    TRCF
+LTIF    FAR
+
+Each metric box should show:
+
+METRIC NAME
+
+Large value
+
+Small definition/unit
+
+Example:
+
+LTIF
+
+0.00
+
+Lost time injuries /
+1,000,000 hrs
+
+13. CARD STYLE
+
+Apply one global card style to the dashboard.
+
+Recommended:
+
+border-radius: 10–12px
+
+border: 1px solid subtle neutral grey
+
+background: white
+
+Use only a very subtle shadow.
+
+Recommended visual effect:
+
+0 1px 3px rgba(0,0,0,0.05)
+
+Avoid floating cards with heavy shadows.
+
+14. CARD HEADERS
+
+All analytical cards should follow the same header format.
+
+Example:
+
+MANHOUR TREND Table
+
+Chart
+
+Use:
+
+Small uppercase heading
+Semibold font
+Existing dark green/dark neutral colour
+Small action controls on right
+
+Do not randomly change heading styles between cards.
+
+15. SPACING SYSTEM
+
+Introduce a strict spacing system.
+
+Use approximately:
+
+Page horizontal padding: 20–24px
+
+Main card gap: 14–16px
+
+Section vertical gap: 16–20px
+
+Card padding: 16–20px
+
+Related element gap: 6–10px
+
+Every card edge should align with another card edge.
+
+Avoid irregular 13px / 27px / 19px type spacing.
+
+Use a predictable grid.
+
+16. TYPOGRAPHY
+
+Create clear hierarchy.
+
+Approximately:
+
+Main page title
+
+20–24px / bold
+
+Page section title
+
+16–18px / semibold
+
+Card title
+
+11–12px / semibold / uppercase
+
+Primary KPI
+
+26–32px / bold
+
+Secondary metric
+
+18–22px / bold
+
+Supporting information
+
+11–13px / regular
+
+Small labels
+
+10–11px
+
+Do not use excessive letter spacing.
+
+Readability is more important than decorative typography.
+
+17. ALIGNMENT
+
+This is very important.
+
+All elements should follow a shared column grid.
+
+Examples:
+
+KPI card top edges must align.
+KPI values should sit at approximately the same vertical position.
+Chart card headings should sit at the same position.
+Adjacent cards should have matching heights whenever practical.
+Content should not randomly start at different x positions.
+
+The dashboard should feel geometrically organised.
+
+18. EMPTY STATES
+
+For areas with no data, do not leave large blank white boxes.
+
+Example:
+
+Instead of only:
+
+“No manhours recorded yet”
+
+Design a centred empty state:
+
+Small subtle icon
+
+No manhours recorded
+
+Manhour data will appear after Safe Manhour records are added.
+
+Keep the card height consistent with the normal chart state.
+
+Do not alter the underlying logic.
+
+19. USE OF COLOUR
+
+DO NOT CHANGE THE EXISTING COLOUR PALETTE.
+
+Colour should be used mainly for:
+
+KPI emphasis
+Status
+Progress
+Active navigation
+Alerts
+Chart categories
+
+Do not introduce new colours just to make the dashboard more colourful.
+
+Keep backgrounds primarily neutral.
+
+The existing HSE colours should become more effective through better placement rather than increased usage.
+
+20. DESIRED DESKTOP STRUCTURE
+
+The Overview page should approximately look like this:
+
+┌─────────────────────────────────────────────────────────────┐
+│ HSE MS Dashboard                         Date   Export PDF   │
+│ Health, Safety & Environment Performance Overview           │
+└─────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────┐
+│ YEAR       LOCATION       PROJECT                    RESET   │
+└─────────────────────────────────────────────────────────────┘
+
+OVERVIEW | GENERAL | SAFE MANHOUR | UAUC | AUDIT | INCIDENT...
+
+
+Dashboard Overview
+
+┌──────────┬──────────┬──────────┬──────────┬───────────────┐
+│SAFE DAYS │SAFE HOURS│ LOCATIONS│   UAUC   │ HSE STATUS    │
+│   123    │ 125,600  │    8     │    47    │    GOOD       │
+└──────────┴──────────┴──────────┴──────────┴───────────────┘
+
+┌────────────┬────────────┬────────────┬────────────┬────────┐
+│INCIDENTS  0│ACTIONS    3│OVERDUE    3│TOOLBOX   8│BOC   4 │
+└────────────┴────────────┴────────────┴────────────┴────────┘
+
+┌─────────────────────────────────────────────────────────────┐
+│ HSE PERFORMANCE SNAPSHOT                                    │
+│                                                             │
+│ Overall Status / Progress / Important performance values    │
+└─────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────┐
+│ HSE PERFORMANCE HEALTH          [ATTENTION REQUIRED]         │
+│                                                             │
+│ Management summary sentence                                 │
+│                                                             │
+│ Main Bottleneck │ Activity Closure │ Management Attention   │
+└─────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────┬───────────────────────────┐
+│ MANHOUR TREND                   │ HSE ACTIVITY CLOSURE      │
+│                                 │                           │
+│                                 │ Inspections █████ 7/10   │
+│         LARGE CHART             │ UAUC        █████ 9/10   │
+│                                 │ Actions     ███░░ 3/6    │
+│                                 │ Incidents   █████ 0/0    │
+└─────────────────────────────────┴───────────────────────────┘
+
+┌─────────────────────────────────┬───────────────────────────┐
+│ UAUC CLASSIFICATION             │ HSE SAFETY INDICATORS     │
+│                                 │                           │
+│        DONUT CHART              │ Manhours       TRCF       │
+│                                 │                           │
+│                                 │ LTIF           FAR        │
+└─────────────────────────────────┴───────────────────────────┘
+
+This wireframe represents structure and proportions only.
+
+Do not copy example numbers.
+
+Always use actual system data.
+
+21. MANAGEMENT EXPERIENCE
+
+Design the Overview page so that when a Director, HOD or Manager opens the dashboard, they can understand within 5–10 seconds:
+
+1. What is the current HSE condition?
+
+2. Is there anything abnormal?
+
+3. What requires management attention?
+
+4. Are corrective actions being closed?
+
+5. What is the overall trend?
+
+After those questions are answered, the user can scroll down for deeper analysis.
+
+Therefore, organise components according to management importance, not simply according to their current position in the code.
+
+22. IMPLEMENTATION INSTRUCTION
+
+First inspect the existing Overview page components and identify which components can be reused.
+
+Then:
+
+Refactor the page grid.
+Standardise reusable card components.
+Standardise spacing.
+Standardise typography.
+Reposition components according to the hierarchy above.
+Preserve all existing logic and data bindings.
+Preserve all existing colours.
+Test all filters.
+Test navigation.
+Test responsive behaviour.
+Confirm that no metric has disappeared.
+Confirm that no calculation has changed.
+
+Do not rebuild working functionality unnecessarily. Refactor the presentation layer only where possible.
+
+FINAL DESIGN PRINCIPLE
+
+The existing dashboard currently feels like multiple individual HSE widgets placed on a page.
+
+Change the visual experience so it feels like one integrated HSE management report.
+
+The dashboard should communicate a story in this order:
+
+CURRENT CONDITION → MANAGEMENT CONCERN → PERFORMANCE → TREND → ANALYSIS → DETAILS
+
+Achieve this through:
+
+layout, hierarchy, spacing, alignment, sizing and typography — NOT by changing the colour palette.

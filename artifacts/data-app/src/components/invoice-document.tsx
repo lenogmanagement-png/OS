@@ -56,6 +56,13 @@ function chunk<T>(arr: T[], size: number): T[][] {
 export type InvoiceDocumentProps = {
   contractId?: number;
   parentContractId?: number | null;
+  /**
+   * The SRF's OWN CTR Code, which follows whichever Section was picked in
+   * Stage 1 — not the parent contract's. The client assigns a separate
+   * contract code per section, so the parent's code is a different code,
+   * not a fallback for a missing one.
+   */
+  ctrNumber?: string | null;
   invoiceNo?: string | null;
   invoiceDate?: string | null;
   srfReference?: string | null;
@@ -71,6 +78,7 @@ export type InvoiceDocumentProps = {
 export function InvoiceDocument({
   contractId,
   parentContractId,
+  ctrNumber,
   invoiceNo,
   invoiceDate,
   srfReference,
@@ -123,7 +131,11 @@ export function InvoiceDocument({
     (sum, r) => sum + (Number(r.totalAmount) || 0),
     0,
   );
-  const contractNo = parentContract?.ctrNumber || "";
+  // Same rule as the Quotation: the SRF's own code, set from its Section in
+  // Stage 1. This used to print the parent contract's ctrNumber, so an
+  // invoice carried the master contract's code instead of the one the client
+  // raised the work under.
+  const contractNo = ctrNumber || "";
   // Address comes from the MASTER contract, not the SRF — one address per
   // contract, shared by every SRF issued under it.
   // Both halves of the client block follow the MASTER contract, not the

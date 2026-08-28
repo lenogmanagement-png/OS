@@ -58,24 +58,24 @@ import {
 } from "@/lib/chart-palette";
 import {
   SectionHeader,
+  Chip,
   FilterBar,
   FilterSelect,
   KpiTile,
   KpiRow,
-  Chip,
   ChartCard,
   ReportCard,
   DataTable,
   ReportTabsList,
   ReportTab,
   IndicatorTile,
-  MiniStat,
   MeterRow,
   StatusBadge,
   RiskMatrix,
   TargetTile,
 } from "@/components/report-ui";
 import { DashboardPdfButton } from "@/components/dashboard-pdf-button";
+import { HseSafetyIndex } from "@/components/hse-safety-index";
 import {
   getHseDashboard,
   listHseLocations,
@@ -343,6 +343,23 @@ export default function HseDashboardPage() {
     { label: "Incidents closed", done: h.totalIncidents - h.openIncidents, total: h.totalIncidents },
   ];
 
+  /**
+   * What the Safety Index table is counting, in words. The filter bar is
+   * dropped from the PDF (there is nothing to filter on paper), so without
+   * this a printed table of "2 LTIs" would not say for which year or site.
+   */
+  const indexScope = [
+    year === "all" ? "all years" : year,
+    locationId === "all"
+      ? "all locations"
+      : (locations.find((l) => String(l.id) === locationId)?.name ?? "one location"),
+    projectId === "all"
+      ? null
+      : (projects.find((p) => String(p.id) === projectId)?.name ?? "one project"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   const safeDaysCaption =
     data.safety.basis === "last-recordable"
       ? `Since ${data.safety.since}`
@@ -462,139 +479,118 @@ export default function HseDashboardPage() {
           forceMount={pdfPreparing || undefined} className="mt-5">
           <SectionHeader>Dashboard Overview</SectionHeader>
 
-          <KpiRow cols={4}>
-            <KpiTile
-              label="Safe Days"
-              value={data.safety.safeDays ?? "—"}
-              sub={safeDaysCaption}
-              accent="green"
-              icon={<Shield className="w-3.5 h-3.5" />}
-            />
-            <KpiTile
-              label="Total Safe Hours"
-              value={NUM(h.cumulativeManhours)}
-              sub={
-                h.cumulativeSince
-                  ? `Cumulative since ${h.cumulativeSince}`
-                  : "Cumulative, all sites"
-              }
-              accent="teal"
-              icon={<Clock className="w-3.5 h-3.5" />}
-            />
-            <KpiTile
-              label="Active Locations"
-              value={h.activeLocations}
-              sub="Sites with manhours logged"
-              accent="blue"
-              icon={<MapPin className="w-3.5 h-3.5" />}
-            />
-            <KpiTile
-              label="UAUC Submissions"
-              value={NUM(h.uauc)}
-              sub="Observations logged"
-              accent="purple"
-              icon={<ClipboardCheck className="w-3.5 h-3.5" />}
-            />
-          </KpiRow>
+          {/*
+            Headline tiles, chips and trend charts read across the page; the
+            Safety Index sits alongside them on the right as a standing
+            reference. Below xl the two stack, the index last — it is the
+            slower-moving figure of the two.
+          */}
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-3.5 items-start">
+            <div>
+              <KpiRow cols={4}>
+              <KpiTile
+                label="Safe Days"
+                value={data.safety.safeDays ?? "—"}
+                sub={safeDaysCaption}
+                accent="green"
+                icon={<Shield className="w-3.5 h-3.5" />}
+              />
+              <KpiTile
+                label="Total Safe Hours"
+                value={NUM(h.cumulativeManhours)}
+                sub={
+                  h.cumulativeSince
+                    ? `Cumulative since ${h.cumulativeSince}`
+                    : "Cumulative, all sites"
+                }
+                accent="teal"
+                icon={<Clock className="w-3.5 h-3.5" />}
+              />
+              <KpiTile
+                label="Active Locations"
+                value={h.activeLocations}
+                sub="Sites with manhours logged"
+                accent="blue"
+                icon={<MapPin className="w-3.5 h-3.5" />}
+              />
+              <KpiTile
+                label="UAUC Submissions"
+                value={NUM(h.uauc)}
+                sub="Observations logged"
+                accent="purple"
+                icon={<ClipboardCheck className="w-3.5 h-3.5" />}
+              />
+            </KpiRow>
 
-          <div className="flex gap-2.5 flex-wrap mt-4">
-            <Chip
-              label="Health score"
-              value={h.healthScore != null ? `${h.healthScore}/100` : "—"}
-              accent={
-                h.healthScore == null
-                  ? "blue"
-                  : h.healthScore >= 90
-                    ? "green"
-                    : h.healthScore >= 75
-                      ? "teal"
-                      : h.healthScore >= 60
-                        ? "amber"
-                        : "red"
-              }
-            />
-            <Chip label="Open incidents" value={h.openIncidents} accent="orange" />
-            <Chip label="Open action items" value={data.actions?.open ?? 0} accent="amber" />
-            <Chip label="Overdue actions" value={data.actions?.overdue ?? 0} accent="red" />
-            <Chip label="Toolbox meetings" value={data.toolbox?.total ?? 0} accent="teal" />
-            <Chip label="BOC observations" value={data.boc?.total ?? 0} accent="blue" />
-          </div>
+            <div className="flex gap-2.5 flex-wrap mt-4">
+              <Chip label="Open incidents" value={h.openIncidents} accent="orange" />
+              <Chip label="Open action items" value={data.actions?.open ?? 0} accent="amber" />
+              <Chip label="Overdue actions" value={data.actions?.overdue ?? 0} accent="red" />
+              <Chip label="Toolbox meetings" value={data.toolbox?.total ?? 0} accent="teal" />
+              <Chip label="BOC observations" value={data.boc?.total ?? 0} accent="blue" />
+            </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 mt-3.5">
-            <ChartCard
-              title="Manhour Trend"
-              height={CH}
-              table={
-                <DataTable
-                  cols={["Month", "Manhours"]}
-                  rows={manhourMonths.map((r) => [r.label, NUM(r.manhours)])}
-                />
-              }
-            >
-              {manhourMonths.length === 0 ? (
-                <EmptyPlot>
-                  No manhours recorded yet — this fills in from the Safe Manhours
-                  page.
-                </EmptyPlot>
-              ) : (
-                <GradientArea
-                  id="ov-mh"
-                  data={manhourMonths}
-                  xKey="label"
-                  yKey="manhours"
-                  name="Manhours"
-                  color={palette[0]}
-                  format={(v) => `${NUM(v)} hrs`}
-                />
-              )}
-            </ChartCard>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 mt-3.5">
+              <ChartCard
+                title="Manhour Trend"
+                height={CH}
+                table={
+                  <DataTable
+                    cols={["Month", "Manhours"]}
+                    rows={manhourMonths.map((r) => [r.label, NUM(r.manhours)])}
+                  />
+                }
+              >
+                {manhourMonths.length === 0 ? (
+                  <EmptyPlot>
+                    No manhours recorded yet — this fills in from the Safe Manhours
+                    page.
+                  </EmptyPlot>
+                ) : (
+                  <GradientArea
+                    id="ov-mh"
+                    data={manhourMonths}
+                    xKey="label"
+                    yKey="manhours"
+                    name="Manhours"
+                    color={palette[0]}
+                    format={(v) => `${NUM(v)} hrs`}
+                  />
+                )}
+              </ChartCard>
 
-            <ReportCard title="HSE Activity Closure">
-              <div className="flex flex-col gap-3 py-1">
-                {activityMeters.map((m) => (
-                  <MeterRow key={m.label} label={m.label} done={m.done} total={m.total} />
-                ))}
+              <ReportCard title="HSE Activity Closure">
+                <div className="flex flex-col gap-3 py-1">
+                  {activityMeters.map((m) => (
+                    <MeterRow key={m.label} label={m.label} done={m.done} total={m.total} />
+                  ))}
+                </div>
+              </ReportCard>
+
+              <ChartCard
+                title="UAUC Classification"
+                height={CH}
+                table={
+                  <DataTable
+                    cols={["Classification", "Count"]}
+                    rows={data.uauc.byClassification.map((r) => [r.name, r.value])}
+                  />
+                }
+              >
+                {data.uauc.byClassification.length === 0 ? (
+                  <EmptyPlot>No UAUC observations recorded yet.</EmptyPlot>
+                ) : (
+                  <Donut data={data.uauc.byClassification} colors={palette} />
+                )}
+              </ChartCard>
               </div>
-              <p className="text-[10px] text-muted-foreground mt-3">
-                Closed against raised, from the records themselves — no planned
-                target is stored for these activities.
-              </p>
-            </ReportCard>
+            </div>
 
-            <ChartCard
-              title="UAUC Classification"
-              height={CH}
-              table={
-                <DataTable
-                  cols={["Classification", "Count"]}
-                  rows={data.uauc.byClassification.map((r) => [r.name, r.value])}
-                />
-              }
-            >
-              {data.uauc.byClassification.length === 0 ? (
-                <EmptyPlot>No UAUC observations recorded yet.</EmptyPlot>
-              ) : (
-                <Donut data={data.uauc.byClassification} colors={palette} />
-              )}
-            </ChartCard>
-          </div>
-
-          <div className="mt-3.5">
             <ReportCard title="HSE Safety Index Indicator">
-              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5">
-                <MiniStat label="First Aid Case" value={cat("fac")} />
-                <MiniStat label="Lost Time Injury" value={cat("lti")} />
-                <MiniStat label="Fatality" value={cat("fatality")} />
-                <MiniStat label="Near Miss" value={cat("nearMiss")} />
-                <MiniStat label="TRCF" value={h.trcf ?? "—"} />
-                <MiniStat label="Fire / Explosion" value={cat("fire")} />
-                <MiniStat label="Spill / Release" value={cat("spill")} />
-                <MiniStat label="Asset Damage" value={cat("assetDamage")} />
-              </div>
-              <p className="text-[10px] text-muted-foreground mt-3">
-                TRCF is recordable cases per 200,000 manhours, and shows a dash
-                rather than 0.00 when there are no manhours to divide by.
-              </p>
+              <HseSafetyIndex
+                index={data.incidents.safetyIndex}
+                scope={indexScope}
+              />
             </ReportCard>
           </div>
         </TabsContent>

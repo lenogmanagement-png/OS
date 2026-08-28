@@ -347,6 +347,21 @@ export interface HseDashboard {
     bySeverity: { name: string; value: number }[];
     byYear: { year: number; value: number }[];
     byMonth: { month: string; value: number }[];
+    /**
+     * The summary page's HSE Safety Index box, computed server-side so
+     * exposure and the rates derived from it can never disagree. Each rate
+     * is null, not 0, when there are no manhours to divide by, and each
+     * states its own basis in the UI — they are on three different ones.
+     */
+    safetyIndex: {
+      manhours: number;
+      /** Recordable cases per 200,000 manhours. */
+      trcf: number | null;
+      /** Lost time injuries per 1,000,000 manhours. */
+      ltif: number | null;
+      /** Fatalities per 100,000,000 manhours. */
+      far: number | null;
+    };
     /** Most recent 100, so a count can always be traced to its rows. */
     register: {
       id: number;

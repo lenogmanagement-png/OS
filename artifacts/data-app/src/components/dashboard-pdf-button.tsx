@@ -21,6 +21,53 @@ import {
 const RENDER_SETTLE_MS = 1700;
 
 /**
+ * The printed dashboard is the desktop dashboard, scaled — never re-flowed.
+ *
+ * CANVAS_W is the desktop width the composition is laid out at, on screen
+ * during the preparation pass and again on paper. `zoom` shrinks that canvas
+ * onto an A4 landscape sheet, so what comes out is the same geometry at a
+ * smaller size: four KPI cards stay four across, the three analytics cards
+ * stay side by side, and the Safety Index stays a right-hand column.
+ *
+ * The canvas has to be the same width in both passes because Recharts sizes
+ * each plot from its container when it renders, not when it prints — a
+ * canvas that changed width between the two would leave every chart either
+ * overflowing its card or floating inside it.
+ */
+const CANVAS_W = 1360;
+const PAGE_MARGIN_MM = 6;
+const PX_PER_MM = 96 / 25.4;
+/** A4 landscape at 96dpi, less the page margin on each side. */
+const PAGE_CONTENT_W = Math.floor((297 - PAGE_MARGIN_MM * 2) * PX_PER_MM);
+/** Rounded down, so rounding can never push the canvas past the page edge. */
+const PRINT_ZOOM = Math.floor((PAGE_CONTENT_W / CANVAS_W) * 1000) / 1000;
+
+/**
+ * Rules that exist only for the duration of one export.
+ *
+ * Deliberately not in index.css: the canvas width, the page size and the
+ * zoom that fits one to the other are three numbers that have to agree, and
+ * one file owning all three is what keeps them in step. The width rule sits
+ * outside any media query on purpose — it has to apply during the on-screen
+ * preparation pass as well as to the print itself.
+ */
+function exportStyles(kind: PrintAreaKind): string {
+  return `
+@page { size: A4 landscape; margin: ${PAGE_MARGIN_MM}mm; }
+.${kind}-print-area {
+  width: ${CANVAS_W}px !important;
+  min-width: ${CANVAS_W}px !important;
+  max-width: ${CANVAS_W}px !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+@media print {
+  .${kind}-print-area { zoom: ${PRINT_ZOOM}; }
+}
+`;
+}
+
+/**
  * "Export PDF" for a tabbed dashboard.
  *
  * There is no PDF library involved: this drives the browser's own print →
@@ -60,6 +107,13 @@ export function DashboardPdfButton({
     setPreparing(true);
     onPrepare(true);
 
+    // Injected before the settle window, so the layout the charts measure
+    // themselves against is already the printed one.
+    const styleEl = document.createElement("style");
+    styleEl.dataset.dashboardExport = kind;
+    styleEl.textContent = exportStyles(kind);
+    document.head.appendChild(styleEl);
+
     const root = document.documentElement;
     const wasDark = root.classList.contains("dark");
     if (wasDark) {
@@ -71,6 +125,7 @@ export function DashboardPdfButton({
     const restore = () => {
       if (restored) return;
       restored = true;
+      styleEl.remove();
       if (wasDark) {
         root.classList.remove("light");
         root.classList.add("dark");

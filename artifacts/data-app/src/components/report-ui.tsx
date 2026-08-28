@@ -1062,6 +1062,10 @@ export function FilterBar({
     // One surface, one row. `gap-y` is what lets the controls wrap onto a
     // second line on a narrow screen instead of being squeezed — each keeps
     // its own width rather than every dropdown shrinking together.
+    //
+    // Kept in print: the printed dashboard is meant to look like the screen,
+    // and the controls still show which year, location and project the
+    // figures on the page were filtered to.
     <div
       className={cn(
         CARD_SURFACE,
