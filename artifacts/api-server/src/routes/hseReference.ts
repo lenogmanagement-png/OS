@@ -1,9 +1,10 @@
 import { Router, type IRouter } from "express";
-import { eq, asc } from "drizzle-orm";
+import { eq, asc, count } from "drizzle-orm";
 import {
   db,
   hseLocationsTable,
   hseProjectsTable,
+  safeManhoursProjectsTable,
   insertHseLocationSchema,
   insertHseProjectSchema,
 } from "@workspace/db";
@@ -68,6 +69,47 @@ router.patch("/hse/locations/:id", async (req, res): Promise<void> => {
     .where(eq(hseLocationsTable.id, id))
     .returning();
   res.json(updated);
+});
+
+/**
+ * Retiring a site.
+ *
+ * Refused while anything still points at it. Deleting would cascade its
+ * projects away and quietly detach every contract sitting on that site,
+ * which is a reporting change disguised as a tidy-up — the register carries
+ * an `active` flag for the "we do not work there any more" case, and that is
+ * what a retired site should get instead.
+ */
+router.delete("/hse/locations/:id", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [attached] = await db
+    .select({ n: count() })
+    .from(safeManhoursProjectsTable)
+    .where(eq(safeManhoursProjectsTable.locationId, id));
+  const [projects] = await db
+    .select({ n: count() })
+    .from(hseProjectsTable)
+    .where(eq(hseProjectsTable.locationId, id));
+  const inUse = (attached?.n ?? 0) + (projects?.n ?? 0);
+  if (inUse > 0) {
+    res.status(409).json({
+      error: `This site is attached to ${inUse} record${inUse === 1 ? "" : "s"}. Detach them first, or mark the site inactive instead of deleting it.`,
+    });
+    return;
+  }
+  const [deleted] = await db
+    .delete(hseLocationsTable)
+    .where(eq(hseLocationsTable.id, id))
+    .returning();
+  if (!deleted) {
+    res.status(404).json({ error: "Location not found" });
+    return;
+  }
+  res.json({ ok: true });
 });
 
 /**

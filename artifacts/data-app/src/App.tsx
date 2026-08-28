@@ -49,6 +49,7 @@ import UaucPage from "@/pages/uauc";
 import IncidentRegisterPage from "@/pages/incident-register";
 import SafeManhoursPage from "@/pages/hse-safe-manhours";
 import HseExternalProjectsPage from "@/pages/hse-external-projects";
+import HseLocationsPage from "@/pages/hse-locations";
 import HseWeeklyActivityPage from "@/pages/hse-weekly-activity";
 import HseAwarenessPage from "@/pages/hse-awareness";
 import InspectionSchedulePage from "@/pages/inspection-schedule";
@@ -318,6 +319,9 @@ function AuthenticatedRouter() {
             can register or edit, gated on the page and on the server. */}
         <Route path="/hse/external-projects">
           <OperationRoute component={HseExternalProjectsPage} />
+        </Route>
+        <Route path="/hse/locations">
+          <OperationRoute component={HseLocationsPage} />
         </Route>
         <Route path="/hse/weekly-activity">
           <OperationRoute component={HseWeeklyActivityPage} />

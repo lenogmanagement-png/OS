@@ -151,6 +151,12 @@ router.patch("/hse/safe-manhours/projects", async (req, res): Promise<void> => {
   }
 
   const fields = {
+    // The site from the HSE Location Register. `undefined` means the caller
+    // did not mention it — a grid cell saving a remark must not detach the
+    // location it never sent.
+    ...(rest.locationId !== undefined
+      ? { locationId: rest.locationId == null ? null : Number(rest.locationId) }
+      : {}),
     location: rest.location ?? null,
     subLocation: rest.subLocation ?? null,
     remark: rest.remark ?? null,

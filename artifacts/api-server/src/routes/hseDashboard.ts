@@ -145,18 +145,85 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
     `),
   );
 
+  /**
+   * Manhours per site.
+   *
+   * The site comes off the annotation row on `safe_manhours_projects` — the
+   * row that hangs off either an external project (`m.project_id`) or a
+   * Contract Management contract (`m.contract_id`, unique on that table so
+   * this join cannot multiply the sum). In preference order: the Location
+   * Site from the register, then the free-text State beside it, then the
+   * contract's own Plant, which is the fallback the grid itself shows.
+   *
+   * It deliberately does NOT read `safe_manhours.location_id`. That column
+   * is an additive link nothing has ever written to — no route sets it and
+   * the grid does not send it — so joining on it put every row in one
+   * "Unassigned" bucket and reported exactly one active site however many
+   * had been keyed in. The register link that replaced it lives one level
+   * up, on the project/contract, not on each month's figure.
+   */
   const manhoursByLocation = rowsOf(
     await db.execute(sql`
-      SELECT COALESCE(l.name, 'Unassigned') AS name,
+      SELECT COALESCE(
+               NULLIF(TRIM(lp.name), ''),
+               NULLIF(TRIM(lc.name), ''),
+               NULLIF(TRIM(pp.location), ''),
+               NULLIF(TRIM(pc.location), ''),
+               NULLIF(TRIM(c.plant), ''),
+               'Unassigned'
+             ) AS name,
              COALESCE(SUM(m.manhours), 0)::numeric AS manhours
       FROM safe_manhours m
-      LEFT JOIN hse_locations l ON l.id = m.location_id
+      LEFT JOIN safe_manhours_projects pp ON pp.id = m.project_id
+      LEFT JOIN safe_manhours_projects pc ON pc.contract_id = m.contract_id
+      LEFT JOIN hse_locations lp ON lp.id = pp.location_id
+      LEFT JOIN hse_locations lc ON lc.id = pc.location_id
+      LEFT JOIN contracts c ON c.id = m.contract_id
       WHERE true
         ${year == null ? sql`` : sql` AND m.year = ${year}`}
         ${loc("m")}
-      GROUP BY l.name ORDER BY manhours DESC
+      GROUP BY 1 ORDER BY manhours DESC
     `),
   );
+
+  /**
+   * Active sites: distinct locations from the HSE Location Register across
+   * every contract and project that is still running.
+   *
+   * Counted from the attachment, not from manhours — a site is active
+   * because work is live there, whether or not this month's hours have been
+   * keyed in yet. DISTINCT is the whole point: one site carrying five live
+   * contracts is one site.
+   *
+   * "Still running" is the same test the Safe Manhours grid applies to its
+   * own rows. A contract row follows Contract Management — not cancelled,
+   * and its end date not passed. A register project follows its own status
+   * and end date. Hidden rows are off HSE's list entirely, so they count for
+   * nothing. Dates are text columns, hence the NULLIF/cast: an empty string
+   * is "no end date", not a date of zero.
+   */
+  const [activeSites] = rowsOf(
+    await db.execute(sql`
+      SELECT COUNT(DISTINCT p.location_id)::int AS n
+      FROM safe_manhours_projects p
+      LEFT JOIN contracts c ON c.id = p.contract_id
+      WHERE p.location_id IS NOT NULL
+        AND p.hidden = false
+        ${locationId == null ? sql`` : sql` AND p.location_id = ${locationId}`}
+        AND (
+          (p.contract_id IS NOT NULL
+            AND COALESCE(c.cancelled, false) = false
+            AND (NULLIF(c.contract_end_date, '')::date IS NULL
+                 OR NULLIF(c.contract_end_date, '')::date >= CURRENT_DATE))
+          OR
+          (p.contract_id IS NULL
+            AND p.project_status NOT IN ('cancelled', 'completed')
+            AND (NULLIF(p.contract_end_date, '')::date IS NULL
+                 OR NULLIF(p.contract_end_date, '')::date >= CURRENT_DATE))
+        )
+    `),
+  );
+  const activeLocations = Number(activeSites?.n ?? 0);
 
   const manhoursByWorkforce = rowsOf(
     await db.execute(sql`
@@ -682,7 +749,7 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       /** Company-wide and never narrowed by a filter — see the query. */
       cumulativeManhours: Number(cumulative?.total ?? 0),
       cumulativeSince: cumulative?.first_year ?? null,
-      activeLocations: manhoursByLocation.length,
+      activeLocations,
     },
     safety,
     manhours: {

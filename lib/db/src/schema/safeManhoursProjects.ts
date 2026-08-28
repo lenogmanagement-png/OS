@@ -8,6 +8,7 @@ import {
   unique,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
+import { hseLocationsTable } from "./hseReference";
 import { z } from "zod/v4";
 
 /**
@@ -91,6 +92,19 @@ export const safeManhoursProjectsTable = pgTable(
      */
     hidden: boolean("hidden").notNull().default(false),
 
+    /**
+     * The site this contract/project is at, from the HSE Location Register.
+     *
+     * Additive and nullable beside the free-text `location` below, which is
+     * what the grid captured before the register existed: rows keyed in then
+     * keep reading exactly as they did, and reads prefer this link where it
+     * is set. It is also what "Active Sites" counts — distinct sites across
+     * the rows that are still running — so the same site attached to five
+     * live contracts is one site, not five.
+     */
+    locationId: integer("location_id").references(() => hseLocationsTable.id, {
+      onDelete: "set null",
+    }),
     location: text("location"),
     subLocation: text("sub_location"),
     projectStatus: text("project_status").notNull().default("ongoing"),

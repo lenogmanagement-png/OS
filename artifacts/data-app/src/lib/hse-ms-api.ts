@@ -41,6 +41,30 @@ export interface HseProject {
 export const listHseLocations = () =>
   request<HseLocation[]>("/api/hse/locations");
 
+export const createHseLocation = (input: {
+  name: string;
+  code?: string | null;
+  sortOrder?: number;
+  active?: number;
+}) =>
+  request<HseLocation>("/api/hse/locations", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+
+export const updateHseLocation = (
+  id: number,
+  input: Partial<{ name: string; code: string | null; sortOrder: number; active: number }>,
+) =>
+  request<HseLocation>(`/api/hse/locations/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+
+/** Refused by the server while anything is still attached to the site. */
+export const deleteHseLocation = (id: number) =>
+  request<{ ok: true }>(`/api/hse/locations/${id}`, { method: "DELETE" });
+
 export const listHseProjects = (locationId?: number) =>
   request<HseProject[]>(
     `/api/hse/projects${locationId ? `?locationId=${locationId}` : ""}`,

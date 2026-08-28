@@ -46,6 +46,7 @@ import {
   UserMinus,
   Recycle,
   FolderKanban,
+  MapPin,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
@@ -196,6 +197,11 @@ const HSE_ITEMS: NavItem[] = [
         href: "/hse/external-projects",
         label: "External Project Register",
         icon: FolderKanban,
+      },
+      {
+        href: "/hse/locations",
+        label: "Location Register",
+        icon: MapPin,
       },
     ],
   },

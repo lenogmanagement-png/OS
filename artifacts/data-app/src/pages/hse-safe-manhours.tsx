@@ -30,6 +30,7 @@ import {
 // The name→id resolver is generic; it happens to live beside the HRMS specs
 // because that module needed it first.
 import { makeLookup } from "@/lib/hrms-import-columns";
+import { listHseLocations, type HseLocation } from "@/lib/hse-ms-api";
 import { useToast } from "@/hooks/use-toast";
 import {
   AlertDialog,
@@ -493,6 +494,75 @@ function MetaTextCell({
   );
 }
 
+/**
+ * Location Site — the site from the HSE Location Register.
+ *
+ * This is the column the rest of HSE counts on: Active Sites is the number
+ * of distinct sites with something still running on them, which only means
+ * anything if every row points at one registered site rather than at whatever
+ * spelling someone typed. The State beside it stays free text.
+ *
+ * A row keyed in before the register existed keeps its old sub-location text
+ * as the placeholder, so there is a hint of what it used to say while it is
+ * still unattached.
+ */
+function LocationSiteCell({
+  row,
+  locations,
+}: {
+  row: GridRow;
+  locations: HseLocation[];
+}) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const current = row.meta?.locationId ?? null;
+
+  const save = useMutation({
+    mutationFn: (value: number | null) =>
+      // The whole annotation row is sent, not just this field: the endpoint
+      // is an upsert, and a partial payload would blank the siblings.
+      saveSafeManhoursProjectMeta({
+        contractId: row.contractId,
+        projectId: row.projectId,
+        location: row.meta?.location ?? null,
+        subLocation: row.meta?.subLocation ?? null,
+        remark: row.meta?.remark ?? null,
+        locationId: value,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["safe-manhours-projects"] });
+      // Active Sites on the HSE dashboard is derived from these links.
+      queryClient.invalidateQueries({ queryKey: ["hse-dashboard"] });
+    },
+    onError: (err: unknown) =>
+      toast({ title: "Failed to save", description: String(err), variant: "destructive" }),
+  });
+
+  const legacy = row.meta?.subLocation?.trim();
+  return (
+    <Select
+      value={current == null ? "none" : String(current)}
+      onValueChange={(v) => save.mutate(v === "none" ? null : Number(v))}
+    >
+      <SelectTrigger className="h-7 text-xs px-1.5">
+        <SelectValue placeholder={legacy || "Not set"} />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="none">
+          {legacy ? `Not set (was “${legacy}”)` : "Not set"}
+        </SelectItem>
+        {locations
+          .filter((l) => l.active === 1 || l.id === current)
+          .map((l) => (
+            <SelectItem key={l.id} value={String(l.id)}>
+              {l.name}
+            </SelectItem>
+          ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 const STATUS_BADGE: Record<ProjectStatus, string> = {
   ongoing: "bg-emerald-500/15 text-emerald-700",
   onhold: "bg-amber-500/15 text-amber-700",
@@ -777,6 +847,13 @@ export default function SafeManhoursPage() {
   const { data: contracts, isLoading: loadingContracts } = useQuery({ queryKey: ["safe-manhours-contracts"], queryFn: listSafeManhoursContracts });
   const { data: entries, isLoading: loadingEntries } = useQuery({ queryKey: ["safe-manhours-entries"], queryFn: listSafeManhoursEntries });
   const { data: projects } = useQuery({ queryKey: ["safe-manhours-projects"], queryFn: listSafeManhoursProjects });
+  // The Location Register — what the Location Site column offers, and what
+  // every site name on this page resolves through.
+  const { data: locations = [] } = useQuery({ queryKey: ["hse-locations"], queryFn: listHseLocations });
+  const locationById = useMemo(
+    () => new Map<number, HseLocation>(locations.map((l) => [l.id, l])),
+    [locations],
+  );
 
   // Keyed by row + month + workforce type, so the three workforce rows of one
   // contract can't read each other's figures.
@@ -878,6 +955,11 @@ export default function SafeManhoursPage() {
   // Contract search runs over everything that identifies a line — title,
   // CTR number/plant in the subtitle, and the location fields entered here —
   // so people can find a row by whichever of those they remember.
+  const siteNameOf = (r: GridRow) =>
+    r.meta?.locationId == null
+      ? null
+      : (locationById.get(r.meta.locationId)?.name ?? null);
+
   const rows = useMemo(() => {
     const live = allRows.filter((r) => r.meta?.projectStatus !== "completed");
     const q = search.trim().toLowerCase();
@@ -887,6 +969,9 @@ export default function SafeManhoursPage() {
         r.title,
         r.subtitle,
         r.meta?.location,
+        r.meta?.locationId != null
+          ? locationById.get(r.meta.locationId)?.name
+          : null,
         r.meta?.subLocation,
         r.contract?.ctrNumber,
         r.meta?.projectReference,
@@ -927,8 +1012,16 @@ export default function SafeManhoursPage() {
   }, [entries, rangeFrom, rangeTo]);
 
   const activeRows = rows.filter((r) => r.active);
+  /**
+   * Sites with something still running on them, counted once each.
+   *
+   * Keyed on the registered site rather than on typed text: two rows spelling
+   * the same place differently used to be two sites, and five live contracts
+   * on one site used to be five. Rows with no site attached are not counted —
+   * an unattached contract is not a site.
+   */
   const activeSites = new Set(
-    activeRows.map((r) => r.meta?.location || r.contract?.plant).filter(Boolean),
+    activeRows.map((r) => r.meta?.locationId).filter((id): id is number => id != null),
   ).size;
 
   /**
@@ -1185,8 +1278,8 @@ export default function SafeManhoursPage() {
           <thead>
             <tr className="font-display text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
               <th className="text-left p-2 sticky left-0 z-10 bg-muted border-b-2 min-w-[200px]">Contract</th>
-              <th className="text-left p-2 bg-muted border-b-2 min-w-[130px]">Location</th>
-              <th className="text-left p-2 bg-muted border-b-2 min-w-[130px]">Sub Location</th>
+              <th className="text-left p-2 bg-muted border-b-2 min-w-[130px]">State</th>
+              <th className="text-left p-2 bg-muted border-b-2 min-w-[150px]">Location Site</th>
               <th className="text-left p-2 bg-muted border-b-2 min-w-[120px]">Status</th>
               <th className="text-left p-2 bg-muted border-b-2 min-w-[90px]">Workforce</th>
               {MONTH_LABELS.map((m) => <th key={m} className="p-2 text-center min-w-[90px] bg-muted border-b-2">{m}</th>)}
@@ -1260,10 +1353,10 @@ export default function SafeManhoursPage() {
                           </div>
                         </td>
                         <td rowSpan={3} className="p-1.5 align-top">
-                          <MetaTextCell row={row} field="location" placeholder="Location" />
+                          <MetaTextCell row={row} field="location" placeholder="State" />
                         </td>
                         <td rowSpan={3} className="p-1.5 align-top">
-                          <MetaTextCell row={row} field="subLocation" placeholder="Sub location" />
+                          <LocationSiteCell row={row} locations={locations} />
                         </td>
                         <td rowSpan={3} className="p-1.5 align-top">
                           <StatusCell row={row} canEdit={canEditStatus} />
@@ -1335,7 +1428,7 @@ export default function SafeManhoursPage() {
                 <thead>
                   <tr className="bg-muted">
                     <th className="text-left p-2 border-b-2">Contract / project</th>
-                    <th className="text-left p-2 border-b-2 w-[160px]">Location</th>
+                    <th className="text-left p-2 border-b-2 w-[160px]">State · Site</th>
                     <th className="text-right p-2 border-b-2 w-[130px]">Total manhours</th>
                     <th className="text-left p-2 border-b-2 w-[200px]">Remark</th>
                     {canEditStatus && <th className="p-2 border-b-2 w-[110px]" />}
@@ -1360,7 +1453,7 @@ export default function SafeManhoursPage() {
                           <p className="text-[11px] text-muted-foreground">{row.subtitle}</p>
                         </td>
                         <td className="p-2 text-muted-foreground">
-                          {[row.meta?.location, row.meta?.subLocation].filter(Boolean).join(" · ") || "—"}
+                          {[row.meta?.location, siteNameOf(row)].filter(Boolean).join(" · ") || "—"}
                         </td>
                         <td className="p-2 text-right tabular-nums">{total.toLocaleString()}</td>
                         <td className="p-2 text-muted-foreground">{row.meta?.remark || "—"}</td>

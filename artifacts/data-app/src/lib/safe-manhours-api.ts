@@ -59,6 +59,8 @@ export interface SafeManhoursProject {
   contractEndDate: string | null;
   /** Taken off the grid. Only ever true on a contract-linked row. */
   hidden: boolean;
+  /** Site from the HSE Location Register; preferred over `location` below. */
+  locationId: number | null;
   location: string | null;
   subLocation: string | null;
   projectStatus: ProjectStatus;
@@ -139,6 +141,8 @@ export function listSafeManhoursProjects() {
 export function saveSafeManhoursProjectMeta(input: {
   contractId?: number | null;
   projectId?: number | null;
+  /** Omit to leave the attached site alone; null to detach it. */
+  locationId?: number | null;
   location?: string | null;
   subLocation?: string | null;
   remark?: string | null;
