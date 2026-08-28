@@ -4,7 +4,7 @@ import { printArea } from "@/lib/print-utils";
 import lenogHeader from "@/assets/lenog-header.jpg";
 import { SIGNATORY_NAME } from "@/lib/document-signatory";
 import { SignatureMark } from "@/components/signature-mark";
-import { ClientAddress } from "@/components/client-address";
+import { ClientAddress, ClientName } from "@/components/client-address";
 import {
   useGetContract,
   useGetProposalsByContract,
@@ -143,7 +143,11 @@ export function QuotationDocument({
   // whichever Section was picked in Stage 1 — not the parent contract's own
   // (unrelated) ctrNumber. See Stage 1's Section select for where this gets set.
   const contractNo = ctrNumber || "";
+  // Both halves of the client block follow the MASTER contract, not the
+  // SRF's own inherited copy: the contract is where they are keyed in, so
+  // correcting the name there reaches every document under it at once.
   const clientAddress = parentContract?.clientAddress ?? null;
+  const clientName = parentContract?.client ?? null;
   const dateStr = formatQuotationDate(quotationDate);
 
   const docContent = (
@@ -161,6 +165,7 @@ export function QuotationDocument({
           description={description}
           contractNo={contractNo}
           clientAddress={clientAddress}
+          clientName={clientName}
           grandTotal={grandTotal}
           isSupportServices={isSupportServices}
           isDirectSor={isDirectSor}
@@ -183,6 +188,7 @@ export function QuotationDocument({
               description={description}
               contractNo={contractNo}
               clientAddress={clientAddress}
+              clientName={clientName}
               grandTotal={grandTotal}
               isSupportServices={isSupportServices}
               isDirectSor={isDirectSor}
@@ -231,6 +237,7 @@ function QuotationPage({
   description,
   contractNo,
   clientAddress,
+  clientName,
   grandTotal,
   isSupportServices,
   isDirectSor,
@@ -246,6 +253,7 @@ function QuotationPage({
   description?: string | null;
   contractNo: string;
   clientAddress?: string | null;
+  clientName?: string | null;
   grandTotal: number;
   isSupportServices: boolean;
   isDirectSor: boolean;
@@ -263,7 +271,7 @@ function QuotationPage({
       {/* Client block + Quotation meta table */}
       <div className="flex justify-between mt-3 gap-6">
         <div className="max-w-[55%]">
-          <p className="font-bold">PETRONAS CHEMICALS METHANOL SDN BHD</p>
+          <ClientName client={clientName} />
           <ClientAddress clientAddress={clientAddress} />
         </div>
         <table className="text-[12px]">
