@@ -60,6 +60,7 @@ import {
   ReportTabsList,
   ReportTab,
 } from "@/components/report-ui";
+import { DashboardPdfButton } from "@/components/dashboard-pdf-button";
 
 /**
  * Ringgit formatting. Still needed by the Training tab, which reports course
@@ -451,6 +452,9 @@ export default function HrmsDashboardPage() {
 
   // "all" is the cleared state for each filter rather than a value, so the
   // query string only ever carries filters that are actually set.
+  // True only while the PDF export needs every tab in the DOM at once —
+  // see DashboardPdfButton and `.dashboard-print-prep` in index.css.
+  const [pdfPreparing, setPdfPreparing] = useState(false);
   const [departmentId, setDepartmentId] = useState("all");
   const [employmentType, setEmploymentType] = useState("all");
   const [gradeId, setGradeId] = useState("all");
@@ -693,7 +697,11 @@ export default function HrmsDashboardPage() {
   const sat = data.satisfaction.latest;
 
   return (
-    <DashboardShell>
+    <DashboardShell
+      className={`hrms-dashboard-print-area${
+        pdfPreparing ? " dashboard-print-prep" : ""
+      }`}
+    >
       <DashboardHeader
         icon={<LayoutDashboard className="w-5 h-5" />}
         title="HR Analytics Dashboard"
@@ -704,13 +712,22 @@ export default function HrmsDashboardPage() {
         }
         status={isFetching ? "Updating…" : undefined}
         right={
-          <span className="text-[11px] font-semibold text-primary bg-primary/10 border border-primary/20 rounded-md px-3 py-1.5 whitespace-nowrap">
-            {new Date().toLocaleDateString("en-MY", {
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-            })}
-          </span>
+          <>
+            <span className="text-[11px] font-semibold text-primary bg-primary/10 border border-primary/20 rounded-md px-3 py-1.5 whitespace-nowrap">
+              {new Date().toLocaleDateString("en-MY", {
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })}
+            </span>
+            <DashboardPdfButton
+              kind="hrms-dashboard"
+              fileName={`HR Analytics Dashboard ${new Date()
+                .toISOString()
+                .slice(0, 10)}`}
+              onPrepare={setPdfPreparing}
+            />
+          </>
         }
       />
 
@@ -783,7 +800,8 @@ export default function HrmsDashboardPage() {
         </ReportTabsList>
 
         {/* ── Summary ─────────────────────────────────────────────────── */}
-        <TabsContent value="summary" className="mt-4 space-y-3">
+        <TabsContent value="summary"
+          forceMount={pdfPreparing || undefined} className="mt-4 space-y-3">
           <SectionHeader>Main HR Summary</SectionHeader>
 
           <KpiRow>
@@ -1123,7 +1141,8 @@ export default function HrmsDashboardPage() {
         </TabsContent>
 
         {/* ── Demographics ────────────────────────────────────────────── */}
-        <TabsContent value="demographics" className="mt-4 space-y-3">
+        <TabsContent value="demographics"
+          forceMount={pdfPreparing || undefined} className="mt-4 space-y-3">
           <SectionHeader>Workforce Demographics</SectionHeader>
 
           <Row>
@@ -1261,7 +1280,8 @@ export default function HrmsDashboardPage() {
         </TabsContent>
 
         {/* ── Hiring ──────────────────────────────────────────────────── */}
-        <TabsContent value="hiring" className="mt-4 space-y-3">
+        <TabsContent value="hiring"
+          forceMount={pdfPreparing || undefined} className="mt-4 space-y-3">
           <SectionHeader>Hiring Pipeline</SectionHeader>
 
           {/* KPI cards, not chips. As inline chips these were sized to their
@@ -1402,7 +1422,8 @@ export default function HrmsDashboardPage() {
         </TabsContent>
 
         {/* ── Satisfaction ────────────────────────────────────────────── */}
-        <TabsContent value="satisfaction" className="mt-4 space-y-3">
+        <TabsContent value="satisfaction"
+          forceMount={pdfPreparing || undefined} className="mt-4 space-y-3">
           <SectionHeader
             right={
               sat && (
@@ -1614,7 +1635,8 @@ export default function HrmsDashboardPage() {
         </TabsContent>
 
         {/* ── Training ────────────────────────────────────────────────── */}
-        <TabsContent value="training" className="mt-4 space-y-3">
+        <TabsContent value="training"
+          forceMount={pdfPreparing || undefined} className="mt-4 space-y-3">
           <SectionHeader>Training Management</SectionHeader>
 
           <KpiRow>

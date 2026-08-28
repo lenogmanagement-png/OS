@@ -276,6 +276,8 @@
   body.printing-overtime-request .overtime-request-print-area, body.printing-overtime-request .overtime-request-print-area * { visibility: visible !important; }
   body.printing-expense-claim .expense-claim-print-area, body.printing-expense-claim .expense-claim-print-area * { visibility: visible !important; }
   body.printing-contract-dashboard .contract-dashboard-print-area, body.printing-contract-dashboard .contract-dashboard-print-area * { visibility: visible !important; }
+  body.printing-hse-dashboard .hse-dashboard-print-area, body.printing-hse-dashboard .hse-dashboard-print-area * { visibility: visible !important; }
+  body.printing-hrms-dashboard .hrms-dashboard-print-area, body.printing-hrms-dashboard .hrms-dashboard-print-area * { visibility: visible !important; }
   body.printing-toolbox-meeting .toolbox-meeting-print-area, body.printing-toolbox-meeting .toolbox-meeting-print-area * { visibility: visible !important; }
   body.printing-meeting-report .meeting-report-print-area, body.printing-meeting-report .meeting-report-print-area * { visibility: visible !important; }
   body.printing-scheduled-waste .scheduled-waste-print-area, body.printing-scheduled-waste .scheduled-waste-print-area * { visibility: visible !important; }
@@ -549,6 +551,47 @@
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+
+  /* ── HSE / HRMS dashboards → PDF ────────────────────────────────────
+     Unlike every other print area in this file these are not purpose-built
+     documents: they are the live dashboard, printed as it stands. The page
+     is landscape because a dashboard is laid out across (KPI rows of four
+     to six, charts two abreast) and portrait would shrink it to nothing.
+
+     The panels are force-mounted by the page while exporting (see
+     DashboardPdfButton), so all of them are here — each tab starts its own
+     page, and no card is allowed to break across a page boundary. */
+  .hse-dashboard-print-area,
+  .hrms-dashboard-print-area {
+    page: dashboard-landscape;
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  /* Tab buttons are navigation — there is nothing to click on paper. */
+  .hse-dashboard-print-area [role="tablist"],
+  .hrms-dashboard-print-area [role="tablist"] {
+    display: none !important;
+  }
+  /* One tab per page. Adjacent-sibling rather than a plain rule on every
+     panel, so the first tab keeps the title and filter row company on
+     page 1 instead of being pushed onto page 2 behind a break. */
+  .hse-dashboard-print-area [role="tabpanel"] + [role="tabpanel"],
+  .hrms-dashboard-print-area [role="tabpanel"] + [role="tabpanel"] {
+    break-before: page;
+  }
+  .hse-dashboard-print-area .report-surface,
+  .hrms-dashboard-print-area .report-surface {
+    break-inside: avoid;
+  }
+  @page dashboard-landscape {
+    size: A4 landscape;
+    margin: 8mm;
+  }
   .initial-quotation-print-area {
     position: absolute;
     top: 0;
@@ -659,6 +702,18 @@
   .print\:hidden { display: none !important; }
   .print-only { display: block !important; }
 }
+/* Set on a dashboard while it is being exported to PDF.
+
+   The export force-mounts every tab panel, but Radix still marks the ones
+   you are not looking at `hidden`. A hidden box has no width, and Recharts
+   sizes each plot from its container's measured width — so a chart that has
+   never been laid out draws nothing at all, on screen or on paper. Showing
+   the panels for real (briefly, while the button reads "Preparing…") is what
+   gives every chart a width to measure before the print dialog opens. */
+.dashboard-print-prep [role="tabpanel"][hidden] {
+  display: block !important;
+}
+
 /* Removes the up/down spinner arrows specifically on the SRF list's
    currency inputs (Quotation/PO/Invoice/Cost Value columns) — scoped to
    .no-spinner only, doesn't affect any other number input in the app. */

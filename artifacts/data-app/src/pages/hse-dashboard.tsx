@@ -75,6 +75,7 @@ import {
   RiskMatrix,
   TargetTile,
 } from "@/components/report-ui";
+import { DashboardPdfButton } from "@/components/dashboard-pdf-button";
 import {
   getHseDashboard,
   listHseLocations,
@@ -228,6 +229,9 @@ export default function HseDashboardPage() {
   const [year, setYear] = useState("all");
   const [locationId, setLocationId] = useState("all");
   const [projectId, setProjectId] = useState("all");
+  // True only while the PDF export needs every tab in the DOM at once —
+  // see DashboardPdfButton and `.dashboard-print-prep` in index.css.
+  const [pdfPreparing, setPdfPreparing] = useState(false);
   const filtersActive =
     year !== "all" || locationId !== "all" || projectId !== "all";
 
@@ -347,7 +351,11 @@ export default function HseDashboardPage() {
         : "No records yet";
 
   return (
-    <div className="p-6 space-y-5 max-w-[1700px] mx-auto">
+    <div
+      className={`p-6 space-y-5 max-w-[1700px] mx-auto hse-dashboard-print-area${
+        pdfPreparing ? " dashboard-print-prep" : ""
+      }`}
+    >
       <div className="flex items-center gap-2.5 flex-wrap">
         <HardHat className="w-5 h-5 text-primary" />
         <h1 className="font-display text-[22px] font-bold uppercase tracking-[0.16em] leading-none">
@@ -359,13 +367,20 @@ export default function HseDashboardPage() {
         {isFetching && (
           <span className="text-[10px] text-muted-foreground">Updating…</span>
         )}
-        <span className="ml-auto text-[11px] font-semibold text-primary bg-primary/10 border border-primary/20 rounded-md px-3 py-1.5">
-          {new Date().toLocaleDateString("en-MY", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-          })}
-        </span>
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-[11px] font-semibold text-primary bg-primary/10 border border-primary/20 rounded-md px-3 py-1.5">
+            {new Date().toLocaleDateString("en-MY", {
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            })}
+          </span>
+          <DashboardPdfButton
+            kind="hse-dashboard"
+            fileName={`HSE MS Dashboard ${new Date().toISOString().slice(0, 10)}`}
+            onPrepare={setPdfPreparing}
+          />
+        </div>
       </div>
 
       <FilterBar active={filtersActive} onReset={resetFilters}>
@@ -443,7 +458,8 @@ export default function HseDashboardPage() {
         </ReportTabsList>
 
         {/* ── Overview ────────────────────────────────────────────────── */}
-        <TabsContent value="overview" className="mt-5">
+        <TabsContent value="overview"
+          forceMount={pdfPreparing || undefined} className="mt-5">
           <SectionHeader>Dashboard Overview</SectionHeader>
 
           <KpiRow cols={4}>
@@ -584,7 +600,8 @@ export default function HseDashboardPage() {
         </TabsContent>
 
         {/* ── HSE General Indicator ───────────────────────────────────── */}
-        <TabsContent value="indicators" className="mt-5">
+        <TabsContent value="indicators"
+          forceMount={pdfPreparing || undefined} className="mt-5">
           <SectionHeader>HSE General Indicator</SectionHeader>
 
           <p className="font-display text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground mb-2.5">
@@ -674,7 +691,8 @@ export default function HseDashboardPage() {
         </TabsContent>
 
         {/* ── Safe Manhour ────────────────────────────────────────────── */}
-        <TabsContent value="manhour" className="mt-5">
+        <TabsContent value="manhour"
+          forceMount={pdfPreparing || undefined} className="mt-5">
           <SectionHeader>Safe Manhour</SectionHeader>
 
           <KpiRow cols={4}>
@@ -821,7 +839,8 @@ export default function HseDashboardPage() {
         </TabsContent>
 
         {/* ── UAUC ────────────────────────────────────────────────────── */}
-        <TabsContent value="uauc" className="mt-5">
+        <TabsContent value="uauc"
+          forceMount={pdfPreparing || undefined} className="mt-5">
           <SectionHeader>UAUC Summary</SectionHeader>
 
           <KpiRow cols={4}>
@@ -979,7 +998,8 @@ export default function HseDashboardPage() {
         </TabsContent>
 
         {/* ── Audit ───────────────────────────────────────────────────── */}
-        <TabsContent value="audit" className="mt-5">
+        <TabsContent value="audit"
+          forceMount={pdfPreparing || undefined} className="mt-5">
           <SectionHeader>Audit and Inspection</SectionHeader>
 
           <KpiRow cols={5}>
@@ -1153,7 +1173,8 @@ export default function HseDashboardPage() {
         </TabsContent>
 
         {/* ── Incidents ───────────────────────────────────────────────── */}
-        <TabsContent value="incidents" className="mt-5">
+        <TabsContent value="incidents"
+          forceMount={pdfPreparing || undefined} className="mt-5">
           <SectionHeader>Incident Reporting</SectionHeader>
 
           <KpiRow cols={4}>
@@ -1331,7 +1352,8 @@ export default function HseDashboardPage() {
         </TabsContent>
 
         {/* ── Leading & lagging ───────────────────────────────────────── */}
-        <TabsContent value="kpi" className="mt-5">
+        <TabsContent value="kpi"
+          forceMount={pdfPreparing || undefined} className="mt-5">
           <SectionHeader>Leading and Lagging Indicators</SectionHeader>
 
           <KpiRow cols={4}>
@@ -1529,7 +1551,8 @@ export default function HseDashboardPage() {
         </TabsContent>
 
         {/* ── Risk ────────────────────────────────────────────────────── */}
-        <TabsContent value="risk" className="mt-5">
+        <TabsContent value="risk"
+          forceMount={pdfPreparing || undefined} className="mt-5">
           <SectionHeader>Risk Register / HIRARC</SectionHeader>
 
           <KpiRow cols={4}>
@@ -1592,7 +1615,8 @@ export default function HseDashboardPage() {
         </TabsContent>
 
         {/* ── PPE ─────────────────────────────────────────────────────── */}
-        <TabsContent value="ppe" className="mt-5">
+        <TabsContent value="ppe"
+          forceMount={pdfPreparing || undefined} className="mt-5">
           <SectionHeader>PPE Management</SectionHeader>
 
           <KpiRow cols={4}>
@@ -1776,7 +1800,8 @@ export default function HseDashboardPage() {
         </TabsContent>
 
         {/* ── Plant entry ─────────────────────────────────────────────── */}
-        <TabsContent value="entry" className="mt-5">
+        <TabsContent value="entry"
+          forceMount={pdfPreparing || undefined} className="mt-5">
           <SectionHeader>Plant Entry Validity</SectionHeader>
 
           <KpiRow cols={5}>

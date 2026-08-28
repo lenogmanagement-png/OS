@@ -39,8 +39,11 @@ import { useAccents, type AccentKey } from "@/lib/chart-palette";
  * for attention and looks worse in dark mode, where a drop shadow on a dark
  * surface is nearly invisible anyway.
  */
+// `report-surface` carries no styling of its own — it is the hook the print
+// stylesheet uses to keep a card from being split across two pages when a
+// dashboard is exported to PDF.
 export const CARD_SURFACE =
-  "bg-card border border-card-border rounded-[10px] shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+  "report-surface bg-card border border-card-border rounded-[10px] shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
 
 /* ── Page shell ───────────────────────────────────────────────────────── */
 
@@ -51,9 +54,21 @@ export const CARD_SURFACE =
  * A component rather than a class string on each page so every reporting page
  * is the same width and inset — they had drifted to three different values.
  */
-export function DashboardShell({ children }: { children: ReactNode }) {
+export function DashboardShell({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  /** Used by the PDF export to mark this subtree as the print area. */
+  className?: string;
+}) {
   return (
-    <div className="mx-auto w-full max-w-[1720px] px-5 py-4 sm:px-6 space-y-4">
+    <div
+      className={cn(
+        "mx-auto w-full max-w-[1720px] px-5 py-4 sm:px-6 space-y-4",
+        className,
+      )}
+    >
       {children}
     </div>
   );

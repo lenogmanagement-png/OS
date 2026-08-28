@@ -16,6 +16,8 @@ export type PrintAreaKind =
   | "transmittal"
   | "contract-report"
   | "contract-dashboard"
+  | "hse-dashboard"
+  | "hrms-dashboard"
   | "initial-quotation"
   | "manpower-timesheet"
   | "leave-application"
