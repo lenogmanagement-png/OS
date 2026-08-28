@@ -121,18 +121,33 @@ router.delete("/hse/external-projects/:id", async (req, res): Promise<void> => {
   // project that has figures against it would strand them: they would vanish
   // from the grid and still count nowhere. Refused rather than cascaded —
   // losing safety statistics is not something to do as a side effect.
+  //
+  // A nil figure is not a statistic to protect, though. Every cell typed on
+  // the grid writes a row, a 0 included, so counting rows meant a project
+  // someone had zeroed out could never be deleted — the refusal insisted
+  // there were figures recorded when every one of them was nil.
   const [{ count } = { count: 0 }] = await db
     .select({ count: sql<number>`COUNT(*)::int` })
     .from(safeManhoursTable)
-    .where(eq(safeManhoursTable.projectId, id));
+    .where(
+      and(
+        eq(safeManhoursTable.projectId, id),
+        sql`${safeManhoursTable.manhours} <> 0`,
+      ),
+    );
   if (count > 0) {
     res.status(409).json({
       error: `This project has ${count} manhours ${
         count === 1 ? "entry" : "entries"
-      } recorded against it. Clear those first, or set the project's status to Cancelled or Completed instead.`,
+      } recorded against it. Set those figures to 0 on the grid first — a nil figure no longer holds a row here — or set the project's status to Cancelled or Completed instead.`,
     });
     return;
   }
+  // The zeros go with it. They carry no figure, and left behind they would
+  // be rows pointing at a project that no longer exists.
+  await db
+    .delete(safeManhoursTable)
+    .where(eq(safeManhoursTable.projectId, id));
   const [deleted] = await db
     .delete(safeManhoursProjectsTable)
     .where(and(eq(safeManhoursProjectsTable.id, id), isRegisterEntry))

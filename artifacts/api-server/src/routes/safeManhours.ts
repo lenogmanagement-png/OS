@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { sql, isNull, eq } from "drizzle-orm";
+import { sql, isNull, eq, and } from "drizzle-orm";
 import {
   db,
   safeManhoursTable,
@@ -71,15 +71,29 @@ router.delete(
       res.status(400).json({ error: "Invalid id" });
       return;
     }
+    /**
+     * Only a figure that says something blocks this.
+     *
+     * Every cell typed on the grid writes a row, including a 0 — so counting
+     * rows meant a grid someone had zeroed out could never be tidied away,
+     * with the message insisting there were figures recorded when every one
+     * of them was nil. Zeros are left where they are: hiding a contract is
+     * reversible and nothing is stranded by it.
+     */
     const [{ count } = { count: 0 }] = await db
       .select({ count: sql<number>`COUNT(*)::int` })
       .from(safeManhoursTable)
-      .where(eq(safeManhoursTable.contractId, contractId));
+      .where(
+        and(
+          eq(safeManhoursTable.contractId, contractId),
+          sql`${safeManhoursTable.manhours} <> 0`,
+        ),
+      );
     if (count > 0) {
       res.status(409).json({
         error: `This contract has ${count} manhours ${
           count === 1 ? "entry" : "entries"
-        } recorded against it. Clear those figures first, or set its status to Cancelled instead of removing it.`,
+        } recorded against it. Set those figures to 0 on the grid first — a nil figure no longer holds a row here — or set its status to Cancelled instead of removing it.`,
       });
       return;
     }
