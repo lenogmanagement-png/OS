@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
 import { listContractManhours } from "@/lib/contract-manhours-api";
-import { srfStatus, type SrfStatus } from "@/lib/srf-stages";
+import { isJobCompleted, srfStatus, type SrfStatus } from "@/lib/srf-stages";
 
 const ALL = "__all__";
 
@@ -544,8 +544,8 @@ export default function ContractAnalysis({
     const pendingPo = inScope.filter(
       (r) => r.srfReference && !(r.poValue != null && Number(r.poValue) > 0),
     ).length;
-    const completedJob = inScope.filter((r) => r.jobCompleted === "Yes").length;
-    const ongoingJob = inScope.filter((r) => r.jobCompleted !== "Yes").length;
+    const completedJob = inScope.filter((r) => isJobCompleted(r)).length;
+    const ongoingJob = inScope.filter((r) => !isJobCompleted(r)).length;
     const pendingToSc = inScope.filter(
       (r) => r.invoiceAmount && !r.scSubmissionDate,
     ).length;

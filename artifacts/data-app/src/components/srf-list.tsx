@@ -42,6 +42,7 @@ import {
   type RealtimeUser,
 } from "@/lib/realtime";
 import { useAuth } from "@/components/auth-provider";
+import { isJobCompleted } from "@/lib/srf-stages";
 import { DateTreeFilter } from "@/components/date-tree-filter";
 import SrfBulkUpdateDialog, {
   type BulkResult,
@@ -776,14 +777,9 @@ function rowTint(row: ChildRecord): string {
   // Same rule as the Pending Closure card: past its end date with the SRF
   // submission still unfinished.
   if (STATUS_PREDICATES.closure(row)) return CLOSURE_TINT;
-  const today = todayIso();
-  if (
-    row.dateStart &&
-    row.dateEnd &&
-    row.dateStart <= today &&
-    today <= row.dateEnd
-  )
-    return ONGOING_TINT;
+  // Reuses the card's own predicate rather than repeating the date window,
+  // so the tint and the Ongoing Job count can never disagree.
+  if (isOngoing(row)) return ONGOING_TINT;
   return "";
 }
 
@@ -813,8 +809,13 @@ function isInvoiceDone(row: ChildRecord): boolean {
 function isScDone(row: ChildRecord): boolean {
   return !!row.scSubmissionDate;
 }
+// Still on site: inside its date window and not finished. A finished job
+// is one whose SRF submission reached "Complete" or that was flagged done
+// outright — see isJobCompleted in lib/srf-stages.ts. Without that second
+// half, an SRF closed out mid-window kept counting as work in progress.
 function isOngoing(row: ChildRecord): boolean {
   if (row.cancelled || !row.dateStart || !row.dateEnd) return false;
+  if (isJobCompleted(row)) return false;
   const today = todayIso();
   return row.dateStart <= today && today <= row.dateEnd;
 }
@@ -2359,7 +2360,7 @@ export default function SrfList({
       <div className="px-3 py-2 border-b flex flex-wrap items-stretch gap-2">
         <SummaryCard
           label="Ongoing Job"
-          hint="Today falls between the job's start and end date"
+          hint="Today falls between the job's start and end date and the job isn't finished yet"
           value={summary.ongoing}
           accent="bg-yellow-400"
           tone="text-yellow-700 dark:text-yellow-300"

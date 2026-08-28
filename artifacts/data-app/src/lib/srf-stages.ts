@@ -32,6 +32,27 @@ export type StageInput = {
   cancelled?: boolean | null;
 };
 
+/**
+ * Whether the field work on an SRF is finished.
+ *
+ * Two things can say so. The Job Completed flag is the direct statement,
+ * but submitting the SRF is the same statement made downstream: an SRF
+ * whose Submission Status is "Complete" has been closed out with the
+ * client, which cannot happen before the job is done. In practice the
+ * flag is often left untouched once the paperwork moves on, so reading
+ * only that column reported finished jobs as still running.
+ *
+ * Every "is the job done / is it still ongoing" question in the app goes
+ * through here — the mirror of this rule on the server lives in
+ * api-server/src/lib/srfRules.ts.
+ */
+export function isJobCompleted(v: {
+  jobCompleted?: string | null;
+  srfSubmission?: string | null;
+}): boolean {
+  return v.jobCompleted === "Yes" || v.srfSubmission === "Complete";
+}
+
 const str = (v: unknown): boolean =>
   v !== null && v !== undefined && String(v).trim() !== "";
 const truthyNum = (v: unknown): boolean => !!v && Number(v) !== 0;
@@ -74,7 +95,7 @@ export const SRF_STAGES: Stage[] = [
     short: "Job Docs",
     desc: "Job completion & monthly cost summary approved",
     isDone: (v) =>
-      v.jobCompleted === "Yes" &&
+      isJobCompleted(v) &&
       (v.sorType === "Support Services SoR" || bool(v.mcsApproved)),
   },
   {

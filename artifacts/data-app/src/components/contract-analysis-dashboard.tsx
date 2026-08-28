@@ -17,6 +17,7 @@ import {
   Legend,
 } from "recharts";
 import { holtForecast, HOLT_SHIFT_MONTHS } from "@/lib/forecast";
+import { isJobCompleted } from "@/lib/srf-stages";
 
 const JOB_TYPES = [
   "E-Work",
@@ -661,7 +662,7 @@ export function ContractAnalysisDashboardOverview({
   const kpis = useMemo(() => {
     const srfReceived = records.length;
     const poReceived = records.filter((r) => !!r.poNo).length;
-    const completedJob = records.filter((r) => r.jobCompleted === "Yes").length;
+    const completedJob = records.filter((r) => isJobCompleted(r)).length;
     const ongoingJob = srfReceived - completedJob;
     // Pending to SC / Pending Payment split on the SC date, matching the
     // contract Overview rollup and the global dashboard: no SC date means
@@ -699,9 +700,7 @@ export function ContractAnalysisDashboardOverview({
     const submitted = records.filter(
       (r) => r.srfSubmission === "Complete",
     ).length;
-    const ongoing = records.filter(
-      (r) => r.jobCompleted !== "Yes" && r.srfSubmission !== "Complete",
-    ).length;
+    const ongoing = records.filter((r) => !isJobCompleted(r)).length;
     const pending = records.length - submitted - ongoing;
     return [
       { name: "Submitted", value: submitted, color: "#2dd4bf" },

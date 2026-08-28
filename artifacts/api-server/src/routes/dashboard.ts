@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, sql } from "drizzle-orm";
 import { db, contractsTable } from "@workspace/db";
+import { isJobCompleted } from "../lib/srfRules";
 
 const router: IRouter = Router();
 
@@ -50,7 +51,7 @@ function completedRequiredStages(
   if (str(row.ctrNumber) && str(row.type) && str(row.srfReference)) done++;
   if (str(row.quotationNo) && truthyNum(row.quotationValue)) done++;
   if (str(row.poNo) && truthyNum(row.poValue)) done++;
-  if (row.jobCompleted === "Yes") done++;
+  if (isJobCompleted(row)) done++;
   if (bool(row.mcsApproved)) done++;
   if (bool(row.invoiceApproved)) done++;
   if (
@@ -85,7 +86,7 @@ function currentStageName(row: typeof contractsTable.$inferSelect): string {
     {
       name: "Job Progress",
       short: "Job",
-      check: () => row.jobCompleted === "Yes",
+      check: () => isJobCompleted(row),
     },
     {
       name: "Manpower Control Sheet Approval",
@@ -629,11 +630,11 @@ export const SRF_BUCKETS = {
   },
   onGoingJob: {
     label: "On-Going Job",
-    matches: (r: typeof contractsTable.$inferSelect) => r.jobCompleted !== "Yes",
+    matches: (r: typeof contractsTable.$inferSelect) => !isJobCompleted(r),
   },
   completedJob: {
     label: "Completed Job",
-    matches: (r: typeof contractsTable.$inferSelect) => r.jobCompleted === "Yes",
+    matches: (r: typeof contractsTable.$inferSelect) => isJobCompleted(r),
   },
   pendingToSc: {
     label: "Pending to SC",

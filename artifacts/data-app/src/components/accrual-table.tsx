@@ -5,7 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { updateContract } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
-import { detectCurrentStage, TOTAL_STAGES } from "@/lib/srf-stages";
+import {
+  detectCurrentStage,
+  isJobCompleted,
+  TOTAL_STAGES,
+} from "@/lib/srf-stages";
 
 type AccrualRow = {
   id: number;
@@ -22,6 +26,7 @@ type AccrualRow = {
   invoiceAmount: number | null;
   invoiceStatus: string | null;
   jobCompleted: string | null;
+  srfSubmission: string | null;
   paymentStatus: string | null;
   accrualRemark: string | null;
   [key: string]: unknown;
@@ -48,7 +53,9 @@ function yearOf(row: AccrualRow): string {
 // PO yet, rather than introducing a third state.
 function poStatusOf(row: AccrualRow): "Ongoing" | "Completed" {
   const invoiceOut = !!row.invoiceDate;
-  const completed = row.jobCompleted === "Yes" && invoiceOut;
+  // "Job finished" is the shared rule, not the Job Completed flag alone —
+  // a submitted SRF is a finished job (see isJobCompleted).
+  const completed = isJobCompleted(row) && invoiceOut;
   return completed ? "Completed" : "Ongoing";
 }
 

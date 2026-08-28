@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, and, isNotNull } from "drizzle-orm";
 import { db, contractsTable } from "@workspace/db";
+import { isJobCompleted } from "../lib/srfRules";
 
 const router: IRouter = Router();
 
@@ -87,7 +88,7 @@ router.get("/workspace/tasks", async (req, res): Promise<void> => {
     });
 
     const jobPending = allSrfs.filter(
-      (r) => r.poNo && r.poValue && r.jobCompleted !== "Yes",
+      (r) => r.poNo && r.poValue && !isJobCompleted(r),
     );
     categories.push({
       key: "job_pending",
@@ -101,7 +102,7 @@ router.get("/workspace/tasks", async (req, res): Promise<void> => {
 
     const submissionPending = allSrfs.filter(
       (r) =>
-        r.jobCompleted === "Yes" &&
+        isJobCompleted(r) &&
         r.mcsApproved === true &&
         r.srfSubmission !== "Complete",
     );
