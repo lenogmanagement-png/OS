@@ -23,6 +23,7 @@ import {
   Columns3,
   Lock,
   Download,
+  PencilLine,
 } from "lucide-react";
 import {
   Popover,
@@ -42,6 +43,9 @@ import {
 } from "@/lib/realtime";
 import { useAuth } from "@/components/auth-provider";
 import { DateTreeFilter } from "@/components/date-tree-filter";
+import SrfBulkUpdateDialog, {
+  type BulkResult,
+} from "@/components/srf-bulk-update-dialog";
 import { ValueListFilter } from "@/components/value-list-filter";
 
 // Every date field that gets the Excel-style Year/Month/Day tree filter.
@@ -149,7 +153,7 @@ type FieldType =
   | "textarea"
   | "readonly";
 
-type ColumnDef = {
+export type ColumnDef = {
   key: keyof ChildRecord;
   label: string;
   type: FieldType;
@@ -842,6 +846,44 @@ const STATUS_PREDICATES: Record<StatusFilter, (r: ChildRecord) => boolean> = {
 /* ── Classic row — the pre-grouping layout: one row per record, one td
    per field, no separate description row. Restored as an alternate view
    rather than replacing the grouped one; see viewMode. ──────────────── */
+/**
+ * The row's selection box. It shares the sticky "No" cell with the
+ * running-number input instead of taking a column of its own: a second
+ * sticky column would mean rewriting every left-offset, the footer's
+ * colSpans and the virtualizer's spacer colSpans, for one checkbox.
+ *
+ * Shift-click extends from the last row clicked, the way a spreadsheet
+ * does — the parent owns that range because only it knows the row order.
+ */
+function RowSelect({
+  id,
+  checked,
+  onToggle,
+}: {
+  id: number;
+  checked: boolean;
+  onToggle: (id: number, extend: boolean) => void;
+}) {
+  return (
+    <span
+      // Ticking a box must not claim the whole record the way focusing a
+      // real field does — see the tbody focus handler below.
+      data-no-claim="true"
+      className="pl-1.5 flex items-center shrink-0"
+    >
+      <Checkbox
+        checked={checked}
+        // onClick rather than onCheckedChange: the range-select needs the
+        // shift key, which the change callback doesn't carry.
+        onClick={(e) => onToggle(id, e.shiftKey)}
+        onCheckedChange={() => {}}
+        aria-label="Select this SRF for a bulk update"
+        className="h-3.5 w-3.5 [&_svg]:h-3 [&_svg]:w-3"
+      />
+    </span>
+  );
+}
+
 const ClassicRow = memo(function ClassicRow({
   row,
   idx,
@@ -851,6 +893,8 @@ const ClassicRow = memo(function ClassicRow({
   onSave,
   onRowClick,
   lockedBy,
+  selected,
+  onToggleSelect,
 }: {
   row: ChildRecord;
   idx: number;
@@ -864,6 +908,8 @@ const ClassicRow = memo(function ClassicRow({
   ) => void;
   onRowClick: (id: number) => void;
   lockedBy?: RealtimeUser | null;
+  selected: boolean;
+  onToggleSelect: (id: number, extend: boolean) => void;
 }) {
   return (
     <tr
@@ -871,24 +917,27 @@ const ClassicRow = memo(function ClassicRow({
       className={`border-b border-border/60 hover:bg-muted/20 ${rowTint(row) || (idx % 2 === 1 ? "bg-muted/25" : "")}`}
     >
       <td className={`p-0 sticky left-0 z-10 ${stickyTint(row, idx)}`}>
-        <input
-          type="text"
-          defaultValue={row.runningNumber ?? ""}
-          onBlur={(e) => {
-            const v = e.target.value.trim();
-            if (v !== (row.runningNumber ?? ""))
-              onSave(row.id, "runningNumber", v || null);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-          }}
-          disabled={savingField === "runningNumber" || !!lockedBy}
-          title={
-            lockedBy ? "Locked — someone else has this SRF open" : undefined
-          }
-          placeholder={String(idx + 1)}
-          className="w-14 px-2 py-2 bg-transparent outline-none text-[11px] text-center hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 text-muted-foreground"
-        />
+        <div className="flex items-center">
+          <RowSelect id={row.id} checked={selected} onToggle={onToggleSelect} />
+          <input
+            type="text"
+            defaultValue={row.runningNumber ?? ""}
+            onBlur={(e) => {
+              const v = e.target.value.trim();
+              if (v !== (row.runningNumber ?? ""))
+                onSave(row.id, "runningNumber", v || null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            }}
+            disabled={savingField === "runningNumber" || !!lockedBy}
+            title={
+              lockedBy ? "Locked — someone else has this SRF open" : undefined
+            }
+            placeholder={String(idx + 1)}
+            className="w-14 px-2 py-2 bg-transparent outline-none text-[11px] text-center hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 text-muted-foreground"
+          />
+        </div>
       </td>
       {beforeCols.map((col) => (
         <EditableCell
@@ -947,6 +996,8 @@ const SrfRow = memo(function SrfRow({
   onSave,
   onRowClick,
   lockedBy,
+  selected,
+  onToggleSelect,
 }: {
   row: ChildRecord;
   idx: number;
@@ -961,6 +1012,8 @@ const SrfRow = memo(function SrfRow({
   ) => void;
   onRowClick: (id: number) => void;
   lockedBy?: RealtimeUser | null;
+  selected: boolean;
+  onToggleSelect: (id: number, extend: boolean) => void;
 }) {
   const stripe = rowTint(row) || (idx % 2 === 1 ? "bg-muted/25" : "");
   return (
@@ -987,24 +1040,27 @@ const SrfRow = memo(function SrfRow({
         <td
           className={`p-0 sticky left-0 z-10 align-top ${stickyTint(row, idx)}`}
         >
-          <input
-            type="text"
-            defaultValue={row.runningNumber ?? ""}
-            onBlur={(e) => {
-              const v = e.target.value.trim();
-              if (v !== (row.runningNumber ?? ""))
-                onSave(row.id, "runningNumber", v || null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            }}
-            disabled={savingField === "runningNumber" || !!lockedBy}
-            title={
-              lockedBy ? "Locked — someone else has this SRF open" : undefined
-            }
-            placeholder={String(idx + 1)}
-            className="w-14 px-2 py-2 bg-transparent outline-none text-[11px] text-center hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 text-muted-foreground"
-          />
+          <div className="flex items-center">
+            <RowSelect id={row.id} checked={selected} onToggle={onToggleSelect} />
+            <input
+              type="text"
+              defaultValue={row.runningNumber ?? ""}
+              onBlur={(e) => {
+                const v = e.target.value.trim();
+                if (v !== (row.runningNumber ?? ""))
+                  onSave(row.id, "runningNumber", v || null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              }}
+              disabled={savingField === "runningNumber" || !!lockedBy}
+              title={
+                lockedBy ? "Locked — someone else has this SRF open" : undefined
+              }
+              placeholder={String(idx + 1)}
+              className="w-14 px-2 py-2 bg-transparent outline-none text-[11px] text-center hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 text-muted-foreground"
+            />
+          </div>
         </td>
         {GROUPS.map((g) => (
           <GroupedCell
@@ -1589,6 +1645,16 @@ export default function SrfList({
   const [exporting, setExporting] = useState(false);
   // Which summary card is currently acting as a filter (null = none).
   const [statusFilter, setStatusFilter] = useState<StatusFilter | null>(null);
+  // Rows ticked for a bulk update. Held as ids rather than records so the
+  // set survives a refetch, and pruned below when a row leaves the list.
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  // Non-null only while a bulk run is in flight — drives the dialog's
+  // progress counter and blocks a second run on top of the first.
+  const [bulkProgress, setBulkProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   // Which SRFs are currently locked (open for editing) by someone else —
   // relies on the parent contract's room already being joined elsewhere
   // (contract-workspace's own useContractRealtime call on the parent id).
@@ -1805,6 +1871,12 @@ export default function SrfList({
     };
   }, [recordIdsKey, user?.id]);
 
+  // Ticking a row's box focuses a control inside the row, which would
+  // otherwise take the whole-record lock — selecting rows is not editing
+  // them, so those focus events are ignored.
+  const isSelectionControl = (target: EventTarget | null): boolean =>
+    !!(target as HTMLElement | null)?.closest?.("[data-no-claim]");
+
   const rowIdOf = (target: EventTarget | null): number | null => {
     const tr = (target as HTMLElement | null)?.closest?.(
       "tr[data-row-id]",
@@ -1854,7 +1926,10 @@ export default function SrfList({
       id: number,
       field: keyof ChildRecord,
       value: string | number | null,
-    ) => {
+      // A bulk run reports once at the end instead of firing one toast per
+      // row, so it asks for the failure back rather than shown.
+      opts?: { silent?: boolean },
+    ): Promise<{ ok: boolean; error?: string }> => {
       const cellKey = `${id}:${String(field)}`;
       setOverrides((prev) => ({
         ...prev,
@@ -1878,15 +1953,18 @@ export default function SrfList({
             clearTimeout(refetchDebounceRef.current);
           refetchDebounceRef.current = setTimeout(() => onSaved(), 800);
         }
+        return { ok: true };
       } catch (err) {
-        toast({
-          title: "Failed to save",
-          description:
-            err instanceof Error
-              ? err.message
-              : `Couldn't update ${String(field)}. It's kept here so you can retry.`,
-          variant: "destructive",
-        });
+        const message =
+          err instanceof Error
+            ? err.message
+            : `Couldn't update ${String(field)}. It's kept here so you can retry.`;
+        if (!opts?.silent)
+          toast({
+            title: "Failed to save",
+            description: message,
+            variant: "destructive",
+          });
         setPendingCells((prev) => {
           const next = new Set(prev);
           next.delete(cellKey);
@@ -1898,6 +1976,7 @@ export default function SrfList({
         }));
         // Keep the optimistic value on screen (don't roll back) so the edit
         // isn't visually lost — it stays flagged as failed until retried.
+        return { ok: false, error: message };
       } finally {
         setSavingCell((cur) => (cur === cellKey ? null : cur));
       }
@@ -1993,6 +2072,149 @@ export default function SrfList({
   const filteredRows = useMemo(
     () => (statusFilter ? baseRows.filter(STATUS_PREDICATES[statusFilter]) : baseRows),
     [baseRows, statusFilter],
+  );
+
+  // Shift-click ranges are read off the order the table is actually
+  // showing, so a range means what the eye sees rather than what the
+  // unsorted, unfiltered array holds.
+  const filteredRowsRef = useRef<ChildRecord[]>(filteredRows);
+  filteredRowsRef.current = filteredRows;
+  const lastClickedRef = useRef<number | null>(null);
+
+  // A row that has been filtered away — or deleted by someone else — must
+  // not stay silently ticked and get swept into the next bulk update.
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const live = new Set(records.map((r) => r.id));
+      let changed = false;
+      const next = new Set<number>();
+      for (const id of prev) {
+        if (live.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [records]);
+
+  const toggleSelect = useCallback((id: number, extend: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      const order = filteredRowsRef.current.map((r) => r.id);
+      const anchor = lastClickedRef.current;
+      if (extend && anchor != null && anchor !== id) {
+        const a = order.indexOf(anchor);
+        const b = order.indexOf(id);
+        if (a !== -1 && b !== -1) {
+          const [lo, hi] = a < b ? [a, b] : [b, a];
+          // The clicked box decides the direction for the whole range, so
+          // shift-clicking a ticked row clears the span instead of it.
+          const turningOn = !next.has(id);
+          for (let i = lo; i <= hi; i++) {
+            if (turningOn) next.add(order[i]);
+            else next.delete(order[i]);
+          }
+          lastClickedRef.current = id;
+          return next;
+        }
+      }
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      lastClickedRef.current = id;
+      return next;
+    });
+  }, []);
+
+  // Header box: covers exactly the rows the current search/filters leave,
+  // never the hidden ones.
+  const selectedVisibleCount = useMemo(
+    () => filteredRows.reduce((n, r) => n + (selectedIds.has(r.id) ? 1 : 0), 0),
+    [filteredRows, selectedIds],
+  );
+  const toggleSelectAllVisible = useCallback(() => {
+    setSelectedIds((prev) => {
+      const visible = filteredRowsRef.current.map((r) => r.id);
+      const allOn = visible.length > 0 && visible.every((id) => prev.has(id));
+      const next = new Set(prev);
+      for (const id of visible) {
+        if (allOn) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+    lastClickedRef.current = null;
+  }, []);
+
+  const selectedRows = useMemo(
+    () => rows.filter((r) => selectedIds.has(r.id)),
+    [rows, selectedIds],
+  );
+
+  /**
+   * Applies one field to every selected SRF through the same PATCH a
+   * single cell edit uses — so record locks, the submitted-quotation
+   * rules, the inherited-field recalculation and the activity log all
+   * behave exactly as they do for a hand edit. There is no bulk endpoint
+   * on purpose: a second write path would be a second set of rules to
+   * keep in sync.
+   *
+   * Rows someone else has open are left out entirely rather than sent and
+   * bounced back with a 423.
+   */
+  const runBulkUpdate = useCallback(
+    async (
+      field: keyof ChildRecord,
+      value: string | number | null,
+    ): Promise<BulkResult> => {
+      const targets = selectedRows.filter((r) => !lockedRows.has(r.id));
+      const skippedLocked = selectedRows.length - targets.length;
+      const failures: { ref: string; error: string }[] = [];
+      const succeeded: number[] = [];
+      setBulkProgress({ done: 0, total: targets.length });
+      // A handful at a time: enough to keep a 200-row update from taking
+      // a minute, gentle enough not to open 200 sockets at the API.
+      const CONCURRENCY = 4;
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < targets.length) {
+          const row = targets[cursor++];
+          const res = await handleSave(row.id, field, value, { silent: true });
+          if (res.ok) succeeded.push(row.id);
+          else
+            failures.push({
+              ref:
+                row.srfReference ||
+                row.runningNumber ||
+                row.quotationNo ||
+                `#${row.id}`,
+              error: res.error ?? "Failed to save",
+            });
+          setBulkProgress((p) => (p ? { ...p, done: p.done + 1 } : p));
+        }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, targets.length) }, worker),
+      );
+      setBulkProgress(null);
+      // Anything that landed drops out of the selection; whatever failed or
+      // was locked stays ticked so it can be retried as a group.
+      if (succeeded.length > 0)
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          for (const id of succeeded) next.delete(id);
+          return next;
+        });
+      return { ok: succeeded.length, failures, skippedLocked };
+    },
+    [selectedRows, lockedRows, handleSave],
+  );
+
+  // Only fields the table itself lets you edit can be bulk-set — the
+  // read-only ones (Total Cost, Margin, Profit, Expected Payment, Parent
+  // Contract) are server-derived, so writing them would be meaningless.
+  const bulkColumns = useMemo(
+    () => columns.filter((c) => c.type !== "readonly"),
+    [columns],
   );
 
   /**
@@ -2308,6 +2530,48 @@ export default function SrfList({
         </div>
       </div>
 
+      {/* Bulk selection strip — only present once something is ticked, so
+          the toolbar above stays as it was for everyone who never uses it. */}
+      {selectedIds.size > 0 && (
+        <div className="px-3 py-2 border-b flex flex-wrap items-center gap-3 bg-primary/5">
+          <span className="text-xs font-medium">
+            {selectedIds.size} SRF{selectedIds.size === 1 ? "" : "s"} selected
+            {selectedIds.size !== selectedVisibleCount && (
+              <span className="text-muted-foreground font-normal">
+                {" "}
+                ({selectedVisibleCount} in the current filter)
+              </span>
+            )}
+          </span>
+          <Button
+            size="sm"
+            className="h-7 text-xs gap-1.5"
+            onClick={() => setBulkOpen(true)}
+          >
+            <PencilLine className="w-3.5 h-3.5" /> Bulk update
+          </Button>
+          <button
+            onClick={() => setSelectedIds(new Set())}
+            className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1"
+          >
+            <X className="w-3 h-3" /> Clear selection
+          </button>
+          <span className="text-[10px] text-muted-foreground hidden md:inline">
+            Shift-click a row's box to select a range.
+          </span>
+        </div>
+      )}
+
+      <SrfBulkUpdateDialog
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        columns={bulkColumns}
+        selectedRows={selectedRows}
+        lockedIds={new Set(lockedRows.keys())}
+        progress={bulkProgress}
+        onApply={runBulkUpdate}
+      />
+
       {/* Scrollable table container with side buttons */}
       <div className="relative group">
         <button
@@ -2348,7 +2612,27 @@ export default function SrfList({
                   className="text-center px-2 py-2 font-semibold text-muted-foreground sticky left-0 bg-muted z-10 cursor-pointer select-none hover:bg-muted/80"
                   title="Sort by running number"
                 >
-                  <span className="flex items-center justify-center gap-1">
+                  <span className="flex items-center justify-center gap-1.5">
+                    <span
+                      // Inside a th whose own click sorts the table.
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-center"
+                    >
+                      <Checkbox
+                        checked={
+                          selectedVisibleCount === 0
+                            ? false
+                            : selectedVisibleCount === filteredRows.length
+                              ? true
+                              : "indeterminate"
+                        }
+                        onCheckedChange={toggleSelectAllVisible}
+                        disabled={filteredRows.length === 0}
+                        aria-label="Select every SRF currently listed"
+                        title="Select every SRF the current filters leave"
+                        className="h-3.5 w-3.5 [&_svg]:h-3 [&_svg]:w-3 data-[state=indeterminate]:bg-primary/40 data-[state=indeterminate]:text-primary-foreground"
+                      />
+                    </span>
                     No{" "}
                     {sortDir === "asc" ? (
                       <ChevronUp className="w-3 h-3" />
@@ -2989,10 +3273,12 @@ export default function SrfList({
             </thead>
             <tbody
               onFocus={(e) => {
+                if (isSelectionControl(e.target)) return;
                 const id = rowIdOf(e.target);
                 if (id != null) claimRow(id);
               }}
               onBlur={(e) => {
+                if (isSelectionControl(e.target)) return;
                 const id = rowIdOf(e.target);
                 if (id != null) releaseRow(id);
               }}
@@ -3031,6 +3317,8 @@ export default function SrfList({
                         onSave={handleSave}
                         onRowClick={onRowClick}
                         lockedBy={lockedRows.get(r.id) ?? null}
+                        selected={selectedIds.has(r.id)}
+                        onToggleSelect={toggleSelect}
                       />
                     ) : (
                       <SrfRow
@@ -3048,6 +3336,8 @@ export default function SrfList({
                         onSave={handleSave}
                         onRowClick={onRowClick}
                         lockedBy={lockedRows.get(r.id) ?? null}
+                        selected={selectedIds.has(r.id)}
+                        onToggleSelect={toggleSelect}
                       />
                     ),
                   )}
