@@ -224,3 +224,33 @@ export function orderJobTypes(types: string[]): string[] {
   const unspecified = types.includes("Unspecified") ? ["Unspecified"] : [];
   return [...known, ...unknown, ...unspecified];
 }
+
+/**
+ * A legend label as a heading rather than as a stored value.
+ *
+ * Several series names arrive straight off enum columns — `contract`,
+ * `freelance`, `near_miss` — and a stored value is not a label. Every word
+ * gets its first letter raised and underscores become the word break they
+ * were standing in for.
+ *
+ * Two things are deliberately left alone. A word already in full caps is an
+ * acronym (LTI, PPE, NCR, UAUC) and is not re-cased into "Lti". And only the
+ * first letter of a word is touched, so a name someone wrote with internal
+ * capitals — "McDermott", "PETRONAS Penapisan" — survives intact.
+ *
+ * Applied at the legend, not at the data: the same value may need to stay
+ * verbatim in a table, an export, or a filter that matches on it.
+ */
+export function legendCaps(value: unknown): string {
+  const raw = String(value ?? "");
+  if (!raw) return raw;
+  return raw
+    .replace(/_/g, " ")
+    .split(" ")
+    .map((word) =>
+      !word || word === word.toUpperCase()
+        ? word
+        : word[0].toUpperCase() + word.slice(1),
+    )
+    .join(" ");
+}

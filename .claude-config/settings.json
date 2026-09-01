@@ -1,6 +1,11 @@
 {
   "theme": "dark",
   "autoMode": {
+    "soft_deny": [
+      "$defaults",
+      "Bash(pnpm --filter @workspace/db run push:*) in /home/runner/workspace — schema push goes directly to the live deployed database with no migration files or staging environment; CLAUDE.md requires confirmation",
+      "Bash(git filter-repo:*) and force-push in /home/runner/workspace — CLAUDE.md requires confirmation before history rewrites or force-pushes"
+    ],
     "environment": [
       "### Org-wide",
       "**Organization**: None configured",
@@ -26,11 +31,7 @@
       "**Trusted repo**: This repo (/home/runner/workspace) and its remote `gitsafe-backup` (git://gitsafe:5418/backup.git) only",
       "**Org-specific CLIs**: None configured",
       "**routine under this repo's `scripts/` prefix**: `pnpm --filter @workspace/scripts run seed:admin` and `reset:password` are documented maintenance commands, but CLAUDE.md explicitly forbids resetting/rotating user passwords or writing to `users` on the deployed system — treat as sensitive despite being routine-looking"
-    ],
-    "soft_deny": [
-      "$defaults",
-      "Bash(pnpm --filter @workspace/db run push:*) in /home/runner/workspace — schema push goes directly to the live deployed database with no migration files or staging environment; CLAUDE.md requires confirmation",
-      "Bash(git filter-repo:*) and force-push in /home/runner/workspace — CLAUDE.md requires confirmation before history rewrites or force-pushes"
     ]
-  }
+  },
+  "agentPushNotifEnabled": true
 }

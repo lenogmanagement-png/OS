@@ -13,6 +13,7 @@ import {
   Tooltip,
   Legend,
 } from "recharts";
+import { legendCaps } from "@/lib/chart-palette";
 import {
   Gauge,
   RefreshCw,
@@ -454,7 +455,7 @@ export default function Performance() {
                   <Tooltip
                     formatter={(v: number) => [`${v.toFixed(1)} d`, ""]}
                   />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
                   <Line
                     type="monotone"
                     dataKey="SRF"
@@ -543,7 +544,7 @@ export default function Performance() {
                         : [formatMYR(v), name]
                     }
                   />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
                   <Bar
                     yAxisId="left"
                     dataKey="Invoiced"

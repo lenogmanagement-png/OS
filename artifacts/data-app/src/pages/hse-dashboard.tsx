@@ -54,6 +54,7 @@ import {
   tooltipStyle,
   gridStyle,
   axisTick,
+  legendCaps,
   type AccentKey,
 } from "@/lib/chart-palette";
 import {
@@ -73,6 +74,7 @@ import {
   StatusBadge,
   RiskMatrix,
   TargetTile,
+  legendGrid,
 } from "@/components/report-ui";
 import { DashboardPdfButton } from "@/components/dashboard-pdf-button";
 import { HseSafetyIndex } from "@/components/hse-safety-index";
@@ -124,23 +126,18 @@ const CATEGORY_ICON: Record<string, ReactNode> = {
  * A category as a chart should print it.
  *
  * Several of these series come straight off enum columns — `full_time`,
- * `unsafe_act`, `near_miss` — and a stored value is not a label. Rather than
- * a lookup table per enum, which would have to be found and extended every
- * time a new value appears, the underscore is simply the word break it was
- * standing in for. Anything already written for people (a location name, a
- * free-text inspection type) has no underscores and passes through untouched.
+ * `unsafe_act`, `near_miss`, and the bare `contract` and `freelance` that
+ * have no underscore to give them away — and a stored value is not a label.
+ * Rather than a lookup table per enum, which would have to be found and
+ * extended every time a new value appears, this is the same first-letter rule
+ * the legends apply, so a slice and the row naming it in the table view can
+ * never disagree about what the category is called.
+ *
+ * A name someone wrote for people — a site, a free-text inspection type —
+ * only ever gains a capital it almost always already had.
  */
 function prettyLabel(value: string): string {
-  const raw = String(value ?? "");
-  // Anything without an underscore is already a label someone wrote — a site
-  // name, a free-text inspection type — and is left exactly as stored.
-  if (!raw.includes("_")) return raw;
-  return raw
-    .split("_")
-    .filter(Boolean)
-    // An all-caps word is an acronym (LTI, PPE, NCR) and stays as it is.
-    .map((w) => (w === w.toUpperCase() ? w : w[0].toUpperCase() + w.slice(1)))
-    .join(" ");
+  return legendCaps(value);
 }
 
 function EmptyPlot({ children }: { children: ReactNode }) {
@@ -185,11 +182,7 @@ function Donut({
           contentStyle={tooltipStyle}
           formatter={(v: number) => (format ? format(v) : v)}
         />
-        <Legend
-          iconSize={8}
-          iconType="circle"
-          wrapperStyle={{ fontSize: 10 }}
-        />
+        <Legend {...legendGrid(data.length, { round: true })} />
       </PieChart>
     </ResponsiveContainer>
   );
@@ -760,7 +753,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} />
-                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Legend {...legendGrid(incidentYearLines.years.length)} />
                     {incidentYearLines.years.map((y, i) => (
                       <Line
                         key={y}
@@ -937,7 +930,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="label" tick={{ ...axisTick, fontSize: 9 }} interval={Math.max(0, Math.floor(manhourMonthsByLocation.rows.length / 12))} />
                     <YAxis tick={axisTick} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
                     <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => `${NUM(v)} hrs`} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Legend {...legendGrid(manhourMonthsByLocation.sites.length)} />
                     {manhourMonthsByLocation.sites.map((sName, i) => (
                       <Bar
                         key={sName}
@@ -1035,7 +1028,7 @@ export default function HseDashboardPage() {
                     <XAxis type="number" tick={axisTick} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
                     <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 9 }} width={90} />
                     <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => `${NUM(v)} hrs`} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Legend {...legendGrid(manhourLocationsByWorkforce.types.length)} />
                     {manhourLocationsByWorkforce.types.map((t, i) => (
                       <Bar
                         key={t}
@@ -1194,7 +1187,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="quarter" tick={{ ...axisTick, fontSize: 9 }} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} />
-                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Legend {...legendGrid(uaucQuarters.classes.length)} />
                     {uaucQuarters.classes.map((c, i) => (
                       <Area
                         key={c}
@@ -1357,7 +1350,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Legend {...legendGrid(2)} />
                     <Bar dataKey="value" name="Inspections" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={24} />
                     <Bar dataKey="failed" name="Failed" fill={palette[5]} radius={[4, 4, 0, 0]} maxBarSize={24} />
                   </BarChart>
@@ -1627,7 +1620,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Legend {...legendGrid(4)} />
                     <Bar dataKey="uauc" name="UAUC" stackId="a" fill={palette[0]} maxBarSize={28} />
                     <Bar dataKey="toolbox" name="Toolbox" stackId="a" fill={palette[2]} maxBarSize={28} />
                     <Bar dataKey="boc" name="BOC" stackId="a" fill={palette[4]} maxBarSize={28} />
@@ -1659,7 +1652,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} />
-                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Legend {...legendGrid(2)} />
                     <Bar dataKey="value" name="Incidents" fill={palette[1]} radius={[4, 4, 0, 0]} maxBarSize={28} />
                     <Line
                       type="monotone"
@@ -1888,7 +1881,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="name" tick={{ ...axisTick, fontSize: 9 }} interval={0} angle={-20} textAnchor="end" height={62} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Legend {...legendGrid(3)} />
                     <Bar dataKey="on_hand" name="On hand" radius={[4, 4, 0, 0]} maxBarSize={30}>
                       {data.ppe.stock.map((s, i) => (
                         <Cell
@@ -1943,7 +1936,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} />
-                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Legend {...legendGrid(2)} />
                     <Area type="monotone" dataKey="received" name="Received" stroke={palette[0]} fill="url(#ppe-rec)" strokeWidth={2} />
                     <Area type="monotone" dataKey="issued" name="Issued" stroke={palette[1]} fill="url(#ppe-iss)" strokeWidth={2} />
                   </AreaChart>

@@ -39,7 +39,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from "recharts";
-import { STATUS_COLORS, useIsDark, tooltipStyle, gridStyle, axisTick } from "@/lib/chart-palette";
+import { STATUS_COLORS, useIsDark, tooltipStyle, gridStyle, axisTick, legendCaps } from "@/lib/chart-palette";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
@@ -389,7 +389,7 @@ function StatusBars({
         <XAxis type="number" allowDecimals={false} tick={axisTick} />
         <YAxis type="category" dataKey="label" width={132} tick={axisTick} />
         <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-        <Legend wrapperStyle={{ fontSize: 10 }} />
+        <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10 }} />
         {STATUS_STACK.map((seg, i) => (
           <Bar
             key={seg.key}

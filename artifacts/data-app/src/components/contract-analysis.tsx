@@ -16,6 +16,7 @@ import {
   Pie,
   Cell,
 } from "recharts";
+import { legendCaps } from "@/lib/chart-palette";
 import {
   Select,
   SelectContent,
@@ -421,7 +422,7 @@ function ManhourChart({
               {/* One series names itself in the title; a legend box would be
                   noise. Two or more always get one, so identity is never
                   carried by colour alone. */}
-              {series.length > 1 && <Legend wrapperStyle={{ fontSize: 11 }} />}
+              {series.length > 1 && <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />}
               {series.map((sn) => (
                 <Line
                   key={sn.key}
@@ -1291,7 +1292,7 @@ export default function ContractAnalysis({
                     ))}
                   </Pie>
                   <Tooltip {...tooltipStyle} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
                 </PieChart>
               </ResponsiveContainer>
             )}
@@ -1318,7 +1319,7 @@ export default function ContractAnalysis({
                     ))}
                   </Pie>
                   <Tooltip {...tooltipStyle} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
                 </PieChart>
               </ResponsiveContainer>
             )}
@@ -1360,7 +1361,7 @@ export default function ContractAnalysis({
                     {...axisProps}
                   />
                   <Tooltip {...tooltipStyle} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
                   <Bar
                     dataKey="Submitted"
                     stackId="a"
@@ -1402,7 +1403,7 @@ export default function ContractAnalysis({
                   {...axisProps}
                 />
                 <Tooltip formatter={(v: number) => MYR(v)} {...tooltipStyle} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 12 }} />
                 <Bar
                   dataKey="po"
                   name="PO Received (RM)"
@@ -1468,7 +1469,7 @@ export default function ContractAnalysis({
                     ))}
                   </Pie>
                   <Tooltip {...tooltipStyle} />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 12 }} />
                 </PieChart>
               </ResponsiveContainer>
               <div
@@ -1513,7 +1514,7 @@ export default function ContractAnalysis({
                   {...axisProps}
                 />
                 <Tooltip {...tooltipStyle} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
                 {byJobTypeMonthly.jts.map((jt, i) => (
                   <Bar
                     key={jt}
@@ -1552,7 +1553,7 @@ export default function ContractAnalysis({
                   {...axisProps}
                 />
                 <Tooltip formatter={(v: number) => MYR(v)} {...tooltipStyle} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
                 <Line
                   type="monotone"
                   dataKey="po"
@@ -1597,7 +1598,7 @@ export default function ContractAnalysis({
                   {...axisProps}
                 />
                 <Tooltip formatter={(v: number) => MYR(v)} {...tooltipStyle} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
                 <Bar
                   dataKey="po"
                   name="PO Value"
@@ -1638,7 +1639,7 @@ export default function ContractAnalysis({
                   {...axisProps}
                 />
                 <Tooltip formatter={(v: number) => MYR(v)} {...tooltipStyle} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
                 <Bar
                   dataKey="po"
                   name="PO Received"
@@ -1688,7 +1689,7 @@ export default function ContractAnalysis({
                 <XAxis dataKey="month" {...axisProps} />
                 <YAxis allowDecimals={false} {...axisProps} />
                 <Tooltip {...tooltipStyle} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
                 {jobTypeTrend.jts.map((jt, i) => (
                   <Line
                     key={jt}
@@ -1730,7 +1731,7 @@ export default function ContractAnalysis({
                     name === "Invoice Value" ? MYR(v) : v
                   }
                 />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 12 }} />
                 <Bar
                   dataKey="count"
                   name="SRF Count"
@@ -1878,7 +1879,7 @@ export default function ContractAnalysis({
                     {...tooltipStyle}
                     formatter={(v: number) => MYR(v)}
                   />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 12 }} />
                   <Line
                     type="monotone"
                     dataKey="cumulativePo"

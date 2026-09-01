@@ -29,6 +29,7 @@ import {
   tooltipStyle,
   gridStyle,
   axisTick,
+  legendCaps,
 } from "@/lib/chart-palette";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -379,7 +380,7 @@ export default function OebtImprovementPage() {
                   contentStyle={tooltipStyle}
                   formatter={(v) => (v == null ? "—" : `${v}%`)}
                 />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
                 <Line
                   type="monotone"
                   dataKey="planned"

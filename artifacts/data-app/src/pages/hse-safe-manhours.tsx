@@ -51,11 +51,15 @@ import {
   KpiTile,
   ReportTabsList,
   ReportTab,
+  legendGrid,
 } from "@/components/report-ui";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import {
   BarChart,
   Bar,
+  ComposedChart,
+  Line,
+  ReferenceLine,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -81,6 +85,7 @@ import {
   type ProjectStatus,
   type SafeManhoursContract,
   type SafeManhoursProject,
+  type SafeManhoursEntry,
 } from "@/lib/safe-manhours-api";
 
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -620,9 +625,78 @@ function StatusCell({ row, canEdit }: { row: GridRow; canEdit: boolean }) {
 }
 
 /**
- * The dashboard tab. It reads the same filtered rows and the same grid year
- * as the table, so switching tabs never changes which contracts are being
- * described — only how.
+ * How the dashboard looks past the end of the record.
+ *
+ * FORECAST_MONTHS is what the request was: three months beyond the newest
+ * month anyone has keyed. FORECAST_WINDOW is how much history the projection
+ * is fitted to — a year would let a finished contract's tail drag the line
+ * down long after the work moved elsewhere, and a single quarter is noise.
+ */
+const FORECAST_MONTHS = 3;
+const FORECAST_WINDOW = 6;
+
+/**
+ * Months as one integer, so "three months after December" needs no calendar.
+ * Only ever used inside the dashboard's own series.
+ */
+const monthIndexOf = (year: number, month: number) => year * 12 + (month - 1);
+const monthLabelOf = (index: number) => {
+  const year = Math.floor(index / 12);
+  const month = index % 12;
+  return `${MONTH_LABELS[month]} ${String(year).slice(2)}`;
+};
+
+/**
+ * Straight-line projection of total monthly manhours.
+ *
+ * Least squares over the last FORECAST_WINDOW recorded months, clamped at
+ * zero: a falling trend has to flatten into "no hours", never into negative
+ * ones. Two points are not a trend, so a short history projects the mean of
+ * what there is rather than a slope drawn through nothing.
+ *
+ * Deliberately naive. It is a run-rate to plan against, not a commitment —
+ * which is why the chart draws it as a broken line, separated from the bars
+ * by a marker at the last real month.
+ */
+function projectManhours(actualTotals: number[], months: number): number[] {
+  const window = actualTotals.slice(-FORECAST_WINDOW);
+  if (window.length === 0) return [];
+  if (window.length < 3) {
+    const mean = window.reduce((a, b) => a + b, 0) / window.length;
+    return Array.from({ length: months }, () => Math.round(mean));
+  }
+  const n = window.length;
+  let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
+  window.forEach((y, x) => {
+    sumX += x;
+    sumY += y;
+    sumXY += x * y;
+    sumXX += x * x;
+  });
+  const denom = n * sumXX - sumX * sumX;
+  const slope = denom === 0 ? 0 : (n * sumXY - sumX * sumY) / denom;
+  const intercept = (sumY - slope * sumX) / n;
+  return Array.from({ length: months }, (_, k) =>
+    Math.max(0, Math.round(intercept + slope * (n - 1 + k + 1))),
+  );
+}
+
+const emptyWorkforceTotals = () =>
+  Object.fromEntries(WORKFORCE_TYPES.map((w) => [w, 0])) as Record<WorkforceType, number>;
+
+/** Which grid row an entry belongs to — the same key the grid itself uses. */
+const entryRowKey = (e: SafeManhoursEntry) =>
+  e.projectId != null ? `p${e.projectId}` : `c${e.contractId}`;
+
+/**
+ * The dashboard tab.
+ *
+ * Unlike the grid, which is worked one year at a time, this covers the whole
+ * record: every month anyone has keyed against a visible row, gaps filled in,
+ * then FORECAST_MONTHS further months carrying a projection instead of bars.
+ * The grid year deliberately does not scope it — the question this tab answers
+ * is where the manhours are heading, and a chart that stopped at 31 December
+ * could not answer it in the fourth quarter.
  *
  * Both charts use the first three slots of the validated categorical run
  * (teal / orange / blue), assigned to workforce type in fixed order and
@@ -631,98 +705,207 @@ function StatusCell({ row, canEdit }: { row: GridRow; canEdit: boolean }) {
  */
 function SafeManhoursDashboard({
   rows,
-  entryMap,
-  year,
+  entries,
 }: {
   rows: GridRow[];
-  entryMap: Map<string, number>;
-  year: number;
+  entries: SafeManhoursEntry[];
 }) {
   const palette = useChartPalette();
 
-  const byMonth = MONTH_LABELS.map((label, i) => {
-    const month = i + 1;
-    const cell: Record<string, number | string> = { label };
-    for (const w of WORKFORCE_TYPES) {
-      cell[w] = rows.reduce(
-        (sum, r) => sum + (entryMap.get(`${r.key}-${year}-${month}-${w}`) ?? 0),
-        0,
-      );
-    }
-    return cell as { label: string } & Record<WorkforceType, number>;
-  });
+  /**
+   * The month series: first recorded month through last, then the forecast.
+   *
+   * Months with nothing keyed inside that span are still emitted as zeros —
+   * a stacked bar chart draws a gap for an undefined series, and a gap in the
+   * middle of a timeline reads as missing data rather than as no hours. The
+   * forecast months are the opposite case and carry no workforce keys at all,
+   * so no bar is drawn where there is nothing to draw.
+   */
+  const monthly = useMemo(() => {
+    const visible = new Set(rows.map((r) => r.key));
+    const cells = new Map<number, Record<WorkforceType, number>>();
+    let first = Infinity;
+    let last = -Infinity;
 
-  const byContract = rows
-    .map((r) => {
-      const cell = { label: r.title } as { label: string; total: number } & Record<WorkforceType, number>;
+    for (const e of entries) {
+      if (!visible.has(entryRowKey(e))) continue;
+      const index = monthIndexOf(e.year, e.month);
+      let cell = cells.get(index);
+      if (!cell) {
+        cell = emptyWorkforceTotals();
+        cells.set(index, cell);
+      }
+      cell[e.workforceType] += Number(e.manhours) || 0;
+      if (index < first) first = index;
+      if (index > last) last = index;
+    }
+
+    if (!Number.isFinite(first)) {
+      return { data: [] as any[], actualCount: 0, lastActualLabel: null as string | null };
+    }
+
+    const data: any[] = [];
+    const totals: number[] = [];
+    for (let i = first; i <= last; i++) {
+      const cell = cells.get(i);
+      const row: any = { label: monthLabelOf(i) };
       let total = 0;
       for (const w of WORKFORCE_TYPES) {
-        const v = MONTH_LABELS.reduce(
-          (sum, _, i) => sum + (entryMap.get(`${r.key}-${year}-${i + 1}-${w}`) ?? 0),
-          0,
-        );
-        cell[w] = v;
+        const v = cell?.[w] ?? 0;
+        row[w] = v;
         total += v;
       }
-      cell.total = total;
-      return cell;
-    })
-    .filter((c) => c.total > 0)
-    .sort((a, b) => b.total - a.total);
+      row.total = total;
+      totals.push(total);
+      data.push(row);
+    }
+
+    // The line has to leave the last real bar rather than appear out of
+    // nowhere one month later, so the last recorded month carries the
+    // forecast series at its own actual value.
+    data[data.length - 1].forecast = totals[totals.length - 1];
+
+    projectManhours(totals, FORECAST_MONTHS).forEach((value, k) => {
+      data.push({
+        label: monthLabelOf(last + 1 + k),
+        forecast: value,
+        total: value,
+        forecastOnly: true,
+      });
+    });
+
+    return {
+      data,
+      actualCount: totals.length,
+      lastActualLabel: monthLabelOf(last),
+    };
+  }, [rows, entries]);
+
+  /** Every contract's whole-record total, biggest first. */
+  const byContract = useMemo(() => {
+    const titles = new Map(rows.map((r) => [r.key, r.title]));
+    const acc = new Map<string, any>();
+    for (const e of entries) {
+      const key = entryRowKey(e);
+      const title = titles.get(key);
+      if (title == null) continue;
+      let cell = acc.get(key);
+      if (!cell) {
+        cell = { label: title, total: 0, ...emptyWorkforceTotals() };
+        acc.set(key, cell);
+      }
+      const hours = Number(e.manhours) || 0;
+      cell[e.workforceType] += hours;
+      cell.total += hours;
+    }
+    return [...acc.values()]
+      .filter((c) => c.total > 0)
+      .sort((a, b) => b.total - a.total);
+  }, [rows, entries]);
 
   // Only the top ten are plotted; the table view behind the toggle carries
   // every contract, so nothing is silently dropped.
   const TOP = 10;
   const plotted = byContract.slice(0, TOP);
+  const contractHeight = Math.max(200, plotted.length * 32 + 50);
 
-  const seriesBars = WORKFORCE_TYPES.map((w, i) => (
-    <Bar
-      key={w}
-      dataKey={w}
-      name={WORKFORCE_LABELS[w]}
-      stackId="w"
-      fill={palette[i]}
-      stroke="hsl(var(--card))"
-      strokeWidth={2}
-      radius={i === WORKFORCE_TYPES.length - 1 ? [3, 3, 0, 0] : undefined}
-    />
-  ));
+  const NUM = (v: number) => Math.round(v).toLocaleString();
 
   return (
     <div className="space-y-4">
       <ChartCard
-        title={`Manhours by month — ${year}`}
-        height={260}
+        title="Manhours by month"
+        subtitle={
+          monthly.actualCount === 0
+            ? "No manhours recorded yet."
+            : `Every recorded month, plus a ${FORECAST_MONTHS}-month projection fitted to the last ${Math.min(FORECAST_WINDOW, monthly.actualCount)} — a run-rate, not a commitment.`
+        }
+        height={300}
         table={
           <DataTable
-            cols={["Month", ...WORKFORCE_TYPES.map((w) => WORKFORCE_LABELS[w]), "Total"]}
-            rows={byMonth.map((m) => [
+            cols={["Month", ...WORKFORCE_TYPES.map((w) => WORKFORCE_LABELS[w]), "Total", "Forecast"]}
+            rows={monthly.data.map((m) => [
               m.label,
-              ...WORKFORCE_TYPES.map((w) => m[w].toLocaleString()),
-              WORKFORCE_TYPES.reduce((s, w) => s + m[w], 0).toLocaleString(),
+              ...WORKFORCE_TYPES.map((w) => (m.forecastOnly ? "—" : NUM(m[w]))),
+              m.forecastOnly ? "—" : NUM(m.total),
+              m.forecastOnly ? NUM(m.forecast) : "—",
             ])}
+            empty="No manhours recorded yet."
           />
         }
       >
-        <ResponsiveContainer width="100%" height={260}>
-          <BarChart data={byMonth} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-            <CartesianGrid {...gridStyle} vertical={false} />
-            <XAxis dataKey="label" tick={axisTick} />
-            <YAxis tick={axisTick} width={54} />
-            <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-            <Legend wrapperStyle={{ fontSize: 10 }} />
-            {seriesBars}
-          </BarChart>
-        </ResponsiveContainer>
+        {monthly.data.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-center px-6">
+            <p className="text-xs text-muted-foreground">
+              No manhours recorded yet — key a month on the grid and it appears here.
+            </p>
+          </div>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={monthly.data} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+              <CartesianGrid {...gridStyle} vertical={false} />
+              <XAxis
+                dataKey="label"
+                tick={{ ...axisTick, fontSize: 9 }}
+                // One tick per month is unreadable once the record runs past
+                // a couple of years; every nth keeps the axis legible without
+                // dropping any bar.
+                interval={Math.max(0, Math.floor(monthly.data.length / 14))}
+              />
+              <YAxis tick={axisTick} width={54} tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} />
+              <RTooltip
+                contentStyle={tooltipStyle}
+                formatter={(v: number) => `${NUM(v)} hrs`}
+                cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }}
+              />
+              <Legend {...legendGrid(WORKFORCE_TYPES.length + 1)} />
+              {/* Where the record stops and the projection starts. */}
+              {monthly.lastActualLabel && (
+                <ReferenceLine
+                  x={monthly.lastActualLabel}
+                  stroke="hsl(var(--muted-foreground))"
+                  strokeDasharray="3 3"
+                  strokeOpacity={0.6}
+                />
+              )}
+              {WORKFORCE_TYPES.map((w, i) => (
+                <Bar
+                  key={w}
+                  dataKey={w}
+                  name={WORKFORCE_LABELS[w]}
+                  stackId="w"
+                  fill={palette[i]}
+                  stroke="hsl(var(--card))"
+                  strokeWidth={2}
+                  maxBarSize={34}
+                  radius={i === WORKFORCE_TYPES.length - 1 ? [3, 3, 0, 0] : undefined}
+                />
+              ))}
+              <Line
+                type="monotone"
+                dataKey="forecast"
+                name={`Forecast (${FORECAST_MONTHS} months)`}
+                // Slot 5 of the categorical run, not slot 6: the last slot is
+                // red, and a projection is not an alarm.
+                stroke={palette[4]}
+                strokeWidth={2}
+                strokeDasharray="5 4"
+                dot={{ r: 3 }}
+                activeDot={{ r: 4 }}
+              />
+            </ComposedChart>
+          </ResponsiveContainer>
+        )}
       </ChartCard>
 
       <ChartCard
-        title={`Manhours by contract — ${year}`}
-        height={Math.max(200, plotted.length * 32 + 50)}
+        title="Manhours by contract"
+        subtitle="Whole record, all years."
+        height={contractHeight}
         aside={
           byContract.length > TOP ? (
             <p className="text-[10px] text-muted-foreground mb-2">
-              Top {TOP} of {byContract.length} contracts with hours this year — the table view lists them all.
+              Top {TOP} of {byContract.length} contracts with hours on record — the table view lists them all.
             </p>
           ) : undefined
         }
@@ -731,20 +914,20 @@ function SafeManhoursDashboard({
             cols={["Contract", ...WORKFORCE_TYPES.map((w) => WORKFORCE_LABELS[w]), "Total"]}
             rows={byContract.map((c) => [
               c.label,
-              ...WORKFORCE_TYPES.map((w) => c[w].toLocaleString()),
-              c.total.toLocaleString(),
+              ...WORKFORCE_TYPES.map((w) => NUM(c[w])),
+              NUM(c.total),
             ])}
-            empty="No manhours recorded for this year."
+            empty="No manhours recorded yet."
           />
         }
       >
-        <ResponsiveContainer width="100%" height={Math.max(200, plotted.length * 32 + 50)}>
+        <ResponsiveContainer width="100%" height="100%">
           <BarChart data={plotted} layout="vertical" margin={{ top: 4, right: 12, bottom: 0, left: 4 }}>
             <CartesianGrid {...gridStyle} horizontal={false} />
-            <XAxis type="number" tick={axisTick} />
+            <XAxis type="number" tick={axisTick} tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} />
             <YAxis type="category" dataKey="label" width={168} tick={axisTick} />
-            <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-            <Legend wrapperStyle={{ fontSize: 10 }} />
+            <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => `${NUM(v)} hrs`} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+            <Legend {...legendGrid(WORKFORCE_TYPES.length)} />
             {WORKFORCE_TYPES.map((w, i) => (
               <Bar
                 key={w}
@@ -1265,7 +1448,7 @@ export default function SafeManhoursPage() {
         </ReportTabsList>
 
         <TabsContent value="dashboard" className="mt-4">
-          <SafeManhoursDashboard rows={rows} entryMap={entryMap} year={year} />
+          <SafeManhoursDashboard rows={rows} entries={entries ?? []} />
         </TabsContent>
 
         <TabsContent value="grid" className="mt-4 space-y-4">

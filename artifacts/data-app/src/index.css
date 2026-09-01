@@ -697,7 +697,8 @@
    the print dialog closes — so none of this touches the dashboard as anyone
    normally sees it.
 
-   It does two jobs, and both have to apply on screen as well as on paper.
+   It does three jobs, and all of them have to apply on screen as well as
+   on paper.
 
    1. UNHIDE EVERY TAB. Radix leaves the panels you are not looking at
       `hidden`; the export force-mounts them all. A hidden box has no width,
@@ -755,6 +756,28 @@
    under the charts or onto its own page. */
 .dashboard-print-prep .xl\:grid-cols-\[minmax\(0\,1fr\)_320px\] {
   grid-template-columns: minmax(0, 1fr) 320px !important;
+}
+
+/* 3. PIN THE SPANS. Same problem as the columns, and it has to be fixed in
+      the same breath: pinning `lg:grid-cols-3` to three columns while
+      `lg:col-span-2` is still a media query leaves a card that should be
+      two-thirds wide sitting in one third of the row, with the card beside
+      it stranded in the middle and the last column empty. That is what put
+      the Safe Manhour tab's "Monthly Manhour Distribution by Location" in a
+      narrow box and stopped "Manhours by Workforce Type" reaching the right
+      edge. Every span the dashboards use is restated here. */
+.dashboard-print-prep .sm\:col-span-2,
+.dashboard-print-prep .lg\:col-span-2 {
+  grid-column: span 2 / span 2 !important;
+}
+.dashboard-print-prep .lg\:col-span-4 {
+  grid-column: span 4 / span 4 !important;
+}
+.dashboard-print-prep .lg\:col-span-6 {
+  grid-column: span 6 / span 6 !important;
+}
+.dashboard-print-prep .lg\:col-span-8 {
+  grid-column: span 8 / span 8 !important;
 }
 
 /* Anything the export should leave behind.

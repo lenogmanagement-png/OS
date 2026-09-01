@@ -67,6 +67,7 @@ import {
   tooltipStyle,
   gridStyle,
   axisTick,
+  legendCaps,
 } from "@/lib/chart-palette";
 import {
   listPpeStock,
@@ -808,7 +809,7 @@ export default function HsePpePage() {
                     <XAxis dataKey="name" tick={{ ...axisTick, fontSize: 9 }} interval={0} angle={-20} textAnchor="end" height={62} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    <Legend formatter={legendCaps} iconSize={8} wrapperStyle={{ fontSize: 10 }} />
                     <Bar dataKey="on_hand" name="On hand" radius={[4, 4, 0, 0]} maxBarSize={30}>
                       {stock.map((s, i) => (
                         <Cell

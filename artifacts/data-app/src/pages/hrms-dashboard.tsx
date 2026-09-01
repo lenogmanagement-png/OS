@@ -39,6 +39,7 @@ import {
   gridStyle,
   axisTick,
   type AccentKey,
+  legendCaps,
 } from "@/lib/chart-palette";
 import { listDepartments, listGrades } from "@/lib/hrms-api";
 import {
@@ -381,7 +382,7 @@ function ShareDonut({
             name,
           ]}
         />
-        <Legend
+        <Legend formatter={legendCaps}
           iconSize={8}
           iconType="circle"
           wrapperStyle={{ fontSize: 10, paddingTop: 0, lineHeight: "16px" }}
@@ -1031,7 +1032,7 @@ export default function HrmsDashboardPage() {
                   />
                   <YAxis tick={axisTick} allowDecimals={false} />
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Legend wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
+                  <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
                   <Bar dataKey="FTE" stackId="hire" fill={palette[0]} />
                   <Bar dataKey="ICS" stackId="hire" fill={palette[2]} />
                   <Bar dataKey="Intern" stackId="hire" fill={palette[1]} />
@@ -1117,7 +1118,7 @@ export default function HrmsDashboardPage() {
                     />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} />
-                    <Legend wrapperStyle={{ fontSize: 10, paddingTop: 2 }} iconSize={8} iconType="circle" />
+                    <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, paddingTop: 2 }} iconSize={8} iconType="circle" />
                     {headcountByDept.depts.slice(0, 6).map((d, i) => (
                       <Line
                         key={d}
@@ -1205,7 +1206,7 @@ export default function HrmsDashboardPage() {
                     <XAxis dataKey="band" tick={axisTick} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
+                    <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
                     <Bar dataKey="FTE" fill={palette[0]} radius={[4, 4, 0, 0]} />
                     <Bar dataKey="ICS" fill={palette[1]} radius={[4, 4, 0, 0]} />
                     <Bar dataKey="Intern" fill={palette[2]} radius={[4, 4, 0, 0]} />
@@ -1264,7 +1265,7 @@ export default function HrmsDashboardPage() {
                   <XAxis dataKey="department" tick={axisTick} interval={0} angle={-18} textAnchor="end" height={52} />
                   <YAxis tick={axisTick} allowDecimals={false} />
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Legend wrapperStyle={{ fontSize: 10, paddingTop: 2 }} iconSize={8} iconType="circle" />
+                  <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, paddingTop: 2 }} iconSize={8} iconType="circle" />
                   {gradeByDept.levels.map((l, i) => (
                     <Bar
                       key={l}
@@ -1597,7 +1598,7 @@ export default function HrmsDashboardPage() {
                   <XAxis dataKey="period" tick={axisTick} />
                   <YAxis domain={[50, 100]} tick={axisTick} />
                   <RTooltip contentStyle={tooltipStyle} />
-                  <Legend wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
+                  <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
                   <Line
                     type="monotone"
                     dataKey="ENP"
@@ -1746,7 +1747,7 @@ export default function HrmsDashboardPage() {
                     <XAxis dataKey="name" tick={axisTick} />
                     <YAxis tick={axisTick} tickFormatter={(v) => `${v / 1000}k`} />
                     <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => MYR(v)} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
+                    <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
                     <Bar dataKey="Budget" fill={palette[3]} radius={[4, 4, 0, 0]} />
                     <Bar dataKey="Spent" fill={palette[0]} radius={[4, 4, 0, 0]} />
                   </BarChart>
@@ -1776,7 +1777,7 @@ export default function HrmsDashboardPage() {
                   <XAxis dataKey="name" tick={axisTick} interval={0} angle={-18} textAnchor="end" height={52} />
                   <YAxis tick={axisTick} allowDecimals={false} />
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Legend wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
+                  <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
                   <Bar dataKey="target_hours" name="Target" fill={palette[3]} radius={[4, 4, 0, 0]} />
                   <Bar dataKey="actual_hours" name="Actual" fill={palette[0]} radius={[4, 4, 0, 0]} />
                 </BarChart>
@@ -1836,7 +1837,7 @@ export default function HrmsDashboardPage() {
                   <XAxis dataKey="name" tick={axisTick} />
                   <YAxis tick={axisTick} allowDecimals={false} />
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Legend wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
+                  <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
                   <Bar dataKey="completed" name="Completed" fill={palette[0]} radius={[4, 4, 0, 0]} />
                   <Bar dataKey="hours" name="Hours" fill={palette[3]} radius={[4, 4, 0, 0]} />
                 </BarChart>

@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Table2, BarChart3, SlidersHorizontal, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useAccents, type AccentKey } from "@/lib/chart-palette";
+import { useAccents, legendCaps, type AccentKey } from "@/lib/chart-palette";
 
 /* ── Card surface ─────────────────────────────────────────────────────── */
 
@@ -813,6 +813,123 @@ export function ChartCard({
       </div>
     </div>
   );
+}
+
+/* ── Chart legend ─────────────────────────────────────────────────────── */
+
+/**
+ * A legend the browser cannot re-flow.
+ *
+ * Recharts lays its own legend out as inline items and then measures the
+ * result: the plot gets whatever height is left over once the legend has
+ * wrapped. That is fine on screen and comes apart in the PDF export, where
+ * the same card is laid out twice — once on screen for Recharts to measure
+ * against, once on paper at a different media width — and a legend that took
+ * two lines in one pass and four in the other ends up sitting on top of its
+ * own plot, or on the card below it.
+ *
+ * So the legend is given a shape that cannot change between the two passes:
+ * a fixed column count, exactly one line per entry, names clipped rather than
+ * wrapped, and an explicit `height` so Recharts reserves precisely the space
+ * the grid occupies instead of measuring it. The manhour charts are the worst
+ * case — every location that booked an hour becomes a series, so the number
+ * of entries is unbounded and only known at render time.
+ *
+ * Text is drawn in the foreground colour, not the series colour. The light
+ * palette carries a documented sub-3:1 contrast warning on a near-white
+ * surface (see chart-palette.ts); the swatch may sit under it, the label
+ * that names the series may not.
+ */
+const LEGEND_ROW_H = 15;
+const LEGEND_PAD_T = 4;
+/** Past this the legend gains rows rather than ever-narrower columns. */
+const LEGEND_MAX_COLS = 4;
+
+function LegendGrid({
+  payload = [],
+  cols,
+  round,
+}: {
+  /** Injected by Recharts when this element is passed as `content`. */
+  payload?: { value?: unknown; color?: string }[];
+  cols: number;
+  /** Circles rather than rounded squares, for pie and donut slices. */
+  round?: boolean;
+}) {
+  return (
+    <ul
+      style={{
+        display: "grid",
+        gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+        columnGap: 10,
+        rowGap: 0,
+        margin: 0,
+        padding: `${LEGEND_PAD_T}px 0 0`,
+        listStyle: "none",
+        fontSize: 10,
+        lineHeight: `${LEGEND_ROW_H}px`,
+      }}
+    >
+      {payload.map((entry, i) => {
+        const label = legendCaps(entry.value);
+        return (
+          <li
+            key={`${label}-${i}`}
+            title={label}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              minWidth: 0,
+              height: LEGEND_ROW_H,
+            }}
+          >
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                flex: "0 0 auto",
+                borderRadius: round ? "50%" : 2,
+                background: entry.color,
+              }}
+            />
+            <span
+              style={{
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                color: "hsl(var(--foreground))",
+              }}
+            >
+              {label}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * Props for a Recharts `<Legend>` that lays out as a fixed grid.
+ *
+ * Spread onto the legend, passing the number of series the chart is about to
+ * draw: `<Legend {...legendGrid(sites.length)} />`. The count has to be given
+ * because the height is decided before Recharts hands over the payload.
+ */
+export function legendGrid(
+  count: number,
+  opts: { cols?: number; round?: boolean } = {},
+) {
+  // One row while the legend is short, then as many rows as the column run
+  // needs. Both numbers are pure functions of the series count, so the two
+  // export passes cannot disagree about them.
+  const cols = Math.max(1, Math.min(opts.cols ?? LEGEND_MAX_COLS, count || 1));
+  const rows = Math.max(1, Math.ceil((count || 1) / cols));
+  return {
+    height: LEGEND_PAD_T + rows * LEGEND_ROW_H,
+    content: <LegendGrid cols={cols} round={opts.round} />,
+  };
 }
 
 /**

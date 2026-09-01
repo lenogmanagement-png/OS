@@ -16,6 +16,7 @@ import {
   CartesianGrid,
   Legend,
 } from "recharts";
+import { legendCaps } from "@/lib/chart-palette";
 import { holtForecast, HOLT_SHIFT_MONTHS } from "@/lib/forecast";
 import { isJobCompleted } from "@/lib/srf-stages";
 
@@ -284,7 +285,7 @@ export function ContractNetTransactionForecast({
                 }}
                 formatter={(v: number) => MYR(v)}
               />
-              <Legend
+              <Legend formatter={legendCaps}
                 wrapperStyle={{
                   fontSize: 11,
                   color: "hsl(var(--muted-foreground))",
@@ -430,7 +431,7 @@ export function ContractAnalysisDashboardForecast({
                   }}
                   formatter={(v: number) => (v == null ? "—" : MYR(v))}
                 />
-                <Legend
+                <Legend formatter={legendCaps}
                   wrapperStyle={{
                     fontSize: 11,
                     color: "hsl(var(--muted-foreground))",
@@ -568,7 +569,7 @@ export function ContractAnalysisDashboardTrends({
                   fontSize: 11,
                 }}
               />
-              <Legend
+              <Legend formatter={legendCaps}
                 wrapperStyle={{
                   fontSize: 11,
                   color: "hsl(var(--muted-foreground))",
@@ -622,7 +623,7 @@ export function ContractAnalysisDashboardTrends({
                 }}
                 formatter={(v: number) => MYR(v)}
               />
-              <Legend
+              <Legend formatter={legendCaps}
                 wrapperStyle={{
                   fontSize: 11,
                   color: "hsl(var(--muted-foreground))",

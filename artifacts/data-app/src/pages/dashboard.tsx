@@ -47,6 +47,7 @@ import {
   STATUS_COLORS as STATUS_TOKENS,
   jobTypeColorFrom,
   orderJobTypes,
+  legendCaps,
 } from "@/lib/chart-palette";
 import logoUrl from "@assets/logo_lenog_1783142058982.jpeg";
 
@@ -262,7 +263,7 @@ function NetTransactionForecastPanel({
               labelFormatter={monthLabel}
               formatter={(v: number) => MYR(v, false)}
             />
-            <Legend wrapperStyle={{ fontSize: 10, color: MUTED }} />
+            <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: MUTED }} />
             <Line
               type="monotone"
               dataKey="actual"
@@ -1015,7 +1016,7 @@ export function CommercialDashboard({
                         }}
                         labelFormatter={monthLabel}
                       />
-                      <Legend wrapperStyle={{ fontSize: 10, color: MUTED }} />
+                      <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: MUTED }} />
                       {jobTypeKeys.map((k, i) => (
                         <Bar
                           key={k}
@@ -1069,7 +1070,7 @@ export function CommercialDashboard({
                         }}
                         labelFormatter={monthLabel}
                       />
-                      <Legend wrapperStyle={{ fontSize: 10, color: MUTED }} />
+                      <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: MUTED }} />
                       <Bar
                         dataKey="poCount"
                         name="PO Count"
@@ -1137,7 +1138,7 @@ export function CommercialDashboard({
                       labelFormatter={monthLabel}
                       formatter={(v: number) => MYR(v, false)}
                     />
-                    <Legend wrapperStyle={{ fontSize: 10, color: MUTED }} />
+                    <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: MUTED }} />
                     <Area
                       type="monotone"
                       dataKey="poValue"

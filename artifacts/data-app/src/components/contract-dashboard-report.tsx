@@ -28,6 +28,7 @@ import {
   CHART_PALETTE_LIGHT,
   jobTypeColorFrom,
   orderJobTypes,
+  legendCaps,
 } from "@/lib/chart-palette";
 
 /**
@@ -712,7 +713,7 @@ export function ContractDashboardReport({
                 axisLine={false}
                 width={58}
               />
-              <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
+              <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: SOFT }} />
               <Area
                 type="monotone"
                 dataKey="poValue"
@@ -757,7 +758,7 @@ export function ContractDashboardReport({
                 axisLine={false}
                 width={58}
               />
-              <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
+              <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: SOFT }} />
               <Line
                 type="monotone"
                 dataKey="actual"
@@ -798,7 +799,7 @@ export function ContractDashboardReport({
               {GRID}
               <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
               <YAxis tick={AXIS} tickLine={false} axisLine={false} width={30} />
-              <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
+              <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: SOFT }} />
               <Bar
                 dataKey="poCount"
                 name="PO Count"
@@ -826,7 +827,7 @@ export function ContractDashboardReport({
               {GRID}
               <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
               <YAxis tick={AXIS} tickLine={false} axisLine={false} width={30} />
-              <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
+              <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: SOFT }} />
               {orderedJobTypes.map((k, i) => (
                 <Bar
                   key={k}
@@ -877,7 +878,7 @@ export function ContractDashboardReport({
                 axisLine={false}
                 width={132}
               />
-              <Legend wrapperStyle={{ fontSize: 10, color: SOFT }} />
+              <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: SOFT }} />
               {orderedPlantJobTypes.map((k, i) => (
                 <Bar
                   key={k}

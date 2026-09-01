@@ -54,6 +54,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from "recharts";
+import { legendCaps } from "@/lib/chart-palette";
 import { useToast } from "@/hooks/use-toast";
 import {
   listSurveyRounds,
@@ -362,7 +363,7 @@ export default function HrmsSatisfactionPage() {
                   fontSize: 11,
                 }}
               />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
               <Line
                 type="monotone"
                 dataKey="ENP"
