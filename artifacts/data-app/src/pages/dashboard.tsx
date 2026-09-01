@@ -334,6 +334,7 @@ function NetTransactionForecastPanel({
  */
 function CostMarginPanel({
   data,
+  onSlice,
 }: {
   data: {
     month: string;
@@ -342,6 +343,8 @@ function CostMarginPanel({
     profit: number;
     margin: number;
   }[];
+  /** Given a month, where clicking its bar leads. Omitted = inert. */
+  onSlice?: (month: string) => void;
 }) {
   const [cumulative, setCumulative] = useState(false);
 
@@ -486,12 +489,20 @@ function CostMarginPanel({
               formatter={legendCaps}
               wrapperStyle={{ fontSize: 10, color: MUTED }}
             />
+            {/* Only the actual bars lead anywhere. A projected month has no
+                rows behind it to open — it is an estimate, not a set of
+                SRFs — so those points stay inert. */}
             <Bar
               yAxisId="money"
               dataKey="cost"
               name="Total Cost"
               fill={ORANGE}
               maxBarSize={26}
+              className={onSlice ? "cursor-pointer" : undefined}
+              onClick={(e: any) => {
+                const row = e?.payload;
+                if (onSlice && row?.month && row.cost != null) onSlice(row.month);
+              }}
             />
             <Bar
               yAxisId="money"
@@ -499,6 +510,11 @@ function CostMarginPanel({
               name="Revenue"
               fill={BLUE}
               maxBarSize={26}
+              className={onSlice ? "cursor-pointer" : undefined}
+              onClick={(e: any) => {
+                const row = e?.payload;
+                if (onSlice && row?.month && row.revenue != null) onSlice(row.month);
+              }}
             />
             <Line
               yAxisId="pct"
@@ -656,9 +672,12 @@ function AmountCard({
 function StatusDonut({
   data,
   size = 160,
+  onSlice,
 }: {
   data: { name: string; value: number }[];
   size?: number;
+  /** Given a segment's name, where clicking it should go. Omitted = inert. */
+  onSlice?: (name: string) => void;
 }) {
   const total = data.reduce((s, dd) => s + dd.value, 0);
   if (total === 0)
@@ -681,6 +700,11 @@ function StatusDonut({
             outerRadius={size * 0.5}
             paddingAngle={2}
             stroke="none"
+            className={onSlice ? "cursor-pointer" : undefined}
+            onClick={(entry: any) => {
+              const name = entry?.name ?? entry?.payload?.name;
+              if (onSlice && name) onSlice(String(name));
+            }}
           >
             {data.map((dd, i) => (
               <Cell key={i} fill={statusColor(dd.name, i)} />
@@ -699,7 +723,23 @@ function StatusDonut({
       </ResponsiveContainer>
       <div className="flex flex-col gap-1.5 text-[11px] min-w-0 flex-1">
         {data.map((dd, i) => (
-          <div key={dd.name} className="flex items-center gap-1.5">
+          <div
+            key={dd.name}
+            className={`flex items-center gap-1.5 ${onSlice ? "cursor-pointer rounded px-1 -mx-1 hover:bg-white/5" : ""}`}
+            onClick={onSlice ? () => onSlice(dd.name) : undefined}
+            role={onSlice ? "button" : undefined}
+            tabIndex={onSlice ? 0 : undefined}
+            onKeyDown={
+              onSlice
+                ? (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onSlice(dd.name);
+                    }
+                  }
+                : undefined
+            }
+          >
             <span
               className="w-2 h-2 rounded-full shrink-0"
               style={{ backgroundColor: statusColor(dd.name, i) }}
@@ -939,6 +979,40 @@ export function CommercialDashboard({
     () => (bucket: string) =>
       `/dashboard/srfs/${bucket}${qs ? `?${qs}` : ""}`,
     [qs],
+  );
+
+  /**
+   * Where a CHART slice leads.
+   *
+   * Same drill-down as the KPI cards, narrowed by the dimensions the clicked
+   * bar, segment or point stands for. Charts that answer no card use the
+   * "srfReceived" bucket, whose predicate matches everything, so the slice
+   * alone decides which rows come back. The dashboard's own filters still
+   * ride along, exactly as they do for a card.
+   */
+  const chartHref = useMemo(
+    () =>
+      (slice: Record<string, string | number | boolean | null | undefined>, bucket = "srfReceived") => {
+        const p = new URLSearchParams(qs);
+        for (const [k, v] of Object.entries(slice)) {
+          if (v == null || v === "") continue;
+          p.set(k, String(v));
+        }
+        const search = p.toString();
+        return `/dashboard/srfs/${bucket}${search ? `?${search}` : ""}`;
+      },
+    [qs],
+  );
+
+  // Recharts hands click payloads back in several shapes depending on the
+  // element; this pulls the row out of whichever one arrived. Navigating
+  // through the router rather than an <a> because the chart elements are SVG.
+  const goToSlice = useMemo(
+    () =>
+      (slice: Record<string, string | number | boolean | null | undefined>, bucket?: string) => {
+        navigate(chartHref(slice, bucket));
+      },
+    [chartHref, navigate],
   );
 
   const summary = useQuery<CommercialSummary>({
@@ -1358,13 +1432,40 @@ export function CommercialDashboard({
             {/* Status donuts */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Panel title="SRF Status">
-                <StatusDonut data={d.srfStatusDonut} />
+                {/* Segment names come from the server; mapped to the slice
+                    keys rather than sent as free text so a renamed label
+                    cannot silently stop filtering. */}
+                <StatusDonut
+                  data={d.srfStatusDonut}
+                  onSlice={(name) =>
+                    goToSlice({
+                      srfStatus:
+                        name === "Submitted"
+                          ? "submitted"
+                          : name === "Ongoing Job"
+                            ? "ongoing"
+                            : "pendingSubmission",
+                    })
+                  }
+                />
               </Panel>
               <Panel title="CWC Submission Status">
-                <StatusDonut data={d.cwcStatusDonut} />
+                <StatusDonut
+                  data={d.cwcStatusDonut}
+                  onSlice={(name) =>
+                    goToSlice({ cwc: name === "Yes" ? "yes" : "pending" })
+                  }
+                />
               </Panel>
               <Panel title="SC Submission Status">
-                <StatusDonut data={d.scStatusDonut} />
+                <StatusDonut
+                  data={d.scStatusDonut}
+                  onSlice={(name) =>
+                    goToSlice({
+                      sc: name === "Completed" ? "completed" : "pending",
+                    })
+                  }
+                />
               </Panel>
             </div>
 
@@ -1415,6 +1516,14 @@ export function CommercialDashboard({
                             i === jobTypeKeys.length - 1
                               ? [3, 3, 0, 0]
                               : undefined
+                          }
+                          className="cursor-pointer"
+                          onClick={(e: any) =>
+                            goToSlice({
+                              month: e?.payload?.month,
+                              monthBy: "start",
+                              jobType: k,
+                            })
                           }
                         />
                       ))}
@@ -1469,12 +1578,29 @@ export function CommercialDashboard({
                         name="PO Count"
                         fill={TEAL}
                         radius={[3, 3, 0, 0]}
+                        className="cursor-pointer"
+                        onClick={(e: any) =>
+                          // No "poReceived" bucket here: that predicate also
+                          // demands a PO number and value, while this bar
+                          // counts purely by PO date. The month slice already
+                          // excludes rows without one, so it is exact on its
+                          // own — going through the bucket lost two rows.
+                          goToSlice({ month: e?.payload?.month, monthBy: "po" })
+                        }
                       />
                       <Bar
                         dataKey="submissionCount"
                         name="Submission Count"
                         fill={BLUE}
                         radius={[3, 3, 0, 0]}
+                        className="cursor-pointer"
+                        onClick={(e: any) =>
+                          goToSlice({
+                            month: e?.payload?.month,
+                            monthBy: "po",
+                            submitted: true,
+                          })
+                        }
                       />
                     </BarChart>
                   </ResponsiveContainer>
@@ -1496,6 +1622,11 @@ export function CommercialDashboard({
                   <AreaChart
                     data={d.netTransactionMonthly}
                     margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
+                    className="cursor-pointer"
+                    onClick={(e: any) => {
+                      const month = e?.activePayload?.[0]?.payload?.month;
+                      if (month) goToSlice({ month, monthBy: "start" });
+                    }}
                   >
                     <defs>
                       <linearGradient id="poGrad" x1="0" y1="0" x2="0" y2="1">
@@ -1585,7 +1716,10 @@ export function CommercialDashboard({
                 that are built differently is worse than one. Inside a CTR the
                 inward-facing view is the Internal Analysis tab. */}
             {!contractPinned && (
-              <CostMarginPanel data={d.costMarginMonthly ?? []} />
+              <CostMarginPanel
+                data={d.costMarginMonthly ?? []}
+                onSlice={(month) => goToSlice({ month, monthBy: "start" })}
+              />
             )}
 
             {/* Job type by plant */}
@@ -1609,6 +1743,13 @@ export function CommercialDashboard({
                             outerRadius={60}
                             paddingAngle={2}
                             stroke="none"
+                            className="cursor-pointer"
+                            onClick={(entry: any) => {
+                              const jobType =
+                                entry?.jobType ?? entry?.payload?.jobType;
+                              if (jobType)
+                                goToSlice({ plant: p.plant, jobType });
+                            }}
                           >
                             {p.jobTypeAmount.map((row, i) => (
                               <Cell
@@ -1632,7 +1773,24 @@ export function CommercialDashboard({
                         {p.jobTypeAmount.map((row) => (
                           <div
                             key={row.jobType}
-                            className="flex items-center gap-1.5"
+                            className="flex items-center gap-1.5 cursor-pointer rounded px-1 -mx-1 hover:bg-white/5"
+                            role="button"
+                            tabIndex={0}
+                            onClick={() =>
+                              goToSlice({
+                                plant: p.plant,
+                                jobType: row.jobType,
+                              })
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                goToSlice({
+                                  plant: p.plant,
+                                  jobType: row.jobType,
+                                });
+                              }
+                            }}
                           >
                             <span
                               className="w-2 h-2 rounded-full shrink-0"

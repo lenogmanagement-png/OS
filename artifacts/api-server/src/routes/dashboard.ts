@@ -684,6 +684,134 @@ export const SRF_BUCKETS = {
 export type SrfBucketKey = keyof typeof SRF_BUCKETS;
 
 /**
+ * A slice of one chart, as a predicate over the same rows the KPI buckets use.
+ *
+ * The dashboard's charts are clickable, and a bar reading 12 has to open
+ * exactly 12 rows — the same contract the KPI cards already keep. Each rule
+ * here is the counting rule from the summary loop below, stated once so the
+ * two cannot drift: `monthOf` is that loop's `monthKey`, the status rules are
+ * its donut branches, and `submitted` is `claimSubmitted`.
+ *
+ * Every field is optional, and an absent one does not filter. That is what
+ * lets a chart slice combine with a KPI bucket, or stand on its own with
+ * bucket "srfReceived" (which matches everything).
+ */
+export type ChartSlice = {
+  /** "YYYY-MM". Which date it is read from depends on monthBy. */
+  month?: string;
+  /**
+   * "start"   — dateStart, falling back to createdAt. The month key behind
+   *             SRF by Job Type, Contract Net Transaction and Cost vs Revenue.
+   * "po"      — poDate. Behind PO Received vs Claim Submission.
+   * "invoice" — invoiceDate.
+   */
+  monthBy?: "start" | "po" | "invoice";
+  jobType?: string;
+  plant?: string;
+  /** SRF Status donut: the three slices, by their own names. */
+  srfStatus?: "submitted" | "pendingSubmission" | "ongoing";
+  /** CWC Submission donut. */
+  cwc?: "yes" | "pending";
+  /** SC Submission donut. */
+  sc?: "completed" | "pending";
+  /** The Submission Count series — claims actually submitted. */
+  submitted?: boolean;
+};
+
+const monthOf = (
+  r: typeof contractsTable.$inferSelect,
+  by: ChartSlice["monthBy"],
+): string => {
+  if (by === "po") return (r.poDate || "").substring(0, 7);
+  if (by === "invoice") return (r.invoiceDate || "").substring(0, 7);
+  return (
+    r.dateStart ||
+    r.createdAt?.toISOString().split("T")[0] ||
+    ""
+  ).substring(0, 7);
+};
+
+export function matchesSlice(
+  r: typeof contractsTable.$inferSelect,
+  slice: ChartSlice,
+): boolean {
+  if (slice.month && monthOf(r, slice.monthBy) !== slice.month) return false;
+  // "Unspecified" is what the chart labels a blank job type, so clicking that
+  // slice has to find the blanks rather than nothing.
+  if (slice.jobType) {
+    const jt = r.jobType?.trim() || "Unspecified";
+    if (jt !== slice.jobType) return false;
+  }
+  if (slice.plant) {
+    const plant = r.plant?.trim() || "Unspecified";
+    if (plant !== slice.plant) return false;
+  }
+  if (slice.srfStatus) {
+    const status =
+      r.srfSubmission === "Complete"
+        ? "submitted"
+        : !isJobCompleted(r)
+          ? "ongoing"
+          : "pendingSubmission";
+    if (status !== slice.srfStatus) return false;
+  }
+  if (slice.cwc) {
+    const cwc = r.cwcApproval === "Yes" ? "yes" : "pending";
+    if (cwc !== slice.cwc) return false;
+  }
+  if (slice.sc) {
+    const sc = str(r.scSubmissionDate) ? "completed" : "pending";
+    if (sc !== slice.sc) return false;
+  }
+  if (slice.submitted) {
+    if (!(str(r.invoiceDate) && r.srfSubmission !== "Cancelled")) return false;
+  }
+  return true;
+}
+
+/** Reads a ChartSlice off the drill-down query string. */
+function sliceFromQuery(q: Record<string, string>): ChartSlice {
+  const one = <T extends string>(v: string | undefined, allowed: T[]) =>
+    v && (allowed as string[]).includes(v) ? (v as T) : undefined;
+  return {
+    month: /^\d{4}-\d{2}$/.test(q["month"] ?? "") ? q["month"] : undefined,
+    monthBy: one(q["monthBy"], ["start", "po", "invoice"]),
+    jobType: q["jobType"] || undefined,
+    plant: q["plant"] || undefined,
+    srfStatus: one(q["srfStatus"], ["submitted", "pendingSubmission", "ongoing"]),
+    cwc: one(q["cwc"], ["yes", "pending"]),
+    sc: one(q["sc"], ["completed", "pending"]),
+    submitted: q["submitted"] === "true" ? true : undefined,
+  };
+}
+
+/** Human-readable trail for the drill-down header. */
+function sliceLabel(slice: ChartSlice): string[] {
+  const parts: string[] = [];
+  if (slice.month) {
+    const by =
+      slice.monthBy === "po"
+        ? "PO"
+        : slice.monthBy === "invoice"
+          ? "Invoice"
+          : "Job start";
+    parts.push(`${by} ${slice.month}`);
+  }
+  if (slice.jobType) parts.push(slice.jobType);
+  if (slice.plant) parts.push(slice.plant);
+  if (slice.srfStatus)
+    parts.push(
+      { submitted: "Submitted", pendingSubmission: "Pending Submission", ongoing: "Ongoing Job" }[
+        slice.srfStatus
+      ],
+    );
+  if (slice.cwc) parts.push(slice.cwc === "yes" ? "CWC Approved" : "CWC Pending");
+  if (slice.sc) parts.push(slice.sc === "completed" ? "SC Completed" : "SC Pending");
+  if (slice.submitted) parts.push("Claim submitted");
+  return parts;
+}
+
+/**
  * The rows behind one KPI card, for the dashboard's drill-down table.
  *
  * Takes the same four filters as the summary itself and applies the same
@@ -698,14 +826,19 @@ export type SrfBucketKey = keyof typeof SRF_BUCKETS;
 router.get(
   "/dashboard/commercial-summary/srfs",
   async (req, res): Promise<void> => {
-    const { bucket, contractId, sectionName, fromDate, toDate } =
-      req.query as Record<string, string>;
+    const q = req.query as Record<string, string>;
+    const { bucket, contractId, sectionName, fromDate, toDate } = q;
 
     const def = SRF_BUCKETS[bucket as SrfBucketKey];
     if (!def) {
       res.status(400).json({ error: `Unknown dashboard bucket "${bucket}"` });
       return;
     }
+
+    // A chart slice narrows the bucket further. Charts that answer no KPI
+    // card send bucket "srfReceived", whose predicate matches everything, so
+    // the slice alone decides.
+    const slice = sliceFromQuery(q);
 
     const allRows = await db.select().from(contractsTable);
     const rows = filterRows(
@@ -714,7 +847,7 @@ router.get(
       sectionName,
       fromDate,
       toDate,
-    ).filter((r) => def.matches(r));
+    ).filter((r) => def.matches(r) && matchesSlice(r, slice));
 
     const byId = new Map(allRows.map((r) => [r.id, r]));
     const withParent = rows.map((r) => ({
@@ -740,7 +873,18 @@ router.get(
         (a.srfReference ?? "").localeCompare(b.srfReference ?? ""),
     );
 
-    res.json({ bucket, label: def.label, count: withParent.length, rows: withParent });
+    // The header reads as a trail: the card, then whatever the chart narrowed
+    // it to. A slice-only drill-down drops the "SRF Received" prefix, which
+    // would otherwise claim the card was clicked when a bar was.
+    const sliceParts = sliceLabel(slice);
+    const label =
+      sliceParts.length === 0
+        ? def.label
+        : bucket === "srfReceived"
+          ? sliceParts.join(" · ")
+          : [def.label, ...sliceParts].join(" · ");
+
+    res.json({ bucket, label, count: withParent.length, rows: withParent });
   },
 );
 
