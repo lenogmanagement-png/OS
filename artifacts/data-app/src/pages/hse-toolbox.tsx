@@ -15,11 +15,21 @@ import {
   Copy,
   ImageIcon,
   RefreshCw,
+  UserPlus,
+  History,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -29,6 +39,9 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/components/auth-provider";
+import { HseImportDialog } from "@/components/hse-import-dialog";
+import { TOOLBOX_IMPORT_COLUMNS, canImportHse } from "@/lib/hse-import-columns";
 import { printArea } from "@/lib/print-utils";
 import { RefNoEditor } from "@/components/ref-no-editor";
 import { ToolboxMeetingDocument } from "@/components/toolbox-meeting-document";
@@ -47,6 +60,10 @@ import {
   fullLocation,
   DEFAULT_TOOLBOX_TITLE,
   MANPOWER_TYPE_LABELS,
+  createManualToolboxMeeting,
+  addToolboxAttendees,
+  type ManpowerType,
+  type ManualToolboxAttendee,
   type ToolboxMeeting,
 } from "@/lib/toolbox-api";
 
@@ -67,6 +84,150 @@ const EMPTY = {
   ledBy: "",
   wlWs: "",
 };
+
+type MeetingForm = typeof EMPTY;
+
+/**
+ * A participant being typed in, as the form holds it: every field a string,
+ * because that is what an `<Input>` gives back. Blanks become nulls on the
+ * way to the API.
+ */
+type ParticipantDraft = {
+  name: string;
+  nric: string;
+  position: string;
+  company: string;
+  manpowerType: ManpowerType;
+};
+
+const EMPTY_PARTICIPANT: ParticipantDraft = {
+  name: "",
+  nric: "",
+  position: "",
+  company: "",
+  manpowerType: "contract",
+};
+
+/**
+ * Only the named rows survive: a spare blank row left open at the bottom of
+ * the list is how people stop typing, not something to reject. NRIC and the
+ * rest are optional — an old paper sheet often carries nothing but names.
+ */
+function toApiAttendees(rows: ParticipantDraft[]): ManualToolboxAttendee[] {
+  return rows
+    .filter((r) => r.name.trim())
+    .map((r) => ({
+      name: r.name.trim(),
+      nric: r.nric.trim() || null,
+      position: r.position.trim() || null,
+      company: r.company.trim() || null,
+      manpowerType: r.manpowerType,
+    }));
+}
+
+/**
+ * The participant list an HSE super admin types by hand, in place of the QR
+ * sign-in. Laid out as one row per person rather than a table so it stays
+ * usable in a dialog and on a narrow screen.
+ */
+function ParticipantRows({
+  rows,
+  onChange,
+}: {
+  rows: ParticipantDraft[];
+  onChange: (rows: ParticipantDraft[]) => void;
+}) {
+  const set = (i: number, patch: Partial<ParticipantDraft>) =>
+    onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  return (
+    <div className="space-y-2">
+      {rows.map((r, i) => (
+        <div key={i} className="flex items-start gap-1.5">
+          <span className="text-[11px] text-muted-foreground w-4 shrink-0 tabular-nums pt-2.5">
+            {i + 1}.
+          </span>
+          <div className="grid grid-cols-2 gap-1.5 flex-1 min-w-0">
+            <Input
+              className="h-8 text-xs"
+              placeholder="Name"
+              value={r.name}
+              onChange={(e) => set(i, { name: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                // Same rule as the topic rows: Enter adds the next one.
+                e.preventDefault();
+                onChange([
+                  ...rows.slice(0, i + 1),
+                  { ...EMPTY_PARTICIPANT },
+                  ...rows.slice(i + 1),
+                ]);
+              }}
+            />
+            <Input
+              className="h-8 text-xs"
+              placeholder="NRIC (optional)"
+              value={r.nric}
+              onChange={(e) => set(i, { nric: e.target.value })}
+            />
+            <Input
+              className="h-8 text-xs"
+              placeholder="Position (optional)"
+              value={r.position}
+              onChange={(e) => set(i, { position: e.target.value })}
+            />
+            <div className="flex gap-1.5">
+              <Input
+                className="h-8 text-xs"
+                placeholder="Company (optional)"
+                value={r.company}
+                onChange={(e) => set(i, { company: e.target.value })}
+              />
+              <Select
+                value={r.manpowerType}
+                onValueChange={(v) =>
+                  set(i, { manpowerType: v as ManpowerType })
+                }
+              >
+                <SelectTrigger className="h-8 text-xs w-[7.5rem] shrink-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(
+                    Object.keys(MANPOWER_TYPE_LABELS) as ManpowerType[]
+                  ).map((t) => (
+                    <SelectItem key={t} value={t} className="text-xs">
+                      {MANPOWER_TYPE_LABELS[t]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          {rows.length > 1 && (
+            <button
+              type="button"
+              onClick={() => onChange(rows.filter((_, j) => j !== i))}
+              className="text-muted-foreground hover:text-destructive shrink-0 pt-2"
+              title="Remove participant"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      ))}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-7 text-xs gap-1"
+        onClick={() => onChange([...rows, { ...EMPTY_PARTICIPANT }])}
+      >
+        <Plus className="w-3 h-3" /> Add participant
+      </Button>
+    </div>
+  );
+}
 
 /**
  * How a meeting is named everywhere in the UI: Location - Date - Time - Led By.
@@ -131,6 +292,154 @@ function AttendanceQr({ token }: { token: string }) {
   );
 }
 
+/**
+ * The meeting's own fields, shared by the two dialogs that write them: the
+ * one that opens a briefing about to happen, and the one that records a
+ * briefing that already did. Same fields, same order, so the backfill form is
+ * the form people already know.
+ */
+function MeetingFields({
+  form,
+  setForm,
+}: {
+  form: MeetingForm;
+  setForm: (f: MeetingForm) => void;
+}) {
+  // One ref per topic input, so Enter can focus the row it just created.
+  const topicRefs = useRef<(HTMLInputElement | null)[]>([]);
+  return (
+    <div className="grid grid-cols-2 gap-3 py-1">
+      <div className="space-y-1">
+        <Label className="text-xs">Date</Label>
+        <Input
+          type="date"
+          className="h-9"
+          value={form.meetingDate}
+          onChange={(e) => setForm({ ...form, meetingDate: e.target.value })}
+        />
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs">Time</Label>
+        <Input
+          className="h-9"
+          placeholder="e.g. 0700"
+          value={form.meetingTime}
+          onChange={(e) => setForm({ ...form, meetingTime: e.target.value })}
+        />
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs">Location</Label>
+        <Input
+          className="h-9"
+          placeholder="e.g. PCMSB Plant 1"
+          value={form.location}
+          onChange={(e) => setForm({ ...form, location: e.target.value })}
+        />
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs">Sub Location</Label>
+        <Input
+          className="h-9"
+          placeholder="e.g. Workshop"
+          value={form.subLocation}
+          onChange={(e) =>
+            setForm({ ...form, subLocation: e.target.value })
+          }
+        />
+      </div>
+      <div className="space-y-1 col-span-2">
+        <Label className="text-xs">Title</Label>
+        <Input
+          className="h-9"
+          placeholder={DEFAULT_TOOLBOX_TITLE}
+          value={form.title}
+          onChange={(e) => setForm({ ...form, title: e.target.value })}
+        />
+      </div>
+      <div className="space-y-1.5 col-span-2">
+        <Label className="text-xs">Topics</Label>
+        {form.topics.map((t, i) => (
+          <div key={i} className="flex items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground w-4 shrink-0 tabular-nums">
+              {i + 1}.
+            </span>
+            <Input
+              ref={(el) => {
+                topicRefs.current[i] = el;
+              }}
+              className="h-9"
+              placeholder={
+                i === 0 ? "What the briefing covered" : "Another topic"
+              }
+              value={t}
+              onChange={(e) => {
+                const next = [...form.topics];
+                next[i] = e.target.value;
+                setForm({ ...form, topics: next });
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                // Enter is "next topic", not "submit the dialog" —
+                // typing a list should never need the mouse.
+                e.preventDefault();
+                const next = [...form.topics];
+                next.splice(i + 1, 0, "");
+                setForm({ ...form, topics: next });
+                // After the new row renders, put the caret in it.
+                window.setTimeout(
+                  () => topicRefs.current[i + 1]?.focus(),
+                  0,
+                );
+              }}
+            />
+            {form.topics.length > 1 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({
+                    ...form,
+                    topics: form.topics.filter((_, j) => j !== i),
+                  })
+                }
+                className="text-muted-foreground hover:text-destructive shrink-0"
+                title="Remove topic"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        ))}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 text-xs gap-1"
+          onClick={() => setForm({ ...form, topics: [...form.topics, ""] })}
+        >
+          <Plus className="w-3 h-3" /> Add topic
+        </Button>
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs">Led By</Label>
+        <Input
+          className="h-9"
+          value={form.ledBy}
+          onChange={(e) => setForm({ ...form, ledBy: e.target.value })}
+        />
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs">WL / WS</Label>
+        <Input
+          className="h-9"
+          placeholder="Work leader / supervisor"
+          value={form.wlWs}
+          onChange={(e) => setForm({ ...form, wlWs: e.target.value })}
+        />
+      </div>
+    </div>
+  );
+}
+
 function MeetingDetail({
   meeting,
   isRefreshing,
@@ -144,9 +453,17 @@ function MeetingDetail({
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
   const invalidate = () =>
     qc.invalidateQueries({ queryKey: ["toolbox-meetings"] });
+  // Mirrors requireHseSuperAdmin on the manual-entry endpoints: adding names
+  // by hand bypasses the sign-in that normally produces the register, so the
+  // control is not offered to anyone who would only be refused.
+  const canEnterByHand = canImportHse(user?.role);
+  const [added, setAdded] = useState<ParticipantDraft[]>([
+    { ...EMPTY_PARTICIPANT },
+  ]);
 
   const toggleAttendance = useMutation({
     mutationFn: () =>
@@ -161,6 +478,21 @@ function MeetingDetail({
   const removeAttendee = useMutation({
     mutationFn: deleteToolboxAttendee,
     onSuccess: invalidate,
+  });
+
+  const addAttendees = useMutation({
+    mutationFn: () => addToolboxAttendees(meeting.id, toApiAttendees(added)),
+    onSuccess: (_data, _v) => {
+      invalidate();
+      setAdded([{ ...EMPTY_PARTICIPANT }]);
+      toast({ title: "Participants added" });
+    },
+    onError: (e: unknown) =>
+      toast({
+        title: "Could not add participants",
+        description: e instanceof Error ? e.message : String(e),
+        variant: "destructive",
+      }),
   });
 
   const uploadPhotos = useMutation({
@@ -306,18 +638,28 @@ function MeetingDetail({
                     <div className="min-w-0 flex-1">
                       <p className="font-medium truncate">{a.name}</p>
                       <p className="text-[10px] text-muted-foreground truncate">
-                        {a.nric}
-                        {a.position ? ` · ${a.position}` : ""}
-                        {a.company ? ` · ${a.company}` : ""}
-                        {a.registeredAt
-                          ? ` · signed in ${new Date(
-                              a.registeredAt,
-                            ).toLocaleTimeString("en-MY", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                              hour12: false,
-                            })}`
-                          : ""}
+                        {/* Joined rather than concatenated with separators
+                            baked in: a hand-entered participant can have no
+                            NRIC, and a leading " · " reads as a missing
+                            field rather than an absent one. "recorded"
+                            covers both a QR sign-in and a name typed in
+                            afterwards. */}
+                        {[
+                          a.nric,
+                          a.position,
+                          a.company,
+                          a.registeredAt
+                            ? `recorded ${new Date(
+                                a.registeredAt,
+                              ).toLocaleTimeString("en-MY", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                                hour12: false,
+                              })}`
+                            : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </p>
                     </div>
                     <Badge
@@ -341,6 +683,34 @@ function MeetingDetail({
             )}
           </div>
         </div>
+
+        {canEnterByHand && (
+          <div className="space-y-2 border-t pt-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Add participants by hand
+            </p>
+            <p className="text-[11px] text-muted-foreground -mt-1">
+              For the paper sheet handed in after the QR was closed, or anyone
+              whose phone would not scan. Only the name is required.
+            </p>
+            <ParticipantRows rows={added} onChange={setAdded} />
+            <Button
+              size="sm"
+              className="gap-1.5"
+              disabled={
+                addAttendees.isPending || toApiAttendees(added).length === 0
+              }
+              onClick={() => addAttendees.mutate()}
+            >
+              {addAttendees.isPending ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <UserPlus className="w-3.5 h-3.5" />
+              )}
+              Add {toApiAttendees(added).length || ""} to attendance
+            </Button>
+          </div>
+        )}
 
         <div className="space-y-2 border-t pt-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -438,11 +808,20 @@ function MeetingDetail({
 export default function HseToolboxPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
   const [openId, setOpenId] = useState<number | null>(null);
-  // One ref per topic input, so Enter can focus the row it just created.
-  const topicRefs = useRef<(HTMLInputElement | null)[]>([]);
+  // Backfilling and importing both write an attendance register directly, so
+  // both stop at the HSE super admins — the same pair canImportHse already
+  // draws the line at for every other HSE module.
+  const canBackfill = canImportHse(user?.role);
+  const [backfillOpen, setBackfillOpen] = useState(false);
+  const [backfill, setBackfill] = useState(EMPTY);
+  const [participants, setParticipants] = useState<ParticipantDraft[]>([
+    { ...EMPTY_PARTICIPANT },
+  ]);
+  const [importOpen, setImportOpen] = useState(false);
 
   const { data: meetings = [], isLoading, isFetching, refetch } = useQuery({
     queryKey: ["toolbox-meetings"],
@@ -484,6 +863,38 @@ export default function HseToolboxPage() {
       }),
   });
 
+  const recordPast = useMutation({
+    mutationFn: () =>
+      createManualToolboxMeeting({
+        meetingDate: backfill.meetingDate,
+        meetingTime: backfill.meetingTime.trim() || null,
+        location: backfill.location.trim() || null,
+        subLocation: backfill.subLocation.trim() || null,
+        title: backfill.title.trim() || null,
+        topics: backfill.topics.map((t) => t.trim()).filter(Boolean),
+        ledBy: backfill.ledBy.trim() || null,
+        wlWs: backfill.wlWs.trim() || null,
+        attendees: toApiAttendees(participants),
+      }),
+    onSuccess: (created) => {
+      qc.invalidateQueries({ queryKey: ["toolbox-meetings"] });
+      setBackfillOpen(false);
+      toast({
+        title: "Past meeting recorded",
+        description: `${created.attendees.length} participant${
+          created.attendees.length === 1 ? "" : "s"
+        } recorded. Attendance is closed — reopen it only if the QR is still wanted.`,
+      });
+      setOpenId(created.id);
+    },
+    onError: (e: unknown) =>
+      toast({
+        title: "Could not record",
+        description: e instanceof Error ? e.message : String(e),
+        variant: "destructive",
+      }),
+  });
+
   const remove = useMutation({
     mutationFn: deleteToolboxMeeting,
     onSuccess: () => {
@@ -501,16 +912,47 @@ export default function HseToolboxPage() {
         <h1 className="font-display text-[22px] font-bold uppercase tracking-[0.16em] leading-none">
           Toolbox Meeting
         </h1>
-        <Button
-          size="sm"
-          className="ml-auto gap-1.5"
-          onClick={() => {
-            setForm(EMPTY);
-            setCreateOpen(true);
-          }}
-        >
-          <Plus className="w-3.5 h-3.5" /> Register Toolbox Meeting
-        </Button>
+        <div className="ml-auto flex items-center gap-2 flex-wrap">
+          {canBackfill && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => setImportOpen(true)}
+              >
+                <Upload className="w-3.5 h-3.5" /> Import
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => {
+                  // Dated yesterday, not today: this form exists for
+                  // briefings that already happened, and today's date is the
+                  // one thing about it that is almost certainly wrong.
+                  const d = new Date();
+                  d.setDate(d.getDate() - 1);
+                  setBackfill({ ...EMPTY, meetingDate: d.toISOString().slice(0, 10) });
+                  setParticipants([{ ...EMPTY_PARTICIPANT }]);
+                  setBackfillOpen(true);
+                }}
+              >
+                <History className="w-3.5 h-3.5" /> Record Past Meeting
+              </Button>
+            </>
+          )}
+          <Button
+            size="sm"
+            className="gap-1.5"
+            onClick={() => {
+              setForm(EMPTY);
+              setCreateOpen(true);
+            }}
+          >
+            <Plus className="w-3.5 h-3.5" /> Register Toolbox Meeting
+          </Button>
+        </div>
       </div>
 
       {isLoading ? (
@@ -578,135 +1020,7 @@ export default function HseToolboxPage() {
               Once saved you get a QR code for the crew to sign in with.
             </DialogDescription>
           </DialogHeader>
-          <div className="grid grid-cols-2 gap-3 py-1">
-            <div className="space-y-1">
-              <Label className="text-xs">Date</Label>
-              <Input
-                type="date"
-                className="h-9"
-                value={form.meetingDate}
-                onChange={(e) => setForm({ ...form, meetingDate: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Time</Label>
-              <Input
-                className="h-9"
-                placeholder="e.g. 0700"
-                value={form.meetingTime}
-                onChange={(e) => setForm({ ...form, meetingTime: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Location</Label>
-              <Input
-                className="h-9"
-                placeholder="e.g. PCMSB Plant 1"
-                value={form.location}
-                onChange={(e) => setForm({ ...form, location: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Sub Location</Label>
-              <Input
-                className="h-9"
-                placeholder="e.g. Workshop"
-                value={form.subLocation}
-                onChange={(e) =>
-                  setForm({ ...form, subLocation: e.target.value })
-                }
-              />
-            </div>
-            <div className="space-y-1 col-span-2">
-              <Label className="text-xs">Title</Label>
-              <Input
-                className="h-9"
-                placeholder={DEFAULT_TOOLBOX_TITLE}
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1.5 col-span-2">
-              <Label className="text-xs">Topics</Label>
-              {form.topics.map((t, i) => (
-                <div key={i} className="flex items-center gap-1.5">
-                  <span className="text-[11px] text-muted-foreground w-4 shrink-0 tabular-nums">
-                    {i + 1}.
-                  </span>
-                  <Input
-                    ref={(el) => {
-                      topicRefs.current[i] = el;
-                    }}
-                    className="h-9"
-                    placeholder={
-                      i === 0 ? "What the briefing covered" : "Another topic"
-                    }
-                    value={t}
-                    onChange={(e) => {
-                      const next = [...form.topics];
-                      next[i] = e.target.value;
-                      setForm({ ...form, topics: next });
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key !== "Enter") return;
-                      // Enter is "next topic", not "submit the dialog" —
-                      // typing a list should never need the mouse.
-                      e.preventDefault();
-                      const next = [...form.topics];
-                      next.splice(i + 1, 0, "");
-                      setForm({ ...form, topics: next });
-                      // After the new row renders, put the caret in it.
-                      window.setTimeout(
-                        () => topicRefs.current[i + 1]?.focus(),
-                        0,
-                      );
-                    }}
-                  />
-                  {form.topics.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm({
-                          ...form,
-                          topics: form.topics.filter((_, j) => j !== i),
-                        })
-                      }
-                      className="text-muted-foreground hover:text-destructive shrink-0"
-                      title="Remove topic"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 text-xs gap-1"
-                onClick={() => setForm({ ...form, topics: [...form.topics, ""] })}
-              >
-                <Plus className="w-3 h-3" /> Add topic
-              </Button>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Led By</Label>
-              <Input
-                className="h-9"
-                value={form.ledBy}
-                onChange={(e) => setForm({ ...form, ledBy: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">WL / WS</Label>
-              <Input
-                className="h-9"
-                placeholder="Work leader / supervisor"
-                value={form.wlWs}
-                onChange={(e) => setForm({ ...form, wlWs: e.target.value })}
-              />
-            </div>
-          </div>
+          <MeetingFields form={form} setForm={setForm} />
           <DialogFooter>
             <Button variant="ghost" onClick={() => setCreateOpen(false)}>
               Cancel
@@ -724,6 +1038,65 @@ export default function HseToolboxPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {canBackfill && (
+        <Dialog open={backfillOpen} onOpenChange={setBackfillOpen}>
+          <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Record Past Toolbox Meeting</DialogTitle>
+              <DialogDescription>
+                For briefings held before this system, entered from the paper
+                form. Participants are typed in here instead of scanning, and
+                attendance is saved closed so no QR sign-in can be added later.
+              </DialogDescription>
+            </DialogHeader>
+            <MeetingFields form={backfill} setForm={setBackfill} />
+            <div className="space-y-1.5 border-t pt-3">
+              <Label className="text-xs">
+                Participants ({toApiAttendees(participants).length})
+              </Label>
+              <p className="text-[11px] text-muted-foreground">
+                Name is all that is required — an old attendance sheet often
+                carries nothing else.
+              </p>
+              <ParticipantRows
+                rows={participants}
+                onChange={setParticipants}
+              />
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setBackfillOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={
+                  !backfill.topics.some((t) => t.trim()) ||
+                  !backfill.meetingDate ||
+                  recordPast.isPending
+                }
+                onClick={() => recordPast.mutate()}
+              >
+                {recordPast.isPending ? "Saving…" : "Save meeting"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {canBackfill && (
+        <HseImportDialog
+          title="Import Toolbox Meetings"
+          description="Download the template, fill in one row per meeting, then upload it here. Rows are created one by one, so a bad row is skipped and reported rather than failing the file. Imported meetings are saved with attendance closed."
+          fileName="Toolbox_Meeting_Import_Template"
+          columns={TOOLBOX_IMPORT_COLUMNS}
+          createRow={(v) => createManualToolboxMeeting(v as any)}
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onImported={() =>
+            qc.invalidateQueries({ queryKey: ["toolbox-meetings"] })
+          }
+        />
+      )}
 
       {openMeeting && (
         <MeetingDetail

@@ -361,7 +361,20 @@ export interface HseDashboard {
   };
   manhours: {
     byMonth: { year: number; month: number; manhours: string }[];
+    /** The same months, split by site — the stacked form of `byMonth`. */
+    byMonthLocation: {
+      year: number;
+      month: number;
+      location: string;
+      manhours: string;
+    }[];
     byLocation: { name: string; manhours: string }[];
+    /** The same sites, split by workforce type — the stacked form of `byLocation`. */
+    byLocationWorkforce: {
+      name: string;
+      workforce: string;
+      manhours: string;
+    }[];
     byWorkforce: { name: string; manhours: string }[];
     byYear: { year: number; manhours: string }[];
   };
@@ -371,6 +384,8 @@ export interface HseDashboard {
     bySeverity: { name: string; value: number }[];
     byYear: { year: number; value: number }[];
     byMonth: { month: string; value: number }[];
+    /** The same counts split into year and calendar month, for one line per year. */
+    byYearMonth: { year: number; month: number; value: number }[];
     /**
      * The summary page's HSE Safety Index box, computed server-side so
      * exposure and the rates derived from it can never disagree. Each rate

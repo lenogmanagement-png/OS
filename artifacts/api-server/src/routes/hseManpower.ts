@@ -1,7 +1,10 @@
 import { Router, type IRouter, type Response } from "express";
 import { eq, desc, sql, isNull, isNotNull } from "drizzle-orm";
 import { db, hseManpowerTable, insertHseManpowerSchema } from "@workspace/db";
-import { requireOperationOrSuperAdmin } from "../middlewares/auth";
+import {
+  requireOperationOrSuperAdmin,
+  requireHseSuperAdmin,
+} from "../middlewares/auth";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
@@ -137,15 +140,45 @@ async function setArchived(req: any, res: Response, value: Date | null): Promise
 router.post("/hse/manpower/:id/archive", (req, res) => setArchived(req, res, new Date()));
 router.post("/hse/manpower/:id/unarchive", (req, res) => setArchived(req, res, null));
 
-router.delete("/hse/manpower/:id", async (req, res): Promise<void> => {
-  if (!(await ensureTable(res))) return;
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id)) {
-    res.status(400).json({ error: "Invalid id" });
-    return;
-  }
-  await db.delete(hseManpowerTable).where(eq(hseManpowerTable.id, id));
-  res.status(204).end();
-});
+/**
+ * Permanent removal, and the only way a manpower record ever leaves the
+ * database.
+ *
+ * Two gates, both deliberate. Only an HSE super admin may call it, because
+ * this destroys the person's certificate history rather than hiding it — the
+ * same line `canDeleteHseRecord` draws everywhere else in the module. And the
+ * record must already be archived, so removal is always the second decision
+ * about someone rather than the first: archive takes them off the roster
+ * reversibly, and only from there can they be deleted outright.
+ */
+router.delete(
+  "/hse/manpower/:id",
+  requireHseSuperAdmin,
+  async (req, res): Promise<void> => {
+    if (!(await ensureTable(res))) return;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    const [existing] = await db
+      .select()
+      .from(hseManpowerTable)
+      .where(eq(hseManpowerTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "Record not found" });
+      return;
+    }
+    if (!existing.archivedAt) {
+      res.status(409).json({
+        error:
+          "Only archived records can be deleted. Archive this person first — that keeps their certificate history and can be undone.",
+      });
+      return;
+    }
+    await db.delete(hseManpowerTable).where(eq(hseManpowerTable.id, id));
+    res.status(204).end();
+  },
+);
 
 export default router;

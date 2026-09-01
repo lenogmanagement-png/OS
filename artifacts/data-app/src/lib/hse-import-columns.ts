@@ -182,6 +182,75 @@ export const WEEKLY_ACTIVITY_IMPORT_COLUMNS: readonly ImportColumn[] = [
   { key: "location", label: "Location", example: "PCMSB Plant 1" },
 ];
 
+/**
+ * A briefing covers several topics and several people, and a spreadsheet cell
+ * holds one value — so both are entered as one cell each and split here.
+ * Semicolons rather than commas because company names contain commas
+ * ("Sdn Bhd, Berhad") and a Malaysian name occasionally does too.
+ */
+const parseList = (v: string): string[] =>
+  v
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/**
+ * Participants, as "Name | NRIC | Position | Company", one person per
+ * semicolon. Everything after the name is optional and may simply be left
+ * off — the common case when backfilling an old paper sheet is a bare list of
+ * names, and the server accepts a participant with nothing but one.
+ */
+const parseParticipants = (v: string) =>
+  parseList(v).map((entry) => {
+    const [name, nric, position, company] = entry.split("|").map((f) => f.trim());
+    return {
+      name,
+      nric: nric || null,
+      position: position || null,
+      company: company || null,
+    };
+  });
+
+/**
+ * One row per meeting. Imports go through the manual-entry endpoint, so a
+ * backfilled briefing lands closed to QR sign-in exactly as a hand-typed one
+ * does.
+ */
+export const TOOLBOX_IMPORT_COLUMNS: readonly ImportColumn[] = [
+  {
+    key: "meetingDate",
+    label: "Meeting Date*",
+    example: "2026-08-01",
+    required: true,
+    parse: parseDate,
+  },
+  {
+    key: "topics",
+    label: "Topics* (separate with ;)",
+    example: "Working at height; Hot work permit",
+    required: true,
+    parse: parseList,
+  },
+  { key: "location", label: "Location", example: "PCMSB Plant 1" },
+  { key: "subLocation", label: "Sub Location", example: "Workshop" },
+  { key: "meetingTime", label: "Time", example: "0700" },
+  { key: "ledBy", label: "Led By", example: "Ahmad" },
+  { key: "wlWs", label: "WL / WS", example: "Rahim" },
+  { key: "title", label: "Title", example: "Daily Attendance Form / TBM" },
+  {
+    key: "otherTopics",
+    label: "Other Topics",
+    example: "Reminder on muster point change",
+  },
+  {
+    key: "attendees",
+    label: "Participants (Name | NRIC | Position | Company; …)",
+    example:
+      "Ahmad Bin Ali | 900101-10-1234 | Welder | Lenog; Siti Nurhaliza",
+    parse: parseParticipants,
+  },
+];
+
 export const INSPECTION_IMPORT_COLUMNS: readonly ImportColumn[] = [
   {
     key: "inspectionDate",

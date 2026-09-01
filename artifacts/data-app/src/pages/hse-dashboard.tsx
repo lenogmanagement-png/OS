@@ -120,6 +120,29 @@ const CATEGORY_ICON: Record<string, ReactNode> = {
   infringement: <Lock className="w-4 h-4" />,
 };
 
+/**
+ * A category as a chart should print it.
+ *
+ * Several of these series come straight off enum columns — `full_time`,
+ * `unsafe_act`, `near_miss` — and a stored value is not a label. Rather than
+ * a lookup table per enum, which would have to be found and extended every
+ * time a new value appears, the underscore is simply the word break it was
+ * standing in for. Anything already written for people (a location name, a
+ * free-text inspection type) has no underscores and passes through untouched.
+ */
+function prettyLabel(value: string): string {
+  const raw = String(value ?? "");
+  // Anything without an underscore is already a label someone wrote — a site
+  // name, a free-text inspection type — and is left exactly as stored.
+  if (!raw.includes("_")) return raw;
+  return raw
+    .split("_")
+    .filter(Boolean)
+    // An all-caps word is an acronym (LTI, PPE, NCR) and stays as it is.
+    .map((w) => (w === w.toUpperCase() ? w : w[0].toUpperCase() + w.slice(1)))
+    .join(" ");
+}
+
 function EmptyPlot({ children }: { children: ReactNode }) {
   return (
     <div className="h-full flex items-center justify-center text-center px-6">
@@ -269,6 +292,99 @@ export default function HseDashboardPage() {
     }));
   }, [data]);
 
+  /**
+   * The same months, one key per site, so the distribution can stack.
+   *
+   * Sites are ordered by their total across the whole period rather than
+   * alphabetically, which puts the biggest contributor at the bottom of every
+   * bar and keeps the stack readable as the months change. A site with no
+   * hours in a given month gets 0 rather than being left undefined — Recharts
+   * draws a gap for undefined, and a gap in a stack reads as missing data
+   * rather than as none.
+   */
+  const manhourMonthsByLocation = useMemo(() => {
+    if (!data) return { rows: [] as any[], sites: [] as string[] };
+    const totals = new Map<string, number>();
+    for (const r of data.manhours.byMonthLocation) {
+      totals.set(r.location, (totals.get(r.location) ?? 0) + Number(r.manhours));
+    }
+    const sites = [...totals.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([name]) => name);
+
+    const rows = new Map<string, any>();
+    for (const r of data.manhours.byMonthLocation) {
+      const key = `${r.year}-${String(r.month).padStart(2, "0")}`;
+      let row = rows.get(key);
+      if (!row) {
+        row = {
+          key,
+          label: `${MONTH_NAMES[r.month - 1] ?? r.month} ${String(r.year).slice(2)}`,
+        };
+        for (const site of sites) row[site] = 0;
+        rows.set(key, row);
+      }
+      row[r.location] = Number(r.manhours);
+    }
+    return {
+      rows: [...rows.values()].sort((a, b) => a.key.localeCompare(b.key)),
+      sites,
+    };
+  }, [data]);
+
+  /** The same sites, one key per workforce type, for the stacked location bars. */
+  const manhourLocationsByWorkforce = useMemo(() => {
+    if (!data) return { rows: [] as any[], types: [] as string[] };
+    const totals = new Map<string, number>();
+    for (const r of data.manhours.byLocationWorkforce) {
+      const label = prettyLabel(r.workforce);
+      totals.set(label, (totals.get(label) ?? 0) + Number(r.manhours));
+    }
+    const types = [...totals.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([name]) => name);
+
+    const rows = new Map<string, any>();
+    for (const r of data.manhours.byLocationWorkforce) {
+      let row = rows.get(r.name);
+      if (!row) {
+        row = { name: r.name, total: 0 };
+        for (const t of types) row[t] = 0;
+        rows.set(r.name, row);
+      }
+      const label = prettyLabel(r.workforce);
+      row[label] += Number(r.manhours);
+      row.total += Number(r.manhours);
+    }
+    // Biggest site at the top, matching the single-series chart this replaces.
+    return {
+      rows: [...rows.values()].sort((a, b) => b.total - a.total),
+      types,
+    };
+  }, [data]);
+
+  /**
+   * Incidents as one line per year over a shared Jan–Dec axis, so a month can
+   * be read against the same month last year. Every month is present even when
+   * nothing happened in it: a year with three incidents is a line along the
+   * bottom, not three disconnected points.
+   */
+  const incidentYearLines = useMemo(() => {
+    if (!data) return { rows: [] as any[], years: [] as string[] };
+    const years = [...new Set(data.incidents.byYearMonth.map((r) => r.year))]
+      .sort((a, b) => a - b)
+      .map(String);
+    const rows = MONTH_NAMES.map((label, i) => {
+      const row: any = { month: label };
+      for (const y of years) row[y] = 0;
+      for (const r of data.incidents.byYearMonth) {
+        if (r.month === i + 1) row[String(r.year)] = r.value;
+      }
+      return row;
+    });
+    return { rows, years };
+  }, [data]);
+
   /** Running total across the same months, for the build-up curve. */
   const manhourCumulative = useMemo(() => {
     let running = 0;
@@ -281,11 +397,11 @@ export default function HseDashboardPage() {
   /** UAUC quarters pivoted into one row per quarter, one key per class. */
   const uaucQuarters = useMemo(() => {
     if (!data) return { rows: [] as any[], classes: [] as string[] };
-    const classes = [...new Set(data.uauc.byQuarter.map((r) => r.name))];
+    const classes = [...new Set(data.uauc.byQuarter.map((r) => prettyLabel(r.name)))];
     const byQuarter = new Map<string, any>();
     for (const r of data.uauc.byQuarter) {
       const row = byQuarter.get(r.quarter) ?? { quarter: r.quarter };
-      row[r.name] = r.value;
+      row[prettyLabel(r.name)] = r.value;
       byQuarter.set(r.quarter, row);
     }
     return { rows: [...byQuarter.values()], classes };
@@ -326,6 +442,14 @@ export default function HseDashboardPage() {
   }
 
   const h = data.headline;
+  /**
+   * A series with its category names made printable. Applied to the handful
+   * that come straight off enum columns; everything else already carries
+   * names someone wrote, and prettyLabel leaves those alone anyway.
+   */
+  const labelled = <T extends { name: string }>(rows: T[]) =>
+    rows.map((r) => ({ ...r, name: prettyLabel(r.name) }));
+
   const cat = (key: string) =>
     data.incidents.categories.find((c) => c.key === key)?.value ?? 0;
   const catLabel = (key: string) =>
@@ -480,10 +604,14 @@ export default function HseDashboardPage() {
           <SectionHeader>Dashboard Overview</SectionHeader>
 
           {/*
-            Headline tiles, chips and trend charts read across the page; the
-            Safety Index sits alongside them on the right as a standing
+            Two columns: headline tiles, chips and trend charts read across the
+            page, with the Safety Index beside them on the right as a standing
             reference. Below xl the two stack, the index last — it is the
             slower-moving figure of the two.
+
+            The incident trend sits below both, outside the grid: one line per
+            year over twelve months needs the full width to be read, and a
+            320px column is where a legend of years goes to die.
           */}
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-3.5 items-start">
             <div>
@@ -573,14 +701,14 @@ export default function HseDashboardPage() {
                 table={
                   <DataTable
                     cols={["Classification", "Count"]}
-                    rows={data.uauc.byClassification.map((r) => [r.name, r.value])}
+                    rows={data.uauc.byClassification.map((r) => [prettyLabel(r.name), r.value])}
                   />
                 }
               >
                 {data.uauc.byClassification.length === 0 ? (
                   <EmptyPlot>No UAUC observations recorded yet.</EmptyPlot>
                 ) : (
-                  <Donut data={data.uauc.byClassification} colors={palette} />
+                  <Donut data={labelled(data.uauc.byClassification)} colors={palette} />
                 )}
               </ChartCard>
               </div>
@@ -592,6 +720,54 @@ export default function HseDashboardPage() {
                 scope={indexScope}
               />
             </ReportCard>
+          </div>
+
+          <div className="mt-3.5">
+            <ChartCard
+              title="Recorded Incidents by Month"
+              height={CH}
+              table={
+                <DataTable
+                  cols={["Month", ...incidentYearLines.years]}
+                  rows={incidentYearLines.rows.map((r) => [
+                    r.month,
+                    ...incidentYearLines.years.map((y) => r[y] ?? 0),
+                  ])}
+                />
+              }
+            >
+              {incidentYearLines.years.length === 0 ? (
+                <EmptyPlot>
+                  No dated incidents yet — the trend needs an incident date on
+                  each record.
+                </EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <LineChart
+                    data={incidentYearLines.rows}
+                    margin={{ top: 14, right: 16, left: -18, bottom: 4 }}
+                  >
+                    <CartesianGrid {...gridStyle} vertical={false} />
+                    <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
+                    <YAxis tick={axisTick} allowDecimals={false} />
+                    <RTooltip contentStyle={tooltipStyle} />
+                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    {incidentYearLines.years.map((y, i) => (
+                      <Line
+                        key={y}
+                        type="monotone"
+                        dataKey={y}
+                        name={y}
+                        stroke={palette[i % palette.length]}
+                        strokeWidth={2}
+                        dot={{ r: 2.5 }}
+                        activeDot={{ r: 4 }}
+                      />
+                    ))}
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+            </ChartCard>
           </div>
         </TabsContent>
 
@@ -724,26 +900,49 @@ export default function HseDashboardPage() {
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 mt-3.5">
             <ChartCard
-              title="Monthly Manhour Distribution"
+              title="Monthly Manhour Distribution by Location"
               height={CH_LG}
               className="lg:col-span-2"
               table={
                 <DataTable
-                  cols={["Month", "Manhours"]}
-                  rows={manhourMonths.map((r) => [r.label, NUM(r.manhours)])}
+                  cols={["Month", ...manhourMonthsByLocation.sites, "Total"]}
+                  rows={manhourMonthsByLocation.rows.map((r) => [
+                    r.label,
+                    ...manhourMonthsByLocation.sites.map((sName) => NUM(r[sName] ?? 0)),
+                    NUM(
+                      manhourMonthsByLocation.sites.reduce(
+                        (t, sName) => t + (r[sName] ?? 0),
+                        0,
+                      ),
+                    ),
+                  ])}
                 />
               }
             >
-              {manhourMonths.length === 0 ? (
+              {manhourMonthsByLocation.rows.length === 0 ? (
                 <EmptyPlot>No manhours recorded for this selection.</EmptyPlot>
               ) : (
                 <ResponsiveContainer>
-                  <BarChart data={manhourMonths} margin={{ top: 14, right: 8, left: -8, bottom: 4 }}>
+                  <BarChart data={manhourMonthsByLocation.rows} margin={{ top: 14, right: 8, left: -8, bottom: 4 }}>
                     <CartesianGrid {...gridStyle} vertical={false} />
-                    <XAxis dataKey="label" tick={{ ...axisTick, fontSize: 9 }} interval={Math.max(0, Math.floor(manhourMonths.length / 12))} />
+                    <XAxis dataKey="label" tick={{ ...axisTick, fontSize: 9 }} interval={Math.max(0, Math.floor(manhourMonthsByLocation.rows.length / 12))} />
                     <YAxis tick={axisTick} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
                     <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => `${NUM(v)} hrs`} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Bar dataKey="manhours" name="Manhours" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={34} />
+                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    {manhourMonthsByLocation.sites.map((sName, i) => (
+                      <Bar
+                        key={sName}
+                        dataKey={sName}
+                        name={sName}
+                        stackId="mh"
+                        fill={palette[i % palette.length]}
+                        maxBarSize={34}
+                        // Only the topmost segment gets the rounded cap, and
+                        // which one that is changes per bar — so none of them
+                        // do, and the stack reads as one column.
+                        radius={0}
+                      />
+                    ))}
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -755,7 +954,7 @@ export default function HseDashboardPage() {
               table={
                 <DataTable
                   cols={["Workforce", "Manhours"]}
-                  rows={data.manhours.byWorkforce.map((r) => [r.name, NUM(r.manhours)])}
+                  rows={data.manhours.byWorkforce.map((r) => [prettyLabel(r.name), NUM(r.manhours)])}
                 />
               }
             >
@@ -764,7 +963,7 @@ export default function HseDashboardPage() {
               ) : (
                 <Donut
                   data={data.manhours.byWorkforce.map((r) => ({
-                    name: r.name,
+                    name: prettyLabel(r.name),
                     value: Number(r.manhours),
                   }))}
                   colors={palette}
@@ -801,24 +1000,25 @@ export default function HseDashboardPage() {
             </ChartCard>
 
             <ChartCard
-              title="Manhours by Location"
+              title="Manhours by Location and Manpower Type"
               height={CH}
               table={
                 <DataTable
-                  cols={["Location", "Manhours"]}
-                  rows={data.manhours.byLocation.map((r) => [r.name, NUM(r.manhours)])}
+                  cols={["Location", ...manhourLocationsByWorkforce.types, "Total"]}
+                  rows={manhourLocationsByWorkforce.rows.map((r) => [
+                    r.name,
+                    ...manhourLocationsByWorkforce.types.map((t) => NUM(r[t] ?? 0)),
+                    NUM(r.total),
+                  ])}
                 />
               }
             >
-              {data.manhours.byLocation.length === 0 ? (
+              {manhourLocationsByWorkforce.rows.length === 0 ? (
                 <EmptyPlot>No manhours recorded for this selection.</EmptyPlot>
               ) : (
                 <ResponsiveContainer>
                   <BarChart
-                    data={data.manhours.byLocation.map((r) => ({
-                      name: r.name,
-                      value: Number(r.manhours),
-                    }))}
+                    data={manhourLocationsByWorkforce.rows}
                     layout="vertical"
                     margin={{ top: 4, right: 34, left: 92, bottom: 4 }}
                   >
@@ -826,7 +1026,18 @@ export default function HseDashboardPage() {
                     <XAxis type="number" tick={axisTick} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
                     <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 9 }} width={90} />
                     <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => `${NUM(v)} hrs`} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Bar dataKey="value" name="Manhours" fill={palette[0]} radius={[0, 4, 4, 0]} maxBarSize={18} />
+                    <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                    {manhourLocationsByWorkforce.types.map((t, i) => (
+                      <Bar
+                        key={t}
+                        dataKey={t}
+                        name={t}
+                        stackId="loc"
+                        fill={palette[i % palette.length]}
+                        maxBarSize={18}
+                        radius={0}
+                      />
+                    ))}
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -881,14 +1092,14 @@ export default function HseDashboardPage() {
               table={
                 <DataTable
                   cols={["Classification", "Count"]}
-                  rows={data.uauc.byClassification.map((r) => [r.name, r.value])}
+                  rows={data.uauc.byClassification.map((r) => [prettyLabel(r.name), r.value])}
                 />
               }
             >
               {data.uauc.byClassification.length === 0 ? (
                 <EmptyPlot>No UAUC observations recorded yet.</EmptyPlot>
               ) : (
-                <Donut data={data.uauc.byClassification} colors={palette} />
+                <Donut data={labelled(data.uauc.byClassification)} colors={palette} />
               )}
             </ChartCard>
 
@@ -926,7 +1137,7 @@ export default function HseDashboardPage() {
                     No UAUC observations recorded yet.
                   </p>
                 ) : (
-                  data.uauc.byClassification.slice(0, 10).map((c) => (
+                  labelled(data.uauc.byClassification).slice(0, 10).map((c) => (
                     <MeterRow
                       key={c.name}
                       label={c.name}
@@ -1043,7 +1254,7 @@ export default function HseDashboardPage() {
               table={
                 <DataTable
                   cols={["Type", "Count"]}
-                  rows={data.audit.byType.map((r) => [r.name, r.value])}
+                  rows={data.audit.byType.map((r) => [prettyLabel(r.name), r.value])}
                 />
               }
             >
@@ -1051,7 +1262,7 @@ export default function HseDashboardPage() {
                 <EmptyPlot>No inspections recorded for this selection.</EmptyPlot>
               ) : (
                 <ResponsiveContainer>
-                  <BarChart data={data.audit.byType} layout="vertical" margin={{ top: 4, right: 30, left: 84, bottom: 4 }}>
+                  <BarChart data={labelled(data.audit.byType)} layout="vertical" margin={{ top: 4, right: 30, left: 84, bottom: 4 }}>
                     <CartesianGrid {...gridStyle} horizontal={false} />
                     <XAxis type="number" tick={axisTick} allowDecimals={false} />
                     <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 9 }} width={82} />
@@ -1306,14 +1517,14 @@ export default function HseDashboardPage() {
               table={
                 <DataTable
                   cols={["Severity", "Count"]}
-                  rows={data.incidents.bySeverity.map((r) => [r.name, r.value])}
+                  rows={data.incidents.bySeverity.map((r) => [prettyLabel(r.name), r.value])}
                 />
               }
             >
               {data.incidents.bySeverity.length === 0 ? (
                 <EmptyPlot>No incidents recorded for this selection.</EmptyPlot>
               ) : (
-                <Donut data={data.incidents.bySeverity} colors={palette} />
+                <Donut data={labelled(data.incidents.bySeverity)} colors={palette} />
               )}
             </ChartCard>
           </div>

@@ -3,7 +3,7 @@ import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Pencil, Archive, ArchiveRestore, ShieldAlert, Users, UserCheck, Timer, AlertTriangle, FileText, Upload, Search, X, LayoutDashboard, Table2, CalendarClock } from "lucide-react";
+import { Plus, Pencil, Archive, ArchiveRestore, ShieldAlert, Users, UserCheck, Timer, AlertTriangle, FileText, Upload, Search, X, LayoutDashboard, Table2, CalendarClock, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/auth-provider";
 import { HseImportDialog } from "@/components/hse-import-dialog";
@@ -49,6 +49,7 @@ import {
   updateHseManpower,
   archiveHseManpower,
   unarchiveHseManpower,
+  deleteHseManpower,
   getExpiryStatus,
   SPECIFICATION_LABEL,
   type HseManpower,
@@ -539,6 +540,9 @@ export default function HseManpowerPage() {
   const [statusFilter, setStatusFilter] = useState<RosterStatus | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [tab, setTab] = useState("dashboard");
+  // Mirrors requireHseSuperAdmin on DELETE /hse/manpower/:id — the same two
+  // roles that may import, and that canDeleteHseRecord names on the server.
+  const canDeleteManpower = canImportHse(user?.role);
   const tints = useStatusTints();
 
   const { data: records, isLoading } = useQuery({
@@ -577,6 +581,15 @@ export default function HseManpowerPage() {
     mutationFn: (id: number) => unarchiveHseManpower(id),
     onSuccess: () => { invalidate(); toast({ title: "Manpower restored to the roster" }); },
     onError: (err: unknown) => toast({ title: "Failed to restore", description: String(err), variant: "destructive" }),
+  });
+
+  // Deleting is the end of the line, and only from the archived view: the
+  // server refuses it for anyone still on the roster and for anyone who is
+  // not an HSE super admin, so the button is offered on exactly those terms.
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => deleteHseManpower(id),
+    onSuccess: () => { invalidate(); toast({ title: "Record deleted", description: "The person and their certificate history are gone for good." }); },
+    onError: (err: unknown) => toast({ title: "Failed to delete", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
   });
 
   function openCreate() {
@@ -916,14 +929,36 @@ export default function HseManpowerPage() {
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
                       {showArchived ? (
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          title="Restore to the roster"
-                          onClick={() => unarchiveMutation.mutate(r.id)}
-                        >
-                          <ArchiveRestore className="h-3.5 w-3.5" />
-                        </Button>
+                        <>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            title="Restore to the roster"
+                            onClick={() => unarchiveMutation.mutate(r.id)}
+                          >
+                            <ArchiveRestore className="h-3.5 w-3.5" />
+                          </Button>
+                          {canDeleteManpower && (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="text-muted-foreground hover:text-destructive"
+                              title="Delete permanently — this cannot be undone"
+                              disabled={deleteMutation.isPending}
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `Delete ${r.name || "this record"} permanently?\n\nTheir certificate dates and PIMS history go with them. Restoring from the archive is no longer possible.`,
+                                  )
+                                ) {
+                                  deleteMutation.mutate(r.id);
+                                }
+                              }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </>
                       ) : (
                         <Button
                           size="icon"

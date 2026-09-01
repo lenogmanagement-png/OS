@@ -169,6 +169,28 @@ export const insertHseToolboxAttendeeSchema = createInsertSchema(
     manpowerType: z.enum(MANPOWER_TYPES),
   });
 
+/**
+ * A participant typed in by hand — either onto a meeting that already exists,
+ * or as part of backfilling a briefing held before this system did.
+ *
+ * NRIC is optional here and required on the QR form, because the two capture
+ * different things: someone signing in has their IC in their pocket, while a
+ * paper attendance sheet from two years ago may only have a name. The route
+ * fills the gap with a placeholder, since the column is NOT NULL and unique
+ * per meeting.
+ */
+export const manualHseToolboxAttendeeSchema = z.object({
+  name: z.string().trim().min(1, "Name is required"),
+  nric: z.string().trim().nullish(),
+  position: z.string().trim().nullish(),
+  company: z.string().trim().nullish(),
+  manpowerType: z.enum(MANPOWER_TYPES).default("contract"),
+});
+
+export type ManualHseToolboxAttendee = z.infer<
+  typeof manualHseToolboxAttendeeSchema
+>;
+
 export type HseToolboxAttendee = typeof hseToolboxAttendeesTable.$inferSelect;
 
 /** Photographs taken during the briefing, as evidence it took place. */

@@ -3,13 +3,16 @@ import { randomBytes } from "crypto";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
-import { eq, desc, asc, inArray } from "drizzle-orm";
+import { eq, desc, asc, inArray, sql } from "drizzle-orm";
+import { z } from "zod/v4";
 import {
   db,
   hseToolboxMeetingsTable,
   hseToolboxAttendeesTable,
   hseToolboxPhotosTable,
   insertHseToolboxMeetingSchema,
+  manualHseToolboxAttendeeSchema,
+  type ManualHseToolboxAttendee,
 } from "@workspace/db";
 import {
   requireOperationOrSuperAdmin,
@@ -50,6 +53,62 @@ const router: IRouter = Router();
 
 router.use("/hse/toolbox", requireOperationOrSuperAdmin);
 
+/**
+ * A participant typed in by hand often has no NRIC to type — a paper
+ * attendance sheet from before this system existed may only carry the name.
+ *
+ * `nric` is NOT NULL and unique per meeting, and neither can be relaxed on a
+ * live database without a destructive push, so a missing NRIC is stored as an
+ * unguessable placeholder and blanked again on the way out. Unguessable
+ * rather than a fixed marker because the uniqueness is per meeting: a shared
+ * marker would let only one nameless person per briefing.
+ *
+ * The mask lives in `withDetails`, which every read of an attendee goes
+ * through, so nothing outside this file has to know the placeholders exist.
+ */
+const NO_NRIC_PREFIX = "no-nric:";
+const placeholderNric = () => `${NO_NRIC_PREFIX}${randomBytes(8).toString("hex")}`;
+const shownNric = (nric: string) => (nric.startsWith(NO_NRIC_PREFIX) ? "" : nric);
+
+/**
+ * Write participants entered by hand. Missing NRICs get a placeholder; a
+ * repeated one corrects the earlier row rather than listing the person twice,
+ * which is the same rule the QR sign-in applies to a double scan.
+ */
+async function insertManualAttendees(
+  meetingId: number,
+  attendees: ManualHseToolboxAttendee[],
+) {
+  const rows = attendees.map((a) => ({
+    meetingId,
+    name: a.name,
+    nric: a.nric?.trim() || placeholderNric(),
+    position: a.position?.trim() || null,
+    company: a.company?.trim() || null,
+    manpowerType: a.manpowerType,
+  }));
+  // Postgres refuses to let ON CONFLICT touch the same row twice within one
+  // statement, so a duplicate NRIC inside the batch is collapsed here first —
+  // last one entered wins, matching the correct-the-earlier-row rule above.
+  const deduped = [...new Map(rows.map((r) => [r.nric, r])).values()];
+  if (deduped.length === 0) return;
+  await db
+    .insert(hseToolboxAttendeesTable)
+    .values(deduped)
+    .onConflictDoUpdate({
+      target: [
+        hseToolboxAttendeesTable.meetingId,
+        hseToolboxAttendeesTable.nric,
+      ],
+      set: {
+        name: sql`excluded.name`,
+        position: sql`excluded.position`,
+        company: sql`excluded.company`,
+        manpowerType: sql`excluded.manpower_type`,
+      },
+    });
+}
+
 /** Attendees and photos, attached to the meetings they belong to. */
 async function withDetails<T extends { id: number }>(meetings: T[]) {
   if (meetings.length === 0) return [];
@@ -68,7 +127,9 @@ async function withDetails<T extends { id: number }>(meetings: T[]) {
   ]);
   return meetings.map((m) => ({
     ...m,
-    attendees: attendees.filter((a) => a.meetingId === m.id),
+    attendees: attendees
+      .filter((a) => a.meetingId === m.id)
+      .map((a) => ({ ...a, nric: shownNric(a.nric) })),
     photos: photos.filter((p) => p.meetingId === m.id),
   }));
 }
@@ -97,6 +158,87 @@ router.post("/hse/toolbox", async (req, res): Promise<void> => {
     .returning();
   res.status(201).json({ ...created, attendees: [], photos: [] });
 });
+
+/**
+ * A meeting recorded after the fact, complete with its participants.
+ *
+ * Separate from POST /hse/toolbox rather than an extra field on it because
+ * the two are different acts: that one opens a briefing that is about to
+ * happen and hands back a QR for the crew to sign in with, this one enters a
+ * briefing that already happened, from paper, on behalf of people who will
+ * never scan anything. Only an HSE super admin may do the second — the
+ * attendance register is the evidence the briefing took place, and typing
+ * names into it directly bypasses the sign-in that normally produces it.
+ *
+ * Attendance defaults to closed here: a meeting held last year has no crew
+ * left to scan, and leaving the QR live would invite sign-ins against it.
+ */
+const manualMeetingSchema = insertHseToolboxMeetingSchema.extend({
+  attendees: z.array(manualHseToolboxAttendeeSchema).default([]),
+});
+
+router.post(
+  "/hse/toolbox/manual",
+  requireHseSuperAdmin,
+  async (req, res): Promise<void> => {
+    const parsed = manualMeetingSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const { attendees, ...meeting } = parsed.data;
+    const attendanceToken = randomBytes(16).toString("hex");
+    const [created] = await db
+      .insert(hseToolboxMeetingsTable)
+      .values({
+        ...meeting,
+        attendanceOpen: meeting.attendanceOpen ?? false,
+        attendanceToken,
+      })
+      .returning();
+    await insertManualAttendees(created.id, attendees);
+    const [shaped] = await withDetails([created]);
+    res.status(201).json(shaped);
+  },
+);
+
+/**
+ * Add participants to a meeting that already exists — the paper sheet handed
+ * in after the QR was closed, or the person whose phone would not scan.
+ * Restricted to HSE super admins for the same reason the manual create is.
+ */
+router.post(
+  "/hse/toolbox/:id/attendees",
+  requireHseSuperAdmin,
+  async (req, res): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    const [meeting] = await db
+      .select()
+      .from(hseToolboxMeetingsTable)
+      .where(eq(hseToolboxMeetingsTable.id, id));
+    if (!meeting) {
+      res.status(404).json({ error: "Meeting not found" });
+      return;
+    }
+    // Accepts one person or a list — the detail view adds them one at a time,
+    // the backfill dialog sends the whole sheet.
+    const body = Array.isArray(req.body?.attendees)
+      ? req.body.attendees
+      : [req.body];
+    const parsed = z.array(manualHseToolboxAttendeeSchema).min(1).safeParse(body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    await insertManualAttendees(id, parsed.data);
+    const [shaped] = await withDetails([meeting]);
+    res.status(201).json(shaped);
+  },
+);
 
 router.patch("/hse/toolbox/:id", async (req, res): Promise<void> => {
   const id = Number(req.params.id);

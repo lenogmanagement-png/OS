@@ -69,6 +69,25 @@ export type NewToolboxMeeting = {
   otherTopics?: string | null;
 };
 
+/**
+ * A participant typed in rather than signed in. NRIC is optional — a paper
+ * attendance sheet from before this system existed often only carries a name,
+ * and the server fills the gap so the record can still be entered.
+ */
+export type ManualToolboxAttendee = {
+  name: string;
+  nric?: string | null;
+  position?: string | null;
+  company?: string | null;
+  manpowerType?: ManpowerType;
+};
+
+export type ManualToolboxMeeting = NewToolboxMeeting & {
+  attendees?: ManualToolboxAttendee[];
+  /** Left closed unless asked otherwise — a past briefing has nobody left to scan. */
+  attendanceOpen?: boolean;
+};
+
 class ToolboxApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -110,6 +129,29 @@ export const updateToolboxMeeting = (
   request<ToolboxMeeting>(`/api/hse/toolbox/${id}`, {
     method: "PATCH",
     body: JSON.stringify(input),
+  });
+
+/**
+ * Record a briefing that already happened, participants and all.
+ *
+ * Server-side this sits behind requireHseSuperAdmin — typing names straight
+ * into an attendance register bypasses the QR sign-in that normally produces
+ * it, so the page hides the control for everyone else.
+ */
+export const createManualToolboxMeeting = (input: ManualToolboxMeeting) =>
+  request<ToolboxMeeting>("/api/hse/toolbox/manual", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+
+/** Add participants to an existing meeting. Also HSE super admin only. */
+export const addToolboxAttendees = (
+  meetingId: number,
+  attendees: ManualToolboxAttendee[],
+) =>
+  request<ToolboxMeeting>(`/api/hse/toolbox/${meetingId}/attendees`, {
+    method: "POST",
+    body: JSON.stringify({ attendees }),
   });
 
 export const deleteToolboxMeeting = (id: number) =>

@@ -162,27 +162,73 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
    * had been keyed in. The register link that replaced it lives one level
    * up, on the project/contract, not on each month's figure.
    */
+  // Split out of the query below because the two stacked breakdowns that
+  // follow have to bucket by exactly the same site, and a second transcription
+  // of this COALESCE is a second thing to keep in step.
+  const manhourSite = sql`COALESCE(
+    NULLIF(TRIM(lp.name), ''),
+    NULLIF(TRIM(lc.name), ''),
+    NULLIF(TRIM(pp.location), ''),
+    NULLIF(TRIM(pc.location), ''),
+    NULLIF(TRIM(c.plant), ''),
+    'Unassigned'
+  )`;
+  const manhourSiteJoins = sql`
+    LEFT JOIN safe_manhours_projects pp ON pp.id = m.project_id
+    LEFT JOIN safe_manhours_projects pc ON pc.contract_id = m.contract_id
+    LEFT JOIN hse_locations lp ON lp.id = pp.location_id
+    LEFT JOIN hse_locations lc ON lc.id = pc.location_id
+    LEFT JOIN contracts c ON c.id = m.contract_id`;
+
   const manhoursByLocation = rowsOf(
     await db.execute(sql`
-      SELECT COALESCE(
-               NULLIF(TRIM(lp.name), ''),
-               NULLIF(TRIM(lc.name), ''),
-               NULLIF(TRIM(pp.location), ''),
-               NULLIF(TRIM(pc.location), ''),
-               NULLIF(TRIM(c.plant), ''),
-               'Unassigned'
-             ) AS name,
+      SELECT ${manhourSite} AS name,
              COALESCE(SUM(m.manhours), 0)::numeric AS manhours
       FROM safe_manhours m
-      LEFT JOIN safe_manhours_projects pp ON pp.id = m.project_id
-      LEFT JOIN safe_manhours_projects pc ON pc.contract_id = m.contract_id
-      LEFT JOIN hse_locations lp ON lp.id = pp.location_id
-      LEFT JOIN hse_locations lc ON lc.id = pc.location_id
-      LEFT JOIN contracts c ON c.id = m.contract_id
+      ${manhourSiteJoins}
       WHERE true
         ${year == null ? sql`` : sql` AND m.year = ${year}`}
         ${loc("m")}
       GROUP BY 1 ORDER BY manhours DESC
+    `),
+  );
+
+  /**
+   * The same two totals again, each split one level further, so the dashboard
+   * can stack them: months by site, and sites by workforce type.
+   *
+   * Returned long rather than pivoted into a column per series. Which sites
+   * and which workforce types exist depends entirely on the filters, so a
+   * fixed set of columns cannot be declared here, and the chart has to walk
+   * the rows to discover its own series either way.
+   */
+  const manhoursByMonthLocation = rowsOf(
+    await db.execute(sql`
+      SELECT m.year, m.month,
+             ${manhourSite} AS location,
+             COALESCE(SUM(m.manhours), 0)::numeric AS manhours
+      FROM safe_manhours m
+      ${manhourSiteJoins}
+      WHERE true
+        ${year == null ? sql`` : sql` AND m.year = ${year}`}
+        ${loc("m")}
+      GROUP BY 1, 2, 3
+      ORDER BY 1, 2
+    `),
+  );
+
+  const manhoursByLocationWorkforce = rowsOf(
+    await db.execute(sql`
+      SELECT ${manhourSite} AS name,
+             m.workforce_type AS workforce,
+             COALESCE(SUM(m.manhours), 0)::numeric AS manhours
+      FROM safe_manhours m
+      ${manhourSiteJoins}
+      WHERE true
+        ${year == null ? sql`` : sql` AND m.year = ${year}`}
+        ${loc("m")}
+      GROUP BY 1, 2
+      ORDER BY 1, 2
     `),
   );
 
@@ -548,6 +594,28 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
   );
 
   /**
+   * The same incidents keyed by calendar month rather than by a month label,
+   * so the overview can draw one line per year against a shared Jan–Dec axis.
+   *
+   * Separate from `incidentsByMonth` rather than replacing it: that series is
+   * a single continuous timeline ("Jan 25", "Feb 25", …) and is what the
+   * incident tab's trend and its composed chart are built on. This one is the
+   * same counts pivoted for year-on-year comparison, which needs the year and
+   * the month apart. Both honour the year filter, so picking a year leaves
+   * one line — the comparison is what the default "all years" is for.
+   */
+  const incidentsByYearMonth = rowsOf(
+    await db.execute(sql`
+      SELECT EXTRACT(YEAR FROM i.incident_date)::int  AS year,
+             EXTRACT(MONTH FROM i.incident_date)::int AS month,
+             count(*)::int AS value
+      FROM incident_register i
+      WHERE i.incident_date IS NOT NULL ${yr("i", "incident_date")} ${loc("i")}
+      GROUP BY 1, 2 ORDER BY 1, 2
+    `),
+  );
+
+  /**
    * The register itself, most recent first. The source report showed the rows
    * beneath the charts, and reading a count without being able to see what it
    * counted is what makes a safety dashboard untrustworthy. Capped so one
@@ -754,7 +822,9 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
     safety,
     manhours: {
       byMonth: manhoursByMonth,
+      byMonthLocation: manhoursByMonthLocation,
       byLocation: manhoursByLocation,
+      byLocationWorkforce: manhoursByLocationWorkforce,
       byWorkforce: manhoursByWorkforce,
       byYear: manhoursByYear,
     },
@@ -777,6 +847,7 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       safetyIndex: { manhours: totalManhours, trcf, ltif, far },
       byYear: incidentsByYear,
       byMonth: incidentsByMonth,
+      byYearMonth: incidentsByYearMonth,
       register: incidentRegister,
     },
     uauc: {
