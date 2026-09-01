@@ -15,6 +15,7 @@ import {
   Area,
   Line,
   LineChart,
+  ComposedChart,
 } from "recharts";
 import { useState, useMemo } from "react";
 import { useLocation, Link } from "wouter";
@@ -32,15 +33,16 @@ import {
   Receipt,
   DollarSign,
   type LucideIcon,
+  ChevronDown,
 } from "lucide-react";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+} from "@/components/ui/dropdown-menu";
+import { ContractDashboardReport } from "@/components/contract-dashboard-report";
 import { buildHoltSeries, HOLT_SHIFT_MONTHS } from "@/lib/forecast";
 import {
   CHART_PALETTE_LIGHT,
@@ -160,6 +162,14 @@ type CommercialSummary = {
     month: string;
     poValue: number;
     invoiceAmount: number;
+  }[];
+  costMarginMonthly: {
+    month: string;
+    cost: number;
+    revenue: number;
+    profit: number;
+    /** Whole percent, already summed-profit over summed-revenue. */
+    margin: number;
   }[];
   latestContractEndDate: string | null;
   departmentAmounts: {
@@ -282,6 +292,127 @@ function NetTransactionForecastPanel({
               dot={false}
             />
           </LineChart>
+        </ResponsiveContainer>
+      )}
+    </Panel>
+  );
+}
+
+/**
+ * Cost vs Revenue vs Margin — directly under Contract Forecast vs Actual.
+ *
+ * The two charts above it plot what was ordered and what was billed; this one
+ * plots what it cost to earn that, which is the question neither of them
+ * answers. Same monthly buckets as both, so the three read as one column.
+ *
+ * Cost is the SRF's entered cost plus its misc-cost percentage — the same
+ * `computeProfit` the KPI tiles on this page use, so the bars here always sum
+ * to the totals above. Margin rides its own right-hand axis in whole percent;
+ * bars and a line rather than three bars, because margin is a rate and the
+ * other two are amounts, and stacking a rate beside amounts invites reading it
+ * off the wrong axis.
+ */
+function CostMarginPanel({
+  data,
+}: {
+  data: {
+    month: string;
+    cost: number;
+    revenue: number;
+    profit: number;
+    margin: number;
+  }[];
+}) {
+  const withActivity = useMemo(
+    () => data.filter((d) => d.cost > 0 || d.revenue > 0),
+    [data],
+  );
+
+  return (
+    <Panel title="Cost vs Revenue vs Margin">
+      <p className="text-[10px] mb-1" style={{ color: MUTED }}>
+        Total cost (entered cost plus its misc-cost percentage) against
+        invoiced revenue, and the margin the two produce. A month with revenue
+        but no cost keyed yet shows 100% — the cost has not been entered, not
+        that the work was free.
+      </p>
+      {withActivity.length === 0 ? (
+        <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
+          No cost or revenue recorded for this selection.
+        </p>
+      ) : (
+        <ResponsiveContainer width="100%" height={340}>
+          <ComposedChart
+            data={withActivity}
+            margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
+          >
+            <CartesianGrid
+              strokeDasharray="3 3"
+              vertical={false}
+              stroke={BORDER}
+            />
+            <XAxis
+              dataKey="month"
+              tickFormatter={monthLabel}
+              tick={{ fontSize: 10, fill: MUTED }}
+              tickLine={false}
+              axisLine={false}
+            />
+            <YAxis
+              yAxisId="money"
+              tickFormatter={(v) => MYR(v)}
+              tick={{ fontSize: 10, fill: MUTED }}
+              tickLine={false}
+              axisLine={false}
+            />
+            <YAxis
+              yAxisId="pct"
+              orientation="right"
+              tickFormatter={(v) => `${v}%`}
+              tick={{ fontSize: 10, fill: MUTED }}
+              tickLine={false}
+              axisLine={false}
+            />
+            <Tooltip
+              contentStyle={{
+                backgroundColor: PANEL,
+                border: `1px solid ${BORDER}`,
+                borderRadius: 8,
+                fontSize: 11,
+              }}
+              labelFormatter={monthLabel}
+              formatter={(v: number, n: string) =>
+                n === "Margin" ? `${v}%` : MYR(v, false)
+              }
+            />
+            <Legend
+              formatter={legendCaps}
+              wrapperStyle={{ fontSize: 10, color: MUTED }}
+            />
+            <Bar
+              yAxisId="money"
+              dataKey="cost"
+              name="Total Cost"
+              fill={ORANGE}
+              maxBarSize={26}
+            />
+            <Bar
+              yAxisId="money"
+              dataKey="revenue"
+              name="Revenue"
+              fill={BLUE}
+              maxBarSize={26}
+            />
+            <Line
+              yAxisId="pct"
+              type="monotone"
+              dataKey="margin"
+              name="Margin"
+              stroke={TEAL}
+              strokeWidth={2}
+              dot={{ r: 2 }}
+            />
+          </ComposedChart>
         </ResponsiveContainer>
       )}
     </Panel>
@@ -509,6 +640,108 @@ function GroupedTaskList<T extends { id: number; contractTitle: string }>({
   );
 }
 
+/**
+ * Checkbox dropdown, for the filters that take more than one value.
+ *
+ * Radix's Select is single-value by design, so Contract and Sub Contract use
+ * this instead. The trigger keeps the Select's dimensions and colours so the
+ * filter bar still reads as one row of controls rather than two kinds.
+ *
+ * Empty selection means "all" — the same thing the old `__all__` sentinel
+ * meant, without needing a sentinel inside the list.
+ */
+function MultiSelectFilter({
+  label,
+  placeholder,
+  options,
+  selected,
+  onChange,
+  disabled,
+  width = 200,
+}: {
+  label: string;
+  placeholder: string;
+  options: { value: string; label: string }[];
+  selected: string[];
+  onChange: (next: string[]) => void;
+  disabled?: boolean;
+  width?: number;
+}) {
+  const toggle = (value: string) =>
+    onChange(
+      selected.includes(value)
+        ? selected.filter((v) => v !== value)
+        : [...selected, value],
+    );
+
+  const summary =
+    selected.length === 0
+      ? placeholder
+      : selected.length === 1
+        ? (options.find((o) => o.value === selected[0])?.label ?? selected[0])
+        : `${selected.length} selected`;
+
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="text-[10px] font-medium" style={{ color: MUTED }}>
+        {label}
+      </label>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            disabled={disabled}
+            className="h-8 text-xs rounded-md border px-3 text-left flex items-center justify-between gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            style={{
+              width,
+              backgroundColor: PANEL,
+              borderColor: BORDER,
+              color: selected.length === 0 ? MUTED : TEXT,
+            }}
+          >
+            <span className="truncate">{summary}</span>
+            <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-50" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="w-[260px] p-2 max-h-[320px] overflow-y-auto"
+        >
+          {options.length === 0 ? (
+            <p className="text-[11px] text-muted-foreground px-1 py-1.5">
+              Nothing to pick.
+            </p>
+          ) : (
+            <>
+              {options.map((o) => (
+                <label
+                  key={o.value}
+                  className="flex items-center gap-2 px-1 py-1 text-xs cursor-pointer rounded hover:bg-muted"
+                >
+                  <Checkbox
+                    checked={selected.includes(o.value)}
+                    onCheckedChange={() => toggle(o.value)}
+                  />
+                  <span className="truncate">{o.label}</span>
+                </label>
+              ))}
+              {selected.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onChange([])}
+                  className="mt-1.5 w-full text-[11px] text-muted-foreground hover:text-foreground text-left px-1"
+                >
+                  Clear — {placeholder.toLowerCase()}
+                </button>
+              )}
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
 // The whole commercial dashboard, reusable outside the standalone page.
 //
 // `lockedContractId` pins it to one contract family — the server's
@@ -529,26 +762,37 @@ export function CommercialDashboard({
 }) {
   const [, navigate] = useLocation();
   const contractPinned = lockedContractId != null;
-  const [pickedContractId, setContractId] = useState("__all__");
-  const [sectionName, setSectionName] = useState("__all__");
+  // Both filters take several values. Empty means "all" — the sentinel the
+  // single-value pickers used is gone, since an empty list says it already.
+  const [pickedContractIds, setContractIds] = useState<string[]>([]);
+  const [sectionNames, setSectionNames] = useState<string[]>([]);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  // The printable report. Only offered on the standalone page — the contract
+  // workspace embeds this dashboard under its own Generate Report button, and
+  // two buttons producing the same document is worse than one.
+  const [reportOpen, setReportOpen] = useState(false);
 
   // Derived, never stored. Navigating between contracts re-renders this
   // component rather than remounting it — wouter keeps the same element for
   // /contracts/:id — and useState ignores a changed initial value, so a
   // pinned id held in state would stay stuck on whichever contract was
   // opened first and quietly show its figures on every other contract.
+  // The wire format both filters travel in: a comma-separated list the
+  // dashboard endpoints parse back apart (see `parseList` in
+  // routes/dashboard.ts). One value is a list of one, so a pinned contract
+  // and an old saved link both keep working.
   const contractId = contractPinned
     ? String(lockedContractId)
-    : pickedContractId;
+    : pickedContractIds.join(",");
+  const sectionName = sectionNames.join(",");
 
   // A section picked under the previous contract is meaningless under the
   // new one, since sections are registered per parent.
   const [lastPinned, setLastPinned] = useState(lockedContractId);
   if (lastPinned !== lockedContractId) {
     setLastPinned(lockedContractId);
-    setSectionName("__all__");
+    setSectionNames([]);
   }
 
   const contracts = useQuery<ContractOption[]>({
@@ -628,27 +872,48 @@ export function CommercialDashboard({
   // A pinned contract isn't a "filter" the user applied, so it neither
   // lights up the filter summary nor gets wiped by Clear.
   const hasFilters =
-    (!contractPinned && contractId !== "__all__") ||
-    sectionName !== "__all__" ||
+    (!contractPinned && pickedContractIds.length > 0) ||
+    sectionNames.length > 0 ||
     !!fromDate ||
     !!toDate;
 
   function clearFilters() {
-    setContractId("__all__");
-    setSectionName("__all__");
+    setContractIds([]);
+    setSectionNames([]);
     setFromDate("");
     setToDate("");
   }
   const contractOptions = (contracts.data ?? []).filter(
     (c) => !c.parentContractId,
   );
-  const activeContract = contracts.data?.find(
-    (c) => c.id === Number(contractId),
-  );
+  /**
+   * The one contract in scope, when exactly one is. Several selected has no
+   * single description to put in a page title, so the header falls back to
+   * naming the dashboard rather than picking one of them arbitrarily.
+   */
+  const selectedContractIds = contractPinned
+    ? [String(lockedContractId)]
+    : pickedContractIds;
+  const activeContract =
+    selectedContractIds.length === 1
+      ? contracts.data?.find((c) => c.id === Number(selectedContractIds[0]))
+      : undefined;
   // Sections live on the parent contract itself, not as separate rows —
-  // an SRF just references one by name. So the picker reads straight
-  // from the selected parent's own registered list.
-  const sectionOptions = activeContract?.sectionsV2 ?? [];
+  // an SRF just references one by name. So the picker reads straight from
+  // the selected parents' own registered lists, pooled and de-duplicated by
+  // name: two contracts can both register a "Mechanical", and picking it
+  // should mean both of theirs.
+  const sectionOptions = useMemo(() => {
+    const picked = new Set(selectedContractIds.map(Number));
+    const seen = new Map<string, { name: string; ctrCode: string }>();
+    for (const c of contracts.data ?? []) {
+      if (picked.size > 0 && !picked.has(c.id)) continue;
+      for (const sec of c.sectionsV2 ?? []) {
+        if (sec?.name && !seen.has(sec.name)) seen.set(sec.name, sec);
+      }
+    }
+    return Array.from(seen.values());
+  }, [contracts.data, selectedContractIds.join(",")]);
   const d = summary.data;
   const today = new Date().toLocaleDateString("en-GB");
 
@@ -695,83 +960,72 @@ export function CommercialDashboard({
         <div className="flex items-center gap-2 flex-wrap justify-between">
           <p className="text-[11px]" style={{ color: MUTED }}>
             {hasFilters
-              ? `Filtered by${!contractPinned && contractId !== "__all__" ? ` Contract: ${activeContract?.description || activeContract?.ctrNumber}` : ""}${sectionName !== "__all__" ? ` · Sub Contract: ${sectionName}` : ""}${fromDate || toDate ? ` · ${fromDate || "…"} to ${toDate || "…"}` : ""}`
+              ? `Filtered by${
+                  !contractPinned && pickedContractIds.length > 0
+                    ? ` Contract: ${
+                        activeContract
+                          ? activeContract.description ||
+                            activeContract.ctrNumber
+                          : `${pickedContractIds.length} contracts`
+                      }`
+                    : ""
+                }${
+                  sectionNames.length > 0
+                    ? ` · Sub Contract: ${
+                        sectionNames.length <= 2
+                          ? sectionNames.join(", ")
+                          : `${sectionNames.length} selected`
+                      }`
+                    : ""
+                }${fromDate || toDate ? ` · ${fromDate || "…"} to ${toDate || "…"}` : ""}`
               : contractPinned
                 ? "This contract and every SRF under it"
                 : "All contracts"}
           </p>
           <div className="flex items-end gap-2 flex-wrap">
             {!contractPinned && (
-              <div className="flex flex-col gap-1">
-                <label
-                  className="text-[10px] font-medium"
-                  style={{ color: MUTED }}
-                >
-                  Contract
-                </label>
-                <Select
-                  value={contractId}
-                  onValueChange={(v) => {
-                    setContractId(v);
-                    // A different Contract invalidates whatever section
-                    // was picked before, since sections belong to the
-                    // specific parent they're registered under.
-                    setSectionName("__all__");
-                  }}
-                >
-                  <SelectTrigger
-                    className="h-8 text-xs w-[200px]"
-                    style={{
-                      backgroundColor: PANEL,
-                      borderColor: BORDER,
-                      color: TEXT,
-                    }}
-                  >
-                    <SelectValue placeholder="All Contracts" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__all__">All Contracts</SelectItem>
-                    {contractOptions.map((c) => (
-                      <SelectItem key={c.id} value={String(c.id)}>
-                        {c.description || c.ctrNumber || `ID ${c.id}`}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <MultiSelectFilter
+                label="Contract"
+                placeholder="All Contracts"
+                options={contractOptions.map((c) => ({
+                  value: String(c.id),
+                  label: c.description || c.ctrNumber || `ID ${c.id}`,
+                }))}
+                selected={pickedContractIds}
+                onChange={(next) => {
+                  setContractIds(next);
+                  // Sections belong to the specific parent they are
+                  // registered under, so any that no longer sit under a
+                  // selected contract are dropped rather than left applying
+                  // silently. Clearing the contract filter leaves them alone:
+                  // "all contracts" pools every section, so they are all
+                  // still valid.
+                  if (next.length > 0) {
+                    const picked = new Set(next.map(Number));
+                    const stillValid = new Set<string>();
+                    for (const c of contracts.data ?? []) {
+                      if (!picked.has(c.id)) continue;
+                      for (const sec of c.sectionsV2 ?? [])
+                        if (sec?.name) stillValid.add(sec.name);
+                    }
+                    setSectionNames((prev) =>
+                      prev.filter((n) => stillValid.has(n)),
+                    );
+                  }
+                }}
+              />
             )}
-            <div className="flex flex-col gap-1">
-              <label
-                className="text-[10px] font-medium"
-                style={{ color: MUTED }}
-              >
-                Sub Contract
-              </label>
-              <Select
-                value={sectionName}
-                onValueChange={setSectionName}
-                disabled={contractId === "__all__"}
-              >
-                <SelectTrigger
-                  className="h-8 text-xs w-[200px]"
-                  style={{
-                    backgroundColor: PANEL,
-                    borderColor: BORDER,
-                    color: TEXT,
-                  }}
-                >
-                  <SelectValue placeholder="All Sub Contracts" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__all__">All Sub Contracts</SelectItem>
-                  {sectionOptions.map((s) => (
-                    <SelectItem key={s.name} value={s.name}>
-                      {s.name} ({s.ctrCode})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <MultiSelectFilter
+              label="Sub Contract"
+              placeholder="All Sub Contracts"
+              options={sectionOptions.map((sec) => ({
+                value: sec.name,
+                label: `${sec.name} (${sec.ctrCode})`,
+              }))}
+              selected={sectionNames}
+              onChange={setSectionNames}
+              disabled={sectionOptions.length === 0}
+            />
             <div className="flex flex-col gap-1">
               <label
                 className="text-[10px] font-medium"
@@ -821,6 +1075,20 @@ export function CommercialDashboard({
                 }}
               >
                 <X className="w-3 h-3" /> Clear
+              </button>
+            )}
+            {!embedded && (
+              <button
+                onClick={() => setReportOpen(true)}
+                className="flex items-center gap-1.5 text-[10px] border rounded-md px-2.5 py-1.5 transition-colors"
+                style={{
+                  borderColor: BORDER,
+                  color: TEXT,
+                  backgroundColor: PANEL,
+                }}
+                title="Open the printable commercial summary for the current filters"
+              >
+                <FileText className="w-3 h-3" /> Generate Report
               </button>
             )}
             <div
@@ -1172,6 +1440,8 @@ export function CommercialDashboard({
               latestContractEndDate={d.latestContractEndDate}
             />
 
+            <CostMarginPanel data={d.costMarginMonthly ?? []} />
+
             {/* Job type by plant */}
             {d.plants.length > 0 && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -1349,6 +1619,35 @@ export function CommercialDashboard({
           </>
         )}
       </div>
+
+      {/* The printable commercial summary, reported against exactly the
+          filters the page is showing — same component and same endpoint the
+          contract workspace's Generate Report uses, so the two documents are
+          one design at two scopes. */}
+      {!embedded && (
+        <ContractDashboardReport
+          filters={filters}
+          title={
+            activeContract
+              ? activeContract.description ||
+                activeContract.ctrNumber ||
+                undefined
+              : pickedContractIds.length > 1
+                ? `${pickedContractIds.length} Contracts`
+                : "All Contracts"
+          }
+          subtitle={
+            [
+              activeContract?.ctrNumber,
+              sectionNames.length > 0 ? sectionNames.join(", ") : null,
+            ]
+              .filter(Boolean)
+              .join("  ·  ") || undefined
+          }
+          open={reportOpen}
+          onOpenChange={setReportOpen}
+        />
+      )}
     </div>
   );
 }

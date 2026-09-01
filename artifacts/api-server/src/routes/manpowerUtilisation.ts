@@ -24,6 +24,41 @@ function lineTotal(row: {
   return qty * duration * unitPrice;
 }
 
+/**
+ * The two spellings of each OT line, because the table holds both.
+ *
+ * SoR-driven invoice lines are written "OT Normal" / "OT Sun/PH"; the older
+ * proposal builder wrote "Normal OT Hours" / "Sun/PH OT Hours". Matching only
+ * the second set — which is what this route used to do — silently skipped
+ * every SoR invoice, and those are the ones carrying real hours, so both OT
+ * columns read zero for them.
+ */
+const OT_NORMAL_TYPES = new Set(["OT Normal", "Normal OT Hours"]);
+const OT_SUN_PH_TYPES = new Set(["OT Sun/PH", "Sun/PH OT Hours"]);
+
+/**
+ * Hours actually claimed on one OT line.
+ *
+ * An OT line denominated in Hours already carries them: `duration` is the
+ * hours and `unit_price` the rate, so `qty × duration` is the manhour figure
+ * and `lineTotal` is the money — the two agree by construction. Reading them
+ * is exact, and it is what the invoice itself shows.
+ *
+ * Only a line denominated in something else (the rate-card rows written
+ * "RM/Month") has no hours to read, and those fall back to the original
+ * derivation: the claimed amount over the worker's own OT rate.
+ */
+function otHoursOf(
+  row: { qty: unknown; duration: unknown; durationUnit: unknown },
+  amount: number,
+  fallbackRate: number,
+): number {
+  const hours = Number(row.qty ?? 1) * Number(row.duration ?? 0);
+  const unit = String(row.durationUnit ?? "").trim().toLowerCase();
+  if (unit === "hours" || unit === "hour" || unit === "hrs") return hours;
+  return fallbackRate > 0 ? amount / fallbackRate : 0;
+}
+
 router.get(
   "/contracts/:id/manpower-utilisation",
   async (req, res): Promise<void> => {
@@ -106,23 +141,35 @@ router.get(
         const basicSalaryRow = workerRows.find(
           (r) => r.rateType === "Basic Salary",
         );
-        const salary = basicSalaryRow
-          ? Number(basicSalaryRow.duration) || 0
-          : 0;
+        // Through lineTotal, not off `duration`. A Basic Salary line stores
+        // the monthly figure under whichever convention wrote it — qty 1 ×
+        // duration 1 × unitPrice 3600, or qty 1 × duration 4725 × unitPrice 1
+        // — and only the product is the salary under both. Reading `duration`
+        // alone returned 0 for every SoR-written line, which zeroed the OT
+        // rate and, with it, every fallback hour figure below.
+        const salary = basicSalaryRow ? lineTotal(basicSalaryRow) : 0;
         const hourlyRate = salary / 26 / 8;
         const normalOtRate = hourlyRate * 1.5;
         const sunPhOtRate = hourlyRate * 2.0;
 
-        const normalOtAmount = workerRows
-          .filter((r) => r.rateType === "Normal OT Hours")
-          .reduce((sum, r) => sum + lineTotal(r), 0);
-        const sunPhOtAmount = workerRows
-          .filter((r) => r.rateType === "Sun/PH OT Hours")
-          .reduce((sum, r) => sum + lineTotal(r), 0);
+        const sumOt = (types: Set<string>, fallbackRate: number) => {
+          let amount = 0;
+          let hours = 0;
+          for (const r of workerRows) {
+            if (!types.has(r.rateType ?? "")) continue;
+            const lineAmount = lineTotal(r);
+            amount += lineAmount;
+            hours += otHoursOf(r, lineAmount, fallbackRate);
+          }
+          return { amount, hours };
+        };
 
-        const normalOtHours =
-          normalOtRate > 0 ? normalOtAmount / normalOtRate : 0;
-        const sunPhOtHours = sunPhOtRate > 0 ? sunPhOtAmount / sunPhOtRate : 0;
+        const normalOt = sumOt(OT_NORMAL_TYPES, normalOtRate);
+        const sunPhOt = sumOt(OT_SUN_PH_TYPES, sunPhOtRate);
+        const normalOtAmount = normalOt.amount;
+        const sunPhOtAmount = sunPhOt.amount;
+        const normalOtHours = normalOt.hours;
+        const sunPhOtHours = sunPhOt.hours;
 
         const totalCost = workerRows.reduce((sum, r) => sum + lineTotal(r), 0);
 

@@ -9,6 +9,7 @@ import {
   Line,
   BarChart,
   Bar,
+  ComposedChart,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -85,6 +86,14 @@ type Summary = {
     month: string;
     poValue: number;
     invoiceAmount: number;
+  }[];
+  costMarginMonthly: {
+    month: string;
+    cost: number;
+    revenue: number;
+    profit: number;
+    /** Whole percent, already summed-profit over summed-revenue. */
+    margin: number;
   }[];
   latestContractEndDate: string | null;
   plants: {
@@ -398,17 +407,36 @@ const GRID = <CartesianGrid stroke={LINE} vertical={false} />;
 export function ContractDashboardReport({
   contractId,
   contract,
+  filters,
+  title,
+  subtitle,
   open,
   onOpenChange,
 }: {
-  contractId: number;
-  contract: {
+  /** Pins the report to one contract family. Omit for the whole register. */
+  contractId?: number;
+  contract?: {
     ctrNumber?: string | null;
     description?: string | null;
     client?: string | null;
     contractStartDate?: string | null;
     contractEndDate?: string | null;
   };
+  /**
+   * What to report on when it is not pinned to a contract — the Commercial
+   * Summary dashboard's own live filters, passed straight through to the same
+   * endpoint the screen reads. A report of a filtered dashboard has to be the
+   * filtered figures, or the page and the paper say different things.
+   */
+  filters?: {
+    contractId?: string;
+    sectionName?: string;
+    fromDate?: string;
+    toDate?: string;
+  };
+  /** Header line when there is no single contract to name. */
+  title?: string;
+  subtitle?: string;
   open: boolean;
   onOpenChange: (v: boolean) => void;
 }) {
@@ -419,14 +447,26 @@ export function ContractDashboardReport({
     year: "numeric",
   });
 
-  // Same endpoint and same contract scoping the on-screen dashboard uses, so
-  // the report can never drift from what the Analysis tab shows.
+  // Same endpoint and same scoping the on-screen dashboard uses, so the report
+  // can never drift from what the page shows — a pinned contract id when the
+  // Analysis tab opens it, that dashboard's live filters otherwise.
+  const qs = (() => {
+    const p = new URLSearchParams();
+    if (contractId != null) {
+      p.set("contractId", String(contractId));
+      return p.toString();
+    }
+    // "__all__" is the dashboard's own "no filter" sentinel, not a value.
+    for (const [k, v] of Object.entries(filters ?? {})) {
+      if (v && v !== "__all__") p.set(k, v);
+    }
+    return p.toString();
+  })();
+
   const summary = useQuery<Summary>({
-    queryKey: ["dashboard", "commercial-summary", "report", contractId],
+    queryKey: ["dashboard", "commercial-summary", "report", qs],
     queryFn: async () => {
-      const res = await fetch(
-        `/api/dashboard/commercial-summary?contractId=${contractId}`,
-      );
+      const res = await fetch(`/api/dashboard/commercial-summary?${qs}`);
       if (!res.ok) throw new Error(`Request failed (${res.status})`);
       return res.json();
     },
@@ -449,6 +489,13 @@ export function ContractDashboardReport({
     ...m,
     label: monthLabel(m.month),
   }));
+
+  // Months with neither a cost nor a claim carry no information here and only
+  // stretch the axis — the two charts above already show that nothing
+  // happened in them.
+  const costMargin = (d?.costMarginMonthly ?? [])
+    .filter((m) => m.cost > 0 || m.revenue > 0)
+    .map((m) => ({ ...m, label: monthLabel(m.month) }));
 
   // Identical helper to the on-screen panel's, so the printed curve and the
   // one in the Analysis tab cannot diverge.
@@ -533,7 +580,7 @@ export function ContractDashboardReport({
               color: "#9aa4b2",
             }}
           >
-            Contract Dashboard
+            {contractId != null ? "Contract Dashboard" : "Commercial Summary"}
           </p>
           <p
             style={{
@@ -544,10 +591,14 @@ export function ContractDashboardReport({
               lineHeight: 1.25,
             }}
           >
-            {contract.description || contract.ctrNumber || `Contract ${contractId}`}
+            {contract?.description ||
+              contract?.ctrNumber ||
+              title ||
+              (contractId != null ? `Contract ${contractId}` : "All Contracts")}
           </p>
           <p style={{ fontSize: 10.5, color: "#c8cfd9", marginTop: 4 }}>
-            {[contract.ctrNumber, contract.client].filter(Boolean).join("  ·  ") ||
+            {[contract?.ctrNumber, contract?.client].filter(Boolean).join("  ·  ") ||
+              subtitle ||
               "—"}
           </p>
         </div>
@@ -555,10 +606,18 @@ export function ContractDashboardReport({
           {[
             {
               k: "Period",
+              // The contract's own term when there is one, otherwise whatever
+              // date range the dashboard is filtered to. Neither means the
+              // report covers everything on record, which is what "All time"
+              // says rather than an em dash that reads as missing data.
               v:
-                contract.contractStartDate || contract.contractEndDate
+                contract?.contractStartDate || contract?.contractEndDate
                   ? `${contract.contractStartDate || "—"} → ${contract.contractEndDate || "—"}`
-                  : "—",
+                  : filters?.fromDate || filters?.toDate
+                    ? `${filters.fromDate || "—"} → ${filters.toDate || "—"}`
+                    : contractId != null
+                      ? "—"
+                      : "All time",
             },
             { k: "Generated", v: today },
           ].map((chip) => (
@@ -779,6 +838,70 @@ export function ContractDashboardReport({
                 isAnimationActive={false}
               />
             </LineChart>
+          )}
+        </Card>
+      </div>
+
+      <div style={{ marginTop: 12 }}>
+        <Card
+          title="Cost vs Revenue vs Margin"
+          caption="Total cost (the entered cost plus its misc-cost percentage) against invoiced revenue, and the margin the two produce. Margin is the month's summed profit over its summed revenue, not an average of the individual SRF margins. A month with revenue but no cost keyed yet reads 100% — the cost has not been entered, not that the work was free."
+        >
+          {costMargin.length === 0 ? (
+            <p style={{ fontSize: 10, color: MUTED }}>
+              No cost or revenue recorded for this selection.
+            </p>
+          ) : (
+            <ComposedChart width={CHART_W} height={220} data={costMargin} barGap={2}>
+              {GRID}
+              <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} />
+              <YAxis
+                yAxisId="money"
+                tickFormatter={MYRc}
+                tick={AXIS}
+                tickLine={false}
+                axisLine={false}
+                width={58}
+              />
+              <YAxis
+                yAxisId="pct"
+                orientation="right"
+                tickFormatter={(v) => `${v}%`}
+                tick={AXIS}
+                tickLine={false}
+                axisLine={false}
+                width={38}
+              />
+              <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: SOFT }} />
+              <Bar
+                yAxisId="money"
+                dataKey="cost"
+                name="Total Cost"
+                fill={ORANGE}
+                maxBarSize={18}
+                radius={[4, 4, 0, 0]}
+                isAnimationActive={false}
+              />
+              <Bar
+                yAxisId="money"
+                dataKey="revenue"
+                name="Revenue"
+                fill={BLUE}
+                maxBarSize={18}
+                radius={[4, 4, 0, 0]}
+                isAnimationActive={false}
+              />
+              <Line
+                yAxisId="pct"
+                type="monotone"
+                dataKey="margin"
+                name="Margin"
+                stroke={TEAL}
+                strokeWidth={2}
+                dot={{ r: 2.5, strokeWidth: 2, stroke: CARD }}
+                isAnimationActive={false}
+              />
+            </ComposedChart>
           )}
         </Card>
       </div>

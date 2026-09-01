@@ -144,6 +144,20 @@ function computeProfit(row: typeof contractsTable.$inferSelect) {
   return { totalCost, invoiceAmount, profit, margin };
 }
 
+/**
+ * A repeatable filter value off the query string.
+ *
+ * `contractId` and `sectionName` each carry a comma-separated list, because
+ * both pickers are multi-select. A single value is just a list of one, so
+ * every caller and every saved link that predates the change still works.
+ */
+function parseList(value?: string): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter((v) => v !== "" && v !== "__all__");
+}
+
 function filterRows(
   rows: (typeof contractsTable.$inferSelect)[],
   contractId?: string,
@@ -151,28 +165,32 @@ function filterRows(
   fromDate?: string,
   toDate?: string,
 ) {
-  const parsedContractId = contractId ? Number(contractId) : null;
+  const contractIds = new Set(
+    parseList(contractId)
+      .map(Number)
+      .filter((n) => Number.isInteger(n)),
+  );
+  const sectionNames = new Set(parseList(sectionName));
+  /** Is this row the parent, or one of its SRFs, for any picked contract? */
+  const inAnyFamily = (r: typeof contractsTable.$inferSelect) =>
+    contractIds.has(r.id) ||
+    (r.parentContractId != null && contractIds.has(r.parentContractId));
+
   return rows.filter((r) => {
     if (r.cancelled) return false; // cancelled SRFs are kept in the list but excluded from all analysis
-    if (sectionName) {
-      // A specific section was picked — an SRF belongs to it when its own
+    if (sectionNames.size > 0) {
+      // Specific sections were picked — an SRF belongs to one when its own
       // "section" field (set when the SRF picks a section off the
       // parent's registered list) matches by name, AND it's actually
-      // part of the selected contract's family — scoping by family too
+      // part of a selected contract's family — scoping by family too
       // stops two unrelated contracts that happen to reuse the same
       // section name from bleeding into each other.
-      if (r.section !== sectionName) return false;
-      if (parsedContractId != null) {
-        const inFamily =
-          r.id === parsedContractId || r.parentContractId === parsedContractId;
-        if (!inFamily) return false;
-      }
-    } else if (parsedContractId != null) {
-      // Only the parent Contract was picked — match the whole family:
-      // the parent row itself, plus every section registered under it.
-      const inFamily =
-        r.id === parsedContractId || r.parentContractId === parsedContractId;
-      if (!inFamily) return false;
+      if (!r.section || !sectionNames.has(r.section)) return false;
+      if (contractIds.size > 0 && !inAnyFamily(r)) return false;
+    } else if (contractIds.size > 0) {
+      // Only parent Contracts were picked — match their whole families:
+      // each parent row itself, plus every section registered under it.
+      if (!inAnyFamily(r)) return false;
     }
     if (fromDate || toDate) {
       const dates = [r.quotationDate, r.poDate, r.dateStart, r.dateEnd].filter(
@@ -774,6 +792,20 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     string,
     { poValue: number; invoiceAmount: number }
   > = {};
+  /**
+   * Cost, revenue and the margin between them, on the same month key as
+   * netTransactionMonthly — so the chart under Contract Forecast vs Actual
+   * lines up month for month with the two above it.
+   *
+   * Margin is derived at the end from the summed profit over the summed
+   * revenue, never averaged from the per-SRF margins: a month holding one
+   * RM 500k job at 5% and one RM 5k job at 60% is a 5%-ish month, not a 32%
+   * one.
+   */
+  const costMarginMonthly: Record<
+    string,
+    { cost: number; revenue: number; profit: number }
+  > = {};
   // ── Department breakdown ──
   const deptAmounts: Record<string, { claimed: number; planned: number }> = {};
   // ── Plant breakdown ──
@@ -785,7 +817,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
   > = {};
 
   for (const r of rows) {
-    const { invoiceAmount } = computeProfit(r);
+    const { invoiceAmount, totalCost, profit } = computeProfit(r);
     const poValue = toNum(r.poValue);
     totalPoAmount += poValue;
     totalInvoiceAmount += invoiceAmount;
@@ -841,6 +873,12 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
         netTransactionMonthly[monthKey] = { poValue: 0, invoiceAmount: 0 };
       netTransactionMonthly[monthKey].poValue += poValue;
       netTransactionMonthly[monthKey].invoiceAmount += invoiceAmount;
+
+      if (!costMarginMonthly[monthKey])
+        costMarginMonthly[monthKey] = { cost: 0, revenue: 0, profit: 0 };
+      costMarginMonthly[monthKey].cost += totalCost;
+      costMarginMonthly[monthKey].revenue += invoiceAmount;
+      costMarginMonthly[monthKey].profit += profit;
     }
     const poMonthKey = (r.poDate || "").substring(0, 7);
     if (poMonthKey) {
@@ -928,6 +966,17 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
         month,
         poValue: +d.poValue.toFixed(2),
         invoiceAmount: +d.invoiceAmount.toFixed(2),
+      })),
+    costMarginMonthly: Object.entries(costMarginMonthly)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, d]) => ({
+        month,
+        cost: +d.cost.toFixed(2),
+        revenue: +d.revenue.toFixed(2),
+        profit: +d.profit.toFixed(2),
+        // Whole percent, so it can share a readable right-hand axis with
+        // two money series on the left.
+        margin: d.revenue > 0 ? +((d.profit / d.revenue) * 100).toFixed(1) : 0,
       })),
     latestContractEndDate,
     departmentAmounts: {

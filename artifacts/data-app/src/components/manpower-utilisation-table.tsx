@@ -66,9 +66,11 @@ export function ManpowerUtilisationTable({
         <p className="text-xs text-muted-foreground">
           OT hours and cost, plus total claimed cost, per worker per month —
           Monthly Manpower SRFs only, based on finalised invoice claims. OT
-          hours are back-calculated from the invoiced OT amount divided by that
-          worker's OT rate (their Basic Salary ÷ 26 ÷ 8, ×1.5 for Normal OT or
-          ×2.0 for Sun/PH OT).
+          hours are read from the claim itself wherever the line is billed in
+          hours. A line billed on a monthly rate carries no hours to read, and
+          only those are back-calculated from the claimed amount over that
+          worker's OT rate (Basic Salary ÷ 26 ÷ 8, ×1.5 for Normal OT or ×2.0
+          for Sun/PH OT).
         </p>
       </div>
 
