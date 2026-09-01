@@ -43,7 +43,11 @@ import {
   DropdownMenuContent,
 } from "@/components/ui/dropdown-menu";
 import { ContractDashboardReport } from "@/components/contract-dashboard-report";
-import { buildHoltSeries, HOLT_SHIFT_MONTHS } from "@/lib/forecast";
+import {
+  buildHoltSeries,
+  buildCostRevenueProjection,
+  HOLT_SHIFT_MONTHS,
+} from "@/lib/forecast";
 import {
   CHART_PALETTE_LIGHT,
   STATUS_COLORS as STATUS_TOKENS,
@@ -157,11 +161,22 @@ type CommercialSummary = {
   cwcStatusDonut: { name: string; value: number }[];
   scStatusDonut: { name: string; value: number }[];
   jobTypeMonthly: Record<string, number | string>[];
-  poVsClaimMonthly: { month: string; poCount: number; invoiceCount: number }[];
+  /**
+   * Both counts sit on the PO's own month — see the note on the server. The
+   * submission count is "of this month's POs, how many have been claimed",
+   * not "how many claims were raised this month".
+   */
+  poVsClaimMonthly: { month: string; poCount: number; submissionCount: number }[];
+  /**
+   * `invoiceAmount` is every SRF's invoice figure, submitted or not.
+   * `claimAmount` is only what has actually been claimed — the line the PO
+   * value should be read against.
+   */
   netTransactionMonthly: {
     month: string;
     poValue: number;
     invoiceAmount: number;
+    claimAmount: number;
   }[];
   costMarginMonthly: {
     month: string;
@@ -213,7 +228,12 @@ function NetTransactionForecastPanel({
   data,
   latestContractEndDate,
 }: {
-  data: { month: string; poValue: number; invoiceAmount: number }[];
+  data: {
+    month: string;
+    poValue: number;
+    invoiceAmount: number;
+    claimAmount: number;
+  }[];
   latestContractEndDate: string | null;
 }) {
   const chartData = useMemo(
@@ -323,10 +343,66 @@ function CostMarginPanel({
     margin: number;
   }[];
 }) {
-  const withActivity = useMemo(
-    () => data.filter((d) => d.cost > 0 || d.revenue > 0),
-    [data],
-  );
+  const [cumulative, setCumulative] = useState(false);
+
+  // A year ahead, regardless of contract end dates — this panel is a company
+  // run-rate view, not a per-contract burn-down.
+  const monthly = useMemo(() => buildCostRevenueProjection(data), [data]);
+
+  /**
+   * The same series as a running total.
+   *
+   * Margin is recomputed from the accumulated profit over the accumulated
+   * revenue, never averaged across the monthly figures — a mean of monthly
+   * percentages weights a quiet month the same as a busy one and is not the
+   * contract's margin to date.
+   *
+   * The projected lines continue the actual running total: they pick up at
+   * whatever the cumulative stood at in the last real month and add each
+   * projected month on top, so the dashed line carries on from the solid
+   * bars rather than restarting from zero.
+   */
+  const withActivity = useMemo(() => {
+    if (!cumulative) return monthly;
+    let cCost = 0;
+    let cRev = 0;
+    let cProfit = 0;
+    let pCost: number | null = null;
+    let pRev: number | null = null;
+    return monthly.map((r) => {
+      const isActual = r.cost != null;
+      if (isActual) {
+        cCost += r.cost ?? 0;
+        cRev += r.revenue ?? 0;
+        cProfit += r.profit ?? 0;
+      }
+      let costProjection: number | null = null;
+      let revenueProjection: number | null = null;
+      if (r.costProjection != null) {
+        if (pCost == null) {
+          // Anchor month — the projection starts level with the actuals.
+          pCost = cCost;
+          pRev = cRev;
+        } else {
+          pCost += r.costProjection;
+          pRev = (pRev ?? 0) + (r.revenueProjection ?? 0);
+        }
+        costProjection = Math.round(pCost);
+        revenueProjection = Math.round(pRev ?? 0);
+      }
+      return {
+        ...r,
+        cost: isActual ? Math.round(cCost) : null,
+        revenue: isActual ? Math.round(cRev) : null,
+        profit: isActual ? Math.round(cProfit) : null,
+        margin: isActual && cRev > 0 ? +((cProfit / cRev) * 100).toFixed(1) : null,
+        costProjection,
+        revenueProjection,
+      };
+    });
+  }, [monthly, cumulative]);
+
+  const hasProjection = withActivity.some((d) => d.cost == null);
 
   return (
     <Panel title="Cost vs Revenue vs Margin">
@@ -335,7 +411,28 @@ function CostMarginPanel({
         invoiced revenue, and the margin the two produce. A month with revenue
         but no cost keyed yet shows 100% — the cost has not been entered, not
         that the work was free.
+        {hasProjection
+          ? " Dashed lines project cost and revenue forward at their run rate — total so far divided by the number of months in that period, carried flat. An estimate, not booked work. The month in progress and any future-dated rows are excluded from the rate, since a short month drags it down."
+          : ""}
+        {cumulative
+          ? " Showing running totals; margin is accumulated profit over accumulated revenue, not an average of the monthly percentages."
+          : ""}
       </p>
+      <div className="flex justify-end mb-1">
+        <button
+          type="button"
+          onClick={() => setCumulative((v) => !v)}
+          className="rounded-md border px-2 py-1 text-[10px] font-medium transition-colors"
+          style={{
+            borderColor: BORDER,
+            color: cumulative ? TEXT : MUTED,
+            backgroundColor: cumulative ? BORDER : "transparent",
+          }}
+          aria-pressed={cumulative}
+        >
+          {cumulative ? "Showing cumulative" : "Show cumulative"}
+        </button>
+      </div>
       {withActivity.length === 0 ? (
         <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
           No cost or revenue recorded for this selection.
@@ -411,6 +508,32 @@ function CostMarginPanel({
               stroke={TEAL}
               strokeWidth={2}
               dot={{ r: 2 }}
+            />
+            {/* Projections share the colour of the bar each one continues, and
+                are dashed so they never read as booked months. connectNulls is
+                off: the series is null across history, so it starts at the last
+                real month rather than drawing a line back to the origin. */}
+            <Line
+              yAxisId="money"
+              type="monotone"
+              dataKey="costProjection"
+              name="Total Cost (Projected)"
+              stroke={ORANGE}
+              strokeWidth={2}
+              strokeDasharray="5 3"
+              dot={false}
+              connectNulls={false}
+            />
+            <Line
+              yAxisId="money"
+              type="monotone"
+              dataKey="revenueProjection"
+              name="Revenue (Projected)"
+              stroke={BLUE}
+              strokeWidth={2}
+              strokeDasharray="5 3"
+              dot={false}
+              connectNulls={false}
             />
           </ComposedChart>
         </ResponsiveContainer>
@@ -1348,8 +1471,8 @@ export function CommercialDashboard({
                         radius={[3, 3, 0, 0]}
                       />
                       <Bar
-                        dataKey="invoiceCount"
-                        name="Invoice Count"
+                        dataKey="submissionCount"
+                        name="Submission Count"
                         fill={BLUE}
                         radius={[3, 3, 0, 0]}
                       />
@@ -1425,6 +1548,19 @@ export function CommercialDashboard({
                       strokeWidth={2}
                       dot={{ r: 2 }}
                     />
+                    {/* What has actually been claimed back, against the PO
+                        value above it — the gap between these two is the
+                        variance. Dashed so it reads as a subset of the
+                        Invoice Amount line rather than a rival total. */}
+                    <Line
+                      type="monotone"
+                      dataKey="claimAmount"
+                      name="Claim Amount (Submitted)"
+                      stroke={BLUE}
+                      strokeWidth={2}
+                      strokeDasharray="5 3"
+                      dot={{ r: 2 }}
+                    />
                   </AreaChart>
                 </ResponsiveContainer>
               ) : (
@@ -1442,7 +1578,15 @@ export function CommercialDashboard({
               latestContractEndDate={d.latestContractEndDate}
             />
 
-            <CostMarginPanel data={d.costMarginMonthly ?? []} />
+            {/* Company-wide only. Pinned to a single contract this panel is
+                answering the question Internal Analysis already answers for
+                that contract, and answering it from the commercial side —
+                two "Cost vs Revenue vs Margin" charts on the same contract
+                that are built differently is worse than one. Inside a CTR the
+                inward-facing view is the Internal Analysis tab. */}
+            {!contractPinned && (
+              <CostMarginPanel data={d.costMarginMonthly ?? []} />
+            )}
 
             {/* Job type by plant */}
             {d.plants.length > 0 && (

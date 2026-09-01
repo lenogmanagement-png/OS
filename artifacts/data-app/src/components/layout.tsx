@@ -83,7 +83,7 @@ import {
 import { NotificationBell } from "@/components/notification-bell";
 import { GlobalSearch } from "@/components/global-search";
 import { useTheme } from "@/components/theme-provider";
-import logoMark from "@/assets/lenog-mark.svg";
+import logoMark from "@/assets/lenog-mark.png";
 
 type NavItem = {
   href: string;
@@ -879,9 +879,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
               href="/"
               className="flex items-center gap-2 group-data-[collapsible=icon]:justify-center"
             >
-              {/* The square mark, not the full lockup. The lockup is a wide
-                  wordmark on a white plate; at 28px it rendered as a white
-                  smudge on the dark sidebar. */}
+              {/* The mark alone, not the full lockup — the lockup is a wide
+                  wordmark on a white plate and at 28px rendered as a smudge.
+                  Taken from the supplied brand artwork with the white ground
+                  removed to real transparency (edge pixels un-composited from
+                  white rather than knocked out, so there is no pale fringe on
+                  the dark sidebar). The mark is 1.15:1, centred on a square
+                  canvas, so object-contain letterboxes it rather than
+                  stretching it. */}
               <img
                 src={logoMark}
                 alt="Lenog"

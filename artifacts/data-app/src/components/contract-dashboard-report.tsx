@@ -81,7 +81,7 @@ type Summary = {
   cwcStatusDonut: { name: string; value: number }[];
   scStatusDonut: { name: string; value: number }[];
   jobTypeMonthly: Record<string, number | string>[];
-  poVsClaimMonthly: { month: string; poCount: number; invoiceCount: number }[];
+  poVsClaimMonthly: { month: string; poCount: number; submissionCount: number }[];
   netTransactionMonthly: {
     month: string;
     poValue: number;
@@ -932,8 +932,8 @@ export function ContractDashboardReport({
                 isAnimationActive={false}
               />
               <Bar
-                dataKey="invoiceCount"
-                name="Invoice Count"
+                dataKey="submissionCount"
+                name="Submission Count"
                 fill={TEAL}
                 maxBarSize={18}
                 radius={[4, 4, 0, 0]}

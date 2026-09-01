@@ -52,6 +52,169 @@ export function holtForecast(
 // the chart.
 export const HOLT_SHIFT_MONTHS = 2;
 
+/** How far the cost/revenue projection runs past the last completed month. */
+export const PROJECTION_MONTHS = 12;
+
+export type CostRevenueProjectionRow = {
+  month: string;
+  cost: number | null;
+  revenue: number | null;
+  /** Carried so a cumulative view can total it rather than re-deriving it
+   *  as revenue − cost, which the server's own rule does not always equal. */
+  profit: number | null;
+  margin: number | null;
+  costProjection: number | null;
+  revenueProjection: number | null;
+};
+
+/**
+ * Monthly cost and revenue, projected forward at their run rate.
+ *
+ *     run rate = total actual over the period ÷ number of months in it
+ *
+ * and every projected month is that figure, flat, for the next
+ * PROJECTION_MONTHS months. Accumulated (the panel's cumulative toggle) it
+ * gives the usual "projected remaining = run rate × months left" as a
+ * straight ramp.
+ *
+ * Deliberately NOT Holt's linear method, which the cumulative PO forecast
+ * above uses. Holt carries a trend term, and on per-month cost and revenue
+ * that term latches onto the last couple of months — which are always light
+ * here, because cost and invoices are entered well after the work. On real
+ * data it read that entry lag as a collapse and drove the cost projection to
+ * zero within three months. A run rate makes the flat claim the data actually
+ * supports: about this much per month, on the evidence so far.
+ *
+ * Two things keep the rate honest:
+ *
+ * - History stops at the last COMPLETED month. A month still in progress is
+ *   always short, and rows dated into the future are not history at all;
+ *   either one in the denominator drags the rate down. Future-dated months
+ *   that carry real amounts are still drawn, they just do not feed the rate.
+ * - The months are made CONTIGUOUS first. The series arrives with quiet
+ *   months missing, and dividing by only the months that appear would inflate
+ *   the rate by pretending the quiet ones never elapsed. A month with no cost
+ *   and no revenue is a real zero and is counted as one.
+ */
+export function buildCostRevenueProjection(
+  monthly: {
+    month: string;
+    cost: number;
+    revenue: number;
+    profit: number;
+    margin: number;
+  }[],
+  /** How many months to project. A year by default. */
+  horizonMonths: number = PROJECTION_MONTHS,
+  /** Overridable so the behaviour is testable; defaults to today. */
+  today = new Date(),
+): CostRevenueProjectionRow[] {
+  const sorted = [...monthly]
+    .filter((d) => /^\d{4}-\d{2}$/.test(d.month))
+    .sort((a, b) => a.month.localeCompare(b.month));
+  if (sorted.length === 0) return [];
+
+  const byMonth = new Map(sorted.map((d) => [d.month, d]));
+  const addMonths = (m: string, n: number) => {
+    const [y, mo] = m.split("-").map(Number);
+    const d = new Date(y, mo - 1 + n, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  };
+  const diffMonths = (a: string, b: string) => {
+    const [ay, am] = a.split("-").map(Number);
+    const [by, bm] = b.split("-").map(Number);
+    return (by - ay) * 12 + (bm - am);
+  };
+
+  const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+  const lastComplete = addMonths(currentMonth, -1);
+
+  const firstActive = sorted.find((d) => d.cost > 0 || d.revenue > 0)?.month;
+  if (!firstActive) return [];
+  const lastActive = [...sorted]
+    .reverse()
+    .find((d) => (d.cost > 0 || d.revenue > 0) && d.month <= lastComplete)?.month;
+  if (!lastActive) return [];
+
+  const rows: CostRevenueProjectionRow[] = [];
+  const history: { cost: number; revenue: number }[] = [];
+  for (let i = 0; i <= diffMonths(firstActive, lastActive); i++) {
+    const month = addMonths(firstActive, i);
+    const d = byMonth.get(month);
+    const cost = d?.cost ?? 0;
+    const revenue = d?.revenue ?? 0;
+    history.push({ cost, revenue });
+    rows.push({
+      month,
+      cost,
+      revenue,
+      profit: d?.profit ?? 0,
+      margin: d?.margin ?? 0,
+      costProjection: null,
+      revenueProjection: null,
+    });
+  }
+
+  // Real bookings dated past the last completed month: shown, not fitted.
+  //
+  // Only ones that actually carry an amount. A future month that exists in
+  // the data with nothing on it yet is not a month that earned nothing — it
+  // is a month that has not happened — and drawing it as a zero bar states
+  // the opposite. Left out, so the projection speaks for that stretch.
+  for (const d of sorted) {
+    if (d.month > lastActive && (d.cost > 0 || d.revenue > 0)) {
+      rows.push({
+        month: d.month,
+        cost: d.cost,
+        revenue: d.revenue,
+        profit: d.profit,
+        margin: d.margin,
+        costProjection: null,
+        revenueProjection: null,
+      });
+    }
+  }
+
+  const horizon = Math.max(0, Math.floor(horizonMonths));
+  if (horizon <= 0) return rows;
+
+  if (history.length === 0) return rows;
+  const runRate = (pick: (v: { cost: number; revenue: number }) => number) =>
+    Math.max(
+      0,
+      Math.round(history.reduce((sum, v) => sum + pick(v), 0) / history.length),
+    );
+  const costRate = runRate((v) => v.cost);
+  const revenueRate = runRate((v) => v.revenue);
+
+  // Anchor on the last fitted month so the dashed line leaves the bar it
+  // continues rather than floating above the axis.
+  const anchor = rows.find((r) => r.month === lastActive)!;
+  anchor.costProjection = Math.round(anchor.cost ?? 0);
+  anchor.revenueProjection = Math.round(anchor.revenue ?? 0);
+
+  for (let h = 1; h <= horizon; h++) {
+    const month = addMonths(lastActive, h);
+    const existing = rows.find((row) => row.month === month);
+    if (existing) {
+      existing.costProjection = costRate;
+      existing.revenueProjection = revenueRate;
+    } else {
+      rows.push({
+        month,
+        cost: null,
+        revenue: null,
+        profit: null,
+        margin: null,
+        costProjection: costRate,
+        revenueProjection: revenueRate,
+      });
+    }
+  }
+  rows.sort((a, b) => a.month.localeCompare(b.month));
+  return rows;
+}
+
 export type ForecastRow = {
   month: string;
   actual: number | null;

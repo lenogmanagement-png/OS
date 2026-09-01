@@ -784,13 +784,40 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     scPending = 0;
   // ── Monthly series ──
   const jobTypeMonthly: Record<string, Record<string, number>> = {};
+  /**
+   * PO Received vs Claim Submission, both counted on the PO's OWN month.
+   *
+   * The submission count answers "of the POs received in this month, how many
+   * have had their claim submitted" — so a PO received in August whose claim
+   * goes in during September still scores against August, because it is
+   * August's PO that was or was not claimed. Bucketing the claim by its own
+   * invoice date, which is what this used to do, split one PO across two bars
+   * and made the pair uncomparable: the months never described the same set
+   * of records.
+   *
+   * A consequence of tying it to the PO: an SRF invoiced without a PO date
+   * has no month to belong to and is counted in neither series.
+   */
   const poVsClaimMonthly: Record<
     string,
-    { poCount: number; invoiceCount: number }
+    { poCount: number; submissionCount: number }
   > = {};
+  /**
+   * PO value against what was actually claimed back, month by month.
+   *
+   * `invoiceAmount` is every SRF's invoice figure, submitted or not — a
+   * number keyed in while the invoice is still being prepared counts here.
+   * `claimAmount` is the subset that has actually been submitted, which is
+   * what the PO value should be compared against: the gap between the two
+   * lines is the variance between what was ordered and what has been claimed
+   * back, rather than what someone intends to claim.
+   *
+   * Both sit on the same month key as `poValue`, so the comparison is between
+   * like and like within a month.
+   */
   const netTransactionMonthly: Record<
     string,
-    { poValue: number; invoiceAmount: number }
+    { poValue: number; invoiceAmount: number; claimAmount: number }
   > = {};
   /**
    * Cost, revenue and the margin between them, on the same month key as
@@ -815,6 +842,28 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     string,
     Record<string, Record<string, number>>
   > = {};
+
+  /**
+   * Has this SRF's claim actually been submitted?
+   *
+   * One definition, used by both the PO-vs-Claim submission count and the
+   * claim-amount line on Contract Net Transaction, so the two panels can
+   * never disagree about which claims count.
+   *
+   * An invoice date is the evidence a claim went out, and on this data it
+   * separates the two groups exactly: every SRF marked "Invoiced" or
+   * "Complete" carries one, and every Cancelled/blank one does not.
+   *
+   * Deliberately NOT gated on `invoiceStatus`. That column is left at its
+   * "Draft" default on the overwhelming majority of real records — including
+   * ones already marked srfSubmission = "Complete" with a real invoice date
+   * and amount — so treating "Draft" as unsubmitted would report almost every
+   * claim as outstanding. `srfSubmission` is the maintained signal here, and
+   * Cancelled is excluded through it so a cancelled SRF that later acquires a
+   * date cannot creep in.
+   */
+  const claimSubmitted = (r: (typeof rows)[number]) =>
+    str(r.invoiceDate) && r.srfSubmission !== "Cancelled";
 
   for (const r of rows) {
     const { invoiceAmount, totalCost, profit } = computeProfit(r);
@@ -870,9 +919,15 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
       jobTypeMonthly[monthKey][jt] = (jobTypeMonthly[monthKey][jt] || 0) + 1;
 
       if (!netTransactionMonthly[monthKey])
-        netTransactionMonthly[monthKey] = { poValue: 0, invoiceAmount: 0 };
+        netTransactionMonthly[monthKey] = {
+          poValue: 0,
+          invoiceAmount: 0,
+          claimAmount: 0,
+        };
       netTransactionMonthly[monthKey].poValue += poValue;
       netTransactionMonthly[monthKey].invoiceAmount += invoiceAmount;
+      if (claimSubmitted(r))
+        netTransactionMonthly[monthKey].claimAmount += invoiceAmount;
 
       if (!costMarginMonthly[monthKey])
         costMarginMonthly[monthKey] = { cost: 0, revenue: 0, profit: 0 };
@@ -883,14 +938,11 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     const poMonthKey = (r.poDate || "").substring(0, 7);
     if (poMonthKey) {
       if (!poVsClaimMonthly[poMonthKey])
-        poVsClaimMonthly[poMonthKey] = { poCount: 0, invoiceCount: 0 };
+        poVsClaimMonthly[poMonthKey] = { poCount: 0, submissionCount: 0 };
       poVsClaimMonthly[poMonthKey].poCount++;
-    }
-    const invMonthKey = (r.invoiceDate || "").substring(0, 7);
-    if (invMonthKey) {
-      if (!poVsClaimMonthly[invMonthKey])
-        poVsClaimMonthly[invMonthKey] = { poCount: 0, invoiceCount: 0 };
-      poVsClaimMonthly[invMonthKey].invoiceCount++;
+      // Whenever it happened — the claim's own date is deliberately not
+      // read here, only whether the claim went out at all.
+      if (claimSubmitted(r)) poVsClaimMonthly[poMonthKey].submissionCount++;
     }
 
     // Department (section) breakdown — "planned" is the real PO value allocated
@@ -958,7 +1010,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
       .map(([month, d]) => ({
         month,
         poCount: d.poCount,
-        invoiceCount: d.invoiceCount,
+        submissionCount: d.submissionCount,
       })),
     netTransactionMonthly: Object.entries(netTransactionMonthly)
       .sort(([a], [b]) => a.localeCompare(b))
@@ -966,6 +1018,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
         month,
         poValue: +d.poValue.toFixed(2),
         invoiceAmount: +d.invoiceAmount.toFixed(2),
+        claimAmount: +d.claimAmount.toFixed(2),
       })),
     costMarginMonthly: Object.entries(costMarginMonthly)
       .sort(([a], [b]) => a.localeCompare(b))
