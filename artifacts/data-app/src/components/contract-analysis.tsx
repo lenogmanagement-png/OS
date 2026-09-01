@@ -301,14 +301,14 @@ function ManhourChart({
                 disabled={sectionOptions.length === 0}
               >
                 {selected.length === 0
-                  ? "All sections"
-                  : `${selected.length} section${selected.length === 1 ? "" : "s"}`}
+                  ? "All Sub-CTRs"
+                  : `${selected.length} Sub-CTR${selected.length === 1 ? "" : "s"}`}
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56 p-2">
               <p className="text-[10px] text-muted-foreground px-1 pb-1.5">
-                Pick sections to split the line. None picked shows one combined
-                line.
+                Pick Sub-CTRs to split the line. None picked shows one
+                combined line.
               </p>
               {sectionOptions.map((name) => (
                 <label

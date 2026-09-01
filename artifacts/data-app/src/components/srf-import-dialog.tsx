@@ -42,7 +42,7 @@ const TEMPLATE_COLUMNS = [
   },
   { key: "type", label: "Type", example: "Daily Manpower", isDate: false },
   { key: "jobType", label: "Job Type", example: "E-Work", isDate: false },
-  { key: "section", label: "Section", example: "Mechanical", isDate: false },
+  { key: "section", label: "Sub-CTR", example: "Mechanical", isDate: false },
   {
     key: "requester",
     label: "Requester",

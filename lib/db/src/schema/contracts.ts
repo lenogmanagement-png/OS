@@ -42,11 +42,16 @@ export const contractsTable = pgTable("contracts", {
   contractOwners: jsonb("contract_owners").$type<
     { name: string; contact: string; email: string }[] | null
   >(),
-  // Client sections registered on the parent contract — SRFs pick their
-  // Section from this list instead of a fixed global list. Each section
-  // carries its own CTR Code (the client assigns a separate contract code
-  // per section/department) — an SRF's own CTR Code follows whichever
-  // section it's tagged with.
+  // Sub-CTRs registered on the parent contract — SRFs pick their Sub-CTR
+  // from this list instead of a fixed global list. Each Sub-CTR carries its
+  // own CTR Code (the client assigns a separate contract code per
+  // section/department) — an SRF's own CTR Code follows whichever Sub-CTR
+  // it's tagged with.
+  //
+  // Named "sectionsV2" in the database because this registry used to be
+  // called "Client Sections & CTR Codes"; it is Sub-CTR everywhere in the
+  // UI now. The column name is left alone — renaming it is a destructive
+  // diff to drizzle-kit push, and the meaning is unchanged.
   //
   // This lives in a NEW column (not a renamed/retyped "sections") on
   // purpose — converting the old text[] column in place to jsonb requires
@@ -168,7 +173,18 @@ export const contractsTable = pgTable("contracts", {
   // Drives the PO/SRF-per-month tracking grid in Active Manpower.
   monthlyManpowerIds: jsonb("monthly_manpower_ids").$type<number[] | null>(),
   jobType: text("job_type"), // E-Work | Unplanned | LAP | Turnaround | Shutdown | Pitstop
-  section: text("section"), // Mechanical | Electrical | Rotating | Instrument | Workshop | Others
+  // The Sub-CTR this SRF is tagged with — one of the names registered in the
+  // parent contract's `sectionsV2` registry. Picking it is what sets the
+  // SRF's own ctrNumber and quotationAttention (see inheritedFromParent in
+  // routes/contracts.ts). Labelled "Sub-CTR" in the UI; the column keeps its
+  // original "section" name because renaming it is a destructive diff to
+  // drizzle-kit push and nothing about the stored values changed.
+  section: text("section"),
+  // Free-text Section, added when "Section" stopped meaning the Sub-CTR
+  // registry. Purely descriptive — nothing is derived from it, and unlike
+  // `section` it is not constrained to any list. SRFs only; master contracts
+  // no longer carry a Section at all.
+  sectionFreeText: text("section_free_text"),
   description: text("description"),
 
   // Job Execution

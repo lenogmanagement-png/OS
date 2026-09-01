@@ -4,6 +4,7 @@ import {
   integer,
   text,
   date,
+  jsonb,
   timestamp,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
@@ -68,6 +69,25 @@ export const openActionItemsTable = pgTable("open_action_items", {
    * describe a transition that actually happened.
    */
   assigneeUserId: integer("assignee_user_id"),
+
+  /**
+   * Everyone the item is assigned to, when that is more than one person.
+   *
+   * An entry is either an account (`userId` set, so the list resolves a
+   * current name on every read) or a typed name (`name` set, for the project
+   * team members who have no account here) — the same two kinds the single
+   * assignee already supported through `assigneeUserId` and `pic`.
+   *
+   * Additive on purpose. `assigneeUserId`/`pic` are still written with the
+   * FIRST entry, so the filters, the unassigned KPI and every dashboard that
+   * reads the single field keep working untouched; and an item written before
+   * this column existed has `assignees` null, which reads back as exactly the
+   * one assignee it always had. Nothing here is a rename or a retype.
+   */
+  assignees: jsonb("assignees").$type<
+    { userId: number | null; name: string | null }[] | null
+  >(),
+
   priority: text("priority").notNull().default("medium"),
   previousStatus: text("previous_status"),
   currentStatus: text("current_status").notNull().default("yet_to_start"),

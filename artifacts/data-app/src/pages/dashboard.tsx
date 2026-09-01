@@ -1016,8 +1016,8 @@ export function CommercialDashboard({
               />
             )}
             <MultiSelectFilter
-              label="Sub Contract"
-              placeholder="All Sub Contracts"
+              label="Sub-CTR"
+              placeholder="All Sub-CTRs"
               options={sectionOptions.map((sec) => ({
                 value: sec.name,
                 label: `${sec.name} (${sec.ctrCode})`,
@@ -1252,26 +1252,23 @@ export function CommercialDashboard({
                   <ResponsiveContainer width="100%" height={220}>
                     <BarChart
                       data={d.jobTypeMonthly}
-                      layout="vertical"
                       margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
                     >
                       <CartesianGrid
                         strokeDasharray="3 3"
-                        horizontal={false}
+                        vertical={false}
                         stroke={BORDER}
                       />
                       <XAxis
-                        type="number"
+                        dataKey="month"
+                        tickFormatter={monthLabel}
                         tick={{ fontSize: 10, fill: MUTED }}
                         tickLine={false}
                         axisLine={false}
                       />
                       <YAxis
-                        type="category"
-                        dataKey="month"
-                        tickFormatter={monthLabel}
+                        allowDecimals={false}
                         tick={{ fontSize: 10, fill: MUTED }}
-                        width={48}
                         tickLine={false}
                         axisLine={false}
                       />
@@ -1291,6 +1288,11 @@ export function CommercialDashboard({
                           dataKey={k}
                           stackId="a"
                           fill={jobTypeColor(k, i)}
+                          radius={
+                            i === jobTypeKeys.length - 1
+                              ? [3, 3, 0, 0]
+                              : undefined
+                          }
                         />
                       ))}
                     </BarChart>

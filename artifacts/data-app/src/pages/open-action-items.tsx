@@ -65,6 +65,7 @@ import {
   ACTION_PRIORITIES,
   PRIORITY_LABEL,
   type OpenActionItem,
+  type AssigneeEntry,
 } from "@/lib/open-action-items-api";
 import {
   listMeetings,
@@ -102,6 +103,111 @@ const PRIORITY_STYLE: Record<string, string> = {
 };
 
 /** Assignee as a symbol: initials, with the full name on hover. */
+/**
+ * The stored assignee list for an item, or the single assignee it had before
+ * multi-assign existed. `assignees` being null is the "written earlier" case
+ * — not "nobody" — so it falls back rather than reading as unassigned.
+ */
+function assigneeEntriesOf(item: OpenActionItem): AssigneeEntry[] {
+  if (item.assignees && item.assignees.length > 0) return item.assignees;
+  if (item.assigneeUserId != null)
+    return [{ userId: item.assigneeUserId, name: null }];
+  if (item.pic?.trim()) return [{ userId: null, name: item.pic.trim() }];
+  return [];
+}
+
+/**
+ * Assign an item to any number of people, by account or by typed name.
+ *
+ * Both kinds are supported for the same reason the meeting attendance list
+ * supports both: most of a project team has no account here, and an item that
+ * can only be assigned to staff records the wrong owner.
+ */
+function AssigneeCell({
+  item,
+  personOptions,
+  onChange,
+}: {
+  item: OpenActionItem;
+  personOptions: { value: string; label: string }[];
+  onChange: (assignees: AssigneeEntry[]) => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const entries = assigneeEntriesOf(item);
+  // Names come resolved from the server and stay index-aligned with the
+  // entries, so a deleted account shows as "Unknown" rather than shifting
+  // every chip after it onto the wrong person.
+  const names = item.assigneeNames ?? [];
+
+  const addUser = (id: string) => {
+    if (!id) return;
+    const userId = Number(id);
+    if (entries.some((e) => e.userId === userId)) return;
+    onChange([...entries, { userId, name: null }]);
+  };
+  const addTyped = () => {
+    const name = typed.trim();
+    if (!name) return;
+    if (entries.some((e) => e.userId == null && e.name?.trim() === name)) return;
+    onChange([...entries, { userId: null, name }]);
+    setTyped("");
+  };
+  const removeAt = (index: number) =>
+    onChange(entries.filter((_, n) => n !== index));
+
+  return (
+    <div className="space-y-1">
+      {entries.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {entries.map((e, index) => {
+            const name = names[index] ?? e.name ?? "Unknown";
+            return (
+              <span
+                key={`${e.userId ?? "typed"}-${index}`}
+                title={name}
+                className="inline-flex items-center gap-1 rounded-full bg-primary/15 pl-1.5 pr-1 py-0.5 text-[10px] font-medium text-primary max-w-[130px]"
+              >
+                <span className="truncate">{name}</span>
+                <button
+                  type="button"
+                  onClick={() => removeAt(index)}
+                  title={`Remove ${name}`}
+                  className="shrink-0 rounded-full hover:bg-primary/25"
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </span>
+            );
+          })}
+        </div>
+      )}
+      <SearchableSelect
+        value=""
+        onChange={addUser}
+        options={personOptions.filter(
+          (o) => !entries.some((e) => e.userId === Number(o.value)),
+        )}
+        placeholder={entries.length > 0 ? "Add another" : "Assign"}
+        searchPlaceholder="Search names…"
+        className="h-7 w-full"
+      />
+      <Input
+        className="h-7 text-[11px] px-1.5"
+        placeholder="Or type a name"
+        value={typed}
+        onChange={(e) => setTyped(e.target.value)}
+        onBlur={addTyped}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            addTyped();
+          }
+        }}
+      />
+    </div>
+  );
+}
+
 function AssigneeChip({ name }: { name: string | null }) {
   if (!name?.trim()) {
     return <span className="text-muted-foreground text-xs">—</span>;
@@ -228,8 +334,10 @@ export default function OpenActionItemsPage() {
   const [dueFilter, setDueFilter] = useState("__all__");
 
   const all = items ?? [];
+  // Every assignee of every item, not just the first — an item shared between
+  // two people has to be reachable from either of their names.
   const assignees = Array.from(
-    new Set(all.map((i) => i.assigneeName).filter((n): n is string => !!n?.trim())),
+    new Set(all.flatMap((i) => i.assigneeNames ?? []).filter((n) => !!n?.trim())),
   ).sort();
 
   const needle = search.trim().toLowerCase();
@@ -237,11 +345,15 @@ export default function OpenActionItemsPage() {
     if (sourceFilter !== "__all__" && i.sourceType !== sourceFilter) return false;
     if (statusFilter !== "__all__" && i.currentStatus !== statusFilter) return false;
     if (priorityFilter !== "__all__" && i.priority !== priorityFilter) return false;
-    if (assigneeFilter !== "__all__" && i.assigneeName !== assigneeFilter) return false;
+    if (
+      assigneeFilter !== "__all__" &&
+      !(i.assigneeNames ?? []).includes(assigneeFilter)
+    )
+      return false;
     if (dueFilter === "overdue" && !i.overdue) return false;
     if (dueFilter === "on_track" && (i.overdue || i.currentStatus === "complete")) return false;
     if (!needle) return true;
-    return [i.description, i.title, i.itemAction, i.assigneeName, i.remark]
+    return [i.description, i.title, i.itemAction, ...(i.assigneeNames ?? []), i.remark]
       .filter(Boolean)
       .some((v) => String(v).toLowerCase().includes(needle));
   });
@@ -269,7 +381,7 @@ export default function OpenActionItemsPage() {
     complete: filtered.filter((i) => i.currentStatus === "complete").length,
     overdue: filtered.filter((i) => i.overdue).length,
     unassigned: filtered.filter(
-      (i) => i.currentStatus !== "complete" && !i.assigneeName?.trim(),
+      (i) => i.currentStatus !== "complete" && (i.assigneeNames ?? []).length === 0,
     ).length,
   };
 
@@ -409,7 +521,7 @@ export default function OpenActionItemsPage() {
             <TableRow>
               <TableHead className="w-[140px]">Time Stamp</TableHead>
               <TableHead className="min-w-[260px]">Description</TableHead>
-              <TableHead className="w-[150px]">Assignee</TableHead>
+              <TableHead className="w-[200px]">Assignee</TableHead>
               <TableHead className="w-[110px]">Priority</TableHead>
               <TableHead className="w-[130px]">Previous Status</TableHead>
               <TableHead className="w-[140px]">Current Status</TableHead>
@@ -449,22 +561,13 @@ export default function OpenActionItemsPage() {
                   />
                 </TableCell>
                 <TableCell>
-                  <div className="flex items-center gap-1.5">
-                    <AssigneeChip name={i.assigneeName} />
-                    <SearchableSelect
-                      value={i.assigneeUserId != null ? String(i.assigneeUserId) : ""}
-                      onChange={(v) =>
-                        edit.mutate({
-                          id: i.id,
-                          patch: { assigneeUserId: v ? Number(v) : null },
-                        })
-                      }
-                      options={personOptions}
-                      placeholder="Assign"
-                      searchPlaceholder="Search names…"
-                      className="h-7 flex-1"
-                    />
-                  </div>
+                  <AssigneeCell
+                    item={i}
+                    personOptions={personOptions}
+                    onChange={(assignees) =>
+                      edit.mutate({ id: i.id, patch: { assignees } })
+                    }
+                  />
                 </TableCell>
                 <TableCell>
                   <Select
@@ -828,6 +931,15 @@ export default function OpenActionItemsPage() {
  * A text cell that saves on blur. Uncontrolled on purpose — a controlled input
  * fed by the query would fight the user's typing on every refetch.
  */
+/**
+ * An in-place text editor that WRAPS. A single-line input silently hides
+ * everything past its width, which is what made long item titles unreadable
+ * in the list; a textarea shows the whole thing over as many lines as it
+ * takes and grows to fit as you type.
+ *
+ * Still save-on-blur, still no edit mode — the only change is that the text
+ * is fully visible.
+ */
 function InlineText({
   value,
   placeholder,
@@ -837,12 +949,22 @@ function InlineText({
   placeholder?: string;
   onSave: (value: string | null) => void;
 }) {
+  // Height follows content. Measured off scrollHeight rather than a row
+  // count, so it is right for wrapped lines as well as typed newlines.
+  const fit = (el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  };
   return (
-    <Input
+    <textarea
       key={value ?? ""}
+      ref={fit}
       defaultValue={value ?? ""}
       placeholder={placeholder}
-      className="h-7 text-[11px] px-1.5 border-0 bg-transparent hover:bg-muted/60 focus-visible:bg-background focus-visible:ring-1"
+      rows={1}
+      className="w-full min-h-7 resize-none overflow-hidden rounded-md border-0 bg-transparent px-1.5 py-1 text-[11px] leading-snug break-words hover:bg-muted/60 focus-visible:bg-background focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      onInput={(e) => fit(e.currentTarget)}
       onBlur={(e) => {
         const next = e.target.value.trim() || null;
         if (next !== value) onSave(next);

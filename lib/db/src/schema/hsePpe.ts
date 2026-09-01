@@ -35,6 +35,20 @@ export const hsePpeItemsTable = pgTable("hse_ppe_items", {
   variant: text("variant"),
   /** Where the item is sized: XS–5XL for coveralls, M/L/XL for gloves. */
   size: text("size"),
+  /**
+   * Whether the item is expected back. "returnable" is durable PPE — a
+   * helmet, a coverall, a full-leather glove — that a person holds and hands
+   * in; "consumable" is issued and gone, like an ear plug or an N95.
+   *
+   * Its own column rather than a value folded into `category`, which names
+   * the PPE type (Safety Helmet, Coverall) and is what the catalogue groups
+   * by. The two answer different questions and an item needs both.
+   *
+   * Nullable, and null means unclassified: items registered before this
+   * existed keep working and are simply not yet sorted. Defaulting them to
+   * either value would assert something nobody actually said.
+   */
+  itemClass: text("item_class"), // "consumable" | "returnable" | null
   unit: text("unit").notNull().default("pcs"), // pcs | pairs | box
   /** Below this, the item is critical. */
   minStock: integer("min_stock").notNull().default(0),
@@ -146,6 +160,8 @@ export const hsePpeIssuanceTable = pgTable("hse_ppe_issuance", {
 
 /** The units stock is counted in. */
 export const PPE_UNITS = ["pcs", "pair", "box"] as const;
+/** Whether the item is expected back — see the note on hsePpeItemsTable. */
+export const PPE_ITEM_CLASSES = ["consumable", "returnable"] as const;
 /** The condition scale, on issue and on return. */
 export const PPE_CONDITIONS = ["Good", "Fair", "Poor"] as const;
 

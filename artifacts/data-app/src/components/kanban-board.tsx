@@ -190,10 +190,10 @@ export default function KanbanBoard({
         </div>
         <Select value={section} onValueChange={setSection}>
           <SelectTrigger className="h-8 w-36 text-xs">
-            <SelectValue placeholder="Section" />
+            <SelectValue placeholder="Sub-CTR" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="__all__">All Sections</SelectItem>
+            <SelectItem value="__all__">All Sub-CTRs</SelectItem>
             {sectionOptions.map((s) => (
               <SelectItem key={s} value={s}>
                 {s}

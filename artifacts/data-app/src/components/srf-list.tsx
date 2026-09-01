@@ -279,7 +279,7 @@ const VALUE_FILTERS: Record<
   poValue: { label: "PO Value", get: (r) => money(r.poValue) },
   type: { label: "Type", get: (r) => txt(r.type) },
   jobType: { label: "Job Type", get: (r) => txt(r.jobType) },
-  section: { label: "Section", get: (r) => txt(r.section) },
+  section: { label: "Sub-CTR", get: (r) => txt(r.section) },
   requester: { label: "Requester", get: (r) => txt(r.requester) },
   jobCompleted: { label: "Job Completed", get: (r) => txt(r.jobCompleted) },
   mcsDocStatus: { label: "MCS Doc Status", get: (r) => txt(r.mcsDocStatus) },
@@ -1148,7 +1148,7 @@ function buildColumns(
     { key: "jobType", label: "Job Type", type: "select", options: JOB_TYPES },
     {
       key: "section",
-      label: "Section",
+      label: "Sub-CTR",
       type: "select",
       options: sectionOptions,
     },
@@ -1256,7 +1256,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
   },
   { title: "PO", keys: ["poNo", "poValue", "poDate"] },
   { title: "Type", keys: ["type", "jobType"] },
-  { title: "Section", keys: ["section", "requester"] },
+  { title: "Sub-CTR", keys: ["section", "requester"] },
   {
     title: "Schedule",
     keys: ["dateStart", "dateEnd", "jobCompleted", "tsFromWorker"],
@@ -1603,7 +1603,7 @@ export default function SrfList({
   // more than one contract — the dashboard drill-down. Off inside a
   // contract's own workspace, where every row shares one parent.
   showParentContract?: boolean;
-  // Sections registered on the parent contract — populates the Section dropdown.
+  // Sub-CTRs registered on the parent contract — populates the Sub-CTR dropdown.
   sections?: string[];
   // Lets the parent guard tab switches / navigation while a save is still
   // in flight or has failed and is waiting to be retried.
@@ -2774,7 +2774,7 @@ export default function SrfList({
                     {!hiddenColumns.has("section") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
                         <div className="flex items-center justify-center gap-1">
-                          <span>Section</span>
+                          <span>Sub-CTR</span>
                           <ValueListFilter {...valueFilter("section")} />
                         </div>
                       </th>
@@ -3113,7 +3113,7 @@ export default function SrfList({
                     {GROUPS[4].keys.some((k) => !hiddenColumns.has(k)) && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
                         <div className="flex items-center justify-center gap-1">
-                          <span>Section</span>
+                          <span>Sub-CTR</span>
                           <ValueListFilter {...valueFilter("section")} />
                         </div>
                       </th>

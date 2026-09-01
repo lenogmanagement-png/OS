@@ -57,11 +57,11 @@ import {
   legendCaps,
   type AccentKey,
 } from "@/lib/chart-palette";
+import { MultiSelectFilter } from "@/components/multi-select-filter";
 import {
   SectionHeader,
   Chip,
   FilterBar,
-  FilterSelect,
   KpiTile,
   KpiRow,
   ChartCard,
@@ -82,6 +82,7 @@ import {
   getHseDashboard,
   listHseLocations,
   listHseProjects,
+  type HseProject,
 } from "@/lib/hse-ms-api";
 
 const NUM = (n: number | string | null | undefined) =>
@@ -242,19 +243,21 @@ export default function HseDashboardPage() {
   const palette = useChartPalette();
   const accents = useAccents();
 
-  const [year, setYear] = useState("all");
-  const [locationId, setLocationId] = useState("all");
-  const [projectId, setProjectId] = useState("all");
+  // Each filter holds a list. Empty means "all", which is what the single
+  // "all" sentinel used to mean — so an untouched dashboard is unchanged.
+  const [years, setYears] = useState<string[]>([]);
+  const [locationIds, setLocationIds] = useState<string[]>([]);
+  const [projectIds, setProjectIds] = useState<string[]>([]);
   // True only while the PDF export needs every tab in the DOM at once —
   // see DashboardPdfButton and `.dashboard-print-prep` in index.css.
   const [pdfPreparing, setPdfPreparing] = useState(false);
   const filtersActive =
-    year !== "all" || locationId !== "all" || projectId !== "all";
+    years.length > 0 || locationIds.length > 0 || projectIds.length > 0;
 
   const resetFilters = () => {
-    setYear("all");
-    setLocationId("all");
-    setProjectId("all");
+    setYears([]);
+    setLocationIds([]);
+    setProjectIds([]);
   };
 
   const { data: locations = [] } = useQuery({
@@ -265,15 +268,35 @@ export default function HseDashboardPage() {
   // Projects belong to a site, so the list only makes sense once one is
   // picked — matching the source report, where the project dropdown is
   // disabled until a location is chosen.
-  const { data: projects = [] } = useQuery({
-    queryKey: ["hse-projects", locationId],
-    queryFn: () => listHseProjects(Number(locationId)),
-    enabled: locationId !== "all",
+  // listHseProjects takes one site, so the project list is the union across
+  // whichever sites are picked — a project still belongs to exactly one of
+  // them, and offering only the first site's projects would hide the rest.
+  const { data: projectLists = [] } = useQuery({
+    queryKey: ["hse-projects", locationIds],
+    queryFn: () =>
+      Promise.all(locationIds.map((id) => listHseProjects(Number(id)))),
+    enabled: locationIds.length > 0,
   });
+  const projects = useMemo(() => {
+    const seen = new Set<number>();
+    const out: HseProject[] = [];
+    for (const list of projectLists)
+      for (const p of list ?? []) {
+        if (seen.has(p.id)) continue;
+        seen.add(p.id);
+        out.push(p);
+      }
+    return out;
+  }, [projectLists]);
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ["hse-dashboard", year, locationId, projectId],
-    queryFn: () => getHseDashboard({ year, locationId, projectId }),
+    queryKey: ["hse-dashboard", years, locationIds, projectIds],
+    queryFn: () =>
+      getHseDashboard({
+        year: years,
+        locationId: locationIds,
+        projectId: projectIds,
+      }),
     placeholderData: keepPreviousData,
   });
 
@@ -419,7 +442,7 @@ export default function HseDashboardPage() {
   }, [data]);
 
   /** Years present in the data, so the filter never offers an empty year. */
-  const years = useMemo(() => {
+  const yearOptions = useMemo(() => {
     const set = new Set<number>();
     data?.manhours.byYear.forEach((r) => set.add(r.year));
     data?.incidents.byYear.forEach((r) => set.add(r.year));
@@ -465,14 +488,25 @@ export default function HseDashboardPage() {
    * dropped from the PDF (there is nothing to filter on paper), so without
    * this a printed table of "2 LTIs" would not say for which year or site.
    */
+  // Names every selected value rather than a count, so the printed caption
+  // says what was actually included instead of "3 locations".
+  const namesOf = (
+    ids: string[],
+    rows: { id: number; name: string }[],
+    fallback: string,
+  ) =>
+    ids
+      .map((id) => rows.find((r) => String(r.id) === id)?.name ?? fallback)
+      .join(", ");
+
   const indexScope = [
-    year === "all" ? "all years" : year,
-    locationId === "all"
+    years.length === 0 ? "all years" : years.join(", "),
+    locationIds.length === 0
       ? "all locations"
-      : (locations.find((l) => String(l.id) === locationId)?.name ?? "one location"),
-    projectId === "all"
+      : namesOf(locationIds, locations, "one location"),
+    projectIds.length === 0
       ? null
-      : (projects.find((p) => String(p.id) === projectId)?.name ?? "one project"),
+      : namesOf(projectIds, projects, "one project"),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -524,32 +558,43 @@ export default function HseDashboardPage() {
           See `.dashboard-export-hide` in index.css. */}
       <div className="dashboard-export-hide">
         <FilterBar active={filtersActive} onReset={resetFilters}>
-          <FilterSelect
+          <MultiSelectFilter
             label="Year"
-            value={year}
-            onChange={setYear}
-            allLabel="All Years"
-            options={years.map((y) => ({ value: String(y), label: String(y) }))}
+            selected={years}
+            onChange={setYears}
+            options={yearOptions.map((y) => ({
+              value: String(y),
+              label: String(y),
+            }))}
           />
-          <FilterSelect
+          <MultiSelectFilter
             label="Location"
-            value={locationId}
-            onChange={(v) => {
-              setLocationId(v);
-              // A project belongs to one site, so it cannot survive a site change.
-              setProjectId("all");
+            selected={locationIds}
+            onChange={(next: string[]) => {
+              setLocationIds(next);
+              // A project belongs to one site, so a project whose site is no
+              // longer picked is dropped rather than left applying silently.
+              // Clearing the location filter leaves them alone: "all
+              // locations" pools every project, so all of them stay valid.
+              if (next.length > 0) {
+                const kept = new Set(next);
+                setProjectIds((prev) =>
+                  prev.filter((id) => {
+                    const p = projects.find((x) => String(x.id) === id);
+                    return p ? kept.has(String(p.locationId)) : false;
+                  }),
+                );
+              }
             }}
-            allLabel="All Locations"
             options={locations.map((l) => ({
               value: String(l.id),
               label: l.name,
             }))}
           />
-          <FilterSelect
+          <MultiSelectFilter
             label="Project"
-            value={projectId}
-            onChange={setProjectId}
-            allLabel={locationId === "all" ? "Pick a location first" : "All Projects"}
+            selected={projectIds}
+            onChange={setProjectIds}
             options={projects.map((p) => ({
               value: String(p.id),
               label: p.name,
@@ -844,7 +889,7 @@ export default function HseDashboardPage() {
 
           <div className="mt-5">
             <ReportCard
-              title={`Recorded Cases${year !== "all" ? ` — ${year}` : ""}`}
+              title={`Recorded Cases${years.length > 0 ? ` — ${years.join(", ")}` : ""}`}
               bodyClassName="overflow-auto max-h-[460px] -mx-4 px-4"
             >
               <DataTable

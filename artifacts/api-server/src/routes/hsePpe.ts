@@ -10,7 +10,10 @@ import {
   insertHsePpeReceiptSchema,
   insertHsePpeIssuanceSchema,
 } from "@workspace/db";
-import { requireOperationOrSuperAdmin } from "../middlewares/auth";
+import {
+  requireOperationOrSuperAdmin,
+  requireHseSuperAdmin,
+} from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -208,6 +211,44 @@ router.post("/hse/ppe/receipts", async (req, res): Promise<void> => {
   res.status(201).json(created);
 });
 
+/**
+ * Correct a receipt. On-hand stock is derived from receipts minus issuances,
+ * so fixing a mis-keyed quantity or a cost that was not known at the time is
+ * done here — there is no stored total to reconcile afterwards.
+ */
+router.patch("/hse/ppe/receipts/:id", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [existing] = await db
+    .select()
+    .from(hsePpeReceiptsTable)
+    .where(eq(hsePpeReceiptsTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "Receipt not found" });
+    return;
+  }
+  const parsed = insertHsePpeReceiptSchema.safeParse({ ...existing, ...req.body });
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  // Same guard as the create path — a zero or negative receipt would make
+  // on-hand stock unexplainable by the movements behind it.
+  if (!Number.isInteger(Number(parsed.data.quantity)) || Number(parsed.data.quantity) <= 0) {
+    res.status(400).json({ error: "quantity must be a positive integer" });
+    return;
+  }
+  const [updated] = await db
+    .update(hsePpeReceiptsTable)
+    .set({ ...parsed.data, updatedAt: new Date() })
+    .where(eq(hsePpeReceiptsTable.id, id))
+    .returning();
+  res.json(updated);
+});
+
 // ─── Issuance ──────────────────────────────────────────────────────────
 
 router.get("/hse/ppe/issuance", async (req, res): Promise<void> => {
@@ -308,5 +349,82 @@ router.patch("/hse/ppe/issuance/:id", async (req, res): Promise<void> => {
     .returning();
   res.json(updated);
 });
+
+// ─── PPE Verification ──────────────────────────────────────────────────
+
+/**
+ * Damaged PPE, and who is holding it.
+ *
+ * Derived from the issuance register rather than stored as its own record,
+ * the same way on-hand stock and open-action-item `overdue` are: an item's
+ * condition already lives on the issuance row, and a second copy of it would
+ * start disagreeing the moment someone edited one of them.
+ *
+ * "Damaged" is a Poor condition on either side of the loan — recorded Poor
+ * when issued, or come back Poor. The holder is whoever the row was issued
+ * to, which is what makes the link automatic: there is nothing to key in.
+ *
+ * `needsReplacement` is the actionable half — damaged PPE still out with
+ * someone. Once it is back, the damage is a record; while it is out, the
+ * person is wearing something that failed verification.
+ *
+ * HSE super admins only, per the module's own rule. Note this narrows who
+ * sees this VIEW; the underlying issuance rows remain readable through
+ * GET /hse/ppe/issuance by anyone holding the HSE module, as they always were.
+ */
+router.get(
+  "/hse/ppe/verification",
+  requireHseSuperAdmin,
+  async (req, res): Promise<void> => {
+    const locationId = asId(req.query["locationId"]);
+    const q = db
+      .select({
+        id: hsePpeIssuanceTable.id,
+        itemId: hsePpeIssuanceTable.itemId,
+        itemName: hsePpeItemsTable.name,
+        itemClass: hsePpeItemsTable.itemClass,
+        unit: hsePpeItemsTable.unit,
+        locationId: hsePpeIssuanceTable.locationId,
+        locationName: hseLocationsTable.name,
+        employeeId: hsePpeIssuanceTable.employeeId,
+        holderName: hsePpeIssuanceTable.holderName,
+        nric: hsePpeIssuanceTable.nric,
+        phone: hsePpeIssuanceTable.phone,
+        contractAttachedTo: hsePpeIssuanceTable.contractAttachedTo,
+        issuedBy: hsePpeIssuanceTable.issuedBy,
+        issuedDate: hsePpeIssuanceTable.issuedDate,
+        quantity: hsePpeIssuanceTable.quantity,
+        condition: hsePpeIssuanceTable.condition,
+        remark: hsePpeIssuanceTable.remark,
+        returned: hsePpeIssuanceTable.returned,
+        returnedDate: hsePpeIssuanceTable.returnedDate,
+        returnCondition: hsePpeIssuanceTable.returnCondition,
+        returnRemark: hsePpeIssuanceTable.returnRemark,
+      })
+      .from(hsePpeIssuanceTable)
+      .leftJoin(hsePpeItemsTable, eq(hsePpeIssuanceTable.itemId, hsePpeItemsTable.id))
+      .leftJoin(
+        hseLocationsTable,
+        eq(hsePpeIssuanceTable.locationId, hseLocationsTable.id),
+      )
+      .orderBy(desc(hsePpeIssuanceTable.issuedDate));
+
+    const all = locationId
+      ? await q.where(eq(hsePpeIssuanceTable.locationId, locationId))
+      : await q;
+
+    const damaged = all
+      .filter((r) => r.condition === "Poor" || r.returnCondition === "Poor")
+      .map((r) => ({
+        ...r,
+        // Poor on return is the newer fact about the item; Poor only on issue
+        // means it went out already damaged.
+        damagedAt: r.returnCondition === "Poor" ? "return" : "issue",
+        needsReplacement: !r.returned,
+      }));
+
+    res.json(damaged);
+  },
+);
 
 export default router;

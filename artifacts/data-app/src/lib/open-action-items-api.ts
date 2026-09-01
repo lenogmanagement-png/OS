@@ -27,6 +27,13 @@ export const PRIORITY_LABEL: Record<string, string> = Object.fromEntries(
   ACTION_PRIORITIES.map((p) => [p.value, p.label]),
 );
 
+/**
+ * One assignee: an account (`userId`) or a typed name, never a name the
+ * server made up. Typed names exist because most of a project team has no
+ * account here.
+ */
+export type AssigneeEntry = { userId: number | null; name: string | null };
+
 export interface OpenActionItem {
   id: number;
   sourceType: OaiSourceType;
@@ -40,8 +47,16 @@ export interface OpenActionItem {
   dueDate: string | null;
 
   assigneeUserId: number | null;
-  /** Resolved server-side; null if the account no longer exists. */
+  /**
+   * Resolved server-side; null if the account no longer exists.
+   * This is the FIRST of `assigneeNames` — kept for the single-assignee
+   * consumers that predate multi-assign (the name filter, the unassigned KPI).
+   */
   assigneeName: string | null;
+  /** Every assignee, in order, resolved server-side. Renders the chips. */
+  assigneeNames: string[];
+  /** The stored list. Null on items written before multi-assign existed. */
+  assignees: AssigneeEntry[] | null;
   priority: string;
   /** Derived from the last status change — never sent by the client. */
   previousStatus: string | null;
@@ -76,6 +91,11 @@ export type InsertManualOpenActionItem = {
 export type EditableActionItem = {
   description?: string | null;
   assigneeUserId?: number | null;
+  /**
+   * Replaces the whole list. The server rewrites `assigneeUserId`/`pic` from
+   * the first entry, so never send both this and `assigneeUserId`.
+   */
+  assignees?: AssigneeEntry[] | null;
   priority?: string;
   currentStatus?: string;
   dueDate?: string | null;

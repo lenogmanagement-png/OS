@@ -62,8 +62,9 @@ function refuse(reason: string): never {
   process.exit(1);
 }
 
-const url = process.env["DATABASE_URL"] ?? "";
-if (!url) refuse("DATABASE_URL is not set.");
+const url =
+  process.env["APP_DATABASE_URL"] ?? process.env["DATABASE_URL"] ?? "";
+if (!url) refuse("Neither APP_DATABASE_URL nor DATABASE_URL is set.");
 
 let host: string;
 try {

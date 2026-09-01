@@ -118,6 +118,7 @@ export interface Contract {
   jobType?: string | null;
   /** @nullable */
   section?: string | null;
+  sectionFreeText?: string | null;
   /** @nullable */
   description?: string | null;
   /** @nullable */
@@ -296,6 +297,7 @@ export interface ContractBody {
   jobType?: string | null;
   /** @nullable */
   section?: string | null;
+  sectionFreeText?: string | null;
   /** @nullable */
   description?: string | null;
   /** @nullable */

@@ -74,7 +74,10 @@ const records = rows.map(r => ({
   ].filter(Boolean).join(' | ') || null,
 }));
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+// APP_DATABASE_URL first — see lib/db/src/env.ts for why.
+const pool = new Pool({
+  connectionString: process.env.APP_DATABASE_URL || process.env.DATABASE_URL,
+});
 
 async function run() {
   const client = await pool.connect();

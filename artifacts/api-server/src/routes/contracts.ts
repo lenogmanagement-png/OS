@@ -1347,6 +1347,7 @@ router.post("/contracts/:id/partial-claim", async (req, res): Promise<void> => {
       type: existing.type,
       jobType: existing.jobType,
       section: existing.section,
+      sectionFreeText: existing.sectionFreeText,
       requester: existing.requester,
       poNo: existing.poNo,
       poValue: existing.poValue,

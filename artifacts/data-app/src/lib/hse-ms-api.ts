@@ -193,11 +193,25 @@ export interface PpeItem {
   variant: string | null;
   size: string | null;
   unit: string;
+  /** "consumable" | "returnable" | null — null means not yet classified. */
+  itemClass: string | null;
   minStock: number;
   reorderLevel: number;
   unitCost: string | null;
   sortOrder: number;
   active: number;
+}
+
+/** Whether an item is expected back. Mirrors PPE_ITEM_CLASSES on the server. */
+export const PPE_ITEM_CLASSES = ["consumable", "returnable"] as const;
+
+/** One damaged holding, from the HSE-super-admin-only verification view. */
+export interface PpeVerificationRow extends PpeIssuanceRow {
+  itemClass: string | null;
+  /** Which end of the loan the damage was recorded at. */
+  damagedAt: "issue" | "return";
+  /** Damaged PPE still out with someone — the actionable half. */
+  needsReplacement: boolean;
 }
 
 export const listPpeStock = (locationId?: number) =>
@@ -220,6 +234,14 @@ export const listPpeIssuance = (locationId?: number) =>
 export const createPpeItem = (input: Partial<PpeItem>) =>
   request<PpeItem>("/api/hse/ppe/items", {
     method: "POST",
+    body: JSON.stringify(input),
+  });
+
+/** Edit a registered item — its details, thresholds, class, or a price that
+ *  was not known when it was first registered. Merged server-side. */
+export const updatePpeItem = (id: number, input: Partial<PpeItem>) =>
+  request<PpeItem>(`/api/hse/ppe/items/${id}`, {
+    method: "PATCH",
     body: JSON.stringify(input),
   });
 
@@ -254,6 +276,25 @@ export const updatePpeIssuance = (
     method: "PATCH",
     body: JSON.stringify(input),
   });
+
+/** Correct a receipt — a mis-keyed quantity, or a cost known only later. */
+export const updatePpeReceipt = (
+  id: number,
+  input: { quantity?: number; totalCost?: string | null; supplier?: string | null; receivedDate?: string | null; remark?: string | null },
+) =>
+  request<unknown>(`/api/hse/ppe/receipts/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+
+/**
+ * Damaged PPE and who holds it. Server restricts this to HSE super admins;
+ * the page hides the tab for everyone else, but the server is what enforces it.
+ */
+export const listPpeVerification = (locationId?: number) =>
+  request<PpeVerificationRow[]>(
+    `/api/hse/ppe/verification${locationId ? `?locationId=${locationId}` : ""}`,
+  );
 
 /* ── Competency ────────────────────────────────────────────────────────── */
 
@@ -462,16 +503,23 @@ export interface HseDashboard {
   };
 }
 
+/**
+ * Each filter takes any number of values and is sent comma-separated; an
+ * empty list omits the parameter entirely, which is what the server reads as
+ * "filter off". A single selection produces exactly the request this used to.
+ */
 export const getHseDashboard = (params: {
-  year?: string;
-  locationId?: string;
-  projectId?: string;
+  year?: string[];
+  locationId?: string[];
+  projectId?: string[];
 }) => {
   const qs = new URLSearchParams();
-  if (params.year && params.year !== "all") qs.set("year", params.year);
-  if (params.locationId && params.locationId !== "all")
-    qs.set("locationId", params.locationId);
-  if (params.projectId && params.projectId !== "all")
-    qs.set("projectId", params.projectId);
+  const set = (key: string, values?: string[]) => {
+    const clean = (values ?? []).filter((v) => v && v !== "all");
+    if (clean.length > 0) qs.set(key, clean.join(","));
+  };
+  set("year", params.year);
+  set("locationId", params.locationId);
+  set("projectId", params.projectId);
   return request<HseDashboard>(`/api/hse/dashboard?${qs}`);
 };

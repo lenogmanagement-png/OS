@@ -30,30 +30,72 @@ function withOverdue<T extends {
   return { ...row, overdue };
 }
 
+type AssigneeEntry = { userId: number | null; name: string | null };
+
 /**
  * Resolves assignee names in one query rather than joining, so an item whose
  * assignee account was deleted still lists — it simply has no name to show.
+ *
+ * Emits two fields. `assigneeNames` is every assignee, in order, and is what
+ * the list renders. `assigneeName` is the first of them and exists only so
+ * the single-assignee consumers that predate multi-assign — the name filter,
+ * the unassigned KPI, the meeting report — keep working untouched.
+ *
+ * An item written before the `assignees` column existed has it null, and
+ * falls back to the one assignee it always had.
  */
-async function withAssignees<T extends { assigneeUserId: number | null; pic?: string | null }>(rows: T[]) {
+async function withAssignees<T extends {
+  assigneeUserId: number | null;
+  assignees?: AssigneeEntry[] | null;
+  pic?: string | null;
+}>(rows: T[]) {
+  // Every account referenced anywhere — the legacy single field and each
+  // entry of the list — resolved in one query.
+  const ids = [
+    ...new Set(
+      rows.flatMap((r) => [
+        r.assigneeUserId,
+        ...(r.assignees ?? []).map((a) => a?.userId ?? null),
+      ]).filter((v): v is number => v != null),
+    ),
+  ];
+  const byId = new Map<number, string>();
+  if (ids.length > 0) {
+    const users = await db
+      .select({ id: usersTable.id, firstName: usersTable.firstName, lastName: usersTable.lastName })
+      .from(usersTable)
+      .where(inArray(usersTable.id, ids));
+    for (const u of users) byId.set(u.id, `${u.firstName} ${u.lastName}`.trim());
+  }
+
   // A typed assignee — someone with no account here, which is most of a
-  // project team — is held as the PIC. Resolving the account name first and
-  // falling back to it means both kinds of assignee reach the list, the
-  // filter and the report through one field.
-  const ids = [...new Set(rows.map((r) => r.assigneeUserId).filter((v): v is number => v != null))];
-  if (ids.length === 0)
-    return rows.map((r) => ({ ...r, assigneeName: r.pic?.trim() || null }));
-  const users = await db
-    .select({ id: usersTable.id, firstName: usersTable.firstName, lastName: usersTable.lastName })
-    .from(usersTable)
-    .where(inArray(usersTable.id, ids));
-  const byId = new Map(users.map((u) => [u.id, `${u.firstName} ${u.lastName}`.trim()]));
-  return rows.map((r) => ({
-    ...r,
-    assigneeName:
-      (r.assigneeUserId != null ? byId.get(r.assigneeUserId) : null) ??
-      r.pic?.trim() ??
-      null,
-  }));
+  // project team — carries its own name. Resolving the account name first and
+  // falling back to the typed one means both kinds reach the list, the filter
+  // and the report through one field.
+  const nameOf = (userId: number | null, typed: string | null | undefined) =>
+    (userId != null ? byId.get(userId) : null) ?? typed?.trim() ?? null;
+
+  return rows.map((r) => {
+    const list = r.assignees ?? null;
+    const assigneeNames =
+      list && list.length > 0
+        ? list.map((a) => nameOf(a?.userId ?? null, a?.name)).filter((n): n is string => !!n)
+        : [nameOf(r.assigneeUserId, r.pic)].filter((n): n is string => !!n);
+    return { ...r, assigneeNames, assigneeName: assigneeNames[0] ?? null };
+  });
+}
+
+/**
+ * Keeps the legacy single-assignee pair pointing at the first entry of the
+ * list. Written on every create and edit that supplies `assignees`, so the
+ * two can never drift apart and disagree about who owns the item.
+ */
+function syncPrimaryAssignee(values: Record<string, unknown>): void {
+  if (!("assignees" in values)) return;
+  const list = values.assignees as AssigneeEntry[] | null | undefined;
+  const first = list && list.length > 0 ? list[0] : null;
+  values.assigneeUserId = first?.userId ?? null;
+  values.pic = first?.userId != null ? null : (first?.name?.trim() || null);
 }
 
 router.get("/hse/open-action-items", async (_req, res): Promise<void> => {
@@ -69,7 +111,9 @@ router.post("/hse/open-action-items", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const [created] = await db.insert(openActionItemsTable).values(parsed.data).returning();
+  const createValues: Record<string, unknown> = { ...parsed.data };
+  syncPrimaryAssignee(createValues);
+  const [created] = await db.insert(openActionItemsTable).values(createValues as any).returning();
   const [shaped] = await withAssignees([withOverdue(created)]);
   res.status(201).json(shaped);
 });
@@ -106,6 +150,9 @@ router.patch("/hse/open-action-items/:id", async (req, res): Promise<void> => {
   // transition that actually happened. Unchanged status leaves it alone.
   const statusChanged = parsed.data.currentStatus !== existing.currentStatus;
   const values: Record<string, unknown> = { ...parsed.data };
+  // Only when the caller actually sent a list — a PATCH of some other field
+  // merges `existing` in above, and must not be read as a re-assignment.
+  if ("assignees" in req.body) syncPrimaryAssignee(values);
   if (statusChanged) {
     values.previousStatus = existing.currentStatus;
     // "complete" is the lifecycle reaching its end, which is the same event

@@ -262,7 +262,7 @@ export default function ContractInternalAnalysis({
     [scoped],
   );
 
-  // ── Section is the internal ownership axis the commercial tab lacks ──
+  // ── Sub-CTR is the internal ownership axis the commercial tab lacks ──
   const bySection = useMemo(() => {
     const acc = new Map<
       string,
@@ -397,7 +397,7 @@ export default function ContractInternalAnalysis({
     <div className="space-y-4">
       {/* ── Filters ──────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-end gap-3 bg-card border rounded-lg px-4 py-3">
-        <Filter label="Section">
+        <Filter label="Sub-CTR">
           <Select value={section} onValueChange={setSection}>
             <SelectTrigger className="h-8 w-40 text-xs">
               <SelectValue />
@@ -683,7 +683,7 @@ export default function ContractInternalAnalysis({
 
       {/* ── Where the work sits ──────────────────────────────────────── */}
       <ChartCard
-        title="Cost, Revenue and Profit by Section"
+        title="Cost, Revenue and Profit by Sub-CTR"
         subtitle="Which sections carry the contract, and what each returns"
       >
         {bySection.length === 0 ? (
@@ -730,7 +730,7 @@ export default function ContractInternalAnalysis({
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <ChartCard
-          title="Manhours by Section"
+          title="Manhours by Sub-CTR"
           subtitle="From the invoiced work · 1 day = 8 h, 1 month = 26 days · OT counts on top"
         >
           {hoursBySectionMonth.rows.length === 0 ? (

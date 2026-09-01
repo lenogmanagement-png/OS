@@ -23,7 +23,9 @@ Always typecheck via the **root** script, or run `pnpm run typecheck:libs` first
 
 `pnpm run build` needs `PORT` and `BASE_PATH` set — both Vite configs throw at config-load time without them (`PORT=8081 BASE_PATH=/__mockup pnpm run build`).
 
-Required env: `DATABASE_URL` (throws at import time in `lib/db/src/client.ts`), `PORT` for both apps, `BASE_PATH` for data-app, `AI_INTEGRATIONS_OPENAI_*` for the AI assistant route.
+Required env: the database connection string, plus `PORT` for both apps, `BASE_PATH` for data-app, and `AI_INTEGRATIONS_OPENAI_*` for the AI assistant route.
+
+The connection string is read as **`APP_DATABASE_URL`**, falling back to `DATABASE_URL` (resolved in `lib/db/src/env.ts`; throws at import time in `lib/db/src/client.ts`, and inlined with the same precedence in `lib/db/drizzle.config.ts`, which drizzle-kit loads standalone). Prefer `APP_DATABASE_URL`: `DATABASE_URL` is a name Replit reserves for its own managed Postgres, and while a Secret of that name exists Replit reports an "external database" conflict and blocks deployment. The real database is an external **Neon** instance holding all production data — never let the app fall through to a Replit-provisioned one, which would be empty. `APP_DATABASE_URL` deliberately wins so an injected `DATABASE_URL` in a deployment cannot hijack the connection.
 
 `.replit` defines the run workflows: data-app on port 24452, api-server on 8080, mockup-sandbox on 8081. `scripts/post-merge.sh` runs `pnpm install --frozen-lockfile && pnpm --filter db push` after merges — schema changes reach deployed databases through `push`, not migrations.
 

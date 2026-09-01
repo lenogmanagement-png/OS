@@ -93,32 +93,61 @@ function categorise(incidentType: string | null): string {
  * it means one record edit moves every chart that depends on it, and no two
  * charts can disagree.
  *
- * Filters: `year`, `locationId`, `projectId`. Location is the dimension the
+ * Filters: `year`, `locationId`, `projectId` — each accepting several
+ * comma-separated values. Location is the dimension the
  * whole report is organised around, so it is honoured everywhere a table
  * carries it. Where a table has no project link the project filter cannot
  * apply; the response says so rather than quietly ignoring it.
  */
 router.get("/hse/dashboard", async (req, res): Promise<void> => {
-  const asId = (v: unknown) => {
-    const n = Number(v);
-    return Number.isInteger(n) && n > 0 ? n : null;
+  /**
+   * Each filter accepts several values — "2024,2025", or a repeated query
+   * parameter — and an empty list means the filter is off, exactly as a
+   * missing parameter used to. One value behaves precisely as it did before.
+   *
+   * Everything is coerced to a positive integer and anything else is dropped,
+   * which is what makes it safe to build the `IN (…)` list below by hand: by
+   * the time a value reaches the SQL it cannot be anything but a number.
+   */
+  const asIds = (v: unknown): number[] => {
+    const parts = Array.isArray(v)
+      ? v.flatMap((x) => String(x).split(","))
+      : typeof v === "string"
+        ? v.split(",")
+        : [];
+    const out = new Set<number>();
+    for (const part of parts) {
+      const n = Number(part.trim());
+      if (Number.isInteger(n) && n > 0) out.add(n);
+    }
+    return [...out];
   };
-  const year = asId(req.query["year"]);
-  const locationId = asId(req.query["locationId"]);
-  const projectId = asId(req.query["projectId"]);
-  const hasFilter = year != null || locationId != null || projectId != null;
+  const years = asIds(req.query["year"]);
+  const locationIds = asIds(req.query["locationId"]);
+  const projectIds = asIds(req.query["projectId"]);
+  const hasFilter =
+    years.length > 0 || locationIds.length > 0 || projectIds.length > 0;
+
+  /** `IN (…)` over the validated integers above. */
+  const inList = (ids: number[]) => sql.raw(`(${ids.join(",")})`);
+
+  /** Year predicate against a table's own `year` column. */
+  const yrCol = (alias: string) =>
+    years.length === 0
+      ? sql``
+      : sql` AND ${sql.raw(alias)}.year IN ${inList(years)}`;
 
   /** Location predicate for a table that carries `location_id`. */
   const loc = (alias: string) =>
-    locationId == null
+    locationIds.length === 0
       ? sql``
-      : sql` AND ${sql.raw(alias)}.location_id = ${locationId}`;
+      : sql` AND ${sql.raw(alias)}.location_id IN ${inList(locationIds)}`;
 
   /** Year predicate against a date column. */
   const yr = (alias: string, column: string) =>
-    year == null
+    years.length === 0
       ? sql``
-      : sql` AND EXTRACT(YEAR FROM ${sql.raw(alias)}.${sql.raw(column)}) = ${year}`;
+      : sql` AND EXTRACT(YEAR FROM ${sql.raw(alias)}.${sql.raw(column)}) IN ${inList(years)}`;
 
   // ── Safe manhours ────────────────────────────────────────────────────
   const [manhourTotals] = rowsOf(
@@ -127,7 +156,7 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
              count(*)::int                         AS entries
       FROM safe_manhours m
       WHERE true
-        ${year == null ? sql`` : sql` AND m.year = ${year}`}
+        ${yrCol("m")}
         ${loc("m")}
     `),
   );
@@ -138,7 +167,7 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
              COALESCE(SUM(m.manhours), 0)::numeric AS manhours
       FROM safe_manhours m
       WHERE true
-        ${year == null ? sql`` : sql` AND m.year = ${year}`}
+        ${yrCol("m")}
         ${loc("m")}
       GROUP BY m.year, m.month
       ORDER BY m.year, m.month
@@ -187,7 +216,7 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       FROM safe_manhours m
       ${manhourSiteJoins}
       WHERE true
-        ${year == null ? sql`` : sql` AND m.year = ${year}`}
+        ${yrCol("m")}
         ${loc("m")}
       GROUP BY 1 ORDER BY manhours DESC
     `),
@@ -210,7 +239,7 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       FROM safe_manhours m
       ${manhourSiteJoins}
       WHERE true
-        ${year == null ? sql`` : sql` AND m.year = ${year}`}
+        ${yrCol("m")}
         ${loc("m")}
       GROUP BY 1, 2, 3
       ORDER BY 1, 2
@@ -225,7 +254,7 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       FROM safe_manhours m
       ${manhourSiteJoins}
       WHERE true
-        ${year == null ? sql`` : sql` AND m.year = ${year}`}
+        ${yrCol("m")}
         ${loc("m")}
       GROUP BY 1, 2
       ORDER BY 1, 2
@@ -255,7 +284,7 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       LEFT JOIN contracts c ON c.id = p.contract_id
       WHERE p.location_id IS NOT NULL
         AND p.hidden = false
-        ${locationId == null ? sql`` : sql` AND p.location_id = ${locationId}`}
+        ${loc("p")}
         AND (
           (p.contract_id IS NOT NULL
             AND COALESCE(c.cancelled, false) = false
@@ -277,7 +306,7 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
              COALESCE(SUM(m.manhours), 0)::numeric AS manhours
       FROM safe_manhours m
       WHERE true
-        ${year == null ? sql`` : sql` AND m.year = ${year}`}
+        ${yrCol("m")}
         ${loc("m")}
       GROUP BY m.workforce_type ORDER BY manhours DESC
     `),
@@ -800,16 +829,18 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
 
   res.json({
     filters: {
-      year,
-      locationId,
-      projectId,
+      // Lists now, since each filter takes several values. Kept under the
+      // same names so an existing reader sees the same keys.
+      year: years,
+      locationId: locationIds,
+      projectId: projectIds,
       active: hasFilter,
       /**
        * No HSE table carries a project link yet, so the project filter cannot
        * narrow anything. Said out loud rather than silently ignored.
        */
       unfiltered:
-        projectId != null
+        projectIds.length > 0
           ? ["Project filter — no HSE record carries a project link yet"]
           : [],
     },

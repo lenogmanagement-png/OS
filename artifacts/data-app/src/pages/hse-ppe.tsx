@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Package,
@@ -12,6 +12,8 @@ import {
   PackagePlus,
   UserPlus,
   Undo2,
+  Pencil,
+  ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,6 +74,8 @@ import {
 import {
   listPpeStock,
   listPpeItems,
+  updatePpeItem,
+  listPpeVerification,
   listPpeIssuance,
   createPpeItem,
   createPpeReceipt,
@@ -83,6 +87,8 @@ import {
 } from "@/lib/hse-ms-api";
 import { useHseContractOptions, useHseContractLabels } from "@/lib/hse-contract-options";
 import { PPE_PRESETS, ppeItemName } from "@/lib/ppe-catalogue";
+import { useAuth } from "@/components/auth-provider";
+import { Badge } from "@/components/ui/badge";
 
 /** Kept in step with PPE_UNITS and PPE_CONDITIONS in the schema. */
 const UNITS = [
@@ -122,6 +128,7 @@ function AddItemDialog({
     size: "",
     manualName: "",
     unit: "pcs",
+    itemClass: "",
     unitCost: "",
     minStock: "",
     reorderLevel: "",
@@ -144,6 +151,7 @@ function AddItemDialog({
         variant: isManual ? null : form.variant || null,
         size: isManual ? null : form.size || null,
         unit: form.unit,
+        itemClass: form.itemClass || null,
         unitCost: form.unitCost.trim() || null,
         minStock: Number(form.minStock) || 0,
         reorderLevel: Number(form.reorderLevel) || 0,
@@ -258,6 +266,22 @@ function AddItemDialog({
               </Select>
             </div>
             <div className="space-y-1">
+              <Label className="text-xs">Class</Label>
+              <Select
+                value={form.itemClass || NONE}
+                onValueChange={(v) =>
+                  setForm({ ...form, itemClass: v === NONE ? "" : v })
+                }
+              >
+                <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>Unclassified</SelectItem>
+                  <SelectItem value="returnable">Returnable</SelectItem>
+                  <SelectItem value="consumable">Consumable</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
               <Label className="text-xs">Price per unit (RM)</Label>
               <Input
                 className="h-9"
@@ -317,6 +341,166 @@ function AddItemDialog({
  * comes from the same list Manpower Entry Monitoring uses, so a person's PPE
  * and their plant entry are filed against the same contract.
  */
+/**
+ * Edit an item already in the catalogue.
+ *
+ * Deliberately a flat form rather than the category/variant/size composer the
+ * register dialog uses: an item's name is already settled by the time anyone
+ * edits it, and recomposing it from presets would rename items that were
+ * entered manually. What actually gets edited here is the part that was not
+ * known at registration — most often the price.
+ */
+function EditItemDialog({
+  item,
+  onOpenChange,
+}: {
+  item: PpeItem | null;
+  onOpenChange: (v: boolean) => void;
+}) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [form, setForm] = useState({
+    name: "",
+    unit: "pcs",
+    itemClass: "",
+    unitCost: "",
+    minStock: "",
+    reorderLevel: "",
+  });
+
+  // Re-seed whenever a different item is opened. Keyed on id so reopening the
+  // same row after a cancelled edit restores the stored values.
+  useEffect(() => {
+    if (!item) return;
+    setForm({
+      name: item.name ?? "",
+      unit: item.unit ?? "pcs",
+      itemClass: item.itemClass ?? "",
+      unitCost: item.unitCost ?? "",
+      minStock: String(item.minStock ?? 0),
+      reorderLevel: String(item.reorderLevel ?? 0),
+    });
+  }, [item?.id]);
+
+  const save = useMutation({
+    mutationFn: () =>
+      updatePpeItem(item!.id, {
+        name: form.name.trim(),
+        unit: form.unit,
+        itemClass: form.itemClass || null,
+        unitCost: form.unitCost.trim() || null,
+        minStock: Number(form.minStock) || 0,
+        reorderLevel: Number(form.reorderLevel) || 0,
+      } as Partial<PpeItem>),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["hse-ppe-items"] });
+      qc.invalidateQueries({ queryKey: ["hse-ppe-stock"] });
+      onOpenChange(false);
+      toast({ title: "PPE item updated" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Could not update the item",
+        description: String(err instanceof Error ? err.message : err),
+        variant: "destructive",
+      }),
+  });
+
+  return (
+    <Dialog open={!!item} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Edit PPE Item</DialogTitle>
+          <DialogDescription>
+            Changes the catalogue entry. On-hand stock is derived from receipts
+            and issuances and is not affected.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <Label className="text-xs">Item name</Label>
+            <Input
+              className="h-9"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Unit</Label>
+              <Select value={form.unit} onValueChange={(v) => setForm({ ...form, unit: v })}>
+                <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {UNITS.map((u) => (
+                    <SelectItem key={u.value} value={u.value}>{u.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Class</Label>
+              <Select
+                value={form.itemClass || NONE}
+                onValueChange={(v) =>
+                  setForm({ ...form, itemClass: v === NONE ? "" : v })
+                }
+              >
+                <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>Unclassified</SelectItem>
+                  <SelectItem value="returnable">Returnable</SelectItem>
+                  <SelectItem value="consumable">Consumable</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Price per unit (RM)</Label>
+              <Input
+                className="h-9"
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="Not set"
+                value={form.unitCost}
+                onChange={(e) => setForm({ ...form, unitCost: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Minimum stock</Label>
+              <Input
+                className="h-9"
+                type="number"
+                min="0"
+                value={form.minStock}
+                onChange={(e) => setForm({ ...form, minStock: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Reorder at</Label>
+              <Input
+                className="h-9"
+                type="number"
+                min="0"
+                value={form.reorderLevel}
+                onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })}
+              />
+            </div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button
+            disabled={!form.name.trim() || save.isPending}
+            onClick={() => save.mutate()}
+          >
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function IssueDialog({
   open,
   onOpenChange,
@@ -522,6 +706,193 @@ function IssueDialog({
  * the item, and for how long. What the return adds is when it came back and
  * in what state, which is what decides whether it gets reissued or replaced.
  */
+/**
+ * Correct an issuance record.
+ *
+ * The register is often keyed in before the details are known — issued to a
+ * crew, or under a placeholder — and the owner is filled in once someone
+ * works out who actually took it. Reassigning here rewrites the same record
+ * rather than closing it and opening another, because the item never moved:
+ * only what is known about who holds it changed.
+ *
+ * The return block is left to ReturnDialog, which is the step that records it.
+ */
+function EditIssuanceDialog({
+  row,
+  onOpenChange,
+}: {
+  row: PpeIssuanceRow | null;
+  onOpenChange: (v: boolean) => void;
+}) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [form, setForm] = useState({
+    holderName: "",
+    nric: "",
+    phone: "",
+    contractAttachedTo: "",
+    issuedBy: "",
+    issuedDate: "",
+    quantity: "1",
+    condition: "",
+    remark: "",
+  });
+
+  useEffect(() => {
+    if (!row) return;
+    setForm({
+      holderName: row.holderName ?? "",
+      nric: row.nric ?? "",
+      phone: row.phone ?? "",
+      contractAttachedTo: row.contractAttachedTo ?? "",
+      issuedBy: row.issuedBy ?? "",
+      issuedDate: row.issuedDate ?? "",
+      quantity: String(row.quantity ?? 1),
+      condition: row.condition ?? "",
+      remark: row.remark ?? "",
+    });
+  }, [row?.id]);
+
+  const save = useMutation({
+    mutationFn: () =>
+      updatePpeIssuance(row!.id, {
+        holderName: form.holderName.trim(),
+        nric: form.nric.trim() || null,
+        phone: form.phone.trim() || null,
+        contractAttachedTo: form.contractAttachedTo.trim() || null,
+        issuedBy: form.issuedBy.trim() || null,
+        issuedDate: form.issuedDate || null,
+        quantity: Number(form.quantity) || 1,
+        condition: form.condition || null,
+        remark: form.remark.trim() || null,
+      } as Partial<PpeIssuanceRow>),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["hse-ppe-issuance"] });
+      qc.invalidateQueries({ queryKey: ["hse-ppe-stock"] });
+      qc.invalidateQueries({ queryKey: ["hse-ppe-verification"] });
+      onOpenChange(false);
+      toast({ title: "Issuance record updated" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Could not update the record",
+        description: String(err instanceof Error ? err.message : err),
+        variant: "destructive",
+      }),
+  });
+
+  return (
+    <Dialog open={!!row} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Edit Issuance Record</DialogTitle>
+          <DialogDescription>
+            {row?.itemName ? `${row.itemName} — ` : ""}
+            change who holds this item and the details recorded against it.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1 col-span-2">
+            <Label className="text-xs">Name</Label>
+            <Input
+              className="h-9"
+              value={form.holderName}
+              onChange={(e) => setForm({ ...form, holderName: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">NRIC</Label>
+            <Input
+              className="h-9"
+              value={form.nric}
+              onChange={(e) => setForm({ ...form, nric: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Phone</Label>
+            <Input
+              className="h-9"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Contract</Label>
+            <Input
+              className="h-9"
+              value={form.contractAttachedTo}
+              onChange={(e) =>
+                setForm({ ...form, contractAttachedTo: e.target.value })
+              }
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Issued by</Label>
+            <Input
+              className="h-9"
+              value={form.issuedBy}
+              onChange={(e) => setForm({ ...form, issuedBy: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Issued date</Label>
+            <Input
+              className="h-9"
+              type="date"
+              value={form.issuedDate}
+              onChange={(e) => setForm({ ...form, issuedDate: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Quantity</Label>
+            <Input
+              className="h-9"
+              type="number"
+              min="1"
+              value={form.quantity}
+              onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1 col-span-2">
+            <Label className="text-xs">Condition on issue</Label>
+            <Select
+              value={form.condition || NONE}
+              onValueChange={(v) =>
+                setForm({ ...form, condition: v === NONE ? "" : v })
+              }
+            >
+              <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>Not recorded</SelectItem>
+                {CONDITIONS.map((c) => (
+                  <SelectItem key={c} value={c}>{c}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1 col-span-2">
+            <Label className="text-xs">Remark</Label>
+            <Input
+              className="h-9"
+              value={form.remark}
+              onChange={(e) => setForm({ ...form, remark: e.target.value })}
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button
+            disabled={!form.holderName.trim() || save.isPending}
+            onClick={() => save.mutate()}
+          >
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function ReturnDialog({
   row,
   onOpenChange,
@@ -627,6 +998,10 @@ export default function HsePpePage() {
   const [addItemOpen, setAddItemOpen] = useState(false);
   const [issueOpen, setIssueOpen] = useState(false);
   const [returning, setReturning] = useState<PpeIssuanceRow | null>(null);
+  const [editingItem, setEditingItem] = useState<PpeItem | null>(null);
+  const [editingIssuance, setEditingIssuance] = useState<PpeIssuanceRow | null>(
+    null,
+  );
   const [showReturned, setShowReturned] = useState(false);
   const [receipt, setReceipt] = useState({
     itemId: "",
@@ -635,6 +1010,7 @@ export default function HsePpePage() {
     supplier: "",
   });
 
+  const { user } = useAuth();
   const locFilter = locationId === "all" ? undefined : Number(locationId);
 
   const { data: locations = [] } = useQuery({
@@ -679,6 +1055,25 @@ export default function HsePpePage() {
 
   const contractLabels = useHseContractLabels();
 
+  // Only HSE super admins may see the verification view. The server enforces
+  // this with requireHseSuperAdmin; disabling the query here just avoids a
+  // guaranteed 403 for everyone else.
+  const canVerify =
+    user?.role === "super_admin" || user?.role === "hse_super_admin";
+  const { data: verificationData } = useQuery({
+    queryKey: ["hse-ppe-verification", locationId],
+    queryFn: () => listPpeVerification(locFilter),
+    enabled: canVerify,
+  });
+  const verification = verificationData ?? [];
+
+  // Item id -> catalogue row, so the stock table can show and edit the item
+  // behind a derived stock line without a second lookup per row.
+  const itemById = useMemo(
+    () => new Map(items.map((i) => [i.id, i])),
+    [items],
+  );
+
   // Returned holdings stay on the register — they are the record that the
   // person had the item — but the list is read to answer "who is holding
   // what", so they are out of the way until asked for.
@@ -686,6 +1081,24 @@ export default function HsePpePage() {
     () => (showReturned ? issuance : issuance.filter((r) => !r.returned)),
     [issuance, showReturned],
   );
+
+  // Unclassified is a real state — items registered before the consumable/
+  // returnable split exists — so it reads as "—" rather than guessing one.
+  const classBadge = (c: string | null) =>
+    !c ? (
+      <span className="text-muted-foreground">—</span>
+    ) : (
+      <Badge
+        variant="outline"
+        className={
+          c === "returnable"
+            ? "text-[10px] border-blue-500/40 text-blue-600"
+            : "text-[10px] border-amber-500/40 text-amber-600"
+        }
+      >
+        {c === "returnable" ? "Returnable" : "Consumable"}
+      </Badge>
+    );
 
   const statusBadge = (s: string) => (
     <StatusBadge
@@ -778,6 +1191,11 @@ export default function HsePpePage() {
           <ReportTab value="issuance" icon={<ClipboardList className="w-3.5 h-3.5" />}>
             Issuance Register
           </ReportTab>
+          {canVerify && (
+            <ReportTab value="verification" icon={<ShieldAlert className="w-3.5 h-3.5" />}>
+              PPE Verification
+            </ReportTab>
+          )}
         </ReportTabsList>
 
         <TabsContent value="stock" className="mt-5">
@@ -837,10 +1255,11 @@ export default function HsePpePage() {
               <p className="text-xs text-muted-foreground py-6 text-center">Loading…</p>
             ) : (
               <DataTable
-                cols={["Item", "Unit", "Price", "Received", "Issued", "On hand", "Minimum", "Reorder at", "Status"]}
+                cols={["Item", "Class", "Unit", "Price", "Received", "Issued", "On hand", "Minimum", "Reorder at", "Status", ""]}
                 empty="No PPE items registered yet."
                 rows={stock.map((s) => [
                   s.name,
+                  classBadge(itemById.get(s.id)?.itemClass ?? null),
                   UNITS.find((u) => u.value === s.unit)?.label ?? s.unit,
                   s.unit_cost == null ? "—" : `RM ${Number(s.unit_cost).toFixed(2)}`,
                   NUM(s.received),
@@ -849,6 +1268,14 @@ export default function HsePpePage() {
                   NUM(s.min_stock),
                   NUM(s.reorder_level),
                   statusBadge(s.status),
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 gap-1 text-[11px]"
+                    onClick={() => setEditingItem(itemById.get(s.id) ?? null)}
+                  >
+                    <Pencil className="h-3 w-3" /> Edit
+                  </Button>,
                 ])}
               />
             )}
@@ -907,18 +1334,26 @@ export default function HsePpePage() {
                     }}
                   />
                 ),
-                r.returned ? (
-                  "—"
-                ) : (
+                <div className="flex items-center gap-1">
                   <Button
                     variant="ghost"
                     size="sm"
                     className="h-6 gap-1 text-[11px]"
-                    onClick={() => setReturning(r)}
+                    onClick={() => setEditingIssuance(r)}
                   >
-                    <Undo2 className="h-3 w-3" /> Return
+                    <Pencil className="h-3 w-3" /> Edit
                   </Button>
-                ),
+                  {!r.returned && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 gap-1 text-[11px]"
+                      onClick={() => setReturning(r)}
+                    >
+                      <Undo2 className="h-3 w-3" /> Return
+                    </Button>
+                  )}
+                </div>,
               ])}
             />
           </ReportCard>
@@ -929,6 +1364,92 @@ export default function HsePpePage() {
             to on-hand stock.
           </p>
         </TabsContent>
+
+        {canVerify && (
+          <TabsContent value="verification" className="mt-5">
+            <SectionHeader>PPE Verification</SectionHeader>
+            <p className="text-xs text-muted-foreground mb-3.5">
+              Every holding recorded in Poor condition — either issued that way
+              or come back that way. The holder is the person it was issued to,
+              so nothing here is keyed in twice. Restricted to HSE super admins.
+            </p>
+
+            <div className="mb-3.5">
+            <KpiRow>
+              <KpiTile
+                label="Damaged Records"
+                value={NUM(verification.length)}
+                sub="Poor on issue or return"
+                accent="amber"
+                icon={<ShieldAlert className="w-3.5 h-3.5" />}
+              />
+              <KpiTile
+                label="Needs Replacement"
+                value={NUM(verification.filter((r) => r.needsReplacement).length)}
+                sub="Damaged and still out"
+                accent="red"
+                icon={<AlertCircle className="w-3.5 h-3.5" />}
+              />
+              <KpiTile
+                label="People Affected"
+                value={NUM(
+                  new Set(verification.map((r) => r.holderName).filter(Boolean)).size,
+                )}
+                sub="Distinct holders"
+                accent="blue"
+                icon={<Users className="w-3.5 h-3.5" />}
+              />
+            </KpiRow>
+            </div>
+
+            <ReportCard
+              title={`Damaged PPE (${verification.length})`}
+              bodyClassName="overflow-auto max-h-[600px] -mx-4 px-4"
+            >
+              <DataTable
+                cols={[
+                  "Holder", "NRIC", "Phone", "Contract", "Item", "Class", "Qty",
+                  "Issued", "Damaged at", "Condition", "Remark", "Replacement", "",
+                ]}
+                empty="No damaged PPE recorded."
+                rows={verification.map((r) => [
+                  r.holderName,
+                  r.nric ?? "—",
+                  r.phone ?? "—",
+                  contractLabels.label(r.contractAttachedTo) || "—",
+                  r.itemName ?? "—",
+                  classBadge(r.itemClass),
+                  r.quantity,
+                  r.issuedDate ?? "—",
+                  r.damagedAt === "return" ? "On return" : "On issue",
+                  (r.damagedAt === "return" ? r.returnCondition : r.condition) ?? "—",
+                  (r.damagedAt === "return" ? r.returnRemark : r.remark) ?? "—",
+                  r.needsReplacement ? (
+                    <Badge variant="outline" className="text-[10px] border-red-500/40 text-red-600">
+                      Needed
+                    </Badge>
+                  ) : (
+                    <span className="text-muted-foreground">Returned</span>
+                  ),
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 gap-1 text-[11px]"
+                    onClick={() => setEditingIssuance(r)}
+                  >
+                    <Pencil className="h-3 w-3" /> Edit
+                  </Button>,
+                ])}
+              />
+            </ReportCard>
+            <p className="text-[10px] text-muted-foreground mt-3">
+              Derived from the issuance register on every read, the same way
+              on-hand stock is — there is no separate damage record to fall out
+              of step with the holding it describes. Replacement is needed
+              while damaged PPE is still out with someone.
+            </p>
+          </TabsContent>
+        )}
       </Tabs>
 
       <AddItemDialog open={addItemOpen} onOpenChange={setAddItemOpen} />
@@ -939,6 +1460,11 @@ export default function HsePpePage() {
         locationId={locFilter ?? null}
       />
       <ReturnDialog row={returning} onOpenChange={() => setReturning(null)} />
+      <EditItemDialog item={editingItem} onOpenChange={() => setEditingItem(null)} />
+      <EditIssuanceDialog
+        row={editingIssuance}
+        onOpenChange={() => setEditingIssuance(null)}
+      />
 
       <Dialog open={receiptOpen} onOpenChange={setReceiptOpen}>
         <DialogContent>

@@ -141,6 +141,7 @@ const schema = z.object({
   type: z.string().optional().nullable(),
   jobType: z.string().optional().nullable(),
   section: z.string().optional().nullable(),
+  sectionFreeText: z.string().optional().nullable(),
   manpowerDetails: z.string().optional().nullable(),
   otEstimation: z.boolean().optional().nullable(),
   manpowerRows: z
@@ -309,6 +310,7 @@ const EMPTY: FormValues = {
   type: "",
   jobType: "",
   section: "",
+  sectionFreeText: "",
   description: "",
   dateStart: "",
   dateEnd: "",
@@ -366,30 +368,6 @@ const TYPES = [
   "Project/Other Services",
 ];
 const SOR_TYPES = ["Fixed SoR", "Support Services SoR", "Direct SoR"];
-const SECTIONS = [
-  "Admin",
-  "CCA",
-  "Civil",
-  "Electrical",
-  "GP",
-  "HSE",
-  "Instrument",
-  "Insulation",
-  "MTCE",
-  "Mech",
-  "Mechanical",
-  "Operation",
-  "P&S",
-  "Painting",
-  "Reliability",
-  "Rotating",
-  "Scaffolding",
-  "TACS",
-  "TSD",
-  "Warehouse",
-  "Workshop",
-  "Others",
-];
 const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
 const SRF_STATUSES = ["Pending Invoice", "Invoiced", "Signed", "Complete"];
 
@@ -843,20 +821,20 @@ function SectionsField({
   }
 
   return (
-    <F label="Client Sections & CTR Codes" col2={true}>
+    <F label="Sub-CTR & CTR Codes" col2={true}>
       <p className="text-[11px] text-muted-foreground mb-1.5">
-        Each section/department has its own CTR Code and Attention To contact,
-        assigned by the client. Sections registered here appear in the "Section"
-        dropdown for every SRF under this contract — picking one automatically
-        sets that SRF's CTR Code and Attention To (shown later on the Quotation
-        and Invoice) to match.
+        Each Sub-CTR has its own CTR Code and Attention To contact, assigned by
+        the client. Sub-CTRs registered here appear in the "Sub-CTR" dropdown
+        for every SRF under this contract — picking one automatically sets that
+        SRF's CTR Code and Attention To (shown later on the Quotation and
+        Invoice) to match.
       </p>
       <div className="flex gap-2 mb-2">
         <Input
           className="h-9 text-sm flex-1"
           value={draftName}
           onChange={(e) => setDraftName(e.target.value)}
-          placeholder="Section name — e.g. Mechanical"
+          placeholder="Sub-CTR name — e.g. Mechanical"
         />
         <Input
           className="h-9 text-sm w-36"
@@ -883,14 +861,14 @@ function SectionsField({
       <div className="border border-border rounded-lg overflow-hidden">
         {sections.length === 0 ? (
           <p className="text-xs text-muted-foreground italic px-3 py-3">
-            No sections registered yet.
+            No Sub-CTRs registered yet.
           </p>
         ) : (
           <table className="w-full text-sm">
             <thead className="bg-muted/50">
               <tr>
                 <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground">
-                  Section
+                  Sub-CTR
                 </th>
                 <th className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground">
                   CTR Code
@@ -914,7 +892,7 @@ function SectionsField({
                       type="button"
                       onClick={() => removeSection(s.name)}
                       className="text-muted-foreground hover:text-destructive transition-colors"
-                      title="Remove section"
+                      title="Remove Sub-CTR"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -1373,8 +1351,8 @@ function Stage1({
           />
           <p className="text-[11px] text-muted-foreground mt-1">
             {parentSections.length > 0
-              ? "Locked — follows the CTR Code of the Section selected below."
-              : "Register sections with their CTR Codes on the parent contract first."}
+              ? "Locked — follows the CTR Code of the Sub-CTR selected below."
+              : "Register Sub-CTRs with their CTR Codes on the parent contract first."}
           </p>
           {errors.ctrNumber && (
             <p className="text-red-500 text-[11px] mt-1">
@@ -1461,28 +1439,25 @@ function Stage1({
         register={register}
         placeholder="e.g. Area 3"
       />
-      {isParent ? (
-        <Sel
-          label="Section"
-          name="section"
-          options={SECTIONS}
-          control={control}
-        />
-      ) : parentSections.length > 0 ? (
-        <F label="Section">
+      {/* Sub-CTR is an SRF-only tag: it names one of the Sub-CTRs registered
+          on the parent contract, and picking it is what sets this SRF's CTR
+          Code and Attention To. A master contract has no Sub-CTR of its own —
+          it owns the registry instead — so nothing renders here for one. */}
+      {isParent ? null : parentSections.length > 0 ? (
+        <F label="Sub-CTR">
           <Controller
             name="section"
             control={control}
             render={({ field }) => {
               const current = field.value?.toString() ?? "";
-              // An SRF whose Section isn't in the parent's registry — which is
-              // most of the imported ones, tagged long before sections were
-              // keyed in — used to render as the bare "Select Section"
+              // An SRF whose Sub-CTR isn't in the parent's registry — which is
+              // most of the imported ones, tagged long before the registry was
+              // keyed in — used to render as the bare "Select Sub-CTR"
               // placeholder, because Radix shows nothing for a value with no
               // matching item. The value was still stored and still saved; it
-              // just looked like the SRF had no section at all. Keep it as an
+              // just looked like the SRF had no Sub-CTR at all. Keep it as an
               // option of its own, flagged, so it displays as what it is and
-              // picking a registered section stays one click away.
+              // picking a registered Sub-CTR stays one click away.
               const unregistered =
                 current !== "" && !parentSections.some((s) => s.name === current);
               return (
@@ -1508,7 +1483,7 @@ function Stage1({
                 }}
               >
                 <SelectTrigger className="h-9 text-sm">
-                  <SelectValue placeholder="Select Section" />
+                  <SelectValue placeholder="Select Sub-CTR" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__none__">— None —</SelectItem>
@@ -1529,24 +1504,34 @@ function Stage1({
           />
         </F>
       ) : (
-        <F label="Section">
+        <F label="Sub-CTR">
           <Controller
             name="section"
             control={control}
             render={({ field }) => (
-              // Same reasoning as above for a parent with no sections keyed in
-              // at all: show the SRF's stored Section rather than an empty box
+              // Same reasoning as above for a parent with no Sub-CTRs keyed in
+              // at all: show the SRF's stored Sub-CTR rather than an empty box
               // that reads as missing data.
               <Input
                 className="h-9 text-sm bg-muted/50 cursor-not-allowed"
                 value={field.value?.toString() ?? ""}
-                placeholder="No sections registered on the parent contract yet"
+                placeholder="No Sub-CTRs registered on the parent contract yet"
                 readOnly
                 disabled
               />
             )}
           />
         </F>
+      )}
+      {/* Free text, and deliberately unconstrained — unlike Sub-CTR above,
+          nothing is derived from it. */}
+      {!isParent && (
+        <Inp
+          label="Section"
+          name="sectionFreeText"
+          register={register}
+          placeholder="e.g. Mechanical"
+        />
       )}
       <Sel
         label="Job Type"
@@ -3715,6 +3700,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     "type",
     "jobType",
     "section",
+    "sectionFreeText",
     "description",
     "requester",
     "dateStart",
@@ -3916,6 +3902,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
         dateEnd: record.dateEnd ?? "",
         contractOwners: record.contractOwners ?? [],
         sectionsV2: record.sectionsV2 ?? [],
+        sectionFreeText: record.sectionFreeText ?? "",
         tsFromWorker: record.tsFromWorker ?? "",
         invoiceDate: record.invoiceDate ?? "",
         scSubmissionDate: record.scSubmissionDate ?? "",

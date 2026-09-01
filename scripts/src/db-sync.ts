@@ -218,6 +218,8 @@ main()
     // Never leave the caller guessing: an unreachable database is a different
     // problem from a schema that needs review, and reads differently here.
     console.error("\nCould not check the database schema:", err?.message ?? err);
-    console.error("Is DATABASE_URL set and the database reachable?\n");
+    console.error(
+      "Is APP_DATABASE_URL (or DATABASE_URL) set and the database reachable?\n",
+    );
     process.exit(1);
   });

@@ -37,26 +37,26 @@ const OT_NORMAL_TYPES = new Set(["OT Normal", "Normal OT Hours"]);
 const OT_SUN_PH_TYPES = new Set(["OT Sun/PH", "Sun/PH OT Hours"]);
 
 /**
- * Hours actually claimed on one OT line.
+ * Hours actually claimed on one OT line, read straight off the invoice.
  *
- * An OT line denominated in Hours already carries them: `duration` is the
- * hours and `unit_price` the rate, so `qty × duration` is the manhour figure
- * and `lineTotal` is the money — the two agree by construction. Reading them
- * is exact, and it is what the invoice itself shows.
+ * An OT line billed in Hours carries them: `duration` is the hours and
+ * `unit_price` the rate, so `qty × duration` is the manhour figure and
+ * `lineTotal` is the money — the two agree by construction.
  *
- * Only a line denominated in something else (the rate-card rows written
- * "RM/Month") has no hours to read, and those fall back to the original
- * derivation: the claimed amount over the worker's own OT rate.
+ * A line billed in anything else (the rate-card rows written "RM/Month")
+ * states no hours, so there are none to report. This used to back-calculate
+ * them from the worker's Basic Salary, which made the figure depend on a
+ * number the invoice never claimed; utilisation is read entirely off the
+ * invoice, so such a line contributes its amount and zero hours.
  */
-function otHoursOf(
-  row: { qty: unknown; duration: unknown; durationUnit: unknown },
-  amount: number,
-  fallbackRate: number,
-): number {
-  const hours = Number(row.qty ?? 1) * Number(row.duration ?? 0);
+function otHoursOf(row: {
+  qty: unknown;
+  duration: unknown;
+  durationUnit: unknown;
+}): number {
   const unit = String(row.durationUnit ?? "").trim().toLowerCase();
-  if (unit === "hours" || unit === "hour" || unit === "hrs") return hours;
-  return fallbackRate > 0 ? amount / fallbackRate : 0;
+  if (unit !== "hours" && unit !== "hour" && unit !== "hrs") return 0;
+  return Number(row.qty ?? 1) * Number(row.duration ?? 0);
 }
 
 router.get(
@@ -114,10 +114,10 @@ router.get(
     >();
     const monthSet = new Set<string>();
 
-    // Group proposals by contract, then by worker within that contract —
-    // OT rate depends on that specific SRF's Basic Salary line for that
-    // specific worker, so it has to be resolved per (contract, worker),
-    // not globally.
+    // Group proposals by contract, then by worker within that contract.
+    // The month a claim lands in is a property of its SRF, so the contract
+    // has to stay in the picture even though every figure below is now read
+    // straight off the line items.
     const byContract = new Map<number, typeof proposals>();
     for (const p of proposals) {
       if (!byContract.has(p.contractId)) byContract.set(p.contractId, []);
@@ -138,38 +138,19 @@ router.get(
       }
 
       for (const [worker, workerRows] of byWorker) {
-        const basicSalaryRow = workerRows.find(
-          (r) => r.rateType === "Basic Salary",
-        );
-        // Through lineTotal, not off `duration`. A Basic Salary line stores
-        // the monthly figure under whichever convention wrote it — qty 1 ×
-        // duration 1 × unitPrice 3600, or qty 1 × duration 4725 × unitPrice 1
-        // — and only the product is the salary under both. Reading `duration`
-        // alone returned 0 for every SoR-written line, which zeroed the OT
-        // rate and, with it, every fallback hour figure below.
-        const salary = basicSalaryRow ? lineTotal(basicSalaryRow) : 0;
-        const hourlyRate = salary / 26 / 8;
-        const normalOtRate = hourlyRate * 1.5;
-        const sunPhOtRate = hourlyRate * 2.0;
-
-        const sumOt = (types: Set<string>, fallbackRate: number) => {
+        const sumOt = (types: Set<string>) => {
           let amount = 0;
           let hours = 0;
           for (const r of workerRows) {
             if (!types.has(r.rateType ?? "")) continue;
-            const lineAmount = lineTotal(r);
-            amount += lineAmount;
-            hours += otHoursOf(r, lineAmount, fallbackRate);
+            amount += lineTotal(r);
+            hours += otHoursOf(r);
           }
           return { amount, hours };
         };
 
-        const normalOt = sumOt(OT_NORMAL_TYPES, normalOtRate);
-        const sunPhOt = sumOt(OT_SUN_PH_TYPES, sunPhOtRate);
-        const normalOtAmount = normalOt.amount;
-        const sunPhOtAmount = sunPhOt.amount;
-        const normalOtHours = normalOt.hours;
-        const sunPhOtHours = sunPhOt.hours;
+        const normalOt = sumOt(OT_NORMAL_TYPES);
+        const sunPhOt = sumOt(OT_SUN_PH_TYPES);
 
         const totalCost = workerRows.reduce((sum, r) => sum + lineTotal(r), 0);
 
@@ -181,8 +162,8 @@ router.get(
           totalCost: 0,
         };
         workerMonths.set(month, {
-          otHours: existing.otHours + normalOtHours + sunPhOtHours,
-          otCost: existing.otCost + normalOtAmount + sunPhOtAmount,
+          otHours: existing.otHours + normalOt.hours + sunPhOt.hours,
+          otCost: existing.otCost + normalOt.amount + sunPhOt.amount,
           totalCost: existing.totalCost + totalCost,
         });
       }
