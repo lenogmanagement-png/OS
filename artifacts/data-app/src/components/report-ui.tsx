@@ -1063,9 +1063,11 @@ export function FilterBar({
     // second line on a narrow screen instead of being squeezed — each keeps
     // its own width rather than every dropdown shrinking together.
     //
-    // Kept in print: the printed dashboard is meant to look like the screen,
-    // and the controls still show which year, location and project the
-    // figures on the page were filtered to.
+    // Whether it survives an export is the caller's call, not this
+    // component's: the HSE dashboard wraps it in `.dashboard-export-hide`
+    // (see index.css) because a dropdown on paper is a control nobody can
+    // operate, while a dashboard that would rather print the scope it was
+    // filtered to simply leaves the wrapper off.
     <div
       className={cn(
         CARD_SURFACE,

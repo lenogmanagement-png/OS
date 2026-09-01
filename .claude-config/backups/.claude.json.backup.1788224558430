@@ -10,7 +10,7 @@
   "tipsHistory": {
     "artifact-publish-plan": 33,
     "new-user-warmup": 7,
-    "plan-mode-for-complex-tasks": 20,
+    "plan-mode-for-complex-tasks": 37,
     "ultrareview-awareness": 36,
     "default-permission-mode-config": 32,
     "memory-command": 32,
@@ -43,9 +43,10 @@
     "permissions": 32,
     "rename-conversation": 26,
     "custom-commands": 26,
-    "auto-copy-config-hint": 30
+    "auto-copy-config-hint": 30,
+    "push-notif": 37
   },
-  "promptQueueUseCount": 129,
+  "promptQueueUseCount": 132,
   "cachedGrowthBookFeatures": {
     "tengu_quartz_vireo": "",
     "tengu_garnet_finch": false,
@@ -1308,7 +1309,7 @@
   "tipLifetimeShownCounts": {
     "artifact-publish-plan": 4,
     "new-user-warmup": 3,
-    "plan-mode-for-complex-tasks": 2,
+    "plan-mode-for-complex-tasks": 3,
     "ultrareview-awareness": 5,
     "default-permission-mode-config": 4,
     "memory-command": 3,
@@ -1341,7 +1342,8 @@
     "permissions": 3,
     "rename-conversation": 2,
     "custom-commands": 2,
-    "auto-copy-config-hint": 1
+    "auto-copy-config-hint": 1,
+    "push-notif": 1
   },
   "passesUpsellSeenCount": 3,
   "hasVisitedPasses": false,
@@ -1369,5 +1371,6 @@
   "hasOpenedAgentsView": true,
   "agentLastUsed": {
     "bg": 1787544175522
-  }
+  },
+  "pushNotifUpsellSeenCount": 1
 }

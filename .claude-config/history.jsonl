@@ -393,3 +393,4 @@
 {"display":"all the charts, if got underscore please remove the underscore \"_\".","pastedContents":{},"timestamp":1788222433117,"project":"/home/runner/workspace","sessionId":"41844103-d4de-44b7-a539-d638a63f3665"}
 {"display":"the hse dashboard, the overview page. add a line chart per month per yer, the count of recorded incidents.","pastedContents":{},"timestamp":1788222513633,"project":"/home/runner/workspace","sessionId":"41844103-d4de-44b7-a539-d638a63f3665"}
 {"display":"the hse safety index indicator put it on the right side, the recorded incidents by month line chart at the bottom dashboard overview.","pastedContents":{},"timestamp":1788222962898,"project":"/home/runner/workspace","sessionId":"41844103-d4de-44b7-a539-d638a63f3665"}
+{"display":"if the dashboard is exported, for HSE MS Dashboard, do not show the filters.","pastedContents":{},"timestamp":1788224421977,"project":"/home/runner/workspace","sessionId":"41844103-d4de-44b7-a539-d638a63f3665"}

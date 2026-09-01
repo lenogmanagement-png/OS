@@ -524,45 +524,54 @@ export default function HseDashboardPage() {
         </div>
       </div>
 
-      <FilterBar active={filtersActive} onReset={resetFilters}>
-        <FilterSelect
-          label="Year"
-          value={year}
-          onChange={setYear}
-          allLabel="All Years"
-          options={years.map((y) => ({ value: String(y), label: String(y) }))}
-        />
-        <FilterSelect
-          label="Location"
-          value={locationId}
-          onChange={(v) => {
-            setLocationId(v);
-            // A project belongs to one site, so it cannot survive a site change.
-            setProjectId("all");
-          }}
-          allLabel="All Locations"
-          options={locations.map((l) => ({
-            value: String(l.id),
-            label: l.name,
-          }))}
-        />
-        <FilterSelect
-          label="Project"
-          value={projectId}
-          onChange={setProjectId}
-          allLabel={locationId === "all" ? "Pick a location first" : "All Projects"}
-          options={projects.map((p) => ({
-            value: String(p.id),
-            label: p.name,
-          }))}
-        />
-      </FilterBar>
+      {/* Left out of the export: a year/location/project dropdown is how the
+          reader narrows the dashboard on screen, and on paper it is a control
+          nobody can operate. The scope each figure was filtered to still
+          reaches the export through the Safety Index's own scope caption.
+          See `.dashboard-export-hide` in index.css. */}
+      <div className="dashboard-export-hide">
+        <FilterBar active={filtersActive} onReset={resetFilters}>
+          <FilterSelect
+            label="Year"
+            value={year}
+            onChange={setYear}
+            allLabel="All Years"
+            options={years.map((y) => ({ value: String(y), label: String(y) }))}
+          />
+          <FilterSelect
+            label="Location"
+            value={locationId}
+            onChange={(v) => {
+              setLocationId(v);
+              // A project belongs to one site, so it cannot survive a site change.
+              setProjectId("all");
+            }}
+            allLabel="All Locations"
+            options={locations.map((l) => ({
+              value: String(l.id),
+              label: l.name,
+            }))}
+          />
+          <FilterSelect
+            label="Project"
+            value={projectId}
+            onChange={setProjectId}
+            allLabel={locationId === "all" ? "Pick a location first" : "All Projects"}
+            options={projects.map((p) => ({
+              value: String(p.id),
+              label: p.name,
+            }))}
+          />
+        </FilterBar>
 
-      {data.filters?.active && data.filters.unfiltered.length > 0 && (
-        <p className="text-[11px] text-muted-foreground -mt-2">
-          Not applied: {data.filters.unfiltered.join(", ")}.
-        </p>
-      )}
+        {/* Goes with the bar above rather than surviving it — a note about
+            which filter did nothing is unreadable beside no filters at all. */}
+        {data.filters?.active && data.filters.unfiltered.length > 0 && (
+          <p className="text-[11px] text-muted-foreground mt-2">
+            Not applied: {data.filters.unfiltered.join(", ")}.
+          </p>
+        )}
+      </div>
 
       <Tabs defaultValue="overview">
         <ReportTabsList>

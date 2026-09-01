@@ -757,6 +757,29 @@
   grid-template-columns: minmax(0, 1fr) 320px !important;
 }
 
+/* Anything the export should leave behind.
+ *
+ * Filters are the obvious case: a year/location/project dropdown is how the
+ * reader narrows the dashboard on screen, and on paper it is a control nobody
+ * can operate.
+ *
+ * Hidden in both passes, not just the print. The on-screen preparation pass is
+ * where Recharts measures every plot, so a bar that is on screen and gone on
+ * paper would leave the charts laid out against a height the sheet does not
+ * have. The plain print rule beside it covers a straight Ctrl+P, which never
+ * sets `.dashboard-print-prep` at all.
+ *
+ * Opt-in by class: a dashboard that wants its filter bar on the page simply
+ * does not carry it. */
+.dashboard-print-prep .dashboard-export-hide {
+  display: none !important;
+}
+@media print {
+  .dashboard-export-hide {
+    display: none !important;
+  }
+}
+
 /* Removes the up/down spinner arrows specifically on the SRF list's
    currency inputs (Quotation/PO/Invoice/Cost Value columns) — scoped to
    .no-spinner only, doesn't affect any other number input in the app. */

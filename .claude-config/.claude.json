@@ -20,7 +20,7 @@
     "enter-to-steer-in-relatime": 22,
     "frontend-design-plugin": 30,
     "todo-list": 23,
-    "ide-upsell-external-terminal": 30,
+    "ide-upsell-external-terminal": 37,
     "install-github-app": 34,
     "install-slack-app": 34,
     "drag-and-drop-images": 35,
@@ -1319,7 +1319,7 @@
     "enter-to-steer-in-relatime": 2,
     "frontend-design-plugin": 3,
     "todo-list": 2,
-    "ide-upsell-external-terminal": 4,
+    "ide-upsell-external-terminal": 5,
     "install-github-app": 4,
     "install-slack-app": 4,
     "drag-and-drop-images": 4,
@@ -1371,5 +1371,6 @@
   "hasOpenedAgentsView": true,
   "agentLastUsed": {
     "bg": 1787544175522
-  }
+  },
+  "pushNotifUpsellSeenCount": 1
 }
