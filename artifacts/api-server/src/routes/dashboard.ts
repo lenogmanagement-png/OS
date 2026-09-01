@@ -713,7 +713,7 @@ export type ChartSlice = {
   jobType?: string;
   plant?: string;
   /** SRF Status donut: the three slices, by their own names. */
-  srfStatus?: "submitted" | "pendingSubmission" | "ongoing";
+  srfStatus?: "submitted" | "pendingSubmission" | "ongoing" | "notStarted";
   /** CWC Submission donut. */
   cwc?: "yes" | "pending";
   /** SC Submission donut. */
@@ -755,11 +755,15 @@ export function matchesSlice(
       r.srfSubmission === "Complete"
         ? "submitted"
         : !isJobCompleted(r)
-          ? "ongoing"
+          ? hasStarted(r)
+            ? "ongoing"
+            : "notStarted"
           : "pendingSubmission";
     if (status !== slice.srfStatus) return false;
   }
   if (slice.cwc) {
+    // Same population as the donut: completed jobs only.
+    if (!isJobCompleted(r)) return false;
     const cwc = r.cwcApproval === "Yes" ? "yes" : "pending";
     if (cwc !== slice.cwc) return false;
   }
@@ -786,7 +790,12 @@ function sliceFromQuery(q: Record<string, string>): ChartSlice {
     monthBy: one(q["monthBy"], ["start", "po", "invoice"]),
     jobType: q["jobType"] || undefined,
     plant: q["plant"] || undefined,
-    srfStatus: one(q["srfStatus"], ["submitted", "pendingSubmission", "ongoing"]),
+    srfStatus: one(q["srfStatus"], [
+      "submitted",
+      "pendingSubmission",
+      "ongoing",
+      "notStarted",
+    ]),
     cwc: one(q["cwc"], ["yes", "pending"]),
     sc: one(q["sc"], ["completed", "pending"]),
     submitted: q["submitted"] === "true" ? true : undefined,
@@ -809,11 +818,19 @@ function sliceLabel(slice: ChartSlice): string[] {
   if (slice.plant) parts.push(slice.plant);
   if (slice.srfStatus)
     parts.push(
-      { submitted: "Submitted", pendingSubmission: "Pending Submission", ongoing: "Ongoing Job" }[
-        slice.srfStatus
-      ],
+      {
+        submitted: "Submitted",
+        pendingSubmission: "Pending Submission",
+        ongoing: "Ongoing Job",
+        notStarted: "Not Started",
+      }[slice.srfStatus],
     );
-  if (slice.cwc) parts.push(slice.cwc === "yes" ? "CWC Approved" : "CWC Pending");
+  if (slice.cwc)
+    parts.push(
+      slice.cwc === "yes"
+        ? "Completed · CWC approved"
+        : "Completed · CWC pending",
+    );
   if (slice.sc)
     parts.push(
       slice.sc === "completed"
@@ -934,7 +951,8 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
   // ── Donuts ──
   let srfSubmitted = 0,
     srfPendingSubmission = 0,
-    srfOngoing = 0;
+    srfOngoing = 0,
+    srfNotStarted = 0;
   let cwcYes = 0,
     cwcPending = 0;
   let scCompleted = 0,
@@ -1053,8 +1071,13 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     // Same rule as the SRF Closure chart on each contract's Analysis tab —
     // SRF Submission Status = "Complete" is what determines completion.
     if (r.srfSubmission === "Complete") srfSubmitted++;
-    else if (r.jobCompleted !== "Yes") srfOngoing++;
-    else srfPendingSubmission++;
+    else if (r.jobCompleted !== "Yes") {
+      // Work not yet finished splits two ways: running, or not begun. Before
+      // this an SRF dated to start next month showed as Ongoing Job, which
+      // is the one thing it certainly is not.
+      if (hasStarted(r)) srfOngoing++;
+      else srfNotStarted++;
+    } else srfPendingSubmission++;
 
     // CWC Submission donut — completed jobs only.
     //
@@ -1166,6 +1189,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
       { name: "Submitted", value: srfSubmitted },
       { name: "Pending Submission", value: srfPendingSubmission },
       { name: "Ongoing Job", value: srfOngoing },
+      { name: "Not Started", value: srfNotStarted },
     ],
     cwcStatusDonut: [
       { name: "Yes", value: cwcYes },

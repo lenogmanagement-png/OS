@@ -97,6 +97,9 @@ const STATUS_COLORS: Record<string, string> = {
   no: BLUE,
   "ongoing job": ORANGE,
   ongoing: ORANGE,
+  // Booked but not begun — deliberately muted, so it does not compete with
+  // the categories that describe work actually in progress.
+  "not started": MUTED,
 };
 function statusColor(name: string, fallbackIndex: number) {
   return (
@@ -1444,7 +1447,9 @@ export function CommercialDashboard({
                           ? "submitted"
                           : name === "Ongoing Job"
                             ? "ongoing"
-                            : "pendingSubmission",
+                            : name === "Not Started"
+                              ? "notStarted"
+                              : "pendingSubmission",
                     })
                   }
                 />
