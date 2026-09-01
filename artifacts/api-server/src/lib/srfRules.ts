@@ -20,3 +20,24 @@ export function isJobCompleted(row: {
 }): boolean {
   return row.jobCompleted === "Yes" || row.srfSubmission === "Complete";
 }
+
+/**
+ * Whether the field work on an SRF has actually begun.
+ *
+ * An SRF dated to start next month is booked, not running, and counting it
+ * as On-Going overstates what is in the field today. A row with no start
+ * date at all counts as started: there is nothing to say it has not, and
+ * treating a blank as "future" would quietly empty the On-Going figure.
+ *
+ * Compared as "YYYY-MM-DD" strings, which is how dateStart is stored, so
+ * there is no timezone in the comparison — a date is a calendar day here,
+ * not an instant.
+ */
+export function hasStarted(
+  row: { dateStart?: string | null },
+  today: string = new Date().toISOString().slice(0, 10),
+): boolean {
+  const start = row.dateStart?.trim();
+  if (!start) return true;
+  return start <= today;
+}

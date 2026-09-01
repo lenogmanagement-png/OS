@@ -24,6 +24,8 @@ import {
   Lock,
   Download,
   PencilLine,
+  Ban,
+  RotateCcw,
 } from "lucide-react";
 import {
   Popover,
@@ -31,6 +33,16 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { updateContract } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
@@ -1650,6 +1662,12 @@ export default function SrfList({
   // set survives a refetch, and pruned below when a row leaves the list.
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
+  // Which bulk cancellation is awaiting confirmation, if any. Cancelling is
+  // not a field edit — it changes whether the SRF counts at all — so it gets
+  // its own confirm rather than hiding inside the bulk update field picker.
+  const [cancelIntent, setCancelIntent] = useState<"cancel" | "restore" | null>(
+    null,
+  );
   // Non-null only while a bulk run is in flight — drives the dialog's
   // progress counter and blocks a second run on top of the first.
   const [bulkProgress, setBulkProgress] = useState<{
@@ -1715,7 +1733,13 @@ export default function SrfList({
   const [failedEdits, setFailedEdits] = useState<
     Record<
       string,
-      { id: number; field: keyof ChildRecord; value: string | number | null }
+      {
+        id: number;
+        field: keyof ChildRecord;
+        // boolean for `cancelled`, set by the bulk cancel action — a failed
+        // cancellation is retried through the same banner as any other edit.
+        value: string | number | boolean | null;
+      }
     >
   >({});
   const refetchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1926,7 +1950,9 @@ export default function SrfList({
     async (
       id: number,
       field: keyof ChildRecord,
-      value: string | number | null,
+      // boolean is here for `cancelled`, which the bulk cancel action sets;
+      // no cell editor produces one.
+      value: string | number | boolean | null,
       // A bulk run reports once at the end instead of firing one toast per
       // row, so it asks for the failure back rather than shown.
       opts?: { silent?: boolean },
@@ -2151,6 +2177,18 @@ export default function SrfList({
     [rows, selectedIds],
   );
 
+  // How many of the ticked rows each action would actually change. A bulk
+  // cancel that includes rows already cancelled would report a count nobody
+  // can reconcile against what moved.
+  const selectedToCancel = useMemo(
+    () => selectedRows.filter((r) => !r.cancelled).length,
+    [selectedRows],
+  );
+  const selectedToRestore = useMemo(
+    () => selectedRows.filter((r) => !!r.cancelled).length,
+    [selectedRows],
+  );
+
   /**
    * Applies one field to every selected SRF through the same PATCH a
    * single cell edit uses — so record locks, the submitted-quotation
@@ -2165,7 +2203,7 @@ export default function SrfList({
   const runBulkUpdate = useCallback(
     async (
       field: keyof ChildRecord,
-      value: string | number | null,
+      value: string | number | boolean | null,
     ): Promise<BulkResult> => {
       const targets = selectedRows.filter((r) => !lockedRows.has(r.id));
       const skippedLocked = selectedRows.length - targets.length;
@@ -2208,6 +2246,61 @@ export default function SrfList({
       return { ok: succeeded.length, failures, skippedLocked };
     },
     [selectedRows, lockedRows, handleSave],
+  );
+
+  /**
+   * Cancel (or restore) every ticked SRF.
+   *
+   * Goes through `runBulkUpdate` rather than a bulk endpoint of its own, so
+   * it inherits the same record locks, the same concurrency limit, the same
+   * per-row failure reporting and the same activity-log entries a hand edit
+   * writes. `cancelled` is a plain column on the contract, so one PATCH per
+   * row is all a cancellation is.
+   *
+   * Rows already in the target state are skipped — writing `cancelled: true`
+   * over a cancelled row would succeed and inflate the count of what changed.
+   */
+  const runBulkCancel = useCallback(
+    async (intent: "cancel" | "restore") => {
+      const next = intent === "cancel";
+      const targets = selectedRows.filter((r) => !!r.cancelled !== next);
+      if (targets.length === 0) {
+        setCancelIntent(null);
+        return;
+      }
+      const keep = new Set(targets.map((r) => r.id));
+      const previouslySelected = selectedIds;
+      setSelectedIds(keep);
+      const result = await runBulkUpdate("cancelled", next);
+      setCancelIntent(null);
+      // Anything not in this run stays ticked, so a mixed selection is not
+      // silently emptied by an action that only applied to part of it.
+      setSelectedIds((afterRun) => {
+        const merged = new Set(afterRun);
+        for (const id of previouslySelected) if (!keep.has(id)) merged.add(id);
+        return merged;
+      });
+      const verb = intent === "cancel" ? "cancelled" : "restored";
+      toast({
+        title:
+          result.failures.length === 0 && result.skippedLocked === 0
+            ? `${result.ok} SRF${result.ok === 1 ? "" : "s"} ${verb}`
+            : `${result.ok} ${verb}, ${result.failures.length} failed${
+                result.skippedLocked > 0
+                  ? `, ${result.skippedLocked} skipped (open elsewhere)`
+                  : ""
+              }`,
+        variant: result.failures.length > 0 ? "destructive" : undefined,
+        description:
+          result.failures.length > 0
+            ? result.failures
+                .slice(0, 4)
+                .map((f) => `${f.ref}: ${f.error}`)
+                .join("; ")
+            : undefined,
+      });
+    },
+    [selectedRows, selectedIds, runBulkUpdate, toast],
   );
 
   // Only fields the table itself lets you edit can be bulk-set — the
@@ -2551,6 +2644,30 @@ export default function SrfList({
           >
             <PencilLine className="w-3.5 h-3.5" /> Bulk update
           </Button>
+          {selectedToCancel > 0 && (
+            <Button
+              size="sm"
+              variant="destructive"
+              className="h-7 text-xs gap-1.5"
+              onClick={() => setCancelIntent("cancel")}
+            >
+              <Ban className="w-3.5 h-3.5" /> Cancel {selectedToCancel} SRF
+              {selectedToCancel === 1 ? "" : "s"}
+            </Button>
+          )}
+          {/* Only offered when something ticked is actually cancelled, so the
+              undo for a mis-click is one button away without cluttering the
+              strip the rest of the time. */}
+          {selectedToRestore > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs gap-1.5"
+              onClick={() => setCancelIntent("restore")}
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Restore {selectedToRestore}
+            </Button>
+          )}
           <button
             onClick={() => setSelectedIds(new Set())}
             className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1"
@@ -2562,6 +2679,69 @@ export default function SrfList({
           </span>
         </div>
       )}
+
+      <AlertDialog
+        open={cancelIntent !== null}
+        onOpenChange={(v) => !v && setCancelIntent(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {cancelIntent === "restore"
+                ? `Restore ${selectedToRestore} SRF${selectedToRestore === 1 ? "" : "s"}?`
+                : `Cancel ${selectedToCancel} SRF${selectedToCancel === 1 ? "" : "s"}?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {cancelIntent === "restore" ? (
+                <>
+                  These SRFs go back to their derived status and count towards
+                  contract totals again. Nothing else on the records changes.
+                </>
+              ) : (
+                <>
+                  Cancelled SRFs stay on the register and keep every figure on
+                  them, but they are excluded from contract money rollups, the
+                  dashboards and the Kanban board. This can be undone by
+                  selecting them again and choosing Restore.
+                  {bulkProgress == null && selectedToRestore > 0 && (
+                    <>
+                      {" "}
+                      {selectedToRestore} of the ticked rows{" "}
+                      {selectedToRestore === 1 ? "is" : "are"} already
+                      cancelled and will be left alone.
+                    </>
+                  )}
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkProgress != null}>
+              Keep as is
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={bulkProgress != null}
+              className={
+                cancelIntent === "cancel"
+                  ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  : undefined
+              }
+              // Not letting the dialog close itself: it stays up showing
+              // progress until every row has been written.
+              onClick={(e) => {
+                e.preventDefault();
+                if (cancelIntent) void runBulkCancel(cancelIntent);
+              }}
+            >
+              {bulkProgress != null
+                ? `Working… ${bulkProgress.done}/${bulkProgress.total}`
+                : cancelIntent === "restore"
+                  ? "Restore"
+                  : "Cancel SRFs"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <SrfBulkUpdateDialog
         open={bulkOpen}

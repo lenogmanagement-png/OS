@@ -46,7 +46,7 @@
     "auto-copy-config-hint": 30,
     "push-notif": 37
   },
-  "promptQueueUseCount": 155,
+  "promptQueueUseCount": 158,
   "cachedGrowthBookFeatures": {
     "tengu_vellum_ash": [],
     "tengu_slate_thimble": false,
@@ -1402,6 +1402,6 @@
     }
   },
   "rcPermissionNudgeSeenCount": 1,
-  "rcLongTurnNudgeSeenCount": 3,
+  "rcLongTurnNudgeSeenCount": 4,
   "rcLongTurnNudgeSeenKey": "v1"
 }

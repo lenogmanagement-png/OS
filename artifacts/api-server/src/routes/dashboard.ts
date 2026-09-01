@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, sql } from "drizzle-orm";
 import { db, contractsTable } from "@workspace/db";
-import { isJobCompleted } from "../lib/srfRules";
+import { isJobCompleted, hasStarted } from "../lib/srfRules";
 
 const router: IRouter = Router();
 
@@ -648,7 +648,11 @@ export const SRF_BUCKETS = {
   },
   onGoingJob: {
     label: "On-Going Job",
-    matches: (r: typeof contractsTable.$inferSelect) => !isJobCompleted(r),
+    // Not finished AND actually begun. An SRF dated to start next month is
+    // booked work, not work in the field, and counting it here overstated
+    // what is running today.
+    matches: (r: typeof contractsTable.$inferSelect) =>
+      !isJobCompleted(r) && hasStarted(r),
   },
   completedJob: {
     label: "Completed Job",
@@ -760,6 +764,10 @@ export function matchesSlice(
     if (cwc !== slice.cwc) return false;
   }
   if (slice.sc) {
+    // Same population as the donut: complete SRFs only. Without this the
+    // Pending segment would open every SRF without an SC date, including the
+    // ones still being worked, and the count would not match the chart.
+    if (r.srfSubmission !== "Complete") return false;
     const sc = str(r.scSubmissionDate) ? "completed" : "pending";
     if (sc !== slice.sc) return false;
   }
@@ -806,7 +814,12 @@ function sliceLabel(slice: ChartSlice): string[] {
       ],
     );
   if (slice.cwc) parts.push(slice.cwc === "yes" ? "CWC Approved" : "CWC Pending");
-  if (slice.sc) parts.push(slice.sc === "completed" ? "SC Completed" : "SC Pending");
+  if (slice.sc)
+    parts.push(
+      slice.sc === "completed"
+        ? "Complete · SC submitted"
+        : "Complete · SC not yet submitted",
+    );
   if (slice.submitted) parts.push("Claim submitted");
   return parts;
 }
@@ -1043,13 +1056,29 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     else if (r.jobCompleted !== "Yes") srfOngoing++;
     else srfPendingSubmission++;
 
-    // CWC Submission donut
-    if (r.cwcApproval === "Yes") cwcYes++;
-    else cwcPending++;
+    // CWC Submission donut — completed jobs only.
+    //
+    // A CWC certifies work that has been done, so an SRF still running has
+    // nothing to certify yet and counting it as CWC Pending inflates a
+    // backlog nobody can act on. Same narrowing as the SC donut below.
+    // isJobCompleted is the shared rule (Job Completed = Yes, or Submission
+    // Status = Complete); on the live data those two agree exactly.
+    if (isJobCompleted(r)) {
+      if (r.cwcApproval === "Yes") cwcYes++;
+      else cwcPending++;
+    }
 
-    // SC Submission donut — same date-based rule as the KPI above.
-    if (hasSc) scCompleted++;
-    else scPending++;
+    // SC Submission donut — only SRFs whose submission status is Complete.
+    //
+    // Deliberately NOT the same population as the "Pending to SC" KPI, which
+    // asks the date question of every SRF. An SRF still being worked has no
+    // Service Confirmation to submit yet, so counting it as SC Pending
+    // inflates a backlog nobody can act on. The question this donut answers
+    // is narrower: of the work that IS complete, how much has its SC in.
+    if (r.srfSubmission === "Complete") {
+      if (hasSc) scCompleted++;
+      else scPending++;
+    }
 
     // Monthly job-type stacked series, keyed off dateStart (falls back to createdAt)
     const monthKey = (
