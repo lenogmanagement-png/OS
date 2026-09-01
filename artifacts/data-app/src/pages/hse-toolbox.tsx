@@ -808,6 +808,16 @@ function MeetingDetail({
 export default function HseToolboxPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
+  /**
+   * Anything that adds or removes a meeting moves the HSE MS dashboard's
+   * Toolbox Meetings count and its leading-indicator trend, so both caches
+   * are dropped together. Attendees and photos are not on that dashboard and
+   * deliberately do not invalidate it.
+   */
+  const invalidateMeetings = () => {
+    qc.invalidateQueries({ queryKey: ["toolbox-meetings"] });
+    qc.invalidateQueries({ queryKey: ["hse-dashboard"] });
+  };
   const { user } = useAuth();
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
@@ -848,7 +858,7 @@ export default function HseToolboxPage() {
         wlWs: form.wlWs.trim() || null,
       }),
     onSuccess: (created) => {
-      qc.invalidateQueries({ queryKey: ["toolbox-meetings"] });
+      invalidateMeetings();
       setCreateOpen(false);
       setForm(EMPTY);
       // Straight into the detail view — the QR is the whole point of having
@@ -877,7 +887,7 @@ export default function HseToolboxPage() {
         attendees: toApiAttendees(participants),
       }),
     onSuccess: (created) => {
-      qc.invalidateQueries({ queryKey: ["toolbox-meetings"] });
+      invalidateMeetings();
       setBackfillOpen(false);
       toast({
         title: "Past meeting recorded",
@@ -898,7 +908,7 @@ export default function HseToolboxPage() {
   const remove = useMutation({
     mutationFn: deleteToolboxMeeting,
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["toolbox-meetings"] });
+      invalidateMeetings();
       toast({ title: "Meeting deleted" });
     },
   });
@@ -1092,9 +1102,7 @@ export default function HseToolboxPage() {
           createRow={(v) => createManualToolboxMeeting(v as any)}
           open={importOpen}
           onOpenChange={setImportOpen}
-          onImported={() =>
-            qc.invalidateQueries({ queryKey: ["toolbox-meetings"] })
-          }
+          onImported={invalidateMeetings}
         />
       )}
 

@@ -47,6 +47,7 @@ import {
   Recycle,
   FolderKanban,
   MapPin,
+  CalendarRange,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/hooks/use-toast";
@@ -122,6 +123,11 @@ const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
   { href: "/", label: "Personal Workspace", icon: LayoutDashboard },
   { href: "/dashboard", label: "Dashboard", icon: BarChart3 },
   { href: "/contracts", label: "Contract Record", icon: FileText },
+  {
+    href: "/weekly-progress",
+    label: "Weekly Contract Progress Update",
+    icon: CalendarRange,
+  },
   { href: "/contact-depository", label: "Contact Depository", icon: Contact },
   {
     href: "",

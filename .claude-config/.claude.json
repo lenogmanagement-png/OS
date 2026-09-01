@@ -31,8 +31,8 @@
     "image-paste": 23,
     "web-app": 33,
     "remote-control": 33,
-    "voice-mode": 28,
-    "no-flicker": 28,
+    "voice-mode": 38,
+    "no-flicker": 38,
     "dynamic-workflows": 34,
     "workflow-size-prompting-ambient": 28,
     "guest-passes": 34,
@@ -46,7 +46,7 @@
     "auto-copy-config-hint": 30,
     "push-notif": 37
   },
-  "promptQueueUseCount": 133,
+  "promptQueueUseCount": 135,
   "cachedGrowthBookFeatures": {
     "tengu_fgts": true,
     "tengu_ccr_v2_send_events_cli": true,
@@ -1346,8 +1346,8 @@
     "image-paste": 2,
     "web-app": 3,
     "remote-control": 3,
-    "voice-mode": 3,
-    "no-flicker": 3,
+    "voice-mode": 4,
+    "no-flicker": 4,
     "dynamic-workflows": 9,
     "workflow-size-prompting-ambient": 3,
     "guest-passes": 9,
@@ -1368,7 +1368,7 @@
   "hasSeenAutoModeEntryWarning": true,
   "remoteControlUpsellSeenCount": 3,
   "feedbackSurveyState": {
-    "lastShownTime": 1787905538010
+    "lastShownTime": 1788231469344
   },
   "hasSeenAutoDefaultNotice": true,
   "skillUsage": {

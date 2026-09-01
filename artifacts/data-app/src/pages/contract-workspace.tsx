@@ -80,6 +80,7 @@ import { ManpowerUtilisationTable } from "@/components/manpower-utilisation-tabl
 import { CommercialDashboard } from "@/pages/dashboard";
 import { ContractDashboardReport } from "@/components/contract-dashboard-report";
 import ContractAnalysis from "@/components/contract-analysis";
+import ContractInternalAnalysis from "@/components/contract-internal-analysis";
 import ContractForm from "@/pages/contract-form";
 import SrfList, {
   type ChildRecord as SrfChildRecord,
@@ -658,6 +659,7 @@ export default function ContractWorkspace() {
               <TabsList>
                 <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
                 <TabsTrigger value="detailed">Detailed Analysis</TabsTrigger>
+                <TabsTrigger value="internal">Internal Analysis</TabsTrigger>
               </TabsList>
               {/* The same commercial dashboard as the main one, pinned to
                   this contract — its server filter already scopes to the
@@ -695,6 +697,23 @@ export default function ContractWorkspace() {
                     contractId={id as number}
                     acv={c.acv}
                     acvTopups={c.acvTopups}
+                  />
+                )}
+              </TabsContent>
+              {/* The inward-facing counterpart to Detailed Analysis: what the
+                  work cost us rather than what the client was billed. Same
+                  SRF children, so the three tabs always describe the same
+                  set of records. */}
+              <TabsContent value="internal" className="mt-3">
+                {!children.data || children.data.length === 0 ? (
+                  <div className="bg-card border rounded-lg p-10 text-center text-muted-foreground text-sm">
+                    <BarChart3 className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
+                    <p>No SRF records to analyze yet.</p>
+                  </div>
+                ) : (
+                  <ContractInternalAnalysis
+                    records={children.data as any[]}
+                    contractId={id as number}
                   />
                 )}
               </TabsContent>

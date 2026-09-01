@@ -6,6 +6,7 @@ import processOwnershipRouter from "./processOwnership";
 import accountProfileRouter from "./accountProfile";
 import searchRouter from "./search";
 import contractsRouter from "./contracts";
+import weeklyProgressRouter from "./weeklyProgress";
 import dashboardRouter from "./dashboard";
 import attachmentsRouter from "./attachments";
 import timesheetsRouter from "./timesheets";
@@ -107,6 +108,10 @@ router.use(adminUsersRouter);
 router.use(processOwnershipRouter);
 router.use(accountProfileRouter);
 router.use(searchRouter);
+// Ahead of contractsRouter on purpose: that router owns `/contracts/:id`,
+// which would otherwise swallow `/contracts/weekly-progress` and reject it as
+// a non-numeric id.
+router.use(weeklyProgressRouter);
 router.use(contractsRouter);
 router.use(dashboardRouter);
 router.use(attachmentsRouter);

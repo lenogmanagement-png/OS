@@ -190,6 +190,22 @@ export const contractsTable = pgTable("contracts", {
   // that `paymentStatus` below documented for years; compare against the
   // real values only.
   srfSubmission: text("srf_submission"),
+  /**
+   * When this SRF became Closed — the moment `srfSubmission` first turned
+   * "Complete", stamped by the PATCH handler rather than typed by anyone.
+   *
+   * Closure had no date at all before the Weekly Contract Progress Update
+   * needed one: `srfSubmission` is a status with no timestamp beside it, and
+   * `updatedAt` moves on every later edit, so "closed this week" was
+   * unanswerable. Cleared again if the status moves back off "Complete", so
+   * a mistaken close that is undone does not leave a closure date behind.
+   *
+   * Null on every SRF closed before this column existed — deliberately not
+   * backfilled, since no stored date is the closure date. The weekly module
+   * falls back to the SC date and then the invoice date for those, and says
+   * so; see `closureDateOf` in routes/weeklyProgress.ts.
+   */
+  srfClosedAt: timestamp("srf_closed_at", { withTimezone: true }),
 
   // Invoice / Claim
   invoiceNo: text("invoice_no"),

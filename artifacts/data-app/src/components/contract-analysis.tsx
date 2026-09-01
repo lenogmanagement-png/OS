@@ -35,9 +35,9 @@ import { useQuery } from "@tanstack/react-query";
 import { listContractManhours } from "@/lib/contract-manhours-api";
 import { isJobCompleted, srfStatus, type SrfStatus } from "@/lib/srf-stages";
 
-const ALL = "__all__";
+export const ALL = "__all__";
 
-const COLORS = [
+export const COLORS = [
   "hsl(var(--chart-1))",
   "hsl(var(--chart-2))",
   "hsl(var(--chart-3))",
@@ -89,7 +89,7 @@ const STATUS_COLORS: Record<SrfStatus, string> = {
   Cancelled: "#ef4444",
 };
 
-const MONTHS = [
+export const MONTHS = [
   { v: "1", l: "January" },
   { v: "2", l: "February" },
   { v: "3", l: "March" },
@@ -104,10 +104,10 @@ const MONTHS = [
   { v: "12", l: "December" },
 ];
 
-const MYR = (n: number | null | undefined) =>
+export const MYR = (n: number | null | undefined) =>
   n == null ? "RM 0" : "RM " + Math.round(n).toLocaleString("en-MY");
 
-const parseDate = (d?: string | null): Date | null => {
+export const parseDate = (d?: string | null): Date | null => {
   if (!d) return null;
   const dt = new Date(d);
   if (isNaN(dt.getTime())) return null;
@@ -116,14 +116,14 @@ const parseDate = (d?: string | null): Date | null => {
   return y < 2015 || y > 2100 ? null : dt;
 };
 
-const monthKey = (d?: string | null): string | null => {
+export const monthKey = (d?: string | null): string | null => {
   const dt = parseDate(d);
   return dt
     ? `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`
     : null;
 };
 
-const monthLabel = (key: string): string => {
+export const monthLabel = (key: string): string => {
   const [y, m] = key.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString("en-MY", {
     month: "short",
@@ -132,7 +132,7 @@ const monthLabel = (key: string): string => {
 };
 
 // Representative date for a record when a single anchor is needed.
-const refDate = (r: any): string | null =>
+export const refDate = (r: any): string | null =>
   r.dateStart ?? r.srfDate ?? r.poDate ?? r.invoiceDate ?? r.createdAt ?? null;
 
 /**
@@ -142,7 +142,7 @@ const refDate = (r: any): string | null =>
  * observed. A MutationObserver rather than a one-off read: switching theme
  * has to repaint the lines, and nothing else re-renders this component.
  */
-function useSeriesColors(): string[] {
+export function useSeriesColors(): string[] {
   const [dark, setDark] = useState(
     () =>
       typeof document !== "undefined" &&
@@ -159,7 +159,7 @@ function useSeriesColors(): string[] {
   return dark ? SERIES_COLORS_DARK : SERIES_COLORS_LIGHT;
 }
 
-function ChartCard({
+export function ChartCard({
   title,
   subtitle,
   children,
@@ -181,7 +181,7 @@ function ChartCard({
   );
 }
 
-function EmptyChart({ height = 260 }: { height?: number }) {
+export function EmptyChart({ height = 260 }: { height?: number }) {
   return (
     <div
       className="flex items-center justify-center text-xs text-muted-foreground"
@@ -196,7 +196,7 @@ function EmptyChart({ height = 260 }: { height?: number }) {
 // the reference layout. Only built from fields this system actually
 // tracks; anything from the sample with no real backing data (manhours,
 // LTI/LTIFR, NCR, UA/UC) is deliberately left out rather than faked.
-function KpiCard({
+export function KpiCard({
   label,
   value,
   sub,
@@ -228,7 +228,7 @@ function KpiCard({
   );
 }
 
-function MiniCounter({ label, value }: { label: string; value: number }) {
+export function MiniCounter({ label, value }: { label: string; value: number }) {
   return (
     <div className="bg-card border border-border rounded-lg p-3">
       <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
@@ -239,7 +239,7 @@ function MiniCounter({ label, value }: { label: string; value: number }) {
   );
 }
 
-const HOURS = (n: number) =>
+export const HOURS = (n: number) =>
   Math.round(n).toLocaleString("en-MY") + " h";
 
 /**
@@ -1918,7 +1918,7 @@ export default function ContractAnalysis({
   );
 }
 
-function Filter({
+export function Filter({
   label,
   children,
 }: {

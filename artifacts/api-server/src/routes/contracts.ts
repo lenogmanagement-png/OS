@@ -646,6 +646,20 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     patch.scSubmissionDate = todayStr();
     next.scSubmissionDate = patch.scSubmissionDate as string;
   }
+  // Stamp the moment an SRF closes. `srfSubmission === "Complete"` is what
+  // srfStatus() calls Closed (lib/srf-stages.ts), and it is a status with no
+  // date beside it — updatedAt moves on every later edit, so without this
+  // there is no way to ask which SRFs closed in a given week. Only the
+  // transition writes: re-saving an already-closed SRF must not move its
+  // closure date forward.
+  const wasClosed = existing.srfSubmission === "Complete";
+  const nowClosed = next.srfSubmission === "Complete";
+  if (nowClosed && !wasClosed) {
+    patch.srfClosedAt = new Date();
+  } else if (!nowClosed && wasClosed) {
+    // Reopened — the old closure date is no longer true of this record.
+    patch.srfClosedAt = null;
+  }
   // Everything this SRF inherits from its parent — CTR Code (via Section),
   // Plant, Client. Sits with expectedPayment below because all of them are
   // values the record inherits rather than holds in its own right.

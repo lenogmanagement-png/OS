@@ -182,6 +182,31 @@ export function totalCompletedStages(v: StageInput): number {
   return SRF_STAGES.filter((s) => s.isDone(v)).length;
 }
 
+/**
+ * Every stored value of `srfSubmission` that means "this SRF is finished".
+ *
+ * There are two, and the difference is a trailing "d". The form and the SRF
+ * list only ever offer "Complete" (SRF_STATUSES in contract-form.tsx), but
+ * the bulk import path wrote "Completed", and the live table holds far more
+ * of the latter than the former. Treating only "Complete" as done reports
+ * every imported SRF as still ongoing.
+ *
+ * Exported so nothing has to re-derive the pair — including the SQL in
+ * api-server/src/routes/weeklyProgress.ts, which mirrors this list.
+ *
+ * NOTE: `isFullyComplete` below deliberately still matches "Complete" alone.
+ * Widening it flips a large number of records from Ongoing to Closed across
+ * the Kanban board, the dashboards and every status counter at once, which is
+ * a decision about the live system rather than a code cleanup. Weekly
+ * Contract Progress Update reports against the full pair and says so.
+ */
+export const SRF_COMPLETE_VALUES = ["Complete", "Completed"] as const;
+
+/** Whether a stored submission status is one of the finished ones. */
+export function isSubmissionComplete(v: string | null | undefined): boolean {
+  return (SRF_COMPLETE_VALUES as readonly string[]).includes(String(v ?? ""));
+}
+
 // An SRF is considered fully complete once its SRF Submission status is
 // marked "Complete" — the individual stage checklist (used for the progress
 // bar / stage nav) still tracks granular progress, but this single field is

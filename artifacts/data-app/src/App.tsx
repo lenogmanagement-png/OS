@@ -38,6 +38,7 @@ import ContractsList from "@/pages/contracts-list";
 import ContractDataViewer from "@/pages/contract-data-viewer";
 import ContractForm from "@/pages/contract-form";
 import ContractWorkspace from "@/pages/contract-workspace";
+import ContractWeeklyProgress from "@/pages/contract-weekly-progress";
 import TimesheetMCS from "@/pages/timesheet-mcs";
 import Board from "@/pages/board";
 import DigitalWorkflow from "@/pages/digital-workflow";
@@ -172,6 +173,7 @@ function AuthenticatedRouter() {
             match what the card counted. */}
         <Route path="/dashboard/srfs/:bucket" component={DashboardSrfDrilldown} />
         <Route path="/contracts" component={ContractsList} />
+        <Route path="/weekly-progress" component={ContractWeeklyProgress} />
         {/* Rendered as children rather than `component`, since ContractForm
             also takes an optional `embed` prop for ContractWorkspace's
             overlay and so no longer matches wouter's RouteComponentProps. */}

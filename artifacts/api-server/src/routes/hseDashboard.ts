@@ -469,10 +469,21 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
     `),
   );
 
+  /**
+   * Toolbox meetings come from `hse_toolbox_meetings` — the table the Toolbox
+   * module actually writes (see routes/hseToolbox.ts). The similarly-named
+   * `toolbox_meetings` is a superseded first cut that no route reads or
+   * writes any more; pointed at it, this count was always zero however many
+   * briefings had been recorded.
+   *
+   * No location filter: the table records the site as free text, with no
+   * link into the Location Register, so there is nothing to match `loc()`
+   * against.
+   */
   const [toolboxTotals] = rowsOf(
     await db.execute(sql`
       SELECT count(*)::int AS total
-      FROM toolbox_meetings t
+      FROM hse_toolbox_meetings t
       WHERE true ${yr("t", "meeting_date")}
     `),
   );
@@ -653,7 +664,7 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       SELECT to_char(date_trunc('month', t.meeting_date), 'Mon YY') AS month,
              date_trunc('month', t.meeting_date)                    AS sort_key,
              count(*)::int AS value
-      FROM toolbox_meetings t
+      FROM hse_toolbox_meetings t
       WHERE t.meeting_date IS NOT NULL ${yr("t", "meeting_date")}
       GROUP BY 1, 2 ORDER BY 2
     `),
