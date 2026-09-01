@@ -1402,6 +1402,6 @@
     }
   },
   "rcPermissionNudgeSeenCount": 1,
-  "rcLongTurnNudgeSeenCount": 1,
+  "rcLongTurnNudgeSeenCount": 2,
   "rcLongTurnNudgeSeenKey": "v1"
 }

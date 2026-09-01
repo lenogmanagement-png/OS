@@ -29,7 +29,10 @@ import { CWCCertificate, type CWCContract } from "@/components/cwc-certificate";
 import { JCTTicket, type JCTContract } from "@/components/jct-ticket";
 import MCSEditor from "@/components/mcs-editor";
 import { SupportServicesClaim } from "@/components/support-services-claim";
-import { getClaim } from "@/lib/support-services-claim-api";
+import {
+  getClaim,
+  getPayrollSummary,
+} from "@/lib/support-services-claim-api";
 import ProposalTable from "@/components/proposal-table";
 import { QuotationDocument } from "@/components/quotation-document";
 import { InvoiceDocument } from "@/components/invoice-document";
@@ -2929,7 +2932,7 @@ function Stage6({
   description,
   quotationAttention,
   computed,
-  costFollowsListing,
+  costLockedBy,
   invoiceStatus,
   invoiceRevision,
   invoiceRevisionHistory,
@@ -2957,8 +2960,13 @@ function Stage6({
     profit: number | null;
     margin: number | null;
   };
-  /** Direct SoR with a Stage 4 cost listing — Cost is that listing's total, not a typed figure. */
-  costFollowsListing?: boolean;
+  /**
+   * Where Cost comes from when it is not typed in.
+   * "listing" — Direct SoR, totalling the Stage 4 cost listing.
+   * "payroll" — Support Services SoR, totalling the Payroll Summary Report.
+   * null      — no source; Cost is an ordinary editable field.
+   */
+  costLockedBy?: "listing" | "payroll" | null;
   invoiceStatus?: string | null;
   invoiceRevision?: number | null;
   invoiceRevisionHistory?:
@@ -3141,7 +3149,7 @@ function Stage6({
             hint="Marks this stage complete"
           />
         </div>
-        {costFollowsListing ? (
+        {costLockedBy ? (
           <F label="Cost (MYR)">
             <Controller
               name="cost"
@@ -3164,8 +3172,9 @@ function Stage6({
               )}
             />
             <p className="text-[11px] text-muted-foreground mt-1">
-              Locked — totals the Cost Listing entered in Stage 4. Edit the
-              listing there to change it.
+              {costLockedBy === "payroll"
+                ? "Locked — totals the Total Cost column of the Payroll Summary Report. Edit the payroll figures there to change it."
+                : "Locked — totals the Cost Listing entered in Stage 4. Edit the listing there to change it."}
             </p>
           </F>
         ) : (
@@ -3192,7 +3201,9 @@ function Stage6({
               label: "Final Claim Amount",
               val: fmt(mcsClaimValue ?? null),
               color: "text-blue-600",
-              desc: "Accepted from the Manpower Control Sheet's Final Claim panel",
+              desc: isSupportServices
+                ? "Totalled from the Stage 4 job completion claim"
+                : "Accepted from the Manpower Control Sheet's Final Claim panel",
             },
             { label: "Total Cost", val: fmt(computed.totalCost) },
             {
@@ -4137,6 +4148,64 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     }
   }, [isSupportServicesRecord, supportServicesClaimTotal, setValue, vals.invoiceDate]);
 
+  // Final Claim Amount follows the job completion claim as well.
+  //
+  // For every other SoR type this field is the accepted MCS Final Claim.
+  // Support Services contracts have no MCS, so it sat empty and Stage 5 read
+  // as though no claim had been made — while the claim table two stages back
+  // held the figure all along. The claim IS their final claim, so the same
+  // total drives both this and Invoice Amount, and the two cannot disagree.
+  useEffect(() => {
+    if (!isSupportServicesRecord) return;
+    if (supportServicesClaimTotal == null) return;
+    if (Number(vals.mcsClaimValue) === supportServicesClaimTotal) return;
+    setValue("mcsClaimValue", supportServicesClaimTotal, { shouldDirty: false });
+  }, [
+    isSupportServicesRecord,
+    supportServicesClaimTotal,
+    vals.mcsClaimValue,
+    setValue,
+  ]);
+
+  // Cost follows the Payroll Summary Report's Total Cost.
+  //
+  // Same one-way sync Direct SoR has with its cost listing: what the work
+  // actually costs on a Support Services contract is payroll — wages plus the
+  // employer-side statutory contributions — and that total is already derived
+  // per worker in the report. Typing it again here is a second copy that goes
+  // stale the moment a payroll figure changes.
+  //
+  // Only once payroll actually has rows. An SRF with no payroll keyed in
+  // leaves Cost an ordinary editable field, so records raised before this
+  // existed do not lose the figure already on them.
+  const { data: supportServicesPayroll } = useQuery({
+    queryKey: ["ss-payroll", id],
+    queryFn: () => getPayrollSummary(id!),
+    enabled: isSupportServicesRecord,
+  });
+  // A total of zero does not lock anything. Payroll rows can exist with no
+  // figures against them yet, and locking Cost to 0 would silently replace a
+  // real cost already on the record with nothing.
+  const payrollTotalCostRaw =
+    isSupportServicesRecord && (supportServicesPayroll?.rows?.length ?? 0) > 0
+      ? (supportServicesPayroll?.totals?.["totalCost"] ?? null)
+      : null;
+  const payrollTotalCost =
+    payrollTotalCostRaw != null && payrollTotalCostRaw > 0
+      ? payrollTotalCostRaw
+      : null;
+  useEffect(() => {
+    if (payrollTotalCost == null) return;
+    if (Number(vals.cost) === payrollTotalCost) return;
+    setValue("cost", payrollTotalCost, { shouldDirty: false });
+  }, [payrollTotalCost, vals.cost, setValue]);
+
+  const costLockedBy: "listing" | "payroll" | null = costFollowsListing
+    ? "listing"
+    : payrollTotalCost != null
+      ? "payroll"
+      : null;
+
   // Merged in once so every stage-related computation below sees it (needed
   // for Stage 4's Support Services exception, see srf-stages.ts).
   const stageVals = useMemo(
@@ -4740,7 +4809,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                     description={vals.description}
                     quotationAttention={vals.quotationAttention}
                     computed={computed}
-                    costFollowsListing={costFollowsListing}
+                    costLockedBy={costLockedBy}
                     invoiceStatus={vals.invoiceStatus}
                     invoiceRevision={vals.invoiceRevision}
                     invoiceRevisionHistory={vals.invoiceRevisionHistory}
