@@ -660,10 +660,21 @@ export const SRF_BUCKETS = {
   },
   pendingToSc: {
     label: "Pending to SC",
-    matches: (r: typeof contractsTable.$inferSelect) => !str(r.scSubmissionDate),
+    // Complete submissions with no SC date — the same population as the SC
+    // Submission donut, so the card and the chart answer one question.
+    //
+    // The rule used to be the date alone, over every SRF, which counted 229
+    // cancelled records, 158 with no submission status at all and 39 only
+    // invoiced as "pending" — 446 rows with no Service Confirmation owed,
+    // against 27 that genuinely are outstanding.
+    matches: (r: typeof contractsTable.$inferSelect) =>
+      r.srfSubmission === "Complete" && !str(r.scSubmissionDate),
   },
   pendingPayment: {
     label: "Pending Payment",
+    // SC registered and not yet paid. Unchanged: every row this matches is
+    // already a complete, uncancelled SRF, so narrowing it the way Pending
+    // to SC was narrowed would move nothing.
     matches: (r: typeof contractsTable.$inferSelect) =>
       str(r.scSubmissionDate) && !isPaid(r),
   },
