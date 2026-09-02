@@ -139,6 +139,13 @@ export const contractsTable = pgTable("contracts", {
       }[]
     | null
   >(),
+  // Job completion claim approval. The claim is a document in its own right —
+  // it can be settled before an invoice is even raised — so it carries its own
+  // status rather than borrowing the invoice's. "Draft" | "Approved"; approved
+  // means locked, and only starting a revision reopens it (see
+  // `document_revisions`).
+  claimStatus: text("claim_status").notNull().default("Draft"),
+  claimRevision: integer("claim_revision").notNull().default(0),
   // Who the quotation is addressed to (e.g. "Zailin/Yakim/Zaidi") — filled in
   // by the user in Stage 2, printed on the generated Quotation document.
   quotationAttention: text("quotation_attention"),

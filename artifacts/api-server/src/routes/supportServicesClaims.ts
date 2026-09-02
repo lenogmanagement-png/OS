@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Response } from "express";
-import { eq, and, asc, sql, isNull } from "drizzle-orm";
+import { eq, and, asc, desc, sql, isNull, inArray } from "drizzle-orm";
 import {
   db,
   contractsTable,
@@ -10,7 +10,11 @@ import {
   manpowerProposalsTable,
   supportServicesClaimLinesTable,
   supportServicesPayrollLinesTable,
+  hrPayrollSummaryLinesTable,
+  type HrPayrollAdjustment,
 } from "@workspace/db";
+import { nameKey, namesOverlap } from "../lib/workerNames";
+import { assertUnlocked, handleLocked } from "../lib/documentRevisions";
 import {
   // The three employer contributions are reached in one place —
   // `lib/statutoryTables.ts`, beside the published tables they read from —
@@ -274,6 +278,12 @@ router.post("/contracts/:id/support-services-claim/prefill", async (req, res): P
   }
   if (!(await tablesReady(res))) return;
   if (!(await loadSupportServicesContract(id, res))) return;
+  try {
+    await assertUnlocked(id, "claim");
+  } catch (err) {
+    if (handleLocked(err, res)) return;
+    throw err;
+  }
 
   const quoted = await db
     .select()
@@ -351,6 +361,13 @@ router.patch("/support-services-claim/:lineId", async (req, res): Promise<void> 
     return;
   }
 
+  try {
+    await assertUnlocked(existing.contractId, "claim");
+  } catch (err) {
+    if (handleLocked(err, res)) return;
+    throw err;
+  }
+
   // The Statutory Contribution line is computed from Basic Salary and OT on
   // every read, so a quantity typed into it would be silently discarded —
   // better to say so than to accept the edit and drop it.
@@ -401,6 +418,12 @@ router.delete("/contracts/:id/support-services-claim", async (req, res): Promise
   }
   if (!(await tablesReady(res))) return;
   if (!(await loadSupportServicesContract(id, res))) return;
+  try {
+    await assertUnlocked(id, "claim");
+  } catch (err) {
+    if (handleLocked(err, res)) return;
+    throw err;
+  }
 
   const deleted = await db
     .delete(supportServicesClaimLinesTable)
@@ -415,6 +438,19 @@ router.delete("/support-services-claim/:lineId", async (req, res): Promise<void>
   if (!Number.isInteger(lineId)) {
     res.status(400).json({ error: "Invalid id" });
     return;
+  }
+  const [line] = await db
+    .select({ contractId: supportServicesClaimLinesTable.contractId })
+    .from(supportServicesClaimLinesTable)
+    .where(eq(supportServicesClaimLinesTable.id, lineId))
+    .limit(1);
+  if (line) {
+    try {
+      await assertUnlocked(line.contractId, "claim");
+    } catch (err) {
+      if (handleLocked(err, res)) return;
+      throw err;
+    }
   }
   await db
     .delete(supportServicesClaimLinesTable)
@@ -441,11 +477,16 @@ router.post("/contracts/:id/support-services-claim/sync-invoice", async (req, re
   const contract = await loadSupportServicesContract(id, res);
   if (!contract) return;
 
-  if (contract.invoiceStatus === "Approved" && req.user?.role !== "super_admin") {
-    res.status(403).json({
-      error: "This invoice is approved and locked. Start a new revision, or ask a super admin to override.",
-    });
-    return;
+  // Only the invoice's lock applies. This reads the claim and writes invoice
+  // lines — it does not change the claim — so an approved claim being pushed
+  // to an invoice is the correct order of events, not something to prevent.
+  // The super-admin bypass is gone: an approved invoice a super admin can
+  // quietly rewrite is not an approved invoice.
+  try {
+    await assertUnlocked(id, "invoice");
+  } catch (err) {
+    if (handleLocked(err, res)) return;
+    throw err;
   }
 
   const lines = await readClaim(id);
@@ -527,16 +568,28 @@ router.post("/contracts/:id/support-services-claim/sync-invoice", async (req, re
     );
   const invoiceAmount = finalLines.reduce((s, r) => s + num(r.totalAmount), 0);
 
-  await db
+  // Approving the Payroll Summary is what closes the claim. It is the last
+  // act on the claim screen — the figures have been checked, the payroll
+  // report reconciles, and the lines have just been written to the invoice —
+  // so the claim locks here rather than behind a second button that someone
+  // would have to remember to press.
+  const [updated] = await db
     .update(contractsTable)
     .set({
       invoiceAmount: invoiceAmount.toFixed(2),
       invoiceDate: contract.invoiceDate ?? new Date().toISOString().split("T")[0],
+      claimStatus: "Approved",
       updatedAt: new Date(),
     })
-    .where(eq(contractsTable.id, id));
+    .where(eq(contractsTable.id, id))
+    .returning();
 
-  res.json({ invoiceAmount: parseFloat(invoiceAmount.toFixed(2)), lines: finalLines.length });
+  res.json({
+    invoiceAmount: parseFloat(invoiceAmount.toFixed(2)),
+    lines: finalLines.length,
+    claimStatus: updated.claimStatus,
+    claimRevision: updated.claimRevision,
+  });
 });
 
 /* ── Payroll Summary Report ────────────────────────────────────────────── */
@@ -683,6 +736,14 @@ router.put("/contracts/:id/support-services-payroll", async (req, res): Promise<
   }
   if (!(await tablesReady(res))) return;
   if (!(await loadSupportServicesContract(id, res))) return;
+  // The Payroll Summary Report is part of the approved claim — its earnings
+  // columns are read straight off the claim lines — so it locks with it.
+  try {
+    await assertUnlocked(id, "claim");
+  } catch (err) {
+    if (handleLocked(err, res)) return;
+    throw err;
+  }
 
   const b = (req.body ?? {}) as Record<string, unknown>;
   const workerName = String(b.workerName ?? "").trim();
@@ -723,5 +784,260 @@ router.put("/contracts/:id/support-services-payroll", async (req, res): Promise<
 
   res.json(row);
 });
+
+/* ── Referring a claim line to the HR Payroll Summary ──────────────────── */
+//
+// The HR Payroll Summary (`hr_payroll_summary_lines`) is the payroll ledger:
+// one row per worker per calendar month, keyed in or read off a payroll PDF.
+// This claim is a different thing — what a client is billed for an SRF — and
+// the two are deliberately not joined. What follows is the one bridge across:
+// a person can pull a month's actual payroll onto their claim line, having
+// seen it first, rather than retyping the figures out of another screen.
+
+/** The worker names on this SRF's roster, with their manpower ids. */
+async function rosterFor(contract: { id: number; parentContractId: number | null }) {
+  return db
+    .select({ id: manpowerTable.id, name: manpowerTable.name })
+    .from(manpowerTable)
+    .where(
+      and(
+        eq(manpowerTable.contractId, contract.parentContractId ?? contract.id),
+        isNull(manpowerTable.discardedAt),
+      ),
+    );
+}
+
+/**
+ * Which manpower records a claim's worker name refers to.
+ *
+ * An exact token match wins outright; only if there is none does a partial
+ * match count, and then only when it is unambiguous. Returning several ids is
+ * deliberate: a worker registered twice on one contract has payroll under
+ * both, and hiding one would hide a month.
+ */
+function resolveWorker(
+  workerName: string | null,
+  roster: { id: number; name: string | null }[],
+): number[] {
+  const key = nameKey(workerName);
+  if (!key) return [];
+  const exact = roster.filter((p) => nameKey(p.name) === key);
+  if (exact.length > 0) return exact.map((p) => p.id);
+  return roster.filter((p) => namesOverlap(workerName, p.name)).map((p) => p.id);
+}
+
+const ADJ_TOTAL = (list: HrPayrollAdjustment[] | null) =>
+  (list ?? []).reduce((t, a) => t + Math.abs(num(a.amount)), 0);
+
+/**
+ * `GET /api/contracts/:id/support-services-claim/payroll-months?worker=NAME`
+ *
+ * The HR Payroll Summary months this worker actually has figures in — only
+ * those, because a month with nothing keyed in has nothing to bring across
+ * and offering it would just be a dead end. Newest first: a claim is nearly
+ * always being made for the month just gone.
+ */
+router.get(
+  "/contracts/:id/support-services-claim/payroll-months",
+  async (req, res): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    const worker = String(req.query["worker"] ?? "").trim();
+    if (!worker) {
+      res.status(400).json({ error: "A ?worker name is required" });
+      return;
+    }
+    if (!(await tablesReady(res))) return;
+    const contract = await loadSupportServicesContract(id, res);
+    if (!contract) return;
+
+    const roster = await rosterFor(contract);
+    const manpowerIds = resolveWorker(worker, roster);
+    if (manpowerIds.length === 0) {
+      // Not an error: the claim carries whatever name the quotation carried,
+      // and a worker who never made it onto the roster simply has no payroll.
+      res.json({ worker, matched: false, months: [] });
+      return;
+    }
+
+    const ages = await agesByWorker(contract);
+    const age = ages.get(workerKey(worker)) ?? null;
+
+    const rows = await db
+      .select()
+      .from(hrPayrollSummaryLinesTable)
+      .where(inArray(hrPayrollSummaryLinesTable.manpowerId, manpowerIds))
+      .orderBy(
+        desc(hrPayrollSummaryLinesTable.periodYear),
+        desc(hrPayrollSummaryLinesTable.periodMonth),
+      );
+
+    const months = rows.map((r) => {
+      const basic = num(r.basicSalary);
+      const otNormal = num(r.otNormal);
+      const otSunPh = num(r.otSunPh);
+      const additions = ADJ_TOTAL(r.additions);
+      const deductions = ADJ_TOTAL(r.deductions);
+      const gross = basic + otNormal + otSunPh + additions - deductions;
+      return {
+        year: r.periodYear,
+        month: r.periodMonth,
+        manpowerId: r.manpowerId,
+        empCode: r.empCode,
+        basicSalary: round2(basic),
+        otNormal: round2(otNormal),
+        otSunPh: round2(otSunPh),
+        additions: r.additions ?? [],
+        deductions: r.deductions ?? [],
+        additionsTotal: round2(additions),
+        deductionsTotal: round2(deductions),
+        gross: round2(gross),
+        // What HR actually paid out, for comparison only — the claim never
+        // bills these figures.
+        payrollEmployer: {
+          epf: round2(num(r.emplyrEpf)),
+          socso: round2(num(r.emplyrSocso)),
+          eis: round2(num(r.emplyrEis)),
+          hrdf: round2(num(r.hrdf)),
+          total: round2(
+            num(r.emplyrEpf) + num(r.emplyrSocso) + num(r.emplyrEis) + num(r.hrdf),
+          ),
+        },
+        // What the claim's Statutory Contribution line will read once these
+        // figures land on it. Computed the only way the claim ever computes
+        // it — off the published tables — so the preview shows the number
+        // that will actually appear, not the one HR paid.
+        claimStatutory: statutoryFor(basic, otNormal + otSunPh, age),
+        importedFrom: r.importedFrom,
+        importedAt: r.importedAt ? r.importedAt.toISOString() : null,
+        updatedAt: r.updatedAt.toISOString(),
+      };
+    });
+
+    res.json({ worker, matched: true, age, months });
+  },
+);
+
+/**
+ * `POST /api/contracts/:id/support-services-claim/apply-payroll`
+ * body: `{ worker, year, month }`
+ *
+ * Writes the month's Basic Salary and the two OT figures onto that worker's
+ * claim lines. **Statutory Contribution is not written** — the claim derives
+ * it from Basic Salary and OT on every read, so it follows from these three
+ * on its own; writing it would put a second, staler copy of the same number
+ * in the database. That is also why the figure the claim ends up billing is
+ * the published-table one and not whatever HR actually remitted.
+ */
+router.post(
+  "/contracts/:id/support-services-claim/apply-payroll",
+  async (req, res): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    if (!(await tablesReady(res))) return;
+    const contract = await loadSupportServicesContract(id, res);
+    if (!contract) return;
+    try {
+      await assertUnlocked(id, "claim");
+    } catch (err) {
+      if (handleLocked(err, res)) return;
+      throw err;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const worker = String(body["worker"] ?? "").trim();
+    const year = Number(body["year"]);
+    const month = Number(body["month"]);
+    if (!worker || !Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+      res.status(400).json({ error: "worker, year and month are required" });
+      return;
+    }
+
+    const roster = await rosterFor(contract);
+    const manpowerIds = resolveWorker(worker, roster);
+    if (manpowerIds.length === 0) {
+      res.status(404).json({
+        error: `${worker} is not on this contract's manpower roster, so there is no payroll to pull.`,
+      });
+      return;
+    }
+
+    const [line] = await db
+      .select()
+      .from(hrPayrollSummaryLinesTable)
+      .where(
+        and(
+          inArray(hrPayrollSummaryLinesTable.manpowerId, manpowerIds),
+          eq(hrPayrollSummaryLinesTable.periodYear, year),
+          eq(hrPayrollSummaryLinesTable.periodMonth, month),
+        ),
+      )
+      .limit(1);
+    if (!line) {
+      res.status(404).json({
+        error: "That month has no payroll figures for this worker.",
+      });
+      return;
+    }
+
+    const claimLines = await db
+      .select()
+      .from(supportServicesClaimLinesTable)
+      .where(eq(supportServicesClaimLinesTable.contractId, id));
+    const mine = claimLines.filter((l) => workerKey(l.workerName) === workerKey(worker));
+    if (mine.length === 0) {
+      res.status(404).json({ error: `${worker} has no lines on this claim.` });
+      return;
+    }
+
+    // Money goes in as the quantity against the line's own unit price — the
+    // same convention the OT and prorate calculators already write with, so a
+    // line carrying a real rate instead of RM1 still lands on the right total.
+    const amounts: Record<string, number> = {
+      "Basic Salary": num(line.basicSalary),
+      "Normal OT Hours": num(line.otNormal),
+      "Sun/PH OT Hours": num(line.otSunPh),
+    };
+
+    const applied: { rateType: string; from: number; to: number }[] = [];
+    const missing: string[] = [];
+    for (const rateType of Object.keys(amounts)) {
+      const target = mine.find((l) => l.rateType === rateType);
+      if (!target) {
+        // Reported, never invented: adding a line the quotation never carried
+        // would put an unquoted item on a client's bill.
+        missing.push(rateType);
+        continue;
+      }
+      const price = num(target.unitPrice);
+      const qty = round2(price > 0 ? amounts[rateType]! / price : amounts[rateType]!);
+      if (qty === num(target.unitQty)) continue;
+      await db
+        .update(supportServicesClaimLinesTable)
+        .set({ unitQty: qty.toFixed(2) })
+        .where(eq(supportServicesClaimLinesTable.id, target.id));
+      applied.push({
+        rateType,
+        from: round2(num(target.unitQty) * (price > 0 ? price : 1)),
+        to: round2(amounts[rateType]!),
+      });
+    }
+
+    const lines = await readClaim(id);
+    res.json({
+      applied,
+      missing,
+      source: { year, month },
+      lines,
+      total: parseFloat(lines.reduce((s, l) => s + l.totalPrice, 0).toFixed(2)),
+    });
+  },
+);
 
 export default router;

@@ -6,7 +6,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import {
   useGetProposalsByContract,
@@ -18,6 +18,11 @@ import {
   getGetSorByContractQueryKey,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
+import {
+  DocumentApprovalBar,
+  documentQueryKey,
+} from "@/components/document-approval";
+import { getDocumentState } from "@/lib/document-revisions-api";
 import { SearchableSelect } from "@/components/searchable-select";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -28,7 +33,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, Pencil, Trash2, X, Check, Calculator } from "lucide-react";
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  Check,
+  Calculator,
+  Loader2,
+  ShieldCheck,
+} from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -632,6 +646,48 @@ export default function ProposalTable({
       ? MONTHLY_MONEY_UNIT
       : row.durationUnit || "";
   const isDirectSor = sorType === "Direct SoR";
+
+  // Approval lock for whichever document this table is. A submitted quotation
+  // and an approved invoice are both read-only until someone starts a
+  // revision; the server refuses the write either way, so every edit
+  // affordance below is switched off rather than left to fail on click.
+  const documentState = useQuery({
+    queryKey: documentQueryKey(contractId, variant),
+    queryFn: () => getDocumentState(contractId, variant),
+  });
+  const locked = documentState.data?.locked ?? false;
+
+  /**
+   * Approve the invoice. Goes straight from Draft — this button is the whole
+   * approval step now, so there is no separate Finalise to insist on first.
+   */
+  const approveInvoice = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/contracts/${contractId}/invoice-approve`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error || "Could not approve the invoice");
+      return body;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: documentQueryKey(contractId, "invoice") });
+      qc.invalidateQueries();
+      toast({
+        title: "Invoice approved and locked",
+        description: "Start a revision to change it — the approved state is kept.",
+      });
+    },
+    onError: (e: unknown) =>
+      toast({
+        title: "Could not approve the invoice",
+        description: e instanceof Error ? e.message : String(e),
+        variant: "destructive",
+      }),
+  });
 
   const { data: proposals, isLoading: proposalsLoading } =
     useGetProposalsByContract(
@@ -1339,11 +1395,22 @@ export default function ProposalTable({
   return (
     <div className="bg-card border rounded-lg overflow-hidden">
       <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">
-          {variant === "invoice"
-            ? "Invoice Line Items"
-            : "Quotation Line Items"}
-        </h3>
+        <div className="flex items-center gap-2 flex-wrap">
+          <h3 className="text-sm font-semibold">
+            {variant === "invoice"
+              ? "Invoice Line Items"
+              : "Quotation Line Items"}
+          </h3>
+          {/* Revise stays in the contract form's own workflow bar: that one
+              also has to write the new status back into the form's state,
+              which this table cannot reach. Here it is the lock and the
+              history, next to the lines they describe. */}
+          <DocumentApprovalBar
+            contractId={contractId}
+            kind={variant}
+            showRevise={false}
+          />
+        </div>
         <div className="flex items-center gap-2">
           {isSupportServices ? (
             <>
@@ -1669,9 +1736,19 @@ export default function ProposalTable({
                               />
                             ) : (
                               <span
-                                className="cursor-pointer hover:bg-primary/10 rounded px-1.5 py-0.5 inline-block tabular-nums"
-                                onClick={() => startQtyEdit(row)}
-                                title="Click to edit qty"
+                                className={
+                                  locked
+                                    ? "rounded px-1.5 py-0.5 inline-block tabular-nums cursor-not-allowed opacity-60"
+                                    : "cursor-pointer hover:bg-primary/10 rounded px-1.5 py-0.5 inline-block tabular-nums"
+                                }
+                                onClick={() => {
+                                  if (!locked) startQtyEdit(row);
+                                }}
+                                title={
+                                  locked
+                                    ? "Approved and locked — click Revise to reopen it"
+                                    : "Click to edit qty"
+                                }
                               >
                                 {numCell(row.qty)}
                               </span>
@@ -1697,9 +1774,19 @@ export default function ProposalTable({
                             ) : (
                               <div className="flex items-center justify-center gap-1">
                                 <span
-                                  className="cursor-pointer hover:bg-primary/10 rounded px-1.5 py-0.5 inline-block tabular-nums"
-                                  onClick={() => startDurEdit(row)}
-                                  title={`Click to edit ${durationLabel.toLowerCase()}`}
+                                  className={
+                                    locked
+                                      ? "rounded px-1.5 py-0.5 inline-block tabular-nums cursor-not-allowed opacity-60"
+                                      : "cursor-pointer hover:bg-primary/10 rounded px-1.5 py-0.5 inline-block tabular-nums"
+                                  }
+                                  onClick={() => {
+                                    if (!locked) startDurEdit(row);
+                                  }}
+                                  title={
+                                    locked
+                                      ? "Approved and locked — click Revise to reopen it"
+                                      : `Click to edit ${durationLabel.toLowerCase()}`
+                                  }
                                 >
                                   {row.duration != null
                                     ? `${numCell(row.duration)} ${unitOf(row)}`
@@ -1917,6 +2004,44 @@ export default function ProposalTable({
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/*
+        Approving the invoice is one act at the foot of the table it applies
+        to, not a checkbox in a form section further down the page. The
+        checkbox that used to mark the stage complete is gone; this sets the
+        same column, so the stage logic and the contract analysis page still
+        agree with it.
+      */}
+      {variant === "invoice" && (
+        <div className="border-t bg-muted/30 px-4 py-3 flex flex-wrap items-center justify-end gap-3">
+          {locked ? (
+            <span className="text-xs text-muted-foreground">
+              Invoice R{documentState.data?.revision ?? 0} is approved and
+              locked. Use Revise above to reopen it.
+            </span>
+          ) : (
+            <>
+              <span className="text-xs text-muted-foreground">
+                Approving locks these lines. Reopening needs a revision, with a
+                reason.
+              </span>
+              <Button
+                size="sm"
+                className="h-8 gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700"
+                disabled={data.length === 0 || approveInvoice.isPending}
+                onClick={() => approveInvoice.mutate()}
+              >
+                {approveInvoice.isPending ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                )}
+                Approve Invoice
+              </Button>
+            </>
+          )}
         </div>
       )}
     </div>

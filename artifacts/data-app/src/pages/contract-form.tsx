@@ -63,6 +63,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DocumentApprovalBar } from "@/components/document-approval";
 import {
   SRF_STAGES as STAGES,
   detectCurrentStage,
@@ -2264,12 +2265,14 @@ function Stage2({
         ? "red"
         : "yellow";
 
-  async function runAction(action: string, successMsg: string) {
+  async function runAction(action: string, successMsg: string, reason?: string) {
     if (!id) return;
     setBusy(action);
     try {
       const res = await fetch(`/api/contracts/${id}/${action}`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(reason ? { reason } : {}),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body?.error || "Action failed");
@@ -2375,6 +2378,13 @@ function Stage2({
                 </Button>
               </>
             )}
+            {id && (
+              <DocumentApprovalBar
+                contractId={id}
+                kind="quotation"
+                showRevise={false}
+              />
+            )}
             {reviewStatus === "Complete" && submissionStatus !== "Complete" && (
               <Button
                 type="button"
@@ -2400,15 +2410,25 @@ function Stage2({
                 variant="outline"
                 disabled={busy !== null}
                 onClick={() => {
-                  if (
-                    confirm(
-                      `Client requested a revision? This archives the current quotation (still viewable), reopens it as Draft, and the quotation number becomes R${revision + 1}.`,
-                    )
-                  )
+                  // The reason is required by the server and stored on the
+                  // revision. Asked for here rather than confirmed away,
+                  // because a history that says only "R2 happened" is what
+                  // this replaced.
+                  const why = prompt(
+                    `Why is the client asking for a revision?\n\nR${revision} is archived exactly as submitted and stays viewable; the quotation reopens as R${revision + 1}.`,
+                  );
+                  if (why && why.trim().length >= 3)
                     runAction(
                       "quotation-request-revision",
                       `Revision R${revision + 1} started`,
+                      why.trim(),
                     );
+                  else if (why !== null)
+                    toast({
+                      title: "A reason is required",
+                      description: "Say what is changing, in a few words at least.",
+                      variant: "destructive",
+                    });
                 }}
               >
                 {busy === "quotation-request-revision" ? (
@@ -3029,12 +3049,15 @@ function Stage6({
   async function runAction(
     action: "invoice-finalise" | "invoice-approve" | "invoice-revision",
     successMsg: string,
+    reason?: string,
   ) {
     if (!id) return;
     setBusy(action);
     try {
       const res = await fetch(`/api/contracts/${id}/${action}`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(reason ? { reason } : {}),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body?.error || "Action failed");
@@ -3096,6 +3119,13 @@ function Stage6({
                 Finalise Invoice
               </Button>
             )}
+            {id && (
+              <DocumentApprovalBar
+                contractId={id}
+                kind="invoice"
+                showRevise={false}
+              />
+            )}
             {status === "Finalised" && (
               <Button
                 type="button"
@@ -3119,15 +3149,21 @@ function Stage6({
                 variant="outline"
                 disabled={busy !== null}
                 onClick={() => {
-                  if (
-                    confirm(
-                      "Start a new invoice revision? The current approved invoice will be archived and kept viewable, and the invoice reopens for editing.",
-                    )
-                  )
+                  const why = prompt(
+                    `Why is this invoice being revised?\n\nR${revision} is archived exactly as approved and stays viewable; the invoice reopens as R${revision + 1}.`,
+                  );
+                  if (why && why.trim().length >= 3)
                     runAction(
                       "invoice-revision",
                       `Revision R${revision + 1} started`,
+                      why.trim(),
                     );
+                  else if (why !== null)
+                    toast({
+                      title: "A reason is required",
+                      description: "Say what is changing, in a few words at least.",
+                      variant: "destructive",
+                    });
                 }}
               >
                 {busy === "invoice-revision" ? (
@@ -3140,15 +3176,12 @@ function Stage6({
         )}
       </div>
 
+      {/* The "Invoice Approved" checkbox was here. Approving is now a single
+          act — the Approve Invoice button under the Invoice Line Items table —
+          which sets the same `invoiceApproved` column and locks the invoice.
+          A checkbox that could be ticked without approving, or unticked after
+          approving, was a second answer to the same question. */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="sm:col-span-2">
-          <Chk
-            label="Invoice Approved"
-            name="invoiceApproved"
-            control={control}
-            hint="Marks this stage complete"
-          />
-        </div>
         {costLockedBy ? (
           <F label="Cost (MYR)">
             <Controller

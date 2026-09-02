@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, and } from "drizzle-orm";
+import { assertProposalUnlocked, handleLocked } from "../lib/documentRevisions";
 import {
   db,
   manpowerProposalsTable,
@@ -18,20 +19,15 @@ function getRawId(req: { params: { id: string | string[] } }): string {
 // with the summary value — editing a line item would otherwise silently
 // bypass the lock via recomputeQuotationTotal below. A super admin can
 // still make direct changes if genuinely needed.
-async function categoryIsLocked(
-  contractId: number,
-  category: string,
-): Promise<boolean> {
-  const [contract] = await db
-    .select()
-    .from(contractsTable)
-    .where(eq(contractsTable.id, contractId))
-    .limit(1);
-  if (!contract) return false;
-  if (category === "quotation") return contract.quotationStatus === "Approved";
-  if (category === "invoice") return contract.invoiceStatus === "Approved";
-  return false;
-}
+/**
+ * The approval lock for a quotation or invoice line.
+ *
+ * Was a local check against `contract.quotationStatus`, a column the schema
+ * itself marks "legacy, unused by the new flow" — it never leaves "Draft", so
+ * the quotation lock had never once fired. It now goes through
+ * `lib/documentRevisions.ts`, the single place that decides whether any of
+ * the three documents is approved.
+ */
 
 function computeProposal(row: Record<string, any>): Record<string, any> {
   const salary = Number(row.proposedSalary ?? 0);
@@ -322,16 +318,11 @@ router.post("/contracts/:id/proposals", async (req, res): Promise<void> => {
   }
   const body = req.body as Record<string, unknown>;
   const category = (body.category as string) || "quotation";
-  if (
-    req.user?.role !== "super_admin" &&
-    (await categoryIsLocked(contractId, category))
-  ) {
-    res
-      .status(403)
-      .json({
-        error: `This ${category} is approved and locked. Start a new revision to change it, or ask a super admin to override.`,
-      });
-    return;
+  try {
+    await assertProposalUnlocked(contractId, category);
+  } catch (err) {
+    if (handleLocked(err, res)) return;
+    throw err;
   }
   // Anything created directly through this endpoint (as opposed to the MCS
   // accept-claim sync) is a manual entry — protects it from being silently
@@ -367,16 +358,11 @@ router.patch("/proposals/:id", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Not found" });
     return;
   }
-  if (
-    req.user?.role !== "super_admin" &&
-    (await categoryIsLocked(existing.contractId, existing.category))
-  ) {
-    res
-      .status(403)
-      .json({
-        error: `This ${existing.category} is approved and locked. Start a new revision to change it, or ask a super admin to override.`,
-      });
-    return;
+  try {
+    await assertProposalUnlocked(existing.contractId, existing.category);
+  } catch (err) {
+    if (handleLocked(err, res)) return;
+    throw err;
   }
   const oldContractId = existing.contractId;
   // Same reasoning as create: a direct edit through this endpoint means the
@@ -431,16 +417,11 @@ router.delete("/proposals/:id", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Not found" });
     return;
   }
-  if (
-    req.user?.role !== "super_admin" &&
-    (await categoryIsLocked(existing.contractId, existing.category))
-  ) {
-    res
-      .status(403)
-      .json({
-        error: `This ${existing.category} is approved and locked. Start a new revision to change it, or ask a super admin to override.`,
-      });
-    return;
+  try {
+    await assertProposalUnlocked(existing.contractId, existing.category);
+  } catch (err) {
+    if (handleLocked(err, res)) return;
+    throw err;
   }
   const [row] = await db
     .delete(manpowerProposalsTable)

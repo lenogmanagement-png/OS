@@ -37,6 +37,7 @@ import {
   ChevronRight,
   MoreHorizontal,
   FileSignature,
+  Wallet,
   MessageSquareQuote,
   Layers,
   FileStack,
@@ -179,6 +180,11 @@ const HR_CONTRACT_ADMINISTRATION: NavItem = {
       href: "/admin/offer-letters",
       label: "Offer Letter Register",
       icon: FileSignature,
+    },
+    {
+      href: "/admin/payroll-summary",
+      label: "Payroll Summary",
+      icon: Wallet,
     },
   ],
 };

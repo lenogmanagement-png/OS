@@ -71,3 +71,5 @@ export * from "./hrOfferLetters";
 export * from "./oebt";
 export * from "./facility";
 export * from "./transmittals";
+export * from "./hrPayrollSummary";
+export * from "./documentRevisions";

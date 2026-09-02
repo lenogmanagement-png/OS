@@ -25,6 +25,7 @@ import AdminAccountProfiles from "@/pages/admin-account-profiles";
 import AdminProcessOwnership from "@/pages/admin-process-ownership";
 import AccountProfilePage from "@/pages/account-profile";
 import OfferLetters from "@/pages/offer-letters";
+import HrPayrollSummary from "@/pages/hr-payroll-summary";
 import OebtImprovement from "@/pages/oebt-improvement";
 import OebtCapa from "@/pages/oebt-capa";
 import OebtClientFeedback from "@/pages/oebt-client-feedback";
@@ -224,6 +225,15 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/admin/offer-letters/:type">
           <ModuleRoute moduleKey="hr_administration" component={OfferLetters} />
+        </Route>
+        {/* Payroll Summary — the month cards, and one month's worker list.
+            Same component either way, told apart by whether the route carried
+            a period, exactly as the offer-letter register is. */}
+        <Route path="/admin/payroll-summary">
+          <ModuleRoute moduleKey="hr_administration" component={HrPayrollSummary} />
+        </Route>
+        <Route path="/admin/payroll-summary/:year/:month">
+          <ModuleRoute moduleKey="hr_administration" component={HrPayrollSummary} />
         </Route>
         {/* OEBT — a module of its own, gated on requireModule("oebt") the
             same way the server gates both routers. */}

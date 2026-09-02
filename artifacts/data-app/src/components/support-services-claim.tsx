@@ -7,6 +7,7 @@ import {
   Trash2,
   FileSpreadsheet,
   Calculator,
+  CalendarSearch,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,6 +27,12 @@ import {
   type Statutory,
 } from "@/lib/support-services-claim-api";
 import { SupportServicesPayrollSummary } from "@/components/support-services-payroll-summary";
+import { ClaimPayrollReferenceDialog } from "@/components/claim-payroll-reference-dialog";
+import {
+  DocumentApprovalBar,
+  documentQueryKey,
+} from "@/components/document-approval";
+import { getDocumentState } from "@/lib/document-revisions-api";
 import { DiscardAllDialog } from "@/components/discard-all-dialog";
 
 /** Error text without the "Error: " prefix `String(err)` would prepend. */
@@ -218,15 +225,39 @@ export function SupportServicesClaim({
   const qc = useQueryClient();
   const { toast } = useToast();
   const [discardOpen, setDiscardOpen] = useState(false);
+  /** The worker whose Payroll Summary reference dialog is open, if any. */
+  const [payrollFor, setPayrollFor] = useState<string | null>(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["ss-claim", contractId],
     queryFn: () => getClaim(contractId),
   });
 
+  // The claim's own approval, which is what actually locks it. `invoiceLocked`
+  // used to stand in for this and was switched off for anyone with
+  // contract_management access — nearly everyone — while the server accepted
+  // the edit regardless. The server now refuses; this is only what the screen
+  // shows.
+  const claimDoc = useQuery({
+    queryKey: documentQueryKey(contractId, "claim"),
+    queryFn: () => getDocumentState(contractId, "claim"),
+  });
+  const locked = claimDoc.data?.locked ?? false;
+
+  // The invoice has its own lock, and it is the one that governs the sync
+  // button below. Read from the server rather than the `invoiceLocked` prop,
+  // which carried a `canAmendContract` bypass the server does not honour.
+  const invoiceDoc = useQuery({
+    queryKey: documentQueryKey(contractId, "invoice"),
+    queryFn: () => getDocumentState(contractId, "invoice"),
+  });
+  const invoiceIsLocked = invoiceDoc.data?.locked ?? invoiceLocked ?? false;
+
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["ss-claim", contractId] });
     qc.invalidateQueries({ queryKey: ["ss-payroll", contractId] });
+    qc.invalidateQueries({ queryKey: documentQueryKey(contractId, "claim") });
+    qc.invalidateQueries({ queryKey: documentQueryKey(contractId, "invoice") });
   };
 
   const prefill = useMutation({
@@ -265,8 +296,8 @@ export function SupportServicesClaim({
       qc.invalidateQueries({ queryKey: ["proposals"] });
       qc.invalidateQueries();
       toast({
-        title: "Payroll summary approved",
-        description: `${r.lines} invoice line${r.lines === 1 ? "" : "s"}, MYR ${money(r.invoiceAmount)}.`,
+        title: "Payroll summary approved — claim locked",
+        description: `${r.lines} invoice line${r.lines === 1 ? "" : "s"}, MYR ${money(r.invoiceAmount)}. Click Revise to reopen the claim.`,
       });
     },
     onError: (e: unknown) =>
@@ -399,17 +430,18 @@ export function SupportServicesClaim({
             Job Completion Claim
           </span>
           <span className="text-[11px] text-muted-foreground">
-            Prefilled from the quoted manpower — fill in the quantity actually
-            claimed. Statutory Contribution calculates itself from Basic Salary
-            and OT.
+            {locked
+              ? "Approved and locked. Click Revise to reopen it — the approved state is kept."
+              : "Prefilled from the quoted manpower — fill in the quantity actually claimed. Statutory Contribution calculates itself from Basic Salary and OT."}
           </span>
+          <DocumentApprovalBar contractId={contractId} kind="claim" />
           <div className="ml-auto flex items-center gap-2">
             <Button
               type="button"
               size="sm"
               variant="outline"
               className="h-8 gap-1.5 text-xs"
-              disabled={prefill.isPending}
+              disabled={prefill.isPending || locked}
               onClick={() => prefill.mutate()}
             >
               {prefill.isPending ? (
@@ -424,7 +456,7 @@ export function SupportServicesClaim({
               size="sm"
               variant="outline"
               className="h-8 gap-1.5 text-xs text-destructive hover:text-destructive"
-              disabled={lines.length === 0}
+              disabled={lines.length === 0 || locked}
               title="Discard every line on this claim"
               onClick={() => setDiscardOpen(true)}
             >
@@ -489,7 +521,20 @@ export function SupportServicesClaim({
                           rowSpan={g.lines.length}
                           className="px-2 py-1.5 align-top font-medium whitespace-nowrap"
                         >
-                          {g.worker}
+                          <div>{g.worker}</div>
+                          {l.workerName && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-muted-foreground hover:text-foreground -ml-2 mt-0.5 h-6 px-2 text-[11px] font-normal"
+                              disabled={locked}
+                              title="Pull a month of HR payroll onto this worker's claim lines"
+                              onClick={() => setPayrollFor(l.workerName)}
+                            >
+                              <CalendarSearch className="mr-1 h-3 w-3" />
+                              Refer to Payroll Summary
+                            </Button>
+                          )}
                         </td>
                         <td
                           rowSpan={g.lines.length}
@@ -515,7 +560,7 @@ export function SupportServicesClaim({
                           <>
                             <QtyCell
                               line={l}
-                              disabled={setQty.isPending}
+                              disabled={setQty.isPending || locked}
                               onCommit={(qty) => setQty.mutate({ id: l.id, qty })}
                             />
                             {calculatorFor(l, g.lines)}
@@ -530,9 +575,14 @@ export function SupportServicesClaim({
                     <td className="px-1 py-1.5 text-center">
                       <button
                         type="button"
-                        title="Remove this line from the claim"
+                        disabled={locked}
+                        title={
+                          locked
+                            ? "This claim is approved — click Revise to change it"
+                            : "Remove this line from the claim"
+                        }
                         onClick={() => removeLine.mutate(l.id)}
-                        className="p-1 rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground"
+                        className="p-1 rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground disabled:pointer-events-none disabled:opacity-40"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -550,11 +600,13 @@ export function SupportServicesClaim({
                         type="button"
                         size="sm"
                         className="h-7 gap-1.5 text-xs print:hidden"
-                        disabled={sync.isPending || invoiceLocked}
+                        disabled={sync.isPending || locked || invoiceIsLocked}
                         title={
-                          invoiceLocked
-                            ? "The invoice is approved and locked"
-                            : "Approve the payroll summary and write these lines to the invoice"
+                          locked
+                            ? "This claim is approved and locked — click Revise to reopen it"
+                            : invoiceIsLocked
+                              ? "The invoice is approved and locked — revise it to change it"
+                              : "Write these lines to the invoice and approve the claim, locking it"
                         }
                         onClick={() => sync.mutate()}
                       >
@@ -590,6 +642,16 @@ export function SupportServicesClaim({
         onOpenChange={setDiscardOpen}
         onDiscarded={invalidate}
       />
+
+      {payrollFor !== null && (
+        <ClaimPayrollReferenceDialog
+          open
+          onOpenChange={(v) => !v && setPayrollFor(null)}
+          contractId={contractId}
+          worker={payrollFor}
+          onApplied={invalidate}
+        />
+      )}
     </div>
   );
 }

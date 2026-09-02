@@ -30,6 +30,7 @@ import {
   UpdateContractResponse,
 } from "@workspace/api-zod";
 import { requireSuperAdmin, hasModuleAccess } from "../middlewares/auth";
+import { startRevision } from "../lib/documentRevisions";
 import {
   broadcastContractUpdate,
   broadcastChildrenChanged,
@@ -1057,6 +1058,15 @@ router.post(
 // action that actually bumps the revision number. Archives the current
 // quotation into history (still viewable, read-only) and reopens the whole
 // flow at Draft with a new "R{n}" suffix on the displayed quotation number.
+/**
+ * Client asked for a revision after submission.
+ *
+ * Delegates to `lib/documentRevisions.ts` so this leaves the same record as
+ * the Revise button on the claim: a full snapshot of what the client was
+ * sent, plus who reopened it and why. The reason is required — this used to
+ * bump the counter and archive three header fields, which told a later reader
+ * nothing about what changed or why.
+ */
 router.post(
   "/contracts/:id/quotation-request-revision",
   async (req, res): Promise<void> => {
@@ -1080,35 +1090,24 @@ router.post(
       });
       return;
     }
+    const reason = String((req.body ?? {})["reason"] ?? "").trim();
+    if (reason.length < 3) {
+      res.status(400).json({ error: "A reason for the revision is required." });
+      return;
+    }
 
-    const history = (existing.quotationRevisionHistory ?? []) as {
-      revision: number;
-      quotationNo: string;
-      quotationValue: number | null;
-      quotationDate: string | null;
-      archivedAt: string;
-    }[];
-    history.push({
-      revision: existing.quotationRevision,
-      quotationNo: existing.quotationNo,
-      quotationValue:
-        existing.quotationValue == null
-          ? null
-          : Number(existing.quotationValue),
-      quotationDate: existing.quotationDate,
-      archivedAt: new Date().toISOString(),
+    const { contract: row } = await startRevision({
+      contract: existing,
+      kind: "quotation",
+      reason,
+      user: req.user
+        ? {
+            id: req.user.id,
+            name: [req.user.firstName, req.user.lastName].filter(Boolean).join(" "),
+            email: req.user.email,
+          }
+        : null,
     });
-
-    const [row] = await db
-      .update(contractsTable)
-      .set({
-        quotationRevision: existing.quotationRevision + 1,
-        quotationReviewStatus: "Pending",
-        quotationSubmissionStatus: "Require Revision",
-        quotationRevisionHistory: history,
-      })
-      .where(eq(contractsTable.id, id))
-      .returning();
 
     await logActivity({
       entityType: "srf",
@@ -1209,15 +1208,26 @@ router.post(
       res.status(404).json({ error: "Contract not found" });
       return;
     }
-    if (existing.invoiceStatus !== "Finalised") {
-      res
-        .status(400)
-        .json({ error: "Finalise the invoice before approving it" });
+    if (existing.invoiceStatus === "Approved") {
+      res.status(400).json({
+        error: `This invoice is already approved (R${existing.invoiceRevision}). Start a revision to change it.`,
+      });
       return;
     }
+    // Approving straight from Draft is allowed. The Approve button now sits
+    // under the Invoice Line Items table and is the single act that closes
+    // the invoice, so requiring a separate Finalise first would leave a step
+    // with no button behind it.
     const [row] = await db
       .update(contractsTable)
-      .set({ invoiceStatus: "Approved" })
+      .set({
+        invoiceStatus: "Approved",
+        // The "Invoice Approved" checkbox that used to set this is gone —
+        // approving is what marks the stage complete now. Kept in step so
+        // the SRF stage logic and the contract analysis page, which both read
+        // this column, do not go stale.
+        invoiceApproved: true,
+      })
       .where(eq(contractsTable.id, id))
       .returning();
     await logActivity({
@@ -1231,6 +1241,10 @@ router.post(
   },
 );
 
+/**
+ * Start the next invoice revision. Same record as every other document —
+ * snapshot, who, when, why.
+ */
 router.post(
   "/contracts/:id/invoice-revision",
   async (req, res): Promise<void> => {
@@ -1247,32 +1261,24 @@ router.post(
       res.status(404).json({ error: "Contract not found" });
       return;
     }
+    const reason = String((req.body ?? {})["reason"] ?? "").trim();
+    if (reason.length < 3) {
+      res.status(400).json({ error: "A reason for the revision is required." });
+      return;
+    }
 
-    const history = (existing.invoiceRevisionHistory ?? []) as {
-      revision: number;
-      invoiceNo: string | null;
-      invoiceAmount: number | null;
-      invoiceDate: string | null;
-      archivedAt: string;
-    }[];
-    history.push({
-      revision: existing.invoiceRevision,
-      invoiceNo: existing.invoiceNo,
-      invoiceAmount:
-        existing.invoiceAmount == null ? null : Number(existing.invoiceAmount),
-      invoiceDate: existing.invoiceDate,
-      archivedAt: new Date().toISOString(),
+    const { contract: row } = await startRevision({
+      contract: existing,
+      kind: "invoice",
+      reason,
+      user: req.user
+        ? {
+            id: req.user.id,
+            name: [req.user.firstName, req.user.lastName].filter(Boolean).join(" "),
+            email: req.user.email,
+          }
+        : null,
     });
-
-    const [row] = await db
-      .update(contractsTable)
-      .set({
-        invoiceRevision: existing.invoiceRevision + 1,
-        invoiceStatus: "Draft",
-        invoiceRevisionHistory: history,
-      })
-      .where(eq(contractsTable.id, id))
-      .returning();
 
     await logActivity({
       entityType: "srf",

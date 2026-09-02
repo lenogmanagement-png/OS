@@ -219,8 +219,14 @@ export function deleteClaimLine(lineId: number) {
   return request<void>(`/api/support-services-claim/${lineId}`, { method: "DELETE" });
 }
 
+/** Writes the claim to the invoice **and approves the claim**, locking it. */
 export function syncClaimToInvoice(contractId: number) {
-  return request<{ invoiceAmount: number; lines: number }>(
+  return request<{
+    invoiceAmount: number;
+    lines: number;
+    claimStatus: string;
+    claimRevision: number;
+  }>(
     `/api/contracts/${contractId}/support-services-claim/sync-invoice`,
     { method: "POST" },
   );
@@ -255,4 +261,70 @@ export function savePayrollRow(
     method: "PUT",
     body: JSON.stringify(row),
   });
+}
+
+/* ── Referring a claim line to the HR Payroll Summary ──────────────────── */
+
+/** One month of HR payroll for a worker, as offered to the claim. */
+export interface PayrollReferenceMonth {
+  year: number;
+  month: number;
+  manpowerId: number;
+  empCode: string | null;
+  basicSalary: number;
+  otNormal: number;
+  otSunPh: number;
+  additions: PayrollAdjustment[];
+  deductions: PayrollAdjustment[];
+  additionsTotal: number;
+  deductionsTotal: number;
+  gross: number;
+  /** What HR actually remitted. Shown for comparison; never billed. */
+  payrollEmployer: {
+    epf: number;
+    socso: number;
+    eis: number;
+    hrdf: number;
+    total: number;
+  };
+  /** What the claim's Statutory Contribution line will read once applied. */
+  claimStatutory: Statutory;
+  importedFrom: string | null;
+  importedAt: string | null;
+  updatedAt: string;
+}
+
+export interface PayrollReferenceResponse {
+  worker: string;
+  /** False when the claim's worker name is on no manpower record. */
+  matched: boolean;
+  age?: number | null;
+  months: PayrollReferenceMonth[];
+}
+
+export interface ApplyPayrollResult {
+  applied: { rateType: string; from: number; to: number }[];
+  /** Rate types this worker has no claim line for, so nothing was written. */
+  missing: string[];
+  source: { year: number; month: number };
+  lines: ClaimLine[];
+  total: number;
+}
+
+export function getPayrollMonthsForWorker(contractId: number, worker: string) {
+  return request<PayrollReferenceResponse>(
+    `/api/contracts/${contractId}/support-services-claim/payroll-months?worker=${encodeURIComponent(worker)}`,
+  );
+}
+
+export function applyPayrollMonth(
+  contractId: number,
+  worker: string,
+  year: number,
+  month: number,
+) {
+  return request<ApplyPayrollResult>(
+    `/api/contracts/${contractId}/support-services-claim/apply-payroll`,
+    { method: "POST", body: JSON.stringify({ worker, year, month }) },
+  );
 }
