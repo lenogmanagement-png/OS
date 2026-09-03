@@ -50,6 +50,14 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as XLSX from "xlsx";
 import * as pdfjsLib from "pdfjs-dist";
+import McsCostCalculatorDialog, {
+  costOf,
+  money as costMoney,
+  DEFAULT_HOURS_PER_DAY,
+  DEFAULT_OT_MULTIPLIER,
+  DEFAULT_SUN_PH_MULTIPLIER,
+  type CostInput,
+} from "@/components/mcs-cost-calculator-dialog";
 import lenogHeader from "@/assets/lenog-header.jpg";
 import lenogStamp from "@/assets/contractor-stamp.png";
 
@@ -170,6 +178,53 @@ interface WorkerRow {
   qty?: string;
   sorItemId?: number | null;
   days: Record<number, DayData>;
+}
+
+/* ── Cost estimate ─────────────────────────────────────────────────────── */
+
+/** The rate a worker is costed at until someone types a different one. */
+const DEFAULT_COST_INPUT: CostInput = {
+  hourlyRate: 0,
+  hoursPerDay: DEFAULT_HOURS_PER_DAY,
+  otMultiplier: DEFAULT_OT_MULTIPLIER,
+  sunPhMultiplier: DEFAULT_SUN_PH_MULTIPLIER,
+};
+
+/**
+ * How a worker is identified across a reload, a reorder and the invoice sync.
+ *
+ * The name, not the row: rows move when a page is deleted or the sheet is
+ * re-plotted from OCR, and a rate that followed the row rather than the person
+ * would quietly reprice somebody.
+ */
+const costNameKey = (name: string): string =>
+  name.trim().replace(/\s+/g, " ").toUpperCase();
+
+/** One worker's costed line, in the shape the server stores and returns. */
+interface McsCostLine extends CostInput {
+  workerName: string;
+  position: string | null;
+  workingDays: number;
+  normalHours: number;
+  otHours: number;
+  sunPhHours: number;
+  total: number;
+}
+
+interface McsCostEstimate {
+  lines: McsCostLine[];
+  total: number;
+  savedAt: string;
+}
+
+/** A superseded cost, kept when an accepted one is revised. */
+interface McsCostRevisionEntry {
+  revision: number;
+  reason: string;
+  revisedByName: string | null;
+  revisedAt: string;
+  total: number;
+  lines: McsCostLine[];
 }
 
 type OcrConfidence = "high" | "medium" | "low";
@@ -692,6 +747,43 @@ function sumWorker(w: WorkerRow) {
   };
 }
 
+/**
+ * Every worker who carries a rate, priced against the hours on the sheet.
+ *
+ * Module level so the memo that displays the estimate and the save that
+ * persists it cannot disagree about what the figures are.
+ */
+function costLinesFor(
+  workers: WorkerRow[],
+  inputs: Record<string, CostInput>,
+): McsCostLine[] {
+  const lines: McsCostLine[] = [];
+  for (const w of workers) {
+    const name = w.workerName.trim();
+    if (!name) continue;
+    const input = inputs[costNameKey(name)];
+    if (!input) continue;
+    const s = sumWorker(w);
+    const totals = {
+      workingDays: s.workingDays,
+      normal: s.normal,
+      ot: s.ot,
+      sunPh: s.sunPh,
+    };
+    lines.push({
+      workerName: name,
+      position: w.position || null,
+      ...input,
+      workingDays: s.workingDays,
+      normalHours: s.normal,
+      otHours: s.ot,
+      sunPhHours: s.sunPh,
+      total: costOf(input, totals),
+    });
+  }
+  return lines;
+}
+
 function pageGrandFor(slice: WorkerRow[]) {
   const t = slice.reduce(
     (acc, w) => {
@@ -902,6 +994,37 @@ export default function MCSEditor({
   const isMonthlyManpower = (srfType ?? "")
     .toLowerCase()
     .includes("monthly");
+
+  /**
+   * Whether to offer the per-worker cost pre-calculator under the name.
+   *
+   * Only a Daily Manpower SRF is billed on days and hours, so only there does
+   * an hourly rate produce a meaningful figure — a Monthly Manpower sheet is
+   * billed by the month. A Support Services SoR is excluded whatever its type:
+   * its cost comes from the HR payroll summary, not from a rate, and offering
+   * a rate-based estimate beside it would invite two different answers to the
+   * same question.
+   */
+  const isDailyManpower = (srfType ?? "").toLowerCase().includes("daily");
+  const showCostCalculator =
+    isDailyManpower && sorType !== "Support Services SoR";
+  // Which worker's calculator is open, and the rate each worker is costed at.
+  // Keyed by name rather than row index so a worker keeps their rate when the
+  // sheet is reordered, a page is deleted, or the sheet is reloaded — the same
+  // key the invoice sync matches lines on.
+  const [calcWorkerIndex, setCalcWorkerIndex] = useState<number | null>(null);
+  const [costInputs, setCostInputs] = useState<Record<string, CostInput>>({});
+  // Set once the cost has been accepted: from then on the figures are the
+  // accepted ones, not a live recompute, and the calculator is read-only.
+  const [acceptedCost, setAcceptedCost] = useState<{
+    estimate: McsCostEstimate;
+    acceptedAt: string;
+    acceptedByName: string | null;
+  } | null>(null);
+  const [costRevision, setCostRevision] = useState(0);
+  const [costHistory, setCostHistory] = useState<McsCostRevisionEntry[]>([]);
+  const [acceptingCost, setAcceptingCost] = useState(false);
+  const [costHistoryOpen, setCostHistoryOpen] = useState(false);
 
   const srfPeriod = mcsPeriodFromSrf(srfDateStart, srfDateEnd, srfType);
   const [month, setMonth] = useState(
@@ -1178,6 +1301,188 @@ export default function MCSEditor({
     [claimRows],
   );
 
+  /* ── Cost estimate ───────────────────────────────────────────────────── */
+
+  // Every worker who has been given a rate, priced against the hours the sheet
+  // currently shows. Live on purpose: correcting an hour moves the cost with
+  // it, so what is offered for acceptance is never stale.
+  const liveCostLines: McsCostLine[] = useMemo(
+    () => costLinesFor(workers, costInputs),
+    [workers, costInputs],
+  );
+
+  const costLocked = acceptedCost != null;
+  // Once accepted the figures are the accepted ones, not a recompute. An hour
+  // edited afterwards must not silently reprice what was already billed —
+  // that is what Revise Cost is for.
+  const costLines = costLocked ? acceptedCost.estimate.lines : liveCostLines;
+  const costTotal = costLocked
+    ? acceptedCost.estimate.total
+    : round2(costLines.reduce((sum, l) => sum + l.total, 0));
+  /** Whether the calculator has been used at all — what makes Total Cost show. */
+  const costUsed = costLines.length > 0;
+
+  // Restores the cost state a sheet came back with. Mirrors applyPreparedBy:
+  // both read a freshly loaded sheet row, and both must clear cleanly when
+  // there is no sheet, or the previous SRF's figures would linger.
+  const applyCostState = (sheet: Record<string, unknown> | null) => {
+    const estimate = (sheet?.["costEstimate"] ?? null) as McsCostEstimate | null;
+    const acceptedAt = (sheet?.["costAcceptedAt"] ?? null) as string | null;
+    setCostRevision(Number(sheet?.["costRevision"] ?? 0) || 0);
+    setCostHistory(
+      (sheet?.["costRevisionHistory"] as McsCostRevisionEntry[] | null) ?? [],
+    );
+    setAcceptedCost(
+      estimate && acceptedAt
+        ? {
+            estimate,
+            acceptedAt,
+            acceptedByName:
+              (sheet?.["costAcceptedByName"] as string | null) ?? null,
+          }
+        : null,
+    );
+    // The rates come back too, so reopening the calculator shows what was
+    // actually used rather than the defaults.
+    const inputs: Record<string, CostInput> = {};
+    for (const l of estimate?.lines ?? []) {
+      inputs[costNameKey(l.workerName)] = {
+        hourlyRate: l.hourlyRate,
+        hoursPerDay: l.hoursPerDay,
+        otMultiplier: l.otMultiplier,
+        sunPhMultiplier: l.sunPhMultiplier,
+      };
+    }
+    setCostInputs(inputs);
+  };
+
+  // Keeps the working estimate on the sheet so a reload does not lose it.
+  // Best-effort: failing to save a not-yet-accepted figure should not
+  // interrupt whoever is typing, and accepting sends the lines again anyway.
+  const persistCost = async (inputs: Record<string, CostInput>) => {
+    try {
+      const { id } = await ensureSheet();
+      await fetch(`/api/mcs/${id}/cost`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lines: costLinesFor(workers, inputs) }),
+      });
+    } catch {
+      // non-critical — the estimate is recomputed from the grid on next use
+    }
+  };
+
+  const applyCost = (idx: number, input: CostInput) => {
+    const name = workers[idx]?.workerName ?? "";
+    if (!name.trim()) return;
+    const next = { ...costInputs, [costNameKey(name)]: input };
+    setCostInputs(next);
+    setCalcWorkerIndex(null);
+    void persistCost(next);
+  };
+
+  const clearCost = (idx: number) => {
+    const name = workers[idx]?.workerName ?? "";
+    const next = { ...costInputs };
+    delete next[costNameKey(name)];
+    setCostInputs(next);
+    setCalcWorkerIndex(null);
+    void persistCost(next);
+  };
+
+  /**
+   * Accept the cost: lock it, and push the total onto the SRF's Stage 5 Cost.
+   *
+   * It does not touch the invoice. The invoice takes its line items from the
+   * Final Claim when the MCS is approved, priced from the Schedule of Rates —
+   * what the client is billed. This is what the work costs us, and the two sit
+   * opposite each other in Stage 5 as Cost against Final Claim Amount.
+   */
+  const acceptCost = async () => {
+    if (!costUsed) return;
+    setAcceptingCost(true);
+    try {
+      const { id } = await ensureSheet();
+      const res = await fetch(`/api/mcs/${id}/cost/accept`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lines: liveCostLines }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error || "Failed to accept the cost");
+      applyCostState(body);
+      if (contractId) {
+        // Both the record itself (its Cost field just changed) and the sheet
+        // list Stage 5 reads to know the cost is locked.
+        await qc.invalidateQueries({
+          queryKey: getGetContractQueryKey(contractId),
+        });
+        await qc.invalidateQueries({ queryKey: ["mcs-cost", contractId] });
+      }
+      toast({
+        title: "Final Cost accepted",
+        description: `RM ${costMoney(Number(body?.costEstimate?.total ?? costTotal))} now shows as Cost in Stage 5. The cost is locked until revised.`,
+      });
+    } catch (err) {
+      toast({
+        title: "Error",
+        description:
+          err instanceof Error ? err.message : "Failed to accept the cost",
+        variant: "destructive",
+      });
+    } finally {
+      setAcceptingCost(false);
+    }
+  };
+
+  /** Reopen an accepted cost, keeping what it said and why it was reopened. */
+  const reviseCost = async () => {
+    if (!sheetId) return;
+    const reason = window.prompt(
+      "Why is this cost being revised? The reason is kept with the previous figures.",
+    );
+    if (reason == null) return;
+    if (reason.trim().length < 3) {
+      toast({
+        title: "A reason is required",
+        description: "Say briefly why the cost is being reopened.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setAcceptingCost(true);
+    try {
+      const res = await fetch(`/api/mcs/${sheetId}/cost/revise`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error || "Failed to revise the cost");
+      applyCostState(body);
+      if (contractId) {
+        await qc.invalidateQueries({
+          queryKey: getGetContractQueryKey(contractId),
+        });
+        await qc.invalidateQueries({ queryKey: ["mcs-cost", contractId] });
+      }
+      toast({
+        title: `Cost reopened as R${Number(body?.costRevision ?? costRevision + 1)}`,
+        description:
+          "The accepted figures are kept in the cost history. Accept again when the new ones are right.",
+      });
+    } catch (err) {
+      toast({
+        title: "Error",
+        description:
+          err instanceof Error ? err.message : "Failed to revise the cost",
+        variant: "destructive",
+      });
+    } finally {
+      setAcceptingCost(false);
+    }
+  };
+
   // Pre-fill letterhead metadata from the contract.
   useEffect(() => {
     if (!contractId) return;
@@ -1358,8 +1663,10 @@ export default function MCSEditor({
         if (sheets[0].dateFrom) setDateFrom(sheets[0].dateFrom);
         if (sheets[0].dateTo) setDateTo(sheets[0].dateTo);
         applyPreparedBy(sheets[0]);
+        applyCostState(sheets[0]);
       } else {
         setSignedBy(null);
+        applyCostState(null);
         const cr = await fetch("/api/mcs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1823,8 +2130,10 @@ export default function MCSEditor({
         if (sheets[0].dateFrom) setDateFrom(sheets[0].dateFrom);
         if (sheets[0].dateTo) setDateTo(sheets[0].dateTo);
         applyPreparedBy(sheets[0]);
+        applyCostState(sheets[0]);
       } else {
         setSignedBy(null);
+        applyCostState(null);
         const cr = await fetch("/api/mcs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2167,6 +2476,7 @@ export default function MCSEditor({
       await fetch(`/api/mcs/${sheetId}`, { method: "DELETE" });
       setSheetId(null);
       setSignedBy(null);
+      applyCostState(null);
       setWorkers(emptyWorkers());
       setClaimOverrides({});
       if (contractId)
@@ -3610,6 +3920,41 @@ export default function MCSEditor({
                                                 </button>
                                               )}
                                             </div>
+                                            {/* Cost pre-calculator. Screen
+                                                only — the printed timesheet
+                                                carries no cost at all. */}
+                                            {showCostCalculator &&
+                                              w.workerName.trim() && (
+                                                <button
+                                                  type="button"
+                                                  title={
+                                                    costLocked
+                                                      ? `Cost accepted at R${costRevision} — click Revise Cost under Final Claim to reopen it`
+                                                      : "Pre-calculate this worker's cost"
+                                                  }
+                                                  onClick={() =>
+                                                    setCalcWorkerIndex(globalWi)
+                                                  }
+                                                  disabled={costLocked}
+                                                  className="print:hidden flex items-center gap-0.5 px-1 pb-0.5 text-[8px] text-blue-600 hover:text-blue-800 hover:underline disabled:text-gray-400 disabled:no-underline disabled:cursor-not-allowed"
+                                                >
+                                                  <Calculator className="w-2.5 h-2.5" />
+                                                  {(() => {
+                                                    const line = costLines.find(
+                                                      (l) =>
+                                                        costNameKey(
+                                                          l.workerName,
+                                                        ) ===
+                                                        costNameKey(
+                                                          w.workerName,
+                                                        ),
+                                                    );
+                                                    return line
+                                                      ? `RM ${costMoney(line.total)}`
+                                                      : "Cost";
+                                                  })()}
+                                                </button>
+                                              )}
                                           </td>
                                         )}
                                         {isMain ? (
@@ -4131,12 +4476,36 @@ export default function MCSEditor({
                       </tbody>
                       <tfoot>
                         <tr className="bg-primary/10 font-bold">
-                          <td
-                            colSpan={5}
-                            className="px-2 py-2 text-right border border-border"
-                          >
-                            FINAL CLAIM AMOUNT
-                          </td>
+                          {/* Total cost sits to the left of the claim, and
+                              only once the calculator has actually been used —
+                              a permanent RM 0.00 beside a real claim reads as
+                              a figure rather than an absence. */}
+                          {costUsed ? (
+                            <>
+                              <td
+                                colSpan={2}
+                                className="px-2 py-2 text-right border border-border"
+                              >
+                                TOTAL COST
+                              </td>
+                              <td className="px-2 py-2 text-right text-amber-700 dark:text-amber-500 text-sm whitespace-nowrap border border-border">
+                                RM {costMoney(costTotal)}
+                              </td>
+                              <td
+                                colSpan={2}
+                                className="px-2 py-2 text-right border border-border"
+                              >
+                                FINAL CLAIM AMOUNT
+                              </td>
+                            </>
+                          ) : (
+                            <td
+                              colSpan={5}
+                              className="px-2 py-2 text-right border border-border"
+                            >
+                              FINAL CLAIM AMOUNT
+                            </td>
+                          )}
                           <td className="px-2 py-2 text-right border border-border" />
                           <td className="px-2 py-2 text-right text-primary text-sm whitespace-nowrap border border-border">
                             RM{" "}
@@ -4148,6 +4517,90 @@ export default function MCSEditor({
                         </tr>
                       </tfoot>
                     </table>
+                    {/* Cost acceptance. Separate act from Accept Final
+                        Claim, and mutually exclusive with it: whichever is
+                        accepted last is what the invoice line items hold. */}
+                    {showCostCalculator && costUsed && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 mt-2 rounded-md border border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30 px-3 py-2">
+                        <div className="text-xs">
+                          {costLocked ? (
+                            <>
+                              <span className="font-semibold text-amber-800 dark:text-amber-400">
+                                Final Cost R{costRevision} accepted and locked
+                              </span>
+                              <span className="text-muted-foreground">
+                                {" — RM "}
+                                {costMoney(costTotal)}
+                                {acceptedCost?.acceptedByName
+                                  ? ` by ${acceptedCost.acceptedByName}`
+                                  : ""}
+                                {acceptedCost
+                                  ? ` on ${new Date(acceptedCost.acceptedAt).toLocaleDateString("en-MY")}`
+                                  : ""}
+                                . This is the Cost shown in Stage 5.
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="font-semibold text-amber-800 dark:text-amber-400">
+                                Total cost RM {costMoney(costTotal)}
+                              </span>
+                              <span className="text-muted-foreground">
+                                {" — accepting writes this into Stage 5 Cost"}
+                                {" and locks it"}
+                                {costRevision > 0
+                                  ? `, as R${costRevision}`
+                                  : ""}
+                                . It does not change the invoice.
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {costHistory.length > 0 && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-8 text-xs"
+                              onClick={() => setCostHistoryOpen(true)}
+                            >
+                              History ({costHistory.length})
+                            </Button>
+                          )}
+                          {costLocked ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 gap-1.5 text-xs"
+                              disabled={acceptingCost}
+                              onClick={reviseCost}
+                            >
+                              {acceptingCost ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <PenLine className="w-3.5 h-3.5" />
+                              )}
+                              Revise Cost
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              className="h-8 gap-1.5 text-xs bg-amber-600 hover:bg-amber-700 text-white"
+                              disabled={acceptingCost}
+                              onClick={acceptCost}
+                            >
+                              {acceptingCost ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <CheckCircle className="w-3.5 h-3.5" />
+                              )}
+                              Accept Final Cost
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="flex items-center justify-end mt-2 gap-2">
                       <div className="flex items-center gap-2 shrink-0">
                         {signControl("sm")}
@@ -4222,6 +4675,110 @@ export default function MCSEditor({
                     <Plus className="w-4 h-4 shrink-0 text-muted-foreground" />
                   )}
                 </button>
+              ))}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Per-worker cost pre-calculator. Reads the sheet's own totals; writes
+          nothing back, so closing it leaves the MCS exactly as it was. */}
+      {showCostCalculator && calcWorkerIndex != null && (
+        <McsCostCalculatorDialog
+          open
+          onOpenChange={(open) => !open && setCalcWorkerIndex(null)}
+          workerName={workers[calcWorkerIndex]?.workerName ?? ""}
+          position={workers[calcWorkerIndex]?.position ?? ""}
+          totals={sumWorker(workers[calcWorkerIndex] ?? emptyWorker())}
+          // Each worker's rate is their own. The dialog opens on this
+          // worker's saved rate, or on nothing — never carried over from
+          // whoever was costed last, which would quietly reprice someone.
+          input={
+            costInputs[
+              costNameKey(workers[calcWorkerIndex]?.workerName ?? "")
+            ] ?? DEFAULT_COST_INPUT
+          }
+          onApply={(input) => applyCost(calcWorkerIndex, input)}
+          onClear={
+            costInputs[costNameKey(workers[calcWorkerIndex]?.workerName ?? "")]
+              ? () => clearCost(calcWorkerIndex)
+              : undefined
+          }
+        />
+      )}
+
+      {/* Cost history — every superseded accepted cost, with its reason. */}
+      <Dialog open={costHistoryOpen} onOpenChange={setCostHistoryOpen}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Cost revision history</DialogTitle>
+          </DialogHeader>
+          {costHistory.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              This cost has never been revised. The first accepted figures are
+              R0.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {[...costHistory].reverse().map((rev) => (
+                <div key={rev.revision} className="border rounded-md">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-b bg-muted/40 px-3 py-2">
+                    <div>
+                      <span className="font-semibold text-sm">
+                        R{rev.revision}
+                      </span>{" "}
+                      <span className="text-xs text-muted-foreground">
+                        reopened by {rev.revisedByName || "someone"} on{" "}
+                        {new Date(rev.revisedAt).toLocaleString("en-MY")}
+                      </span>
+                    </div>
+                    <span className="text-sm font-semibold tabular-nums">
+                      RM {costMoney(rev.total)}
+                    </span>
+                  </div>
+                  <p className="px-3 py-2 text-xs">
+                    <span className="text-muted-foreground">Reason: </span>
+                    {rev.reason}
+                  </p>
+                  <table className="w-full text-xs border-t">
+                    <thead className="bg-muted/30">
+                      <tr>
+                        <th className="px-2 py-1 text-left">Worker</th>
+                        <th className="px-2 py-1 text-right">Rate</th>
+                        <th className="px-2 py-1 text-right">Days</th>
+                        <th className="px-2 py-1 text-right">Normal h</th>
+                        <th className="px-2 py-1 text-right">OT h</th>
+                        <th className="px-2 py-1 text-right">Sun/PH h</th>
+                        <th className="px-2 py-1 text-right">Cost</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rev.lines.map((l, i) => (
+                        <tr key={i} className="border-t">
+                          <td className="px-2 py-1">{l.workerName}</td>
+                          <td className="px-2 py-1 text-right tabular-nums">
+                            {costMoney(l.hourlyRate)}
+                          </td>
+                          <td className="px-2 py-1 text-right tabular-nums">
+                            {l.workingDays}
+                          </td>
+                          <td className="px-2 py-1 text-right tabular-nums">
+                            {l.normalHours}
+                          </td>
+                          <td className="px-2 py-1 text-right tabular-nums">
+                            {l.otHours}
+                          </td>
+                          <td className="px-2 py-1 text-right tabular-nums">
+                            {l.sunPhHours}
+                          </td>
+                          <td className="px-2 py-1 text-right tabular-nums font-medium">
+                            {costMoney(l.total)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               ))}
             </div>
           )}

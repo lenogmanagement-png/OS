@@ -19,6 +19,8 @@ type AccrualRow = {
   poNo: string | null;
   poDate: string | null;
   poValue: number | null;
+  /** Stage 6's pre-submission PO — what the SRF is actually billed against. */
+  actualPoAmount: number | null;
   srfReference: string | null;
   srfDate: string | null;
   description: string | null;
@@ -39,6 +41,27 @@ const money = (n: number | null | undefined) =>
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       });
+
+/**
+ * The report's order: by the No. column, ascending, starting at 1.
+ *
+ * Running numbers are text because a partial claim appends a decimal suffix —
+ * "176", then "176.1", "176.2" — so a plain string sort would put "10" before
+ * "9" and "176.10" before "176.2". Compared as numbers, with anything
+ * unnumbered kept together at the end rather than sorted into the middle.
+ */
+function byRunningNumber(a: AccrualRow, b: AccrualRow): number {
+  const na = Number(a.runningNumber);
+  const nb = Number(b.runningNumber);
+  const aOk = a.runningNumber != null && a.runningNumber !== "" && Number.isFinite(na);
+  const bOk = b.runningNumber != null && b.runningNumber !== "" && Number.isFinite(nb);
+  if (aOk && bOk) return na - nb;
+  if (aOk) return -1;
+  if (bOk) return 1;
+  return String(a.runningNumber ?? "").localeCompare(
+    String(b.runningNumber ?? ""),
+  );
+}
 
 function yearOf(row: AccrualRow): string {
   const d = row.srfDate || row.poDate;
@@ -139,8 +162,14 @@ async function exportXlsx(
   });
 
   const rmFormat = '"RM "#,##0.00;[Red]"-RM "#,##0.00';
+  // Money columns arrive as numeric strings from the API. Excel would store a
+  // string as text and ignore the RM format, so they are coerced here.
+  const amount = (v: unknown): number => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
   for (const r of rows) {
-    const vo = (r.poValue ?? 0) - (r.invoiceAmount ?? 0);
+    const vo = amount(r.poValue) - amount(r.invoiceAmount);
     const row = sheet.addRow([
       r.runningNumber ?? "",
       r.plant ?? "",
@@ -150,8 +179,8 @@ async function exportXlsx(
       r.poDate ?? "",
       r.srfReference ?? "",
       r.description ?? "",
-      r.poValue ?? 0,
-      r.poValue ?? 0,
+      amount(r.poValue),
+      amount(r.actualPoAmount),
       vo,
       poStatusOf(r),
       r.invoiceStatus ?? "",
@@ -239,8 +268,13 @@ export function AccrualTable({
   // Accrual only tracks what's still outstanding — once payment is fully
   // received there's nothing left to accrue, so it drops off this report
   // entirely rather than sticking around with a "Completed" badge.
+  // Sorted here rather than in each consumer, so the export writes the rows
+  // in the order the table shows them.
   const accrualRecords = useMemo(
-    () => records.filter((r) => r.paymentStatus !== "Received Payment"),
+    () =>
+      records
+        .filter((r) => r.paymentStatus !== "Received Payment")
+        .sort(byRunningNumber),
     [records],
   );
 
@@ -348,7 +382,7 @@ export function AccrualTable({
               </tr>
             )}
             {accrualRecords.map((r) => {
-              const vo = (r.poValue ?? 0) - (r.invoiceAmount ?? 0);
+              const vo = Number(r.poValue ?? 0) - Number(r.invoiceAmount ?? 0);
               const status = poStatusOf(r);
               return (
                 <tr key={r.id} className="border-t border-border">
@@ -369,7 +403,7 @@ export function AccrualTable({
                     {money(r.poValue)}
                   </td>
                   <td className="px-2 py-1.5 text-right tabular-nums">
-                    {money(r.poValue)}
+                    {money(r.actualPoAmount)}
                   </td>
                   <td className="px-2 py-1.5 text-right tabular-nums">
                     {money(vo)}

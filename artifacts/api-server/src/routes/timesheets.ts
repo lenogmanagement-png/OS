@@ -11,6 +11,9 @@ import {
   manpowerTimesheetEntriesTable,
   manpowerTimesheetAttachmentsTable,
   signaturesTable,
+  type McsCostLine,
+  type McsCostEstimate,
+  type McsCostRevision,
 } from "@workspace/db/schema";
 import { eq, and, or, inArray, sql } from "drizzle-orm";
 import OpenAI from "openai";
@@ -994,6 +997,260 @@ async function syncInvoiceLinesFromMcs(
   }
 }
 
+/* ── MCS cost estimate ──────────────────────────────────────────────────
+ *
+ * The cost calculator prices a Daily Manpower sheet from an hourly rate
+ * instead of the Schedule of Rates. It is a working figure until someone
+ * accepts it; accepting rebuilds the invoice line items from it and locks it,
+ * and changing it after that needs a revision with a reason.
+ *
+ * The lock is enforced here, not only in the editor. A disabled button stops
+ * an honest mistake; it does not stop a second tab or a stale page, and this
+ * decides what a client is billed.
+ */
+
+const round2 = (n: number): number => parseFloat(n.toFixed(2));
+
+function parseCostLines(raw: unknown): McsCostLine[] {
+  if (!Array.isArray(raw)) return [];
+  const num = (v: unknown): number => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? round2(n) : 0;
+  };
+  return raw
+    .filter((l): l is Record<string, unknown> => !!l && typeof l === "object")
+    .map((l) => {
+      const hourlyRate = num(l["hourlyRate"]);
+      const hoursPerDay = num(l["hoursPerDay"]);
+      const otMultiplier = num(l["otMultiplier"]);
+      const sunPhMultiplier = num(l["sunPhMultiplier"]);
+      const workingDays = num(l["workingDays"]);
+      const normalHours = num(l["normalHours"]);
+      const otHours = num(l["otHours"]);
+      const sunPhHours = num(l["sunPhHours"]);
+      // Recomputed from the inputs rather than trusted from the browser. The
+      // client shows a total; what gets stored — and invoiced — is the total
+      // those inputs actually produce.
+      const total = round2(
+        workingDays * hoursPerDay * hourlyRate +
+          normalHours * hourlyRate +
+          otHours * hourlyRate * otMultiplier +
+          sunPhHours * hourlyRate * sunPhMultiplier,
+      );
+      return {
+        workerName: String(l["workerName"] ?? "").trim(),
+        position: l["position"] == null ? null : String(l["position"]),
+        hourlyRate,
+        hoursPerDay,
+        otMultiplier,
+        sunPhMultiplier,
+        workingDays,
+        normalHours,
+        otHours,
+        sunPhHours,
+        total,
+      };
+    })
+    .filter((l) => l.workerName !== "");
+}
+
+function estimateFrom(lines: McsCostLine[]): McsCostEstimate {
+  return {
+    lines,
+    total: round2(lines.reduce((sum, l) => sum + l.total, 0)),
+    savedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Push the SRF's accepted cost onto the contract's Stage 5 Cost field.
+ *
+ * The cost does NOT touch the invoice. What the work costs us and what the
+ * client is billed are different numbers with different sources: the invoice
+ * line items come from the Manpower Control Sheet's Final Claim when the MCS
+ * is approved, priced from the Schedule of Rates. This is the internal cost
+ * that sits beside it in Stage 5 and drives Profit and Margin.
+ *
+ * Summed across every accepted sheet on the SRF rather than taken from the
+ * one just accepted — an SRF spanning two periods has two sheets, and its
+ * cost is both of them.
+ *
+ * When no sheet is accepted any more (the last one was reopened for revision)
+ * the contract's cost is left exactly as it was rather than zeroed. Reopening
+ * a figure for revision is not a statement that the work was free, and
+ * blanking a real cost would be a data loss the person did not ask for.
+ */
+async function syncContractCostFromSheets(contractId: number): Promise<void> {
+  const sheets = await db
+    .select({
+      costEstimate: mcsSheets.costEstimate,
+      costAcceptedAt: mcsSheets.costAcceptedAt,
+    })
+    .from(mcsSheets)
+    .where(eq(mcsSheets.contractId, contractId));
+
+  const accepted = sheets.filter((s) => s.costAcceptedAt != null);
+  if (accepted.length === 0) return;
+
+  const total = round2(
+    accepted.reduce((sum, s) => sum + (s.costEstimate?.total ?? 0), 0),
+  );
+  await db
+    .update(contractsTable)
+    .set({ cost: total.toFixed(2) })
+    .where(eq(contractsTable.id, contractId));
+}
+
+async function loadSheet(sheetId: number) {
+  const [sheet] = await db
+    .select()
+    .from(mcsSheets)
+    .where(eq(mcsSheets.id, sheetId));
+  return sheet ?? null;
+}
+
+/** Save the working estimate. Refused once it has been accepted. */
+router.put("/mcs/:sheetId/cost", async (req, res) => {
+  try {
+    const sheetId = Number(req.params["sheetId"]);
+    const sheet = await loadSheet(sheetId);
+    if (!sheet) return res.status(404).json({ error: "Sheet not found" });
+    if (sheet.costAcceptedAt) {
+      return res.status(423).json({
+        error: `The cost is accepted and locked at R${sheet.costRevision}. Click Revise Cost to change it.`,
+        locked: true,
+      });
+    }
+    const lines = parseCostLines((req.body as Record<string, unknown>)["lines"]);
+    const estimate = lines.length === 0 ? null : estimateFrom(lines);
+    const [updated] = await db
+      .update(mcsSheets)
+      .set({ costEstimate: estimate })
+      .where(eq(mcsSheets.id, sheetId))
+      .returning();
+    return res.json(updated);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    return res.status(500).json({ error: msg });
+  }
+});
+
+/**
+ * Accept the estimate: lock it, and push the total onto the SRF's Stage 5
+ * Cost.
+ *
+ * It does not touch the invoice. The invoice takes its line items from the
+ * Final Claim when the MCS is approved, priced from the Schedule of Rates;
+ * this is the internal cost that sits opposite it.
+ */
+router.post("/mcs/:sheetId/cost/accept", async (req, res) => {
+  try {
+    const sheetId = Number(req.params["sheetId"]);
+    const user = req.user!;
+    const sheet = await loadSheet(sheetId);
+    if (!sheet) return res.status(404).json({ error: "Sheet not found" });
+    if (!sheet.contractId)
+      return res.status(400).json({ error: "This sheet has no SRF" });
+    if (sheet.costAcceptedAt) {
+      return res.status(423).json({
+        error: `The cost is already accepted at R${sheet.costRevision}. Click Revise Cost to change it.`,
+        locked: true,
+      });
+    }
+
+    // The estimate sent with the acceptance wins over anything saved earlier —
+    // accepting is a deliberate act on the figures on screen. Falls back to
+    // the stored one so an accept from a stale tab still accepts something.
+    const posted = parseCostLines((req.body as Record<string, unknown>)["lines"]);
+    const lines = posted.length > 0 ? posted : (sheet.costEstimate?.lines ?? []);
+    if (lines.length === 0)
+      return res
+        .status(400)
+        .json({ error: "There is no cost to accept — use the calculator first" });
+
+    const estimate = estimateFrom(lines);
+
+    const [updated] = await db
+      .update(mcsSheets)
+      .set({
+        costEstimate: estimate,
+        costAcceptedAt: new Date(),
+        costAcceptedByUserId: user.id,
+        costAcceptedByName: `${user.firstName} ${user.lastName}`.trim(),
+      })
+      .where(eq(mcsSheets.id, sheetId))
+      .returning();
+
+    // After the write, so the sum includes the sheet just accepted.
+    await syncContractCostFromSheets(sheet.contractId);
+
+    return res.json(updated);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    return res.status(500).json({ error: msg });
+  }
+});
+
+/**
+ * Reopen an accepted cost, keeping what it said.
+ *
+ * The archive is written before anything changes, so the history holds the
+ * accepted figures rather than the reopened ones. A reason is required: a
+ * revision with no reason explains nothing to whoever reads it later.
+ */
+router.post("/mcs/:sheetId/cost/revise", async (req, res) => {
+  try {
+    const sheetId = Number(req.params["sheetId"]);
+    const user = req.user!;
+    const reason = String(
+      (req.body as Record<string, unknown>)["reason"] ?? "",
+    ).trim();
+    if (reason.length < 3)
+      return res
+        .status(400)
+        .json({ error: "Give a reason for the revision (at least 3 characters)" });
+
+    const sheet = await loadSheet(sheetId);
+    if (!sheet) return res.status(404).json({ error: "Sheet not found" });
+    if (!sheet.costAcceptedAt)
+      return res
+        .status(400)
+        .json({ error: "This cost is not accepted, so there is nothing to revise" });
+
+    const archived: McsCostRevision = {
+      revision: sheet.costRevision,
+      reason: reason.slice(0, 2000),
+      revisedByUserId: user.id,
+      revisedByName: `${user.firstName} ${user.lastName}`.trim() || null,
+      revisedAt: new Date().toISOString(),
+      total: sheet.costEstimate?.total ?? 0,
+      lines: sheet.costEstimate?.lines ?? [],
+    };
+
+    const [updated] = await db
+      .update(mcsSheets)
+      .set({
+        costAcceptedAt: null,
+        costAcceptedByUserId: null,
+        costAcceptedByName: null,
+        costRevision: sheet.costRevision + 1,
+        costRevisionHistory: [...(sheet.costRevisionHistory ?? []), archived],
+      })
+      .where(eq(mcsSheets.id, sheetId))
+      .returning();
+
+    // Drops this sheet's share of the SRF's cost while it is being revised.
+    // If it was the only accepted sheet the contract keeps the figure it has
+    // — see syncContractCostFromSheets on why reopening does not zero it.
+    if (sheet.contractId) await syncContractCostFromSheets(sheet.contractId);
+
+    return res.json(updated);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    return res.status(500).json({ error: msg });
+  }
+});
+
 // Explicitly accept a reviewed Final Claim total from the MCS "Final Claim"
 // panel and persist it as contracts.mcsClaimValue. This is the ONLY way that
 // field gets set — entry writes no longer auto-recompute it — because the
@@ -1021,6 +1278,11 @@ router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
       .where(eq(mcsSheets.id, sheetId));
     if (!sheet?.contractId)
       return res.status(404).json({ error: "Sheet not found" });
+
+    // The accepted cost does not conflict with this. The Final Claim prices
+    // the client's invoice from the Schedule of Rates; the cost estimate is
+    // what the work costs us, and lands on the contract's Cost field instead.
+    // The two sit opposite each other in Stage 5 and are meant to differ.
 
     const [updated] = await db
       .update(contractsTable)

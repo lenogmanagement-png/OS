@@ -1,6 +1,55 @@
-import { pgTable, serial, text, integer, numeric, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, integer, numeric, timestamp, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+
+/**
+ * One worker's cost on an MCS, as the sheet's cost calculator worked it out.
+ *
+ * The inputs are kept alongside the answer on purpose. A rate, a Sunday
+ * multiplier or the hours in a working day can all change later, and a stored
+ * total with no record of what produced it cannot be checked against anything.
+ * These are the numbers that were used, not the ones that would be used today.
+ */
+export type McsCostLine = {
+  workerName: string;
+  position: string | null;
+  /** The normal hourly rate the calculator was given. */
+  hourlyRate: number;
+  /** Hours in a full working day — 8 unless someone changed it. */
+  hoursPerDay: number;
+  otMultiplier: number;
+  sunPhMultiplier: number;
+  /** The four figures taken from the sheet itself. */
+  workingDays: number;
+  normalHours: number;
+  otHours: number;
+  sunPhHours: number;
+  total: number;
+};
+
+export type McsCostEstimate = {
+  lines: McsCostLine[];
+  total: number;
+  /** When the figures were last worked out, ISO 8601. */
+  savedAt: string;
+};
+
+/**
+ * A superseded cost estimate, kept when someone revises an accepted one.
+ *
+ * Same shape and same reasoning as `contracts.invoiceRevisionHistory`: the
+ * archived total and lines are what was accepted at the time, and are never
+ * recomputed on read.
+ */
+export type McsCostRevision = {
+  revision: number;
+  reason: string;
+  revisedByUserId: number | null;
+  revisedByName: string | null;
+  revisedAt: string;
+  total: number;
+  lines: McsCostLine[];
+};
 
 export const mcsSheets = pgTable("mcs_sheets", {
   id: serial("id").primaryKey(),
@@ -28,6 +77,26 @@ export const mcsSheets = pgTable("mcs_sheets", {
   preparedBySignedAt: timestamp("prepared_by_signed_at", {
     withTimezone: true,
   }),
+
+  // ── Cost estimate ──────────────────────────────────────────────────────
+  // What this sheet's manpower costs, priced from an hourly rate rather than
+  // from the Schedule of Rates. Offered only on a Daily Manpower SRF that is
+  // not a Support Services SoR — everywhere else cost comes from somewhere
+  // else, and a second answer to the same question is worse than none.
+  //
+  // Accepting it is what makes it real: the invoice line items are rebuilt
+  // from these figures, and the estimate locks. Changing it after that needs a
+  // revision, with a reason, appended to costRevisionHistory below.
+  costEstimate: jsonb("cost_estimate").$type<McsCostEstimate | null>(),
+  costAcceptedAt: timestamp("cost_accepted_at", { withTimezone: true }),
+  costAcceptedByUserId: integer("cost_accepted_by_user_id"),
+  /** Copied, not joined — the record must still name someone after they leave. */
+  costAcceptedByName: text("cost_accepted_by_name"),
+  /** The revision the estimate is on now. R0 is the first acceptance. */
+  costRevision: integer("cost_revision").notNull().default(0),
+  costRevisionHistory: jsonb("cost_revision_history").$type<
+    McsCostRevision[] | null
+  >(),
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),

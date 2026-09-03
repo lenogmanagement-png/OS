@@ -642,6 +642,31 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     patch.erpDate = todayStr();
     next.erpDate = patch.erpDate as string;
   }
+  // Stage 6 gate: an SRF cannot submit its service confirmation before the PO
+  // it will be billed against is recorded. The SC is the document the client
+  // pays on, and submitting one with no PO behind it is what leaves an SRF
+  // stuck in accrual with nothing to reconcile against. Both halves are
+  // required — an amount with no number cannot be matched on the client's
+  // side, and a number with no amount tells the accrual report nothing.
+  //
+  // Only on the transition: an SRF that already carries an SC date predates
+  // this rule and must stay editable.
+  const settingScDate =
+    !existing.scSubmissionDate &&
+    (String(next.scSubmissionDate ?? "").trim() !== "" ||
+      next.scStatus === "Submitted");
+  if (settingScDate && next.parentContractId) {
+    const poNumbered = String(next.actualPoNo ?? "").trim() !== "";
+    const poPriced = Number(next.actualPoAmount) > 0;
+    if (!poNumbered || !poPriced) {
+      res.status(400).json({
+        error:
+          "Fill in the pre-submission PO number and amount in Stage 6 before entering the SC Submission Date.",
+      });
+      return;
+    }
+  }
+
   // Auto-fill service-confirmation submission date when SC is submitted
   if (next.scStatus === "Submitted" && !next.scSubmissionDate) {
     patch.scSubmissionDate = todayStr();

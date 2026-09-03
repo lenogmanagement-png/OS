@@ -78,6 +78,11 @@ export interface Contract {
   poValue?: number | null;
   /** @nullable */
   poDate?: string | null;
+  /** The PO as it stands at submission — Stage 6, shown as Actual PO on accrual.
+   * @nullable */
+  actualPoNo?: string | null;
+  /** @nullable */
+  actualPoAmount?: number | null;
   /** @nullable */
   runningNumber?: string | null;
   srfReference?: string | null;
@@ -257,6 +262,11 @@ export interface ContractBody {
   poValue?: number | null;
   /** @nullable */
   poDate?: string | null;
+  /** The PO as it stands at submission — Stage 6, shown as Actual PO on accrual.
+   * @nullable */
+  actualPoNo?: string | null;
+  /** @nullable */
+  actualPoAmount?: number | null;
   /** @nullable */
   runningNumber?: string | null;
   srfReference?: string | null;

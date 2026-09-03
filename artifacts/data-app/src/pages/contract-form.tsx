@@ -124,6 +124,10 @@ const schema = z.object({
   initialPoValue: z.coerce.number().optional().nullable(),
   poValue: z.coerce.number().optional().nullable(),
   poDate: z.string().optional().nullable(),
+  // Stage 6 — the PO as it stands at submission, which the accrual report's
+  // Actual PO column reads and which gates the SC Submission Date.
+  actualPoNo: z.string().optional().nullable(),
+  actualPoAmount: z.coerce.number().optional().nullable(),
   srfReference: z.string().min(1, "SRF Reference is required"),
   runningNumber: z.string().optional().nullable(),
   srfDate: z.string().optional().nullable(),
@@ -290,6 +294,8 @@ const EMPTY: FormValues = {
   initialPoValue: null,
   poValue: null,
   poDate: "",
+  actualPoNo: "",
+  actualPoAmount: null,
   srfReference: "",
   runningNumber: "",
   srfDate: "",
@@ -2986,7 +2992,7 @@ function Stage6({
    * "payroll" — Support Services SoR, totalling the Payroll Summary Report.
    * null      — no source; Cost is an ordinary editable field.
    */
-  costLockedBy?: "listing" | "payroll" | null;
+  costLockedBy?: "listing" | "payroll" | "mcs" | null;
   invoiceStatus?: string | null;
   invoiceRevision?: number | null;
   invoiceRevisionHistory?:
@@ -3205,9 +3211,11 @@ function Stage6({
               )}
             />
             <p className="text-[11px] text-muted-foreground mt-1">
-              {costLockedBy === "payroll"
-                ? "Locked — totals the Total Cost column of the Payroll Summary Report. Edit the payroll figures there to change it."
-                : "Locked — totals the Cost Listing entered in Stage 4. Edit the listing there to change it."}
+              {costLockedBy === "mcs"
+                ? "Locked — the Final Cost accepted on the Manpower Control Sheet. Click Revise Cost there to change it."
+                : costLockedBy === "payroll"
+                  ? "Locked — totals the Total Cost column of the Payroll Summary Report. Edit the payroll figures there to change it."
+                  : "Locked — totals the Cost Listing entered in Stage 4. Edit the listing there to change it."}
             </p>
           </F>
         ) : (
@@ -3394,6 +3402,8 @@ function Stage9({
   scSubmissionDate,
   erpDate,
   paymentStatus,
+  actualPoNo,
+  actualPoAmount,
 }: {
   register: Register;
   control: Control;
@@ -3403,9 +3413,18 @@ function Stage9({
   scSubmissionDate?: string | null;
   erpDate?: string | null;
   paymentStatus?: string | null;
+  /** The PO as it stands at submission — see the pre-submission card below. */
+  actualPoNo?: string | null;
+  actualPoAmount?: number | null;
 }) {
   const submissionDone = srfSubmission === "Complete";
   const scDone = !!scSubmissionDate;
+  // The service confirmation is what gets billed against the PO, so the PO it
+  // will be billed against has to exist first. Both halves are required: an
+  // amount with no number cannot be matched to anything on the client's side,
+  // and a number with no amount tells the accrual report nothing.
+  const actualPoDone =
+    !!actualPoNo?.trim() && actualPoAmount != null && Number(actualPoAmount) > 0;
   const erpDone = !!erpDate;
   const paidDone = paymentStatus === "Received Payment";
   const [printing, setPrinting] = useState(false);
@@ -3444,6 +3463,34 @@ function Stage9({
             : "Marked complete once set to \u201cComplete\u201d."}
         </p>
       </div>
+      <div className={cardClass(actualPoDone)}>
+        <div className="flex items-center gap-1.5 mb-2">
+          {actualPoDone && <Check className="w-4 h-4 text-emerald-600" />}
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Pre-submission PO
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Inp
+            label="PO Number"
+            name="actualPoNo"
+            register={register}
+            placeholder="e.g. 3400548549"
+          />
+          <Inp
+            label="PO Amount (MYR)"
+            name="actualPoAmount"
+            register={register}
+            type="number"
+            placeholder="0.00"
+          />
+        </div>
+        <p className="text-[11px] text-muted-foreground mt-1.5">
+          {actualPoDone
+            ? "Complete — this amount is the Actual PO on the accrual report."
+            : "The PO this SRF will actually be billed against. Required before the SC Submission Date, and it is what the accrual report shows as Actual PO."}
+        </p>
+      </div>
       <div className="flex items-stretch gap-2">
         <div className={cardClass(scDone)}>
           <div className="flex items-center gap-1.5 mb-2">
@@ -3454,13 +3501,21 @@ function Stage9({
           </div>
           <F label="SC Date">
             <Input
-              className="h-9 text-sm"
+              className={`h-9 text-sm ${!actualPoDone && !scDone ? "bg-muted/50 cursor-not-allowed" : ""}`}
               type="date"
+              // Blocked until the PO above is filled in. The server refuses
+              // the same write, so a second tab or a stale page cannot get
+              // an SC date in without one either.
+              disabled={!actualPoDone && !scDone}
               {...register("scSubmissionDate")}
             />
           </F>
           <p className="text-[11px] text-muted-foreground mt-1.5">
-            {scDone ? "Complete" : "Marked complete once a date is entered."}
+            {scDone
+              ? "Complete"
+              : actualPoDone
+                ? "Marked complete once a date is entered."
+                : "Fill in the pre-submission PO number and amount first."}
           </p>
         </div>
 
@@ -3922,6 +3977,8 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
         poNo: record.poNo ?? "",
         poFocal: record.poFocal ?? "",
         poDate: record.poDate ?? "",
+        actualPoNo: record.actualPoNo ?? "",
+        actualPoAmount: record.actualPoAmount ?? null,
         srfDate: record.srfDate ?? "",
         loaDate: record.loaDate ?? "",
         contractStartDate: record.contractStartDate ?? "",
@@ -4142,6 +4199,42 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
   // Only once the listing actually has a row: an empty listing leaves Cost a
   // normal editable field, so records raised before this existed don't lose
   // the figure already on them.
+  // Cost follows the Final Cost accepted on the Manpower Control Sheet.
+  //
+  // Third source for the same field, alongside the Direct SoR cost listing and
+  // the Support Services payroll report. The server already writes it onto the
+  // record when the cost is accepted; this reads the sheets only to know
+  // whether it is *locked* — an accepted cost is revision-controlled at the
+  // MCS end, so letting it be typed over here would put two figures behind one
+  // number. Summed across sheets: an SRF spanning two periods has two.
+  const { data: mcsSheetsForCost } = useQuery({
+    queryKey: ["mcs-cost", id],
+    queryFn: async () => {
+      const res = await fetch(`/api/mcs?contractId=${id}`);
+      if (!res.ok) throw new Error("Failed to load Manpower Control Sheets");
+      return (await res.json()) as {
+        costAcceptedAt: string | null;
+        costEstimate: { total: number } | null;
+      }[];
+    },
+    enabled: !!id && !isParentRecord,
+  });
+  const mcsAcceptedCost = useMemo(() => {
+    const accepted = (mcsSheetsForCost ?? []).filter((sh) => sh.costAcceptedAt);
+    if (accepted.length === 0) return null;
+    const total = accepted.reduce(
+      (sum, sh) => sum + (sh.costEstimate?.total ?? 0),
+      0,
+    );
+    // Zero locks nothing, same rule the payroll total follows below.
+    return total > 0 ? Math.round(total * 100) / 100 : null;
+  }, [mcsSheetsForCost]);
+  useEffect(() => {
+    if (mcsAcceptedCost == null) return;
+    if (Number(vals.cost) === mcsAcceptedCost) return;
+    setValue("cost", mcsAcceptedCost, { shouldDirty: false });
+  }, [mcsAcceptedCost, vals.cost, setValue]);
+
   const costListingSum = useMemo(
     () => costListingTotal(vals.costListing as CostListingRow[] | null),
     [vals.costListing],
@@ -4150,9 +4243,13 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     effectiveSorType === "Direct SoR" && costListingSum != null;
   useEffect(() => {
     if (!costFollowsListing) return;
+    // An accepted MCS cost is a deliberate, revision-controlled decision and
+    // outranks a derived listing — without this the two effects would write
+    // over each other on every render.
+    if (mcsAcceptedCost != null) return;
     if (Number(vals.cost) === costListingSum) return;
     setValue("cost", costListingSum, { shouldDirty: false });
-  }, [costFollowsListing, costListingSum, vals.cost, setValue]);
+  }, [costFollowsListing, costListingSum, mcsAcceptedCost, vals.cost, setValue]);
 
   const isSupportServicesRecord =
     effectiveSorType === "Support Services SoR" && !isParentRecord && !!id;
@@ -4233,11 +4330,14 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     setValue("cost", payrollTotalCost, { shouldDirty: false });
   }, [payrollTotalCost, vals.cost, setValue]);
 
-  const costLockedBy: "listing" | "payroll" | null = costFollowsListing
-    ? "listing"
-    : payrollTotalCost != null
-      ? "payroll"
-      : null;
+  const costLockedBy: "listing" | "payroll" | "mcs" | null =
+    mcsAcceptedCost != null
+      ? "mcs"
+      : costFollowsListing
+        ? "listing"
+        : payrollTotalCost != null
+          ? "payroll"
+          : null;
 
   // Merged in once so every stage-related computation below sees it (needed
   // for Stage 4's Support Services exception, see srf-stages.ts).
@@ -4860,6 +4960,8 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                     scSubmissionDate={vals.scSubmissionDate}
                     erpDate={vals.erpDate}
                     paymentStatus={vals.paymentStatus}
+                    actualPoNo={vals.actualPoNo}
+                    actualPoAmount={vals.actualPoAmount}
                   />
                 )}
                 {activeStage === 7 && (

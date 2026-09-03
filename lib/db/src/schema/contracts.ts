@@ -164,6 +164,18 @@ export const contractsTable = pgTable("contracts", {
   poValue: numeric("po_value", { precision: 18, scale: 2 }),
   poDate: text("po_date"),
 
+  // The PO as it actually stands when the SRF is submitted, recorded in
+  // Stage 6 rather than Stage 3.
+  //
+  // Stage 3's poValue is the PO the job started on. By the time the service
+  // confirmation goes in, the client has often re-issued or topped it up, and
+  // the accrual report has to show what will really be billed against — that
+  // is the "Actual PO" column. Kept as its own pair of fields rather than
+  // overwriting Stage 3, because the difference between the two is the
+  // variation order the report exists to surface.
+  actualPoNo: text("actual_po_no"),
+  actualPoAmount: numeric("actual_po_amount", { precision: 18, scale: 2 }),
+
   // SRF
   // The running number shown as the leftmost column in the SRF list and on
   // the transmittal. Stored as text (not a number) because partial claims
