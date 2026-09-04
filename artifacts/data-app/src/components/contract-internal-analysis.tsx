@@ -353,10 +353,17 @@ export default function ContractInternalAnalysis({
     return { data, itemised };
   }, [scoped, kpi.totalCost]);
 
-  /** Pax per position across the quotation manpower lists. */
+  /**
+   * Pax per position across the quotation manpower lists.
+   *
+   * Additional SRFs are skipped. One of those names people the month's main
+   * SRF already lists — an OT-only SRF is the same crew working longer — so
+   * counting its rows would double every position it mentions.
+   */
   const manpowerByPosition = useMemo(() => {
     const acc = new Map<string, number>();
     for (const r of scoped) {
+      if (r.isAdditionalSrf) continue;
       for (const row of (r.manpowerRows ?? []) as any[]) {
         const position = String(row?.position ?? "").trim();
         if (!position) continue;

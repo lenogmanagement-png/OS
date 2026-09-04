@@ -20,6 +20,8 @@ type SrfLite = {
   srfReference?: string | null;
   quotationNo?: string | null;
   cancelled?: boolean | null;
+  /** An extra SRF for the month — OT-only, usually. Kept out of the match. */
+  isAdditionalSrf?: boolean | null;
 };
 // `name` is optional to match the generated Manpower type, where it is
 // `name?: string | null`. Declaring it required here made every real
@@ -138,8 +140,17 @@ export default function ManpowerPoSrfTracking({
   const currentKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const nextKey = shiftMonth(currentKey, 1);
 
+  // Additional SRFs are excluded here rather than further down, so nothing
+  // below has to remember they exist: an SRF marked additional is an extra one
+  // raised against people the month's main SRF already covers — an OT-only
+  // SRF, typically — and showing its numbers in a person's cell would displace
+  // the SRF that actually carries their month.
   const monthlySrfs = useMemo(
-    () => srfs.filter((s) => s.type === "Monthly Manpower" && !s.cancelled),
+    () =>
+      srfs.filter(
+        (s) =>
+          s.type === "Monthly Manpower" && !s.cancelled && !s.isAdditionalSrf,
+      ),
     [srfs],
   );
 
@@ -154,6 +165,13 @@ export default function ManpowerPoSrfTracking({
   // active people ever share an identical name, in which case both would
   // be credited for the same SRF/PO/quotation. Worth a proper id-based
   // link later if that turns out to matter in practice.
+  //
+  // One person can still legitimately land on two SRFs in a month — a
+  // re-raised SRF, or one someone forgot to mark additional. The first match
+  // wins rather than the last: iteration order is the order the children came
+  // back in, and "whichever happened to be read last" is not a rule anybody
+  // could predict from the screen. Marking the extra one Additional in Stage 1
+  // is how that is actually settled.
   const lookup = useMemo(() => {
     const map = new Map<
       number,
@@ -180,12 +198,14 @@ export default function ManpowerPoSrfTracking({
         const personName = (person.name || "").trim().toLowerCase();
         if (!personName || !rowNames.has(personName)) continue;
         const byMonth = map.get(person.id) ?? new Map();
-        byMonth.set(mk, {
-          srfId: s.id,
-          quotationNo: s.quotationNo || null,
-          srfReference: s.srfReference || null,
-          poNo: s.poNo || null,
-        });
+        if (!byMonth.has(mk)) {
+          byMonth.set(mk, {
+            srfId: s.id,
+            quotationNo: s.quotationNo || null,
+            srfReference: s.srfReference || null,
+            poNo: s.poNo || null,
+          });
+        }
         map.set(person.id, byMonth);
       }
     }

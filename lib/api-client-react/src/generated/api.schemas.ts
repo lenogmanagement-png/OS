@@ -70,6 +70,9 @@ export interface Contract {
     | null;
   quotationAttention?: string | null;
   quotationShowNames?: boolean;
+  /** An OT-only or otherwise extra SRF, kept out of the PO/SRF Tracker's
+   * per-person match so it cannot displace the month's main SRF. */
+  isAdditionalSrf?: boolean;
   /** @nullable */
   poNo?: string | null;
   /** @nullable */
@@ -254,6 +257,9 @@ export interface ContractBody {
     | null;
   quotationAttention?: string | null;
   quotationShowNames?: boolean;
+  /** An OT-only or otherwise extra SRF, kept out of the PO/SRF Tracker's
+   * per-person match so it cannot displace the month's main SRF. */
+  isAdditionalSrf?: boolean;
   /** @nullable */
   poNo?: string | null;
   /** @nullable */

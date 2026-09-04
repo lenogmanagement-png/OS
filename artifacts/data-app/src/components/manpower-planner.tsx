@@ -66,6 +66,12 @@ export type SrfRecord = {
   manpowerRows?:
     | { position: string; name?: string | null; pax?: number | null }[]
     | null;
+  /**
+   * An extra SRF for a month its people are already covered for — an OT-only
+   * SRF, typically. It stays on the chart; it just stops being counted. See
+   * `paxCountBySrf`.
+   */
+  isAdditionalSrf?: boolean | null;
 };
 
 export type SrfManpower = {
@@ -285,9 +291,22 @@ export default function ManpowerPlanner({
   // instead, a completely different field — so when there are no real
   // named workers, fall back to summing manpowerRows pax (each row counts
   // as at least 1 if pax wasn't set).
+  //
+  // An **additional** SRF counts as nobody. It names people the month's main
+  // SRF already covers — an OT-only SRF is the same crew working longer, not
+  // a second crew — so counting it would put every one of them on the chart
+  // twice and inflate both the daily totals and the peak. It keeps its row and
+  // its bar, because the work is real and worth seeing on the timeline; it
+  // simply contributes no headcount. Zero here rather than a filter on
+  // `visibleSrfs`, so the one number the badge shows is the same number the
+  // totals add up.
   const paxCountBySrf = useMemo(() => {
     const map = new Map<number, number>();
     for (const srf of visibleSrfs) {
+      if (srf.isAdditionalSrf) {
+        map.set(srf.id, 0);
+        continue;
+      }
       const realWorkers = (assignmentsBySrf.get(srf.id) ?? []).filter(
         (w) => (w.workerName || "").trim() !== "",
       );
@@ -306,6 +325,7 @@ export default function ManpowerPlanner({
 
   // Total headcount active on each day — sums, across every visible SRF
   // whose date range covers that day, how many workers are assigned to it.
+  // Additional SRFs pass through at zero, by way of `paxCountBySrf`.
   const dailyHeadcount = useMemo(() => {
     return days.map((d) => {
       let count = 0;
@@ -543,10 +563,23 @@ export default function ManpowerPlanner({
                                 ({srf.requester.trim()})
                               </span>
                             )}
-                            {paxCount > 0 && (
-                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">
-                                {paxCount} pax
+                            {/* Never both: an additional SRF's headcount is
+                                deliberately not counted, so showing a pax
+                                figure beside it would state a number the
+                                totals below disagree with. */}
+                            {srf.isAdditionalSrf ? (
+                              <span
+                                className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-500 shrink-0"
+                                title="Marked as an additional SRF in Stage 1 — its people are already counted on the month's main SRF, so it adds no headcount here"
+                              >
+                                Additional · not counted
                               </span>
+                            ) : (
+                              paxCount > 0 && (
+                                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">
+                                  {paxCount} pax
+                                </span>
+                              )
                             )}
                           </div>
                           <p className="text-[10px] text-muted-foreground truncate">

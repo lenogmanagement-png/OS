@@ -71,6 +71,14 @@ router.get(
     // Only Monthly Manpower SRFs, and only once the invoice is past Draft
     // — "calculated after the invoice is finalised" per spec. Both
     // "Finalised" and "Approved" count; only "Draft" is excluded.
+    //
+    // Additional SRFs are deliberately NOT excluded here, unlike in the
+    // planner and the PO/SRF Tracker. Those two ask "who is on this month",
+    // where a second SRF naming the same people double-counts them. This one
+    // asks what was claimed, and an OT-only SRF's claim is real money that
+    // belongs to the worker's month — it is folded into the same cell as the
+    // main SRF's below, because the matrix is keyed by worker and month and
+    // adds into whatever is already there.
     const children = await db
       .select()
       .from(contractsTable)
@@ -154,6 +162,9 @@ router.get(
 
         const totalCost = workerRows.reduce((sum, r) => sum + lineTotal(r), 0);
 
+        // Accumulated, never overwritten: a worker with more than one SRF in
+        // a month — the usual case being an OT-only additional SRF alongside
+        // the main one — has one row here, and it is the sum of both claims.
         if (!matrix.has(worker)) matrix.set(worker, new Map());
         const workerMonths = matrix.get(worker)!;
         const existing = workerMonths.get(month) ?? {

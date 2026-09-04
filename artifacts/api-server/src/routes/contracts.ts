@@ -1386,6 +1386,10 @@ router.post("/contracts/:id/partial-claim", async (req, res): Promise<void> => {
       quotationNo: existing.quotationNo,
       quotationValue: existing.quotationValue,
       quotationDate: existing.quotationDate,
+      // A partial claim of an extra SRF is still an extra one: it covers the
+      // same job for the same month, so it inherits the flag rather than
+      // reappearing in the PO/SRF Tracker as a rival to the month's main SRF.
+      isAdditionalSrf: existing.isAdditionalSrf,
       // description intentionally omitted — needs to be redone for the partial claim
     } as any)
     .returning();

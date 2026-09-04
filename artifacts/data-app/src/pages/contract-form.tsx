@@ -152,6 +152,7 @@ const schema = z.object({
   sectionFreeText: z.string().optional().nullable(),
   manpowerDetails: z.string().optional().nullable(),
   otEstimation: z.boolean().optional().nullable(),
+  isAdditionalSrf: z.boolean().optional().nullable(),
   manpowerRows: z
     .array(
       z.object({
@@ -307,6 +308,7 @@ const EMPTY: FormValues = {
   sorType: "Fixed SoR",
   manpowerDetails: "",
   otEstimation: false,
+  isAdditionalSrf: false,
   manpowerRows: [],
   costListing: [],
   quotationStatus: "Draft",
@@ -1235,6 +1237,8 @@ function Stage1({
 }) {
   const { toast } = useToast();
   const [openingPartial, setOpeningPartial] = useState(false);
+  const isAdditionalSrf: boolean =
+    useWatch({ control, name: "isAdditionalSrf" as any }) ?? false;
 
   async function handleOpenPartialClaim() {
     if (!id) return;
@@ -1305,6 +1309,38 @@ function Stage1({
               Open Partial Claim
             </Button>
           )}
+        </div>
+      )}
+      {/* Additional SRF.
+          Beneath the partial claim because it answers the neighbouring
+          question — this is the other reason one month ends up with two SRFs
+          against the same people. The usual case is overtime: the month's
+          manpower sits on the main SRF and a second one is raised for OT
+          alone. Both name the same people, so the PO/SRF Tracker matched two
+          SRFs to one cell and kept whichever it read last, showing the OT
+          SRF's numbers as the month's. Marking the extra one takes it out of
+          that match and nothing else — it stays a normal SRF everywhere,
+          with its own quotation, PO, claim and money. */}
+      {!isParent && (
+        <div className="sm:col-span-2 flex flex-wrap items-center gap-3 rounded-lg border border-border p-3">
+          <Button
+            type="button"
+            size="sm"
+            variant={isAdditionalSrf ? "default" : "outline"}
+            onClick={() =>
+              setValue?.("isAdditionalSrf", !isAdditionalSrf, {
+                shouldDirty: true,
+              })
+            }
+            className="shrink-0"
+          >
+            {isAdditionalSrf ? "Additional SRF" : "Mark as Additional SRF"}
+          </Button>
+          <p className="text-[11px] text-muted-foreground flex-1 min-w-[16rem]">
+            {isAdditionalSrf
+              ? "This SRF is an extra one for the month — an OT-only SRF, or another raised alongside the main one. It will not be shown against its manpower in the PO/SRF Tracker, so the month's main SRF keeps that row."
+              : "Mark this if the month's manpower is already covered by another SRF and this one is an extra — an OT-only SRF, for instance. Two SRFs naming the same people in one month otherwise compete for the same row of the PO/SRF Tracker."}
+          </p>
         </div>
       )}
       <F label="Description" col2={true}>
@@ -3974,6 +4010,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
         quotationDate: record.quotationDate ?? "",
         quotationAttention: record.quotationAttention ?? "",
         quotationShowNames: record.quotationShowNames ?? true,
+        isAdditionalSrf: record.isAdditionalSrf ?? false,
         poNo: record.poNo ?? "",
         poFocal: record.poFocal ?? "",
         poDate: record.poDate ?? "",

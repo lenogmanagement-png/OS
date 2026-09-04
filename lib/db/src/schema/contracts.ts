@@ -191,6 +191,26 @@ export const contractsTable = pgTable("contracts", {
   // one SRF represents one month and can cover multiple people at once.
   // Drives the PO/SRF-per-month tracking grid in Active Manpower.
   monthlyManpowerIds: jsonb("monthly_manpower_ids").$type<number[] | null>(),
+  /**
+   * An extra SRF raised against people who already have one this month.
+   *
+   * The usual case is an OT-only SRF: the month's manpower is covered by the
+   * main SRF and a second one is raised for overtime alone. Both name the same
+   * people, so the PO/SRF Tracker in Active Manpower — which matches an SRF to
+   * a person by name and month — saw two answers for one cell and kept
+   * whichever it read last, quietly showing the OT SRF's numbers as if they
+   * were the month's.
+   *
+   * Marking the second one here takes it out of that match. It is deliberately
+   * a flag on the SRF rather than a rule inferred from the data: "which of
+   * these two is the additional one" is a judgement about intent that nothing
+   * on the record can be read to mean. Nothing else changes — the SRF is a
+   * normal SRF everywhere else, and still carries its own quotation, PO,
+   * claim and money.
+   *
+   * Additive with a default, so every SRF ever raised is a normal one.
+   */
+  isAdditionalSrf: boolean("is_additional_srf").notNull().default(false),
   jobType: text("job_type"), // E-Work | Unplanned | LAP | Turnaround | Shutdown | Pitstop
   // The Sub-CTR this SRF is tagged with — one of the names registered in the
   // parent contract's `sectionsV2` registry. Picking it is what sets the
