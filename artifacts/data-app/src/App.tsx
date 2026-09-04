@@ -226,13 +226,17 @@ function AuthenticatedRouter() {
         <Route path="/admin/offer-letters/:type">
           <ModuleRoute moduleKey="hr_administration" component={OfferLetters} />
         </Route>
-        {/* Payroll Summary — the month cards, and one month's worker list.
-            Same component either way, told apart by whether the route carried
-            a period, exactly as the offer-letter register is. */}
+        {/* Payroll Summary — the month cards, then that month's contracts,
+            then one contract's worker list (`overall` for the whole roster).
+            Same component throughout, told apart by how much the route
+            carried, exactly as the offer-letter register is. */}
         <Route path="/admin/payroll-summary">
           <ModuleRoute moduleKey="hr_administration" component={HrPayrollSummary} />
         </Route>
         <Route path="/admin/payroll-summary/:year/:month">
+          <ModuleRoute moduleKey="hr_administration" component={HrPayrollSummary} />
+        </Route>
+        <Route path="/admin/payroll-summary/:year/:month/:contract">
           <ModuleRoute moduleKey="hr_administration" component={HrPayrollSummary} />
         </Route>
         {/* OEBT — a module of its own, gated on requireModule("oebt") the

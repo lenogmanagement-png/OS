@@ -21,6 +21,9 @@ import {
   PenLine,
   ChevronLeft,
   ChevronRight,
+  Download,
+  PencilLine,
+  List,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { printArea } from "@/lib/print-utils";
@@ -58,6 +61,11 @@ import McsCostCalculatorDialog, {
   DEFAULT_SUN_PH_MULTIPLIER,
   type CostInput,
 } from "@/components/mcs-cost-calculator-dialog";
+import McsPayrollImportDialog, {
+  monthLabel as payrollMonthLabel,
+  type CostPick,
+  type PayrollWorkerLookup,
+} from "@/components/mcs-payroll-import-dialog";
 import lenogHeader from "@/assets/lenog-header.jpg";
 import lenogStamp from "@/assets/contractor-stamp.png";
 
@@ -200,14 +208,38 @@ const DEFAULT_COST_INPUT: CostInput = {
 const costNameKey = (name: string): string =>
   name.trim().replace(/\s+/g, " ").toUpperCase();
 
-/** One worker's costed line, in the shape the server stores and returns. */
+/**
+ * One worker's costed line, in the shape the server stores and returns.
+ *
+ * Three sources produce these: `rate` prices the sheet's hours against an
+ * hourly rate (Daily Manpower), `payroll` carries a month imported from the HR
+ * Payroll Summary (Monthly Manpower), and `manual` is a figure typed on the
+ * sheet for a worker HR has no payroll row for. A line saved before the import
+ * existed has no `source` and is a rate line. The rate fields are zero on the
+ * other two — read `source`, never the rate, to tell them apart.
+ */
 interface McsCostLine extends CostInput {
   workerName: string;
   position: string | null;
+  source?: "rate" | "payroll" | "manual";
   workingDays: number;
   normalHours: number;
   otHours: number;
   sunPhHours: number;
+  payroll?: {
+    manpowerId: number;
+    year: number;
+    month: number;
+    gross: number;
+    employerContributions: number;
+  } | null;
+  manual?: {
+    year: number;
+    month: number;
+    gross: number;
+    employerContributions: number;
+    note: string | null;
+  } | null;
   total: number;
 }
 
@@ -753,15 +785,66 @@ function sumWorker(w: WorkerRow) {
  * Module level so the memo that displays the estimate and the save that
  * persists it cannot disagree about what the figures are.
  */
+/** A payroll line's rate fields, which a month of salary simply does not have. */
+const NO_RATE: CostInput = {
+  hourlyRate: 0,
+  hoursPerDay: 0,
+  otMultiplier: 0,
+  sunPhMultiplier: 0,
+};
+
+/**
+ * Every worker who carries a cost, whichever way it was arrived at.
+ *
+ * Module level so the memo that displays the estimate and the save that
+ * persists it cannot disagree about what the figures are.
+ *
+ * A worker can hold a rate or a month, never both: only one of the two routes
+ * is ever offered on a given SRF, and if a sheet somehow carried both, the
+ * month wins — an imported figure is what HR keyed in and a hand-keyed one is
+ * a deliberate act on this worker, either of which beats a rate that may
+ * simply have been left behind.
+ */
 function costLinesFor(
   workers: WorkerRow[],
   inputs: Record<string, CostInput>,
+  picks: Record<string, CostPick> = {},
 ): McsCostLine[] {
   const lines: McsCostLine[] = [];
   for (const w of workers) {
     const name = w.workerName.trim();
     if (!name) continue;
-    const input = inputs[costNameKey(name)];
+    const key = costNameKey(name);
+
+    const pick = picks[key];
+    if (pick) {
+      const money = {
+        year: pick.year,
+        month: pick.month,
+        gross: pick.gross,
+        employerContributions: pick.employerContributions,
+      };
+      lines.push({
+        workerName: name,
+        position: w.position || null,
+        source: pick.kind,
+        ...NO_RATE,
+        workingDays: 0,
+        normalHours: 0,
+        otHours: 0,
+        sunPhHours: 0,
+        payroll:
+          pick.kind === "payroll" && pick.manpowerId != null
+            ? { ...money, manpowerId: pick.manpowerId }
+            : null,
+        manual:
+          pick.kind === "manual" ? { ...money, note: pick.note } : null,
+        total: pick.total,
+      });
+      continue;
+    }
+
+    const input = inputs[key];
     if (!input) continue;
     const s = sumWorker(w);
     const totals = {
@@ -773,11 +856,14 @@ function costLinesFor(
     lines.push({
       workerName: name,
       position: w.position || null,
+      source: "rate",
       ...input,
       workingDays: s.workingDays,
       normalHours: s.normal,
       otHours: s.ot,
       sunPhHours: s.sunPh,
+      payroll: null,
+      manual: null,
       total: costOf(input, totals),
     });
   }
@@ -986,12 +1072,58 @@ export default function MCSEditor({
   const positionOptions: SorOption[] = isDirectSor ? directSorItems : sorRows;
 
   const now = new Date();
+
+  /**
+   * The SRF record, for the manpower names its quotation was raised on — and,
+   * on the standalone /timesheet-mcs page, for the job type and SoR type that
+   * page has no way to pass in.
+   *
+   * Same query key the generated `useGetContract` hook uses, so this shares a
+   * cache with Stage 1 rather than fetching the record a second time.
+   */
+  const { data: srfRecord } = useQuery({
+    queryKey: getGetContractQueryKey(contractId ?? 0),
+    queryFn: async () => {
+      const res = await fetch(`/api/contracts/${contractId}`);
+      if (!res.ok) throw new Error("Failed to load the SRF");
+      return res.json() as Promise<Record<string, unknown>>;
+    },
+    enabled: !!contractId,
+  });
+
+  /**
+   * The parent's SoR type, when the caller did not pass one.
+   *
+   * Only the embedded editor in Stage 5 knows it up front. The standalone page
+   * is opened straight from a link with nothing but a contract id, and without
+   * this a Support Services SRF opened there would be offered a second route
+   * to a cost it already gets through the claim. Fetched only in that case.
+   */
+  const parentContractId = (srfRecord?.["parentContractId"] ?? null) as
+    | number
+    | null;
+  const { data: parentRecord } = useQuery({
+    queryKey: getGetContractQueryKey(parentContractId ?? 0),
+    queryFn: async () => {
+      const res = await fetch(`/api/contracts/${parentContractId}`);
+      if (!res.ok) throw new Error("Failed to load the parent contract");
+      return res.json() as Promise<Record<string, unknown>>;
+    },
+    enabled: sorType == null && parentContractId != null,
+  });
+
+  /** The prop when the caller knows, the record when only the URL does. */
+  const effectiveSrfType =
+    srfType ?? ((srfRecord?.["type"] ?? null) as string | null);
+  const effectiveSorType =
+    sorType ?? ((parentRecord?.["sorType"] ?? null) as string | null);
+
   /**
    * Monthly Manpower bills the month, so a short day is a fraction of a day.
    * Daily Manpower bills the day and the hour, so a short day is loose hours.
    * Same test the SRF period uses, and `contracts.type` is where it comes from.
    */
-  const isMonthlyManpower = (srfType ?? "")
+  const isMonthlyManpower = (effectiveSrfType ?? "")
     .toLowerCase()
     .includes("monthly");
 
@@ -1005,15 +1137,46 @@ export default function MCSEditor({
    * a rate-based estimate beside it would invite two different answers to the
    * same question.
    */
-  const isDailyManpower = (srfType ?? "").toLowerCase().includes("daily");
+  const isDailyManpower = (effectiveSrfType ?? "")
+    .toLowerCase()
+    .includes("daily");
   const showCostCalculator =
-    isDailyManpower && sorType !== "Support Services SoR";
+    isDailyManpower && effectiveSorType !== "Support Services SoR";
+
+  /**
+   * Whether to offer the payroll import under the name instead.
+   *
+   * The mirror image of the calculator's rule, and for the same reason. A
+   * Monthly Manpower worker is paid a month, not an hour, so their cost is the
+   * month HR keyed into the Payroll Summary rather than anything a rate can
+   * produce. Support Services is excluded on both sides: its cost already
+   * reaches the SRF through the claim, and a second route to the same figure
+   * would let the two disagree.
+   */
+  const showPayrollImport =
+    isMonthlyManpower && effectiveSorType !== "Support Services SoR";
+  /** Either costing route — what makes the Total Cost column and Accept show. */
+  const showCostEstimate = showCostCalculator || showPayrollImport;
   // Which worker's calculator is open, and the rate each worker is costed at.
   // Keyed by name rather than row index so a worker keeps their rate when the
   // sheet is reordered, a page is deleted, or the sheet is reloaded — the same
   // key the invoice sync matches lines on.
   const [calcWorkerIndex, setCalcWorkerIndex] = useState<number | null>(null);
   const [costInputs, setCostInputs] = useState<Record<string, CostInput>>({});
+  // The month each worker's cost came from — imported or hand-keyed — keyed the
+  // same way as the rates and for the same reason: a month that followed the
+  // row rather than the person would recost somebody when a page is deleted or
+  // the sheet reloads.
+  const [costPicks, setCostPicks] = useState<Record<string, CostPick>>({});
+  const [payrollWorkerIndex, setPayrollWorkerIndex] = useState<number | null>(
+    null,
+  );
+  // Rows whose name is being typed rather than picked off the quotation —
+  // backup manpower who were never quoted, and are often not on the roster
+  // either. Transient and screen-only: the name itself is what persists.
+  const [freeTextNameRows, setFreeTextNameRows] = useState<Set<number>>(
+    () => new Set(),
+  );
   // Set once the cost has been accepted: from then on the figures are the
   // accepted ones, not a live recompute, and the calculator is read-only.
   const [acceptedCost, setAcceptedCost] = useState<{
@@ -1301,14 +1464,157 @@ export default function MCSEditor({
     [claimRows],
   );
 
+  /* ── The quotation's name list ────────────────────────────────────────── */
+
+  /**
+   * The names the quotation was actually raised on, in its own order.
+   *
+   * A Monthly Manpower quotation names the people it covers — that is what the
+   * client agreed to pay for, and it is what the payroll summary and the
+   * manpower roster hold too. The sheet follows that list rather than free
+   * text so all three can be matched to each other. A quotation with no names
+   * (every Daily Manpower one, since Stage 1 only asks for names on a monthly
+   * SRF) leaves the field as it always was: typed by hand and read by OCR.
+   */
+  const quotationNames: string[] = useMemo(() => {
+    const rows = (srfRecord?.["manpowerRows"] ?? []) as
+      | { name?: string | null }[]
+      | null;
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const r of rows ?? []) {
+      const name = (r?.name ?? "").trim();
+      if (!name || seen.has(costNameKey(name))) continue;
+      seen.add(costNameKey(name));
+      out.push(name);
+    }
+    return out;
+  }, [srfRecord]);
+
+  const quotationNameKeys = useMemo(
+    () => new Set(quotationNames.map(costNameKey)),
+    [quotationNames],
+  );
+
+  /**
+   * Whether a name on the sheet is one the quotation actually carries.
+   *
+   * False is highlighted rather than blocked: sheets keyed in before the
+   * quotation carried a name list, and rows the OCR read off paper, are both
+   * legitimately in this state, and refusing them would strand real data. The
+   * highlight says "check this", not "this is invalid" — and it is screen-only,
+   * because it is a note to whoever is keying, not part of the document.
+   */
+  const nameOffQuotation = (name: string): boolean =>
+    quotationNameKeys.size > 0 &&
+    name.trim() !== "" &&
+    !quotationNameKeys.has(costNameKey(name));
+
+  /**
+   * The dropdown runs on `costNameKey`, not on the written name.
+   *
+   * A sheet says AHMAD BIN ALI where the quotation says Ahmad Bin Ali — the
+   * same person, and `nameOffQuotation` says so, because it normalises before
+   * comparing. A `<select>`, though, matches its value against its options as
+   * raw strings: the two spellings did not match, no option carried the
+   * sheet's value, and the browser fell back to showing the first option —
+   * the "Name…" placeholder. The name read as deleted while sitting untouched
+   * in state. Both comparisons use the one key now, so a difference of case or
+   * spacing cannot separate them.
+   */
+  /**
+   * The dropdown option that opens the free-text field.
+   *
+   * Not every worker on a sheet was quoted. Backup manpower brought in to
+   * cover are on no quotation and often on no roster either, and a list they
+   * can never appear in would leave the sheet unable to name them at all. The
+   * sentinel is a key no real name can produce — `costNameKey` strips
+   * everything but letters, digits and single spaces.
+   */
+  const FREE_TEXT_OPTION = "__type-a-name__";
+
+  const setFreeTextName = (row: number, on: boolean) =>
+    setFreeTextNameRows((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(row);
+      else next.delete(row);
+      return next;
+    });
+
+  const nameForKey = (key: string, current: string): string => {
+    if (key === "") return "";
+    // Selecting a quotation name adopts the quotation's spelling — following
+    // the list is the point of the dropdown.
+    const onQuotation = quotationNames.find((n) => costNameKey(n) === key);
+    if (onQuotation) return onQuotation;
+    // The off-quotation option, which is the row's own name: keep it verbatim.
+    return costNameKey(current) === key ? current : key;
+  };
+
+  /* ── Payroll lookup ───────────────────────────────────────────────────── */
+
+  /**
+   * Which of the sheet's names the manpower roster knows, and what payroll
+   * exists for them.
+   *
+   * Asked for the whole sheet at once and before anything is clicked: a row
+   * whose name is in nobody's roster is marked red on the sheet itself, which
+   * cannot wait for someone to open a dialog. Keyed on the names rather than
+   * on the rows so re-plotting the sheet doesn't refetch.
+   */
+  const payrollNames = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const w of workers) {
+      const n = w.workerName.trim();
+      if (!n || seen.has(costNameKey(n))) continue;
+      seen.add(costNameKey(n));
+      out.push(n);
+    }
+    return out;
+  }, [workers]);
+
+  const payrollLookupQuery = useQuery({
+    queryKey: ["mcs-payroll-lookup", contractId, [...payrollNames].sort()],
+    queryFn: async () => {
+      const res = await fetch("/api/mcs/payroll-lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ names: payrollNames, contractId }),
+      });
+      if (!res.ok) throw new Error("Failed to look up payroll");
+      const body = (await res.json()) as { workers: PayrollWorkerLookup[] };
+      return body.workers ?? [];
+    },
+    enabled: showPayrollImport && payrollNames.length > 0,
+  });
+
+  const payrollByName = useMemo(() => {
+    const map = new Map<string, PayrollWorkerLookup>();
+    for (const w of payrollLookupQuery.data ?? [])
+      map.set(costNameKey(w.name), w);
+    return map;
+  }, [payrollLookupQuery.data]);
+
+  const lookupFor = (name: string): PayrollWorkerLookup | null =>
+    payrollByName.get(costNameKey(name)) ?? null;
+
+  /** A name the roster has never heard of — the red case on the sheet. */
+  const nameNotInSystem = (name: string): boolean => {
+    if (!showPayrollImport || !name.trim()) return false;
+    const hit = lookupFor(name);
+    return hit != null && hit.manpowerId == null;
+  };
+
   /* ── Cost estimate ───────────────────────────────────────────────────── */
 
-  // Every worker who has been given a rate, priced against the hours the sheet
-  // currently shows. Live on purpose: correcting an hour moves the cost with
-  // it, so what is offered for acceptance is never stale.
+  // Every worker who has been given a rate or an imported payroll month,
+  // priced against the hours the sheet currently shows. Live on purpose:
+  // correcting an hour moves a rate-priced cost with it, so what is offered
+  // for acceptance is never stale.
   const liveCostLines: McsCostLine[] = useMemo(
-    () => costLinesFor(workers, costInputs),
-    [workers, costInputs],
+    () => costLinesFor(workers, costInputs, costPicks),
+    [workers, costInputs, costPicks],
   );
 
   const costLocked = acceptedCost != null;
@@ -1342,10 +1648,31 @@ export default function MCSEditor({
           }
         : null,
     );
-    // The rates come back too, so reopening the calculator shows what was
-    // actually used rather than the defaults.
+    // The rates and the imported months come back too, so reopening either
+    // dialog shows what was actually used rather than the defaults. A line is
+    // sorted by its `source`; one saved before the payroll import existed has
+    // none and is a rate line, which is what it always was.
     const inputs: Record<string, CostInput> = {};
+    const picks: Record<string, CostPick> = {};
     for (const l of estimate?.lines ?? []) {
+      if (l.source === "payroll" && l.payroll) {
+        picks[costNameKey(l.workerName)] = {
+          kind: "payroll",
+          ...l.payroll,
+          total: l.total,
+          note: null,
+        };
+        continue;
+      }
+      if (l.source === "manual" && l.manual) {
+        picks[costNameKey(l.workerName)] = {
+          kind: "manual",
+          manpowerId: null,
+          ...l.manual,
+          total: l.total,
+        };
+        continue;
+      }
       inputs[costNameKey(l.workerName)] = {
         hourlyRate: l.hourlyRate,
         hoursPerDay: l.hoursPerDay,
@@ -1354,18 +1681,22 @@ export default function MCSEditor({
       };
     }
     setCostInputs(inputs);
+    setCostPicks(picks);
   };
 
   // Keeps the working estimate on the sheet so a reload does not lose it.
   // Best-effort: failing to save a not-yet-accepted figure should not
   // interrupt whoever is typing, and accepting sends the lines again anyway.
-  const persistCost = async (inputs: Record<string, CostInput>) => {
+  const persistCost = async (
+    inputs: Record<string, CostInput>,
+    picks: Record<string, CostPick> = costPicks,
+  ) => {
     try {
       const { id } = await ensureSheet();
       await fetch(`/api/mcs/${id}/cost`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lines: costLinesFor(workers, inputs) }),
+        body: JSON.stringify({ lines: costLinesFor(workers, inputs, picks) }),
       });
     } catch {
       // non-critical — the estimate is recomputed from the grid on next use
@@ -1388,6 +1719,25 @@ export default function MCSEditor({
     setCostInputs(next);
     setCalcWorkerIndex(null);
     void persistCost(next);
+  };
+
+  /** Attach a month — imported or hand-keyed — the way a rate attaches. */
+  const applyCostPick = (idx: number, pick: CostPick) => {
+    const name = workers[idx]?.workerName ?? "";
+    if (!name.trim()) return;
+    const next = { ...costPicks, [costNameKey(name)]: pick };
+    setCostPicks(next);
+    setPayrollWorkerIndex(null);
+    void persistCost(costInputs, next);
+  };
+
+  const clearCostPick = (idx: number) => {
+    const name = workers[idx]?.workerName ?? "";
+    const next = { ...costPicks };
+    delete next[costNameKey(name)];
+    setCostPicks(next);
+    setPayrollWorkerIndex(null);
+    void persistCost(costInputs, next);
   };
 
   /**
@@ -3895,18 +4245,192 @@ export default function MCSEditor({
                                             className="border border-black align-top p-0"
                                           >
                                             <div className="flex items-start">
-                                              <input
-                                                value={w.workerName}
-                                                onChange={(e) =>
-                                                  updateWorkerField(
+                                              {/* The quotation's name list is
+                                                  the sheet's vocabulary once
+                                                  it has one — the same names
+                                                  the roster and the payroll
+                                                  summary hold, so the three
+                                                  can be matched. A quotation
+                                                  with no names (every daily
+                                                  SRF) keeps the free-text
+                                                  field the OCR writes into. */}
+                                              {quotationNames.length > 0 &&
+                                              !freeTextNameRows.has(globalWi) ? (
+                                                <select
+                                                  value={costNameKey(
+                                                    w.workerName,
+                                                  )}
+                                                  onChange={(e) => {
+                                                    if (
+                                                      e.target.value ===
+                                                      FREE_TEXT_OPTION
+                                                    ) {
+                                                      // Hand the row a blank
+                                                      // field rather than
+                                                      // keeping whichever
+                                                      // quoted name was on it:
+                                                      // this row is about to
+                                                      // become somebody else.
+                                                      setFreeTextName(
+                                                        globalWi,
+                                                        true,
+                                                      );
+                                                      updateWorkerField(
+                                                        globalWi,
+                                                        "workerName",
+                                                        "",
+                                                      );
+                                                      return;
+                                                    }
+                                                    updateWorkerField(
+                                                      globalWi,
+                                                      "workerName",
+                                                      nameForKey(
+                                                        e.target.value,
+                                                        w.workerName,
+                                                      ),
+                                                    );
+                                                  }}
+                                                  title={
+                                                    nameOffQuotation(
+                                                      w.workerName,
+                                                    )
+                                                      ? "This name is not on the quotation's manpower list — check it against the quotation"
+                                                      : undefined
+                                                  }
+                                                  className={`flex-1 min-w-0 px-1 py-0.5 outline-none text-[9px] uppercase appearance-none print:appearance-none focus:bg-yellow-50 ${
+                                                    nameOffQuotation(
+                                                      w.workerName,
+                                                    )
+                                                      ? // Screen-only: a note
+                                                        // to whoever is keying,
+                                                        // not part of the
+                                                        // client's document.
+                                                        "bg-yellow-200 print:bg-transparent"
+                                                      : "bg-transparent"
+                                                  }`}
+                                                >
+                                                  <option value="">Name…</option>
+                                                  {/* A name the quotation
+                                                      does not carry is kept as
+                                                      an option of its own, or
+                                                      selecting it would be
+                                                      impossible and the row
+                                                      would silently blank. The
+                                                      label is the bare name:
+                                                      a select prints its
+                                                      selected option's text,
+                                                      so any note appended here
+                                                      would end up on the
+                                                      client's document. The
+                                                      highlight and the tooltip
+                                                      carry that instead. */}
+                                                  {w.workerName.trim() &&
+                                                    nameOffQuotation(
+                                                      w.workerName,
+                                                    ) && (
+                                                      <option
+                                                        value={costNameKey(
+                                                          w.workerName,
+                                                        )}
+                                                      >
+                                                        {w.workerName}
+                                                      </option>
+                                                    )}
+                                                  {quotationNames.map((n) => (
+                                                    <option
+                                                      key={n}
+                                                      value={costNameKey(n)}
+                                                    >
+                                                      {n}
+                                                    </option>
+                                                  ))}
+                                                  <option
+                                                    value={FREE_TEXT_OPTION}
+                                                  >
+                                                    Other — type a name…
+                                                  </option>
+                                                </select>
+                                              ) : (
+                                                <input
+                                                  value={w.workerName}
+                                                  onChange={(e) =>
+                                                    updateWorkerField(
+                                                      globalWi,
+                                                      "workerName",
+                                                      e.target.value,
+                                                    )
+                                                  }
+                                                  autoFocus={freeTextNameRows.has(
                                                     globalWi,
-                                                    "workerName",
-                                                    e.target.value,
-                                                  )
-                                                }
-                                                placeholder="Name"
-                                                className="flex-1 min-w-0 px-1 py-0.5 bg-transparent outline-none text-[9px] uppercase focus:bg-yellow-50"
-                                              />
+                                                  )}
+                                                  placeholder="Name"
+                                                  title={
+                                                    nameOffQuotation(
+                                                      w.workerName,
+                                                    )
+                                                      ? "This name is not on the quotation's manpower list — check it against the quotation"
+                                                      : undefined
+                                                  }
+                                                  className={`flex-1 min-w-0 px-1 py-0.5 outline-none text-[9px] uppercase focus:bg-yellow-50 ${
+                                                    nameOffQuotation(
+                                                      w.workerName,
+                                                    )
+                                                      ? "bg-yellow-200 print:bg-transparent"
+                                                      : "bg-transparent"
+                                                  }`}
+                                                />
+                                              )}
+                                              {/* Switch to typing, keeping the
+                                                  name. The "Other" option in
+                                                  the list blanks the row,
+                                                  because choosing it means the
+                                                  row is becoming somebody else;
+                                                  this is for correcting a name
+                                                  that is already there — a
+                                                  backup worker keyed in last
+                                                  month, or a spelling the OCR
+                                                  got slightly wrong. */}
+                                              {quotationNames.length > 0 &&
+                                                !freeTextNameRows.has(
+                                                  globalWi,
+                                                ) &&
+                                                w.workerName.trim() && (
+                                                  <button
+                                                    type="button"
+                                                    title="Type this name instead of picking it from the quotation"
+                                                    onClick={() =>
+                                                      setFreeTextName(
+                                                        globalWi,
+                                                        true,
+                                                      )
+                                                    }
+                                                    className="px-0.5 pt-0.5 text-gray-400 hover:text-blue-600 print:hidden"
+                                                  >
+                                                    <PencilLine className="w-3 h-3" />
+                                                  </button>
+                                                )}
+                                              {/* Back to the quotation's list.
+                                                  Only shown once there is a
+                                                  list to go back to. */}
+                                              {quotationNames.length > 0 &&
+                                                freeTextNameRows.has(
+                                                  globalWi,
+                                                ) && (
+                                                  <button
+                                                    type="button"
+                                                    title="Pick from the quotation's manpower list instead"
+                                                    onClick={() =>
+                                                      setFreeTextName(
+                                                        globalWi,
+                                                        false,
+                                                      )
+                                                    }
+                                                    className="px-0.5 pt-0.5 text-gray-400 hover:text-blue-600 print:hidden"
+                                                  >
+                                                    <List className="w-3 h-3" />
+                                                  </button>
+                                                )}
                                               {w.workerName.trim() && (
                                                 <button
                                                   type="button"
@@ -3914,7 +4438,7 @@ export default function MCSEditor({
                                                   onClick={() =>
                                                     deleteWorker(globalWi)
                                                   }
-                                                  className="px-0.5 pt-0.5 text-gray-400 hover:text-red-600"
+                                                  className="px-0.5 pt-0.5 text-gray-400 hover:text-red-600 print:hidden"
                                                 >
                                                   <Trash2 className="w-3 h-3" />
                                                 </button>
@@ -3955,6 +4479,75 @@ export default function MCSEditor({
                                                   })()}
                                                 </button>
                                               )}
+                                            {/* Payroll import — the monthly
+                                                counterpart of the calculator
+                                                above, and equally screen-only.
+                                                Red when the roster has never
+                                                heard of the name; that is a
+                                                typo as often as it is genuine
+                                                backup manpower, so it says so
+                                                rather than blocking, and the
+                                                dialog behind it can still take
+                                                a hand-keyed figure. */}
+                                            {showPayrollImport &&
+                                              w.workerName.trim() &&
+                                              (() => {
+                                                const pick =
+                                                  costPicks[
+                                                    costNameKey(w.workerName)
+                                                  ];
+                                                const missing =
+                                                  !pick &&
+                                                  nameNotInSystem(w.workerName);
+                                                const manual =
+                                                  pick?.kind === "manual";
+                                                return (
+                                                  <button
+                                                    type="button"
+                                                    title={
+                                                      costLocked
+                                                        ? `Cost accepted at R${costRevision} — click Revise Cost under Final Claim to reopen it`
+                                                        : missing
+                                                          ? "This name does not exist in the system — correct it, or key the cost in by hand"
+                                                          : pick
+                                                            ? `${manual ? "Keyed in by hand for" : "Imported from"} ${payrollMonthLabel(pick.year, pick.month)}${manual ? "" : " payroll"} — click to change`
+                                                            : "Import this worker's cost from the HR Payroll Summary, or key it in by hand"
+                                                    }
+                                                    onClick={() =>
+                                                      setPayrollWorkerIndex(
+                                                        globalWi,
+                                                      )
+                                                    }
+                                                    disabled={costLocked}
+                                                    className={`print:hidden flex items-center gap-0.5 px-1 pb-0.5 text-[8px] hover:underline disabled:text-gray-400 disabled:no-underline disabled:cursor-not-allowed ${
+                                                      missing
+                                                        ? "text-red-600 hover:text-red-700 font-semibold"
+                                                        : manual
+                                                          ? // A hand-keyed cost
+                                                            // is not the HR
+                                                            // ledger's word, so
+                                                            // it never looks
+                                                            // like an imported
+                                                            // one.
+                                                            "text-amber-600 hover:text-amber-700"
+                                                          : "text-blue-600 hover:text-blue-800"
+                                                    }`}
+                                                  >
+                                                    {missing ? (
+                                                      <AlertCircle className="w-2.5 h-2.5" />
+                                                    ) : manual ? (
+                                                      <PencilLine className="w-2.5 h-2.5" />
+                                                    ) : (
+                                                      <Download className="w-2.5 h-2.5" />
+                                                    )}
+                                                    {missing
+                                                      ? "Not in system"
+                                                      : pick
+                                                        ? `RM ${costMoney(pick.total)} · ${payrollMonthLabel(pick.year, pick.month)}${manual ? " (manual)" : ""}`
+                                                        : "Import cost"}
+                                                  </button>
+                                                );
+                                              })()}
                                           </td>
                                         )}
                                         {isMain ? (
@@ -4520,7 +5113,7 @@ export default function MCSEditor({
                     {/* Cost acceptance. Separate act from Accept Final
                         Claim, and mutually exclusive with it: whichever is
                         accepted last is what the invoice line items hold. */}
-                    {showCostCalculator && costUsed && (
+                    {showCostEstimate && costUsed && (
                       <div className="flex flex-wrap items-center justify-between gap-2 mt-2 rounded-md border border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30 px-3 py-2">
                         <div className="text-xs">
                           {costLocked ? (
@@ -4702,6 +5295,36 @@ export default function MCSEditor({
           onClear={
             costInputs[costNameKey(workers[calcWorkerIndex]?.workerName ?? "")]
               ? () => clearCost(calcWorkerIndex)
+              : undefined
+          }
+        />
+      )}
+
+      {/* Per-worker payroll import — the monthly counterpart. Also writes
+          nothing back to the grid: it records which month the cost came from,
+          and the figure itself is re-read server-side when the estimate is
+          saved or accepted. */}
+      {showPayrollImport && payrollWorkerIndex != null && (
+        <McsPayrollImportDialog
+          open
+          onOpenChange={(open) => !open && setPayrollWorkerIndex(null)}
+          workerName={workers[payrollWorkerIndex]?.workerName ?? ""}
+          position={workers[payrollWorkerIndex]?.position ?? ""}
+          lookup={lookupFor(workers[payrollWorkerIndex]?.workerName ?? "")}
+          loading={payrollLookupQuery.isLoading}
+          sheetMonth={month}
+          sheetYear={year}
+          pick={
+            costPicks[
+              costNameKey(workers[payrollWorkerIndex]?.workerName ?? "")
+            ] ?? null
+          }
+          onApply={(pick) => applyCostPick(payrollWorkerIndex, pick)}
+          onClear={
+            costPicks[
+              costNameKey(workers[payrollWorkerIndex]?.workerName ?? "")
+            ]
+              ? () => clearCostPick(payrollWorkerIndex)
               : undefined
           }
         />

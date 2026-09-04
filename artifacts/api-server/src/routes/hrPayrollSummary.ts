@@ -231,27 +231,32 @@ router.get("/hr/payroll-summary/months", async (req, res): Promise<void> => {
   res.json({ year, rosterCount: rosterSize, months });
 });
 
+/** One contract as the pickers and the drill-down list show it. */
+type ContractEntry = {
+  contractId: number;
+  ctrNumber: string | null;
+  plant: string | null;
+  isSrf: boolean;
+  /** What to show — unique even between sibling SRFs. */
+  label: string;
+  description: string | null;
+  headcount: number;
+};
+
 /**
- * `GET /api/hr/payroll-summary/contracts` — the contracts to choose between.
+ * Groups a roster into the contracts it hangs off.
  *
- * Only contracts that actually have Active manpower on them: a contract with
- * nobody to pay is not a payroll import target, and listing every contract
- * ever raised would bury the handful that matter. Master contracts and SRFs
- * both appear — manpower hangs off whichever row it was registered against.
+ * Shared by the picker endpoint and the month's contract breakdown so the two
+ * can never disagree about how a contract is named or how many people are on
+ * it. Manpower with no contract is counted, never dropped — someone has to be
+ * able to see it is there.
  */
-router.get("/hr/payroll-summary/contracts", async (_req, res): Promise<void> => {
-  const people = await roster();
-  type Entry = {
-    contractId: number;
-    ctrNumber: string | null;
-    plant: string | null;
-    isSrf: boolean;
-    /** What to show in the picker — unique even between sibling SRFs. */
-    label: string;
-    description: string | null;
-    headcount: number;
-  };
-  const byContract = new Map<number, Entry>();
+function groupByContract(people: Awaited<ReturnType<typeof roster>>): {
+  contracts: ContractEntry[];
+  unassigned: number;
+  total: number;
+} {
+  const byContract = new Map<number, ContractEntry>();
   let unassigned = 0;
 
   for (const p of people) {
@@ -298,16 +303,137 @@ router.get("/hr/payroll-summary/contracts", async (_req, res): Promise<void> => 
   for (const e of byContract.values())
     if ((seen.get(e.label) ?? 0) > 1) e.label = `${e.label} (#${e.contractId})`;
 
-  res.json({
+  return {
     contracts: [...byContract.values()].sort((a, b) =>
       a.label.localeCompare(b.label),
     ),
-    // Reported rather than hidden: manpower with no contract still has to be
-    // paid, and someone needs to be able to see they are there.
     unassigned,
     total: people.length,
-  });
+  };
+}
+
+/**
+ * `GET /api/hr/payroll-summary/contracts` — the contracts to choose between.
+ *
+ * Only contracts that actually have Active manpower on them: a contract with
+ * nobody to pay is not a payroll import target, and listing every contract
+ * ever raised would bury the handful that matter. Master contracts and SRFs
+ * both appear — manpower hangs off whichever row it was registered against.
+ */
+router.get("/hr/payroll-summary/contracts", async (_req, res): Promise<void> => {
+  res.json(groupByContract(await roster()));
 });
+
+/**
+ * `GET /api/hr/payroll-summary/:year/:month/contracts` — the month, split by
+ * contract. The step between picking a month and keying in a worker list.
+ *
+ * A month's keyed-in figures are attributed to whatever contract the worker
+ * sits on *now*, including someone already keyed in who has since left the
+ * roster — the scoped worker list returns those same leavers, so a card's
+ * figures and the list it opens always agree. The unassigned bucket and the
+ * overall totals are returned alongside rather than being left for the client
+ * to derive, so "Overall" reads the same number the cards add up to.
+ */
+router.get(
+  "/hr/payroll-summary/:year/:month/contracts",
+  async (req, res): Promise<void> => {
+    const period = parsePeriod(req.params.year, req.params.month);
+    if (!period) {
+      res.status(400).json({ error: "Invalid period" });
+      return;
+    }
+
+    const [people, lines] = await Promise.all([
+      roster(),
+      db
+        .select()
+        .from(hrPayrollSummaryLinesTable)
+        .where(
+          and(
+            eq(hrPayrollSummaryLinesTable.periodYear, period.year),
+            eq(hrPayrollSummaryLinesTable.periodMonth, period.month),
+          ),
+        ),
+    ]);
+
+    const grouped = groupByContract(people);
+
+    // Where each keyed-in worker's money belongs. Anyone keyed in who is no
+    // longer on the roster is looked up individually, the same way the worker
+    // list picks up its strays.
+    const contractOf = new Map<number, number | null>(
+      people.map((p) => [p.manpowerId, p.contractId]),
+    );
+    const strayIds = lines
+      .map((l) => l.manpowerId)
+      .filter((id) => !contractOf.has(id));
+    if (strayIds.length) {
+      const strays = await db
+        .select({ manpowerId: manpowerTable.id, contractId: manpowerTable.contractId })
+        .from(manpowerTable)
+        .where(inArray(manpowerTable.id, strayIds));
+      for (const s of strays) contractOf.set(s.manpowerId, s.contractId);
+    }
+
+    type Tally = {
+      filledCount: number;
+      totalCost: number;
+      nettWages: number;
+      updatedAt: Date | null;
+    };
+    const blank = (): Tally => ({
+      filledCount: 0,
+      totalCost: 0,
+      nettWages: 0,
+      updatedAt: null,
+    });
+    const tallies = new Map<number, Tally>();
+    const unassignedTally = blank();
+    const overallTally = blank();
+
+    const add = (t: Tally, totalCost: number, nettWages: number, at: Date) => {
+      t.filledCount += 1;
+      t.totalCost += totalCost;
+      t.nettWages += nettWages;
+      if (!t.updatedAt || at > t.updatedAt) t.updatedAt = at;
+    };
+
+    for (const l of lines) {
+      const t = totalsFor(l);
+      add(overallTally, t.totalCost, t.nettWages, l.updatedAt);
+      const cid = contractOf.get(l.manpowerId) ?? null;
+      if (cid == null) {
+        add(unassignedTally, t.totalCost, t.nettWages, l.updatedAt);
+        continue;
+      }
+      let tally = tallies.get(cid);
+      if (!tally) {
+        tally = blank();
+        tallies.set(cid, tally);
+      }
+      add(tally, t.totalCost, t.nettWages, l.updatedAt);
+    }
+
+    const shape = (t: Tally) => ({
+      filledCount: t.filledCount,
+      totalCost: money(t.totalCost),
+      nettWages: money(t.nettWages),
+      updatedAt: t.updatedAt ? t.updatedAt.toISOString() : null,
+    });
+
+    res.json({
+      year: period.year,
+      month: period.month,
+      contracts: grouped.contracts.map((c) => ({
+        ...c,
+        ...shape(tallies.get(c.contractId) ?? blank()),
+      })),
+      unassigned: { headcount: grouped.unassigned, ...shape(unassignedTally) },
+      overall: { headcount: grouped.total, ...shape(overallTally) },
+    });
+  },
+);
 
 /**
  * `GET /api/hr/payroll-summary/:year/:month` — the month's worker list.

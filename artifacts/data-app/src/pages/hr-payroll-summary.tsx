@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import * as pdfjsLib from "pdfjs-dist";
 import {
   ArrowLeft,
+  Building2,
   CalendarDays,
   ChevronRight,
   FileUp,
@@ -47,6 +48,7 @@ import {
   getPayrollMonth,
   matchPayrollRows,
   listPayrollContracts,
+  listPayrollMonthContracts,
   listPayrollMonths,
   payrollTotals,
   readPayrollPage,
@@ -54,6 +56,7 @@ import {
   savePayrollLine,
   toNum,
   type PayrollAdjustment,
+  type PayrollBucketTotals,
   type PayrollImportProposal,
   type PayrollImportResult,
   type PayrollOcrRow,
@@ -409,6 +412,189 @@ function MonthCards() {
   );
 }
 
+// ─── The month's contracts ──────────────────────────────────────────────
+//
+// The step between picking a month and keying figures in. Payroll is worked
+// contract by contract — that is how the payslip PDFs arrive and how the
+// import matches — so the contract is the unit this screen is built around,
+// with Overall kept as its own card for anyone who wants the whole roster in
+// one table.
+
+/** The path a card opens: a contract's worker list, or the whole roster. */
+function workerListHref(year: number, month: number, contract: number | "overall") {
+  return `/admin/payroll-summary/${year}/${month}/${contract}`;
+}
+
+/** The shared body of a card — the money and the keyed-in badge. */
+function CardFigures({
+  totals,
+  headcount,
+}: {
+  totals: Pick<PayrollBucketTotals, "filledCount" | "totalCost">;
+  headcount: number;
+}) {
+  const complete = headcount > 0 && totals.filledCount >= headcount;
+  return (
+    <>
+      <div className="mt-3 text-lg font-semibold tabular-nums">
+        RM {formatMoney(totals.totalCost)}
+      </div>
+      <div className="text-muted-foreground text-[11px]">total cost</div>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {totals.filledCount === 0 ? (
+          <Badge variant="outline" className="text-[10px]">
+            Nothing keyed in
+          </Badge>
+        ) : complete ? (
+          <Badge className="text-[10px]">Complete</Badge>
+        ) : (
+          <Badge variant="secondary" className="text-[10px]">
+            {totals.filledCount} of {headcount} keyed in
+          </Badge>
+        )}
+      </div>
+    </>
+  );
+}
+
+function ContractCards({ year, month }: { year: number; month: number }) {
+  const [search, setSearch] = useState("");
+
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ["hr-payroll-month-contracts", year, month],
+    queryFn: () => listPayrollMonthContracts(year, month),
+  });
+
+  const visible = useMemo(() => {
+    const list = data?.contracts ?? [];
+    const q = search.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((c) =>
+      [c.label, c.description, c.ctrNumber, c.plant]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q)),
+    );
+  }, [data, search]);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <Link
+            href="/admin/payroll-summary"
+            className="text-muted-foreground hover:text-foreground mb-2 inline-flex items-center gap-1.5 text-xs"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> All months
+          </Link>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {MONTH_NAMES[month - 1]} {year}
+          </h1>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Pick the contract whose payroll you are keying in, or open the whole
+            roster at once.
+          </p>
+        </div>
+        {(data?.contracts.length ?? 0) > 6 && (
+          <div className="relative w-full max-w-xs">
+            <Search className="text-muted-foreground absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search contract, plant, CTR…"
+              className="h-9 pl-8"
+            />
+          </div>
+        )}
+      </div>
+
+      {isLoading ? (
+        <div className="text-muted-foreground flex items-center gap-2 py-12 text-sm">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading contracts…
+        </div>
+      ) : error ? (
+        <div className="border-destructive/40 bg-destructive/5 flex flex-col items-start gap-2 rounded-lg border p-4 text-sm">
+          <div className="flex items-center gap-2 font-medium">
+            <TriangleAlert className="h-4 w-4" /> Could not load this month
+          </div>
+          <p className="text-muted-foreground text-xs">
+            {error instanceof Error ? error.message : "Unknown error"}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : (
+        <>
+          {/* Overall first and set apart: it is the whole month, not one more
+              contract, and it is the only way to reach anyone registered
+              against no contract at all. */}
+          <Link
+            href={workerListHref(year, month, "overall")}
+            className="group border-primary/40 hover:border-primary hover:bg-accent/40 block rounded-lg border p-4 transition-colors"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Users className="text-muted-foreground h-4 w-4" />
+                  <span className="font-medium">Overall</span>
+                </div>
+                <div className="text-muted-foreground mt-2 text-xs">
+                  Every worker on the roster · {data?.overall.headcount ?? 0} active
+                  {(data?.unassigned.headcount ?? 0) > 0 && (
+                    <> · {data?.unassigned.headcount} on no contract</>
+                  )}
+                </div>
+              </div>
+              <ChevronRight className="text-muted-foreground/50 group-hover:text-primary h-4 w-4 shrink-0" />
+            </div>
+            {data && (
+              <CardFigures totals={data.overall} headcount={data.overall.headcount} />
+            )}
+          </Link>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {visible.map((c) => (
+              <Link
+                key={c.contractId}
+                href={workerListHref(year, month, c.contractId)}
+                className="group border-border hover:border-primary/50 hover:bg-accent/40 block rounded-lg border p-4 transition-colors"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Building2 className="text-muted-foreground h-4 w-4 shrink-0" />
+                      <span className="truncate font-medium">{c.label}</span>
+                    </div>
+                    {c.description && (
+                      <div className="text-muted-foreground mt-1 line-clamp-2 text-xs">
+                        {c.description}
+                      </div>
+                    )}
+                    <div className="text-muted-foreground mt-2 text-xs">
+                      {c.headcount} {c.headcount === 1 ? "worker" : "workers"}
+                      {c.isSrf ? " · SRF" : ""}
+                    </div>
+                  </div>
+                  <ChevronRight className="text-muted-foreground/50 group-hover:text-primary h-4 w-4 shrink-0" />
+                </div>
+                <CardFigures totals={c} headcount={c.headcount} />
+              </Link>
+            ))}
+          </div>
+
+          {visible.length === 0 && (
+            <p className="text-muted-foreground py-12 text-center text-sm">
+              {(data?.contracts.length ?? 0) === 0
+                ? "No active manpower on any contract yet, so there is nobody to pay."
+                : "No contract matches that search."}
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 // ─── The month: one editable row per worker ─────────────────────────────
 
 /** The columns, grouped the way the header spans them. */
@@ -438,16 +624,31 @@ function draftOf(r: PayrollRow): Draft {
   };
 }
 
-function MonthDetail({ year, month }: { year: number; month: number }) {
+/**
+ * One contract's worker list for a month — or the whole roster when the route
+ * said `overall`.
+ *
+ * The contract comes from the URL rather than component state so that the
+ * drill-down is a real place: the back button returns to the contract list,
+ * and a link to one contract's payroll can be shared. Null is "all contracts",
+ * which is fine for reading but not for importing — see the Import button.
+ */
+function MonthDetail({
+  year,
+  month,
+  contractId,
+}: {
+  year: number;
+  month: number;
+  contractId: number | null;
+}) {
   const { toast } = useToast();
   const canWrite = useCanWrite();
   const queryClient = useQueryClient();
+  const [, navigate] = useLocation();
   const [search, setSearch] = useState("");
   const [onlyFilled, setOnlyFilled] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  // Which contract's payroll is being worked on. Null is "all contracts",
-  // which is fine for reading but not for importing — see the Import button.
-  const [contractId, setContractId] = useState<number | null>(null);
 
   const contracts = useQuery({
     queryKey: ["hr-payroll-contracts"],
@@ -466,6 +667,10 @@ function MonthDetail({ year, month }: { year: number; month: number }) {
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["hr-payroll-month", year, month] });
     queryClient.invalidateQueries({ queryKey: ["hr-payroll-months", year] });
+    // The contract cards carry the same figures this page just changed.
+    queryClient.invalidateQueries({
+      queryKey: ["hr-payroll-month-contracts", year, month],
+    });
   };
 
   const save = useMutation({
@@ -519,15 +724,17 @@ function MonthDetail({ year, month }: { year: number; month: number }) {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link
-            href="/admin/payroll-summary"
+            href={`/admin/payroll-summary/${year}/${month}`}
             className="text-muted-foreground hover:text-foreground mb-2 inline-flex items-center gap-1.5 text-xs"
           >
-            <ArrowLeft className="h-3.5 w-3.5" /> All months
+            <ArrowLeft className="h-3.5 w-3.5" /> {MONTH_NAMES[month - 1]} {year}{" "}
+            contracts
           </Link>
           <h1 className="text-2xl font-semibold tracking-tight">
-            {MONTH_NAMES[month - 1]} {year}
+            {contractLabel ?? "Overall"}
           </h1>
           <p className="text-muted-foreground mt-1 text-sm">
+            {MONTH_NAMES[month - 1]} {year} ·{" "}
             {rows.filter((r) => r.filled).length} of {rows.length} workers keyed in ·
             Nett RM {formatMoney(monthTotals.nett)} · Total cost RM{" "}
             {formatMoney(monthTotals.total)}
@@ -549,16 +756,20 @@ function MonthDetail({ year, month }: { year: number; month: number }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
+        {/* Switching contract is a navigation, not a filter — the list is a
+            place of its own, so the picker moves you to it. */}
         <Select
-          value={contractId === null ? "all" : String(contractId)}
-          onValueChange={(v) => setContractId(v === "all" ? null : Number(v))}
+          value={contractId === null ? "overall" : String(contractId)}
+          onValueChange={(v) =>
+            navigate(workerListHref(year, month, v === "overall" ? "overall" : Number(v)))
+          }
         >
           <SelectTrigger className="h-9 w-full max-w-md">
             <SelectValue placeholder="Contract" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">
-              All contracts{contracts.data ? ` (${contracts.data.total})` : ""}
+            <SelectItem value="overall">
+              Overall — all contracts{contracts.data ? ` (${contracts.data.total})` : ""}
             </SelectItem>
             {(contracts.data?.contracts ?? []).map((c) => (
               <SelectItem key={c.contractId} value={String(c.contractId)}>
@@ -1173,20 +1384,51 @@ function ImportDialog({
 }
 
 /**
- * Payroll Summary — one component for both screens, told apart by whether the
- * route carried a period, the same way the offer-letter register serves its
- * front page and each letter type.
+ * Payroll Summary — one component for all three screens, told apart by how
+ * much the route carried, the same way the offer-letter register serves its
+ * front page and each letter type:
+ *
+ *   /admin/payroll-summary                        the year's months
+ *   /admin/payroll-summary/:year/:month           that month's contracts
+ *   /admin/payroll-summary/:year/:month/:contract one contract's workers,
+ *                                                 or every worker on `overall`
+ *
+ * A period that is not a real month falls back to the month cards, and a
+ * contract segment that is neither `overall` nor a contract id falls back to
+ * the contract list, so a hand-edited URL lands somewhere sensible instead of
+ * on an empty table.
  */
 export default function HrPayrollSummary() {
-  const params = useParams<{ year?: string; month?: string }>();
+  const params = useParams<{ year?: string; month?: string; contract?: string }>();
   const year = Number(params.year);
   const month = Number(params.month);
-  const valid =
+  const validPeriod =
     Number.isInteger(year) && year >= 2000 && Number.isInteger(month) && month >= 1 && month <= 12;
+
+  const raw = params.contract;
+  const contractId = Number(raw);
+  const scope: number | "overall" | null =
+    raw === undefined
+      ? null
+      : raw === "overall"
+        ? "overall"
+        : Number.isInteger(contractId) && contractId > 0
+          ? contractId
+          : null;
 
   return (
     <div className="container mx-auto p-6">
-      {valid ? <MonthDetail year={year} month={month} /> : <MonthCards />}
+      {!validPeriod ? (
+        <MonthCards />
+      ) : scope === null ? (
+        <ContractCards year={year} month={month} />
+      ) : (
+        <MonthDetail
+          year={year}
+          month={month}
+          contractId={scope === "overall" ? null : scope}
+        />
+      )}
     </div>
   );
 }

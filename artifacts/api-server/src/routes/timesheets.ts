@@ -11,11 +11,17 @@ import {
   manpowerTimesheetEntriesTable,
   manpowerTimesheetAttachmentsTable,
   signaturesTable,
+  manpowerTable,
+  hrPayrollSummaryLinesTable,
   type McsCostLine,
   type McsCostEstimate,
   type McsCostRevision,
+  type McsPayrollCostSource,
+  type McsManualCostSource,
+  type HrPayrollAdjustment,
 } from "@workspace/db/schema";
-import { eq, and, or, inArray, sql } from "drizzle-orm";
+import { eq, and, or, inArray, isNull, sql } from "drizzle-orm";
+import { nameKey, namesOverlap } from "../lib/workerNames";
 import OpenAI from "openai";
 import {
   hoursForDay,
@@ -999,10 +1005,14 @@ async function syncInvoiceLinesFromMcs(
 
 /* ── MCS cost estimate ──────────────────────────────────────────────────
  *
- * The cost calculator prices a Daily Manpower sheet from an hourly rate
- * instead of the Schedule of Rates. It is a working figure until someone
- * accepts it; accepting rebuilds the invoice line items from it and locks it,
- * and changing it after that needs a revision with a reason.
+ * What a sheet costs us, from somewhere other than the Schedule of Rates.
+ * Two sources, one per SRF type: a Daily Manpower sheet is priced from an
+ * hourly rate against the hours on the sheet, and a Monthly Manpower sheet
+ * imports the worker's month from the HR Payroll Summary — a month of salary,
+ * statutory contributions and adjustments is not a figure an hourly rate can
+ * reconstruct. Either way it is a working figure until someone accepts it;
+ * accepting locks it and pushes the total onto the SRF's Stage 5 Cost, and
+ * changing it after that needs a revision with a reason.
  *
  * The lock is enforced here, not only in the editor. A disabled button stops
  * an honest mistake; it does not stop a second tab or a stale page, and this
@@ -1011,47 +1021,242 @@ async function syncInvoiceLinesFromMcs(
 
 const round2 = (n: number): number => parseFloat(n.toFixed(2));
 
-function parseCostLines(raw: unknown): McsCostLine[] {
+/** A stored `numeric` column as a number. Blank and junk are 0. */
+const payNum = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
+/**
+ * Adjustment amounts are magnitudes — the list carries the sign. Same rule as
+ * `adjustments`/`sum` in `routes/hrPayrollSummary.ts`, where it is written out
+ * in full; repeated rather than shared because reaching across into the HR
+ * router for it would make this route depend on that module's gate.
+ */
+const sumAdjustments = (list: HrPayrollAdjustment[] | null | undefined) =>
+  (list ?? []).reduce((t, a) => t + Math.abs(payNum(a.amount)), 0);
+
+/**
+ * What one payroll month costs the company.
+ *
+ * Gross plus the employer's contributions, and nothing else. The employee's
+ * own EPF, SOCSO, EIS and PCB come *out* of the worker's gross rather than
+ * being spent on top of it, so including them would count the same ringgit
+ * twice. Mirrors `totalsFor`'s `total` in `routes/hrPayrollSummary.ts`, which
+ * is the figure the Payroll Summary calls Total Cost.
+ */
+function payrollCostOf(line: {
+  basicSalary: string | number;
+  otNormal: string | number;
+  otSunPh: string | number;
+  emplyrEpf: string | number;
+  emplyrSocso: string | number;
+  emplyrEis: string | number;
+  hrdf: string | number;
+  additions: HrPayrollAdjustment[] | null;
+  deductions: HrPayrollAdjustment[] | null;
+}): { gross: number; employerContributions: number; total: number } {
+  const gross =
+    payNum(line.basicSalary) +
+    payNum(line.otNormal) +
+    payNum(line.otSunPh) +
+    sumAdjustments(line.additions) -
+    sumAdjustments(line.deductions);
+  const employerContributions =
+    payNum(line.emplyrEpf) +
+    payNum(line.emplyrSocso) +
+    payNum(line.emplyrEis) +
+    payNum(line.hrdf);
+  return {
+    gross: round2(gross),
+    employerContributions: round2(employerContributions),
+    total: round2(gross + employerContributions),
+  };
+}
+
+/**
+ * The cost lines a browser posted, made trustworthy.
+ *
+ * No line's total is believed as sent. A rate line's is recomputed from its own
+ * inputs; a payroll line's is re-read from the payroll row it names, because
+ * the amount is the whole point of the line and the client is not the authority
+ * on what HR keyed in; a manual line's is recomputed from the two figures typed
+ * into it, which is all there is — nothing stands behind a hand-keyed cost to
+ * re-read it from, and it is trusted the way an hourly rate is trusted.
+ *
+ * A payroll line naming a month with no payroll row is dropped rather than
+ * stored at zero — a cost of RM 0.00 reads as "this worker was free", which is
+ * a different claim from "nothing has been keyed in for them yet". A manual
+ * line adding up to nothing is dropped for the same reason.
+ *
+ * A manual line is never written back to `hr_payroll_summary_lines`. It stays
+ * on this sheet: the HR ledger is HR's, and a contract administrator putting a
+ * figure on an SRF is not the same act as payroll being run.
+ */
+async function parseCostLines(raw: unknown): Promise<McsCostLine[]> {
   if (!Array.isArray(raw)) return [];
   const num = (v: unknown): number => {
     const n = Number(v);
     return Number.isFinite(n) && n >= 0 ? round2(n) : 0;
   };
-  return raw
-    .filter((l): l is Record<string, unknown> => !!l && typeof l === "object")
+
+  const objects = raw.filter(
+    (l): l is Record<string, unknown> => !!l && typeof l === "object",
+  );
+
+  // Every payroll row the batch refers to, in one query rather than one per
+  // line: a full sheet is six workers a page.
+  const wanted = objects
+    .filter((l) => l["source"] === "payroll")
     .map((l) => {
-      const hourlyRate = num(l["hourlyRate"]);
-      const hoursPerDay = num(l["hoursPerDay"]);
-      const otMultiplier = num(l["otMultiplier"]);
-      const sunPhMultiplier = num(l["sunPhMultiplier"]);
-      const workingDays = num(l["workingDays"]);
-      const normalHours = num(l["normalHours"]);
-      const otHours = num(l["otHours"]);
-      const sunPhHours = num(l["sunPhHours"]);
-      // Recomputed from the inputs rather than trusted from the browser. The
-      // client shows a total; what gets stored — and invoiced — is the total
-      // those inputs actually produce.
-      const total = round2(
-        workingDays * hoursPerDay * hourlyRate +
-          normalHours * hourlyRate +
-          otHours * hourlyRate * otMultiplier +
-          sunPhHours * hourlyRate * sunPhMultiplier,
-      );
+      const p = (l["payroll"] ?? {}) as Record<string, unknown>;
       return {
-        workerName: String(l["workerName"] ?? "").trim(),
-        position: l["position"] == null ? null : String(l["position"]),
-        hourlyRate,
-        hoursPerDay,
-        otMultiplier,
-        sunPhMultiplier,
-        workingDays,
-        normalHours,
-        otHours,
-        sunPhHours,
-        total,
+        manpowerId: Number(p["manpowerId"]),
+        year: Number(p["year"]),
+        month: Number(p["month"]),
       };
     })
-    .filter((l) => l.workerName !== "");
+    .filter(
+      (p) =>
+        Number.isInteger(p.manpowerId) &&
+        Number.isInteger(p.year) &&
+        Number.isInteger(p.month),
+    );
+
+  const payrollByKey = new Map<string, McsPayrollCostSource & { total: number }>();
+  if (wanted.length > 0) {
+    const rows = await db
+      .select()
+      .from(hrPayrollSummaryLinesTable)
+      .where(
+        inArray(
+          hrPayrollSummaryLinesTable.manpowerId,
+          [...new Set(wanted.map((p) => p.manpowerId))],
+        ),
+      );
+    for (const r of rows) {
+      const c = payrollCostOf(r);
+      payrollByKey.set(`${r.manpowerId}:${r.periodYear}:${r.periodMonth}`, {
+        manpowerId: r.manpowerId,
+        year: r.periodYear,
+        month: r.periodMonth,
+        gross: c.gross,
+        employerContributions: c.employerContributions,
+        total: c.total,
+      });
+    }
+  }
+
+  return objects
+    .map((l): McsCostLine | null => {
+      const workerName = String(l["workerName"] ?? "").trim();
+      const position = l["position"] == null ? null : String(l["position"]);
+
+      if (l["source"] === "payroll") {
+        const p = (l["payroll"] ?? {}) as Record<string, unknown>;
+        const hit = payrollByKey.get(
+          `${Number(p["manpowerId"])}:${Number(p["year"])}:${Number(p["month"])}`,
+        );
+        if (!hit) return null;
+        const { total, ...source } = hit;
+        return {
+          workerName,
+          position,
+          source: "payroll",
+          // A payroll line prices a month, not hours. The rate fields stay on
+          // the type so one shape covers both sources; they are zero here, and
+          // the editor reads `source` rather than guessing from them.
+          hourlyRate: 0,
+          hoursPerDay: 0,
+          otMultiplier: 0,
+          sunPhMultiplier: 0,
+          workingDays: 0,
+          normalHours: 0,
+          otHours: 0,
+          sunPhHours: 0,
+          payroll: source,
+          manual: null,
+          total,
+        };
+      }
+
+      if (l["source"] === "manual") {
+        const m = (l["manual"] ?? {}) as Record<string, unknown>;
+        const gross = num(m["gross"]);
+        const employerContributions = num(m["employerContributions"]);
+        const total = round2(gross + employerContributions);
+        if (total <= 0) return null;
+        const note = String(m["note"] ?? "").trim();
+        const manual: McsManualCostSource = {
+          year: Number(m["year"]) || 0,
+          month: Number(m["month"]) || 0,
+          gross,
+          employerContributions,
+          note: note === "" ? null : note.slice(0, 500),
+        };
+        return {
+          workerName,
+          position,
+          source: "manual",
+          hourlyRate: 0,
+          hoursPerDay: 0,
+          otMultiplier: 0,
+          sunPhMultiplier: 0,
+          workingDays: 0,
+          normalHours: 0,
+          otHours: 0,
+          sunPhHours: 0,
+          payroll: null,
+          manual,
+          total,
+        };
+      }
+
+      return rateLineFrom(l, num, workerName, position);
+    })
+    .filter((l): l is McsCostLine => l !== null && l.workerName !== "");
+}
+
+/**
+ * One rate-priced line. The total is recomputed from the inputs rather than
+ * trusted from the browser: the client shows a total; what gets stored — and
+ * invoiced — is the total those inputs actually produce.
+ */
+function rateLineFrom(
+  l: Record<string, unknown>,
+  num: (v: unknown) => number,
+  workerName: string,
+  position: string | null,
+): McsCostLine {
+  const hourlyRate = num(l["hourlyRate"]);
+  const hoursPerDay = num(l["hoursPerDay"]);
+  const otMultiplier = num(l["otMultiplier"]);
+  const sunPhMultiplier = num(l["sunPhMultiplier"]);
+  const workingDays = num(l["workingDays"]);
+  const normalHours = num(l["normalHours"]);
+  const otHours = num(l["otHours"]);
+  const sunPhHours = num(l["sunPhHours"]);
+  return {
+    workerName,
+    position,
+    source: "rate",
+    hourlyRate,
+    hoursPerDay,
+    otMultiplier,
+    sunPhMultiplier,
+    workingDays,
+    normalHours,
+    otHours,
+    sunPhHours,
+    payroll: null,
+    manual: null,
+    total: round2(
+      workingDays * hoursPerDay * hourlyRate +
+        normalHours * hourlyRate +
+        otHours * hourlyRate * otMultiplier +
+        sunPhHours * hourlyRate * sunPhMultiplier,
+    ),
+  };
 }
 
 function estimateFrom(lines: McsCostLine[]): McsCostEstimate {
@@ -1101,6 +1306,176 @@ async function syncContractCostFromSheets(contractId: number): Promise<void> {
     .where(eq(contractsTable.id, contractId));
 }
 
+/**
+ * `POST /api/mcs/payroll-lookup` — which of these names HR has payroll for.
+ *
+ * Answers the whole sheet at once rather than a name at a time: the editor
+ * needs to know, before anything is clicked, which rows carry a name the
+ * system has never heard of — that is what it marks in red — and one request
+ * per worker would be six per page.
+ *
+ * A name is resolved against the manpower roster the way every other module
+ * resolves one, through `workerNames`: tokens, not strings, and never on a
+ * single given name alone. Records under the SRF's own contract family win
+ * over a namesake elsewhere, since that is who the sheet is about; a match
+ * found nowhere at all is what makes a row red.
+ *
+ * Lives on the MCS router, not the HR one. The HR router is gated on the
+ * `hr_administration` module, and the people keying an MCS are contract
+ * administrators who mostly do not hold it — putting the lookup there would
+ * have made the feature invisible to exactly the people asking for it. Only
+ * the three figures a cost needs are returned, never the employee's own
+ * deductions or their IC.
+ */
+router.post("/mcs/payroll-lookup", async (req, res) => {
+  try {
+    const body = req.body as Record<string, unknown>;
+    const names = (Array.isArray(body["names"]) ? body["names"] : [])
+      .map((n) => String(n ?? "").trim())
+      .filter((n) => n !== "")
+      .slice(0, 200);
+    const contractId = Number(body["contractId"]);
+
+    if (names.length === 0) return res.json({ workers: [] });
+
+    // The roster to resolve against: everyone under this SRF and under its
+    // parent, since Monthly Manpower is registered on the parent contract and
+    // the SRF only names who it covers this month.
+    const family: number[] = [];
+    if (Number.isInteger(contractId) && contractId > 0) {
+      const [srf] = await db
+        .select({
+          id: contractsTable.id,
+          parentContractId: contractsTable.parentContractId,
+        })
+        .from(contractsTable)
+        .where(eq(contractsTable.id, contractId));
+      if (srf) {
+        family.push(srf.id);
+        if (srf.parentContractId != null) family.push(srf.parentContractId);
+      }
+    }
+
+    // Names are compared on tokens, which no index can answer, so the
+    // comparison happens in memory — which is exactly why the query behind it
+    // is kept narrow.
+    const rosterWhere = (contracts: number[] | null) =>
+      db
+        .select({
+          id: manpowerTable.id,
+          name: manpowerTable.name,
+          position: manpowerTable.position,
+          status: manpowerTable.status,
+          contractId: manpowerTable.contractId,
+        })
+        .from(manpowerTable)
+        .where(
+          and(
+            isNull(manpowerTable.discardedAt),
+            contracts
+              ? inArray(manpowerTable.contractId, contracts)
+              : undefined,
+          ),
+        );
+    type RosterRow = Awaited<ReturnType<typeof rosterWhere>>[number];
+
+    const matches = (roster: RosterRow[], name: string): RosterRow[] => {
+      const key = nameKey(name);
+      return roster.filter(
+        (m) => nameKey(m.name) === key || namesOverlap(m.name, name),
+      );
+    };
+
+    // The contract's own people first: reading every manpower row ever
+    // registered, to cost six workers, is not a query worth running when the
+    // people on the sheet are almost always the people on the contract.
+    const familyRoster = family.length ? await rosterWhere(family) : [];
+
+    // Only if someone on the sheet is not one of the contract's own do we go
+    // wider — a namesake elsewhere still counts as existing in the system,
+    // which is the question the red marker actually asks.
+    const unmatched = names.filter((n) => matches(familyRoster, n).length === 0);
+    const wideRoster = unmatched.length ? await rosterWhere(null) : familyRoster;
+
+    const resolved = names.map((name) => {
+      const inFamily = matches(familyRoster, name);
+      const hits = inFamily.length > 0 ? inFamily : matches(wideRoster, name);
+      if (hits.length === 0) return { name, match: null, ambiguous: false };
+      // Same contract family first, then someone still Active, then whoever
+      // came first. A namesake on another contract is a last resort, not a
+      // silent substitution.
+      const ranked = [...hits].sort((a, b) => {
+        const fam =
+          Number(family.includes(b.contractId)) -
+          Number(family.includes(a.contractId));
+        if (fam !== 0) return fam;
+        const act =
+          Number(b.status === "Active") - Number(a.status === "Active");
+        if (act !== 0) return act;
+        return a.id - b.id;
+      });
+      return {
+        name,
+        match: ranked[0]!,
+        // Worth saying out loud: two people of the same name inside the same
+        // contract family is a data problem the person needs to see.
+        ambiguous:
+          ranked.filter((m) => family.includes(m.contractId)).length > 1,
+      };
+    });
+
+    const matchedIds = [
+      ...new Set(
+        resolved
+          .map((r) => r.match?.id)
+          .filter((id): id is number => typeof id === "number"),
+      ),
+    ];
+
+    const lines = matchedIds.length
+      ? await db
+          .select()
+          .from(hrPayrollSummaryLinesTable)
+          .where(inArray(hrPayrollSummaryLinesTable.manpowerId, matchedIds))
+      : [];
+
+    const monthsByManpower = new Map<
+      number,
+      { year: number; month: number; gross: number; employerContributions: number; total: number }[]
+    >();
+    for (const l of lines) {
+      const c = payrollCostOf(l);
+      const list = monthsByManpower.get(l.manpowerId) ?? [];
+      list.push({
+        year: l.periodYear,
+        month: l.periodMonth,
+        gross: c.gross,
+        employerContributions: c.employerContributions,
+        total: c.total,
+      });
+      monthsByManpower.set(l.manpowerId, list);
+    }
+    // Newest first: the month being keyed in is nearly always the latest one.
+    for (const list of monthsByManpower.values())
+      list.sort((a, b) => b.year - a.year || b.month - a.month);
+
+    return res.json({
+      workers: resolved.map((r) => ({
+        name: r.name,
+        manpowerId: r.match?.id ?? null,
+        matchedName: r.match?.name ?? null,
+        position: r.match?.position ?? null,
+        status: r.match?.status ?? null,
+        ambiguous: r.ambiguous,
+        months: r.match ? (monthsByManpower.get(r.match.id) ?? []) : [],
+      })),
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    return res.status(500).json({ error: msg });
+  }
+});
+
 async function loadSheet(sheetId: number) {
   const [sheet] = await db
     .select()
@@ -1121,7 +1496,9 @@ router.put("/mcs/:sheetId/cost", async (req, res) => {
         locked: true,
       });
     }
-    const lines = parseCostLines((req.body as Record<string, unknown>)["lines"]);
+    const lines = await parseCostLines(
+      (req.body as Record<string, unknown>)["lines"],
+    );
     const estimate = lines.length === 0 ? null : estimateFrom(lines);
     const [updated] = await db
       .update(mcsSheets)
@@ -1161,7 +1538,9 @@ router.post("/mcs/:sheetId/cost/accept", async (req, res) => {
     // The estimate sent with the acceptance wins over anything saved earlier —
     // accepting is a deliberate act on the figures on screen. Falls back to
     // the stored one so an accept from a stale tab still accepts something.
-    const posted = parseCostLines((req.body as Record<string, unknown>)["lines"]);
+    const posted = await parseCostLines(
+      (req.body as Record<string, unknown>)["lines"],
+    );
     const lines = posted.length > 0 ? posted : (sheet.costEstimate?.lines ?? []);
     if (lines.length === 0)
       return res

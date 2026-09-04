@@ -127,6 +127,32 @@ export interface PayrollContractsResponse {
   total: number;
 }
 
+/** One contract's slice of a month, for the month → contract drill-down. */
+export interface PayrollContractMonthCard extends PayrollContract {
+  /** How many of this contract's workers have figures keyed in. */
+  filledCount: number;
+  totalCost: string;
+  nettWages: string;
+  updatedAt: string | null;
+}
+
+/** The Overall card, and the workers on no contract at all. */
+export interface PayrollBucketTotals {
+  headcount: number;
+  filledCount: number;
+  totalCost: string;
+  nettWages: string;
+  updatedAt: string | null;
+}
+
+export interface PayrollMonthContractsResponse {
+  year: number;
+  month: number;
+  contracts: PayrollContractMonthCard[];
+  unassigned: PayrollBucketTotals;
+  overall: PayrollBucketTotals;
+}
+
 export type PayrollMatchKind = "nric" | "exact" | "partial" | "duplicate" | "none";
 
 export interface PayrollImportProposal extends Record<PayrollMoneyField, number> {
@@ -319,6 +345,17 @@ export function getPayrollMonth(
   const q = contractId == null ? "" : `?contractId=${contractId}`;
   return request<PayrollMonthResponse>(
     `/api/hr/payroll-summary/${year}/${month}${q}`,
+  );
+}
+
+/**
+ * The month split by contract — the step between the month cards and a worker
+ * list. Carries each contract's keyed-in count and cost, plus the unassigned
+ * and overall buckets.
+ */
+export function listPayrollMonthContracts(year: number, month: number) {
+  return request<PayrollMonthContractsResponse>(
+    `/api/hr/payroll-summary/${year}/${month}/contracts`,
   );
 }
 

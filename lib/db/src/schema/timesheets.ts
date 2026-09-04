@@ -3,7 +3,64 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
 /**
- * One worker's cost on an MCS, as the sheet's cost calculator worked it out.
+ * The month of HR payroll a Monthly Manpower worker's cost was taken from.
+ *
+ * Only the reference is authoritative — `manpowerId` and the period are what
+ * the server re-reads the figures from when the estimate is saved or accepted,
+ * so a browser can never post a cost of its own choosing. The two amounts
+ * beside it are the halves of that re-read total, kept for the same reason the
+ * rate inputs are: a stored total with no record of what produced it cannot be
+ * checked against anything later.
+ *
+ * The company's cost, and only the company's: gross plus the employer's EPF,
+ * SOCSO, EIS and HRDF. The employee's own EPF/SOCSO/EIS and PCB are deducted
+ * from what the worker takes home, not added to what the company spends, so
+ * they are deliberately absent — this is Total Cost, never Nett Wages.
+ */
+export type McsPayrollCostSource = {
+  manpowerId: number;
+  year: number;
+  month: number;
+  /** basic + OT normal + OT Sun/PH + additions − deductions. */
+  gross: number;
+  /** Employer EPF + SOCSO + EIS + HRDF. */
+  employerContributions: number;
+};
+
+/**
+ * A month's cost typed by hand, for a worker HR has no payroll row for.
+ *
+ * The escape hatch beside the payroll import, and deliberately a source of its
+ * own rather than a payroll line with made-up figures: nothing re-reads it,
+ * because there is nothing behind it to re-read. It is trusted from whoever
+ * typed it, exactly as an hourly rate is.
+ *
+ * It lives **only** on this sheet. Nothing here is written back to
+ * `hr_payroll_summary_lines` — the HR ledger is HR's, and a contract
+ * administrator putting a figure on an SRF is not the same act as payroll
+ * being run. It counts towards this sheet's Final Cost and nothing else.
+ */
+export type McsManualCostSource = {
+  /** The month the figure covers, so it reads like an imported one. */
+  year: number;
+  month: number;
+  /** What the worker earned, however the person keying it worked that out. */
+  gross: number;
+  /** Employer EPF + SOCSO + EIS + HRDF, or 0 if they only know a total. */
+  employerContributions: number;
+  /** Why it was keyed by hand rather than imported. Optional, kept verbatim. */
+  note: string | null;
+};
+
+/**
+ * One worker's cost on an MCS, as the sheet worked it out.
+ *
+ * Three sources produce these and the `source` tag says which. A Daily
+ * Manpower sheet prices hours against a rate; a Monthly Manpower sheet imports
+ * the month from the HR Payroll Summary, because a month of salary is not a
+ * number an hourly rate can reconstruct; and where HR has keyed in no payroll
+ * at all, the figure is typed by hand on the sheet itself. A line saved before
+ * the payroll import existed carries no tag and is a rate line.
  *
  * The inputs are kept alongside the answer on purpose. A rate, a Sunday
  * multiplier or the hours in a working day can all change later, and a stored
@@ -13,6 +70,8 @@ import { z } from "zod/v4";
 export type McsCostLine = {
   workerName: string;
   position: string | null;
+  /** Which of the three costing routes produced this. Absent means "rate". */
+  source?: "rate" | "payroll" | "manual";
   /** The normal hourly rate the calculator was given. */
   hourlyRate: number;
   /** Hours in a full working day — 8 unless someone changed it. */
@@ -24,6 +83,10 @@ export type McsCostLine = {
   normalHours: number;
   otHours: number;
   sunPhHours: number;
+  /** The payroll month this came from. Set on a payroll line, null otherwise. */
+  payroll?: McsPayrollCostSource | null;
+  /** The hand-keyed month. Set on a manual line, null otherwise. */
+  manual?: McsManualCostSource | null;
   total: number;
 };
 
@@ -79,10 +142,12 @@ export const mcsSheets = pgTable("mcs_sheets", {
   }),
 
   // ── Cost estimate ──────────────────────────────────────────────────────
-  // What this sheet's manpower costs, priced from an hourly rate rather than
-  // from the Schedule of Rates. Offered only on a Daily Manpower SRF that is
-  // not a Support Services SoR — everywhere else cost comes from somewhere
-  // else, and a second answer to the same question is worse than none.
+  // What this sheet's manpower costs, from somewhere other than the Schedule
+  // of Rates: an hourly rate on a Daily Manpower SRF, the HR Payroll Summary
+  // month on a Monthly Manpower one. A Support Services SoR is excluded
+  // whichever its type — its cost already comes from the payroll summary by
+  // way of the claim, and a second answer to the same question is worse than
+  // none.
   //
   // Accepting it is what makes it real: the invoice line items are rebuilt
   // from these figures, and the estimate locks. Changing it after that needs a
