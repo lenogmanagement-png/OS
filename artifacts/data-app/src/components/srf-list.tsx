@@ -61,6 +61,22 @@ import SrfBulkUpdateDialog, {
 } from "@/components/srf-bulk-update-dialog";
 import { ValueListFilter } from "@/components/value-list-filter";
 
+/**
+ * The one column that renders before the SRF Reference link cell, and only
+ * on the dashboard drill-down where rows span several contracts.
+ */
+const PARENT_CONTRACT_KEY = "parentCtrNumber";
+
+/**
+ * Columns the table starts with hidden.
+ *
+ * Not removed from buildColumns: the field is still editable and still
+ * exports once someone ticks it back on in the Columns menu — this only
+ * decides what the table opens with. "Reset" in that menu returns here
+ * rather than to nothing hidden, so resetting restores the default view.
+ */
+const DEFAULT_HIDDEN_COLUMNS = ["srfDate"];
+
 // Every date field that gets the Excel-style Year/Month/Day tree filter.
 const DATE_FILTER_FIELDS = [
   "quotationDate",
@@ -515,7 +531,17 @@ const EditableCellContent = memo(function EditableCellContent({
         className={`flex items-center justify-center gap-1 px-2 hover:bg-muted/40 focus-within:bg-yellow-50 dark:focus-within:bg-yellow-400/20 ${conflictClass}`}
       >
         <span className="text-muted-foreground shrink-0">RM</span>
+        {/* size + min-w-0 are what keep this column narrow.
+            The table is auto-layout, so a column is as wide as its widest
+            cell wants to be — and an <input> defaults to a 20-character
+            intrinsic width. As a flex item its automatic minimum size is
+            that same intrinsic width, which w-full alone cannot shrink, so
+            the money columns were reserving room for ~20 digits and came
+            out close to twice the width of the amounts in them. size={1}
+            drops the intrinsic width and min-w-0 lets the item shrink to
+            it, leaving the header's own min-w to set the column. */}
         <input
+          size={1}
           type="text"
           inputMode="decimal"
           value={focused ? local : formatCurrencyDisplay(local)}
@@ -536,7 +562,7 @@ const EditableCellContent = memo(function EditableCellContent({
             if (e.key === "Escape") revert();
           }}
           disabled={saving || locked}
-          className={`no-spinner w-full ${py} bg-transparent outline-none text-[11px] ${alignClass}`}
+          className={`no-spinner w-full min-w-0 ${py} bg-transparent outline-none text-[11px] ${alignClass}`}
         />
       </div>
     );
@@ -1644,8 +1670,11 @@ export default function SrfList({
   >({});
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   // Not persisted anywhere on purpose — resets automatically the moment
-  // this component remounts (switching to a different contract's SRF list).
-  const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set());
+  // this component remounts (switching to a different contract's SRF list),
+  // back to DEFAULT_HIDDEN_COLUMNS.
+  const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(
+    () => new Set(DEFAULT_HIDDEN_COLUMNS),
+  );
   const [viewMode, setViewMode] = useState<"classic" | "grouped">("classic");
   const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
   // Drag-to-resize on the column headers — see useColumnResize above.
@@ -1928,11 +1957,29 @@ export default function SrfList({
     () => columns.filter((c) => !hiddenColumns.has(String(c.key))),
     [columns, hiddenColumns],
   );
+  // Whether the Columns menu is showing exactly the default set — decides
+  // if its "Reset" is worth offering.
+  const isDefaultHiddenColumns = useMemo(
+    () =>
+      hiddenColumns.size === DEFAULT_HIDDEN_COLUMNS.length &&
+      DEFAULT_HIDDEN_COLUMNS.every((k) => hiddenColumns.has(k)),
+    [hiddenColumns],
+  );
+  // Where the SRF Reference link cell sits in the row: after Parent Contract
+  // (drill-down only), before everything else — the order the header row is
+  // written in. These were a hardcoded slice(0, 0) / slice(0), which put the
+  // link cell first and pushed Parent Contract behind it, so on the
+  // drill-down the two columns rendered under each other's headers.
   const beforeCols = useMemo(
-    () => visibleColumns.slice(0, 0),
+    () =>
+      visibleColumns.filter((c) => String(c.key) === PARENT_CONTRACT_KEY),
     [visibleColumns],
   );
-  const afterCols = useMemo(() => visibleColumns.slice(0), [visibleColumns]);
+  const afterCols = useMemo(
+    () =>
+      visibleColumns.filter((c) => String(c.key) !== PARENT_CONTRACT_KEY),
+    [visibleColumns],
+  );
   const totalCols = useMemo(() => {
     if (viewMode === "classic") {
       return 1 + beforeCols.length + 1 + afterCols.length;
@@ -2567,9 +2614,11 @@ export default function SrfList({
                     <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                       Show/Hide Columns
                     </span>
-                    {hiddenColumns.size > 0 && (
+                    {!isDefaultHiddenColumns && (
                       <button
-                        onClick={() => setHiddenColumns(new Set())}
+                        onClick={() =>
+                          setHiddenColumns(new Set(DEFAULT_HIDDEN_COLUMNS))
+                        }
                         className="text-[10px] text-primary hover:underline"
                       >
                         Reset
@@ -3217,17 +3266,22 @@ export default function SrfList({
                           <span>SRF</span>
                           <div className="flex items-center gap-1">
                             <ValueListFilter {...valueFilter("srfRef")} />
-                            <DateTreeFilter
-                              label="SRF Date"
-                              dates={dateValues.srfDate}
-                              selected={dateFilters.srfDate ?? null}
-                              onChange={(next) =>
-                                setDateFilters((prev) => ({
-                                  ...prev,
-                                  srfDate: next,
-                                }))
-                              }
-                            />
+                            {/* Only while the column it filters is shown —
+                                otherwise the group offers a filter on a
+                                date nobody can see. */}
+                            {!hiddenColumns.has("srfDate") && (
+                              <DateTreeFilter
+                                label="SRF Date"
+                                dates={dateValues.srfDate}
+                                selected={dateFilters.srfDate ?? null}
+                                onChange={(next) =>
+                                  setDateFilters((prev) => ({
+                                    ...prev,
+                                    srfDate: next,
+                                  }))
+                                }
+                              />
+                            )}
                           </div>
                         </div>
                       </th>

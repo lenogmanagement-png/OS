@@ -35,6 +35,8 @@ type SrfLike = {
   poDate?: string | null;
   invoiceAmount?: number | null;
   invoiceDate?: string | null;
+  dateStart?: string | null;
+  createdAt?: string | null;
   cancelled?: boolean | null;
 };
 
@@ -78,22 +80,27 @@ export function ContractReportDialog({
   // plain divs (Recharts' ResponsiveContainer has known print-sizing
   // quirks; this avoids that entirely, same reasoning as everywhere else
   // this app prints something).
+  //
+  // Both series are keyed on the SRF's START month (dateStart, falling back
+  // to createdAt), the same key the commercial dashboard uses everywhere.
+  // Keying PO on its PO date and the invoice on its invoice date split one
+  // job across two bars, so a month's pair never described the same set of
+  // SRFs and the gap between the bars read as a variance that wasn't there.
   const monthly = useMemo(() => {
     const map = new Map<string, { po: number; invoice: number }>();
     for (const s of srfs) {
       if (s.cancelled) continue;
-      if (s.poDate && s.poValue) {
-        const key = s.poDate.slice(0, 7);
-        const e = map.get(key) ?? { po: 0, invoice: 0 };
-        e.po += s.poValue;
-        map.set(key, e);
-      }
-      if (s.invoiceDate && s.invoiceAmount) {
-        const key = s.invoiceDate.slice(0, 7);
-        const e = map.get(key) ?? { po: 0, invoice: 0 };
-        e.invoice += s.invoiceAmount;
-        map.set(key, e);
-      }
+      const po = s.poDate && s.poValue ? s.poValue : 0;
+      const invoice = s.invoiceDate && s.invoiceAmount ? s.invoiceAmount : 0;
+      // An SRF with neither figure yet would otherwise open an empty bar on
+      // its start month, which the PO/invoice keys never produced.
+      if (!po && !invoice) continue;
+      const key = (s.dateStart || s.createdAt || "").slice(0, 7);
+      if (!key) continue;
+      const e = map.get(key) ?? { po: 0, invoice: 0 };
+      e.po += po;
+      e.invoice += invoice;
+      map.set(key, e);
     }
     return Array.from(map.entries())
       .sort(([a], [b]) => a.localeCompare(b))

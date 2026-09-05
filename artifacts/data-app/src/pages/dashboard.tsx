@@ -165,9 +165,10 @@ type CommercialSummary = {
   scStatusDonut: { name: string; value: number }[];
   jobTypeMonthly: Record<string, number | string>[];
   /**
-   * Both counts sit on the PO's own month — see the note on the server. The
-   * submission count is "of this month's POs, how many have been claimed",
-   * not "how many claims were raised this month".
+   * Both counts sit on the SRF's start month — see the note on the server.
+   * The submission count is "of the POs against jobs starting this month,
+   * how many have been claimed", not "how many claims were raised this
+   * month".
    */
   poVsClaimMonthly: { month: string; poCount: number; submissionCount: number }[];
   /**
@@ -638,11 +639,19 @@ function AmountCard({
   value,
   icon: Icon,
   variant,
+  href,
 }: {
   label: string;
   value: string;
   icon: LucideIcon;
   variant: "teal" | "blue" | "orange";
+  /**
+   * Drill-down target, same as KpiTile's. The two pending amounts are each
+   * the sum over one KPI bucket, so they open that bucket's SRFs and the
+   * money on the card is the money in the table. The two totals beside them
+   * span every SRF and have no such list, so href stays optional.
+   */
+  href?: string;
 }) {
   const bg = { teal: TEAL_DIM, blue: BLUE_DIM, orange: ORANGE_DIM }[variant];
   const labelColor = {
@@ -650,12 +659,9 @@ function AmountCard({
     blue: "#a9cdec",
     orange: "#f3caa0",
   }[variant];
-  return (
-    <div
-      className="rounded-xl px-4 py-3 flex items-center justify-between gap-3"
-      style={{ backgroundColor: bg }}
-    >
-      <div className="flex flex-col gap-1 min-w-0">
+  const body = (
+    <>
+      <div className="flex flex-col gap-1 min-w-0 text-left">
         <span
           className="text-[9px] font-semibold uppercase tracking-wider truncate"
           style={{ color: labelColor }}
@@ -668,7 +674,26 @@ function AmountCard({
         className="w-5 h-5 shrink-0 opacity-70"
         style={{ color: labelColor }}
       />
-    </div>
+    </>
+  );
+  const shell =
+    "rounded-xl px-4 py-3 flex items-center justify-between gap-3";
+  if (!href) {
+    return (
+      <div className={shell} style={{ backgroundColor: bg }}>
+        {body}
+      </div>
+    );
+  }
+  return (
+    <Link
+      href={href}
+      className={`${shell} w-full transition-[filter,box-shadow] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50`}
+      style={{ backgroundColor: bg }}
+      title={`Show the ${label.replace(/\s*\(RM\)$/, "").toLowerCase()} records`}
+    >
+      {body}
+    </Link>
   );
 }
 
@@ -1418,17 +1443,22 @@ export function CommercialDashboard({
                 icon={Receipt}
                 variant="blue"
               />
+              {/* The same two buckets as the cards above them, so each opens
+                  the identical list of SRFs — the count there is the one on
+                  the KPI tile, and its invoiced amounts sum to this card. */}
               <AmountCard
                 label="Pending to SC (RM)"
                 value={MYR(d.kpis.pendingToScAmount, false)}
                 icon={Hourglass}
                 variant="orange"
+                href={drilldownHref("pendingToSc")}
               />
               <AmountCard
                 label="Pending Payment (RM)"
                 value={MYR(d.kpis.pendingPaymentAmount, false)}
                 icon={CreditCard}
                 variant="blue"
+                href={drilldownHref("pendingPayment")}
               />
             </div>
 
@@ -1585,12 +1615,14 @@ export function CommercialDashboard({
                         radius={[3, 3, 0, 0]}
                         className="cursor-pointer"
                         onClick={(e: any) =>
-                          // No "poReceived" bucket here: that predicate also
-                          // demands a PO number and value, while this bar
-                          // counts purely by PO date. The month slice already
-                          // excludes rows without one, so it is exact on its
-                          // own — going through the bucket lost two rows.
-                          goToSlice({ month: e?.payload?.month, monthBy: "po" })
+                          // The bar counts POs on the SRF's start month, so
+                          // the drill-down needs both halves of that rule:
+                          // the "poReceived" bucket for PO number + value,
+                          // and the start month for the bar itself.
+                          goToSlice(
+                            { month: e?.payload?.month, monthBy: "start" },
+                            "poReceived",
+                          )
                         }
                       />
                       <Bar
@@ -1600,11 +1632,14 @@ export function CommercialDashboard({
                         radius={[3, 3, 0, 0]}
                         className="cursor-pointer"
                         onClick={(e: any) =>
-                          goToSlice({
-                            month: e?.payload?.month,
-                            monthBy: "po",
-                            submitted: true,
-                          })
+                          goToSlice(
+                            {
+                              month: e?.payload?.month,
+                              monthBy: "start",
+                              submitted: true,
+                            },
+                            "poReceived",
+                          )
                         }
                       />
                     </BarChart>

@@ -178,6 +178,14 @@ function filterRows(
 
   return rows.filter((r) => {
     if (r.cancelled) return false; // cancelled SRFs are kept in the list but excluded from all analysis
+    // A master contract is not an SRF. It only shares this table with its
+    // children — `parentContractId === null` is what makes a row a master —
+    // and counting it as one added a phantom row to every card, chart and
+    // drill-down here: an "SRF Received" it never was, and its own PO and
+    // invoice figures on top of the SRF figures that already roll up to it.
+    // Every endpoint below analyses SRFs, so the exclusion belongs here
+    // rather than being repeated in each of them.
+    if (r.parentContractId == null) return false;
     if (sectionNames.size > 0) {
       // Specific sections were picked — an SRF belongs to one when its own
       // "section" field (set when the SRF picks a section off the
@@ -226,10 +234,14 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
   let pendingPaymentAmount = 0;
   let completedSrfCount = 0;
   let pendingSrfCount = 0;
-  let totalContracts = 0;
+  // How many contracts the filtered SRFs belong to. Counted from their
+  // parent ids rather than by counting master rows, which filterRows no
+  // longer returns — and it is the better question anyway: a contract with
+  // no SRF in scope contributes nothing else to these totals.
+  const contractIdsSeen = new Set<number>();
 
   for (const r of rows) {
-    if (r.parentContractId == null) totalContracts++;
+    if (r.parentContractId != null) contractIdsSeen.add(r.parentContractId);
     totalQuotationValue += toNum(r.quotationValue);
     totalPoValue += toNum(r.poValue);
     const { totalCost, invoiceAmount, profit, margin } = computeProfit(r);
@@ -272,7 +284,7 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
     pendingPaymentAmount: +pendingPaymentAmount.toFixed(2),
     completedSrfCount,
     pendingSrfCount,
-    totalContracts,
+    totalContracts: contractIdsSeen.size,
   });
 });
 
@@ -716,8 +728,11 @@ export type ChartSlice = {
   month?: string;
   /**
    * "start"   — dateStart, falling back to createdAt. The month key behind
-   *             SRF by Job Type, Contract Net Transaction and Cost vs Revenue.
-   * "po"      — poDate. Behind PO Received vs Claim Submission.
+   *             every monthly panel on the dashboard: SRF by Job Type, PO
+   *             Received vs Claim Submission, Contract Net Transaction and
+   *             Cost vs Revenue.
+   * "po"      — poDate. No chart sends it any more; kept so links saved from
+   *             the old PO-dated chart still resolve.
    * "invoice" — invoiceDate.
    */
   monthBy?: "start" | "po" | "invoice";
@@ -893,9 +908,9 @@ router.get(
     const byId = new Map(allRows.map((r) => [r.id, r]));
     const withParent = rows.map((r) => ({
       ...r,
-      // Null on a master contract, which has no parent — the six of them are
-      // counted by the KPIs alongside the SRFs, so they appear here too
-      // rather than making the table disagree with the card.
+      // In practice never null now that filterRows drops master contracts,
+      // which are the only rows without a parent — kept defensive so a row
+      // whose parent has since been deleted still renders.
       parentCtrNumber:
         r.parentContractId != null
           ? (byId.get(r.parentContractId)?.ctrNumber ?? null)
@@ -971,18 +986,24 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
   // ── Monthly series ──
   const jobTypeMonthly: Record<string, Record<string, number>> = {};
   /**
-   * PO Received vs Claim Submission, both counted on the PO's OWN month.
+   * PO Received vs Claim Submission, both counted on the SRF's START month —
+   * `dateStart`, falling back to `createdAt`, the same key every other
+   * monthly panel here uses.
    *
-   * The submission count answers "of the POs received in this month, how many
-   * have had their claim submitted" — so a PO received in August whose claim
-   * goes in during September still scores against August, because it is
-   * August's PO that was or was not claimed. Bucketing the claim by its own
-   * invoice date, which is what this used to do, split one PO across two bars
-   * and made the pair uncomparable: the months never described the same set
-   * of records.
+   * The month is the job's, not the paperwork's: an SRF starting in August
+   * scores against August whether its PO was raised in July and its claim
+   * submitted in October. That is what makes this panel comparable with SRF
+   * Based on Job Type and Contract Net Transaction beside it — one month
+   * label, one set of records, across the whole dashboard.
    *
-   * A consequence of tying it to the PO: an SRF invoiced without a PO date
-   * has no month to belong to and is counted in neither series.
+   * The submission count stays a SUBSET of the PO count: it asks "of the POs
+   * against jobs starting this month, how many have had their claim
+   * submitted", so the blue bar can never overtake the teal one.
+   *
+   * Membership is `SRF_BUCKETS.poReceived` (a PO number and a PO value), the
+   * same predicate as the PO Received KPI card — not the presence of a PO
+   * date, which was only ever the test because the date was also the month
+   * key. Every row has a start month, so the bars now sum to that card.
    */
   const poVsClaimMonthly: Record<
     string,
@@ -1142,14 +1163,13 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
       costMarginMonthly[monthKey].revenue += invoiceAmount;
       costMarginMonthly[monthKey].profit += profit;
     }
-    const poMonthKey = (r.poDate || "").substring(0, 7);
-    if (poMonthKey) {
-      if (!poVsClaimMonthly[poMonthKey])
-        poVsClaimMonthly[poMonthKey] = { poCount: 0, submissionCount: 0 };
-      poVsClaimMonthly[poMonthKey].poCount++;
-      // Whenever it happened — the claim's own date is deliberately not
+    if (monthKey && SRF_BUCKETS.poReceived.matches(r)) {
+      if (!poVsClaimMonthly[monthKey])
+        poVsClaimMonthly[monthKey] = { poCount: 0, submissionCount: 0 };
+      poVsClaimMonthly[monthKey].poCount++;
+      // Whenever it happened — neither the claim's own date nor the PO's is
       // read here, only whether the claim went out at all.
-      if (claimSubmitted(r)) poVsClaimMonthly[poMonthKey].submissionCount++;
+      if (claimSubmitted(r)) poVsClaimMonthly[monthKey].submissionCount++;
     }
 
     // Department (section) breakdown — "planned" is the real PO value allocated
