@@ -25,6 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
   approveDocument,
+  type ApproveResult,
   getCurrentSnapshot,
   getDocumentState,
   getRevision,
@@ -328,6 +329,7 @@ export function DocumentApprovalBar({
   canApprove = false,
   canWrite = true,
   showRevise = true,
+  onApproved,
   className,
 }: {
   contractId: number;
@@ -341,6 +343,12 @@ export function DocumentApprovalBar({
    * mounted beside the form cannot reach.
    */
   showRevise?: boolean;
+  /**
+   * Called with the server's answer after a successful approve. The contract
+   * form uses it to write the SRF fields the approval moved back into its own
+   * state, which a cache invalidation cannot reach.
+   */
+  onApproved?: (result: ApproveResult) => void;
   className?: string;
 }) {
   const qc = useQueryClient();
@@ -362,11 +370,15 @@ export function DocumentApprovalBar({
 
   const approve = useMutation({
     mutationFn: () => approveDocument(contractId, kind),
-    onSuccess: () => {
+    onSuccess: (result) => {
       refresh();
+      onApproved?.(result);
       toast({
         title: `${data?.label ?? "Document"} approved`,
-        description: "It is now locked. Click Revise to make further changes.",
+        description:
+          result.srfSubmission === "Pending Invoice"
+            ? "Locked. The MCS is now Approved and this SRF is Pending Invoice for Finance."
+            : "It is now locked. Click Revise to make further changes.",
       });
     },
     onError: (e: unknown) =>

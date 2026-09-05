@@ -11,7 +11,13 @@
  */
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
-import { db, contractsTable, documentRevisionsTable } from "@workspace/db";
+import {
+  db,
+  activityLogTable,
+  contractsTable,
+  documentRevisionsTable,
+} from "@workspace/db";
+import { requireSuperAdmin } from "../middlewares/auth";
 import {
   DOCUMENT_LABEL,
   isLocked,
@@ -24,6 +30,27 @@ import {
 } from "../lib/documentRevisions";
 
 const router: IRouter = Router();
+
+/**
+ * Where approving the claim leaves the SRF's own workflow.
+ *
+ * A Support Services SRF has no Manpower Control Sheet — its Stage 4 document
+ * is the job completion claim and the Payroll Summary Report built from it —
+ * so nothing was ever moving `mcsDocStatus` or `srfSubmission` on one. The
+ * claim's approval is the same gate `POST /contracts/:id/mcs-approve` is for
+ * every other SoR type, and it now lands in the same place: MCS Approved, and
+ * the SRF Pending Invoice for Finance.
+ *
+ * `mcsApproved` goes with it because the stage counters read the boolean, not
+ * the status text — the server's `completedRequiredStages` counts MCS
+ * Approval for every SRF, so without it a Support Services SRF could never
+ * pass Stage 5 no matter how much of the work was done.
+ */
+const SUBMISSION_AFTER_PENDING_INVOICE = new Set([
+  "Invoiced",
+  "Signed",
+  "Complete",
+]);
 
 async function load(idRaw: string, kindRaw: string) {
   const id = Number(idRaw);
@@ -94,11 +121,23 @@ router.get("/document-revisions/:revisionId", async (req, res): Promise<void> =>
  * their own approval flows with their own preconditions (an invoice must be
  * finalised first; a quotation goes through review then submission), and
  * duplicating them would create a second way to reach the same state.
+ *
+ * Super admin only, for the same reason `/contracts/:id/mcs-approve` is:
+ * approving here now moves the SRF to MCS Approved and Pending Invoice, so
+ * an ungated route would be a second, open door into the gate that one
+ * guards. Revising stays open to whoever edits claims — it reopens the
+ * document for editing and changes no SRF status.
  */
 router.post(
   "/contracts/:id/documents/:kind/approve",
+  requireSuperAdmin,
   async (req, res): Promise<void> => {
-    const found = await load(req.params["id"]!, req.params["kind"]!);
+    // String(): with a middleware in front, Express widens req.params to
+    // string | string[] here but not on the routes without one.
+    const found = await load(
+      String(req.params["id"]),
+      String(req.params["kind"]),
+    );
     if ("error" in found) {
       res.status(found.error === "Contract not found" ? 404 : 400).json({ error: found.error });
       return;
@@ -114,16 +153,49 @@ router.post(
       res.status(400).json({ error: "This claim is already approved." });
       return;
     }
+    // Re-approving a revised claim must not walk the SRF backwards: once it
+    // has been invoiced, signed or completed, "Pending Invoice" is behind it.
+    const submission = SUBMISSION_AFTER_PENDING_INVOICE.has(
+      (contract.srfSubmission ?? "").trim(),
+    )
+      ? {}
+      : { srfSubmission: "Pending Invoice" };
+
     const [row] = await db
       .update(contractsTable)
-      .set({ claimStatus: "Approved" })
+      .set({
+        claimStatus: "Approved",
+        mcsDocStatus: "Approved",
+        mcsApproved: true,
+        ...submission,
+      })
       .where(eq(contractsTable.id, contract.id))
       .returning();
+
+    // Same activity trail the MCS approval writes — this is the Support
+    // Services equivalent of it, and the SRF's history should say so.
+    try {
+      const label = row.ctrNumber || row.quotationNo || `#${row.id}`;
+      await db.insert(activityLogTable).values({
+        entityType: "contract",
+        entityId: row.id,
+        entityLabel: label,
+        action: "updated",
+        summary: `Job completion claim approved for ${label} — MCS Approved${
+          row.srfSubmission === "Pending Invoice" ? ", now Pending Invoice" : ""
+        }`,
+      });
+    } catch {
+      // Logging must never fail the approval.
+    }
+
     res.json({
       kind,
       locked: true,
       revision: row.claimRevision,
       status: row.claimStatus,
+      mcsDocStatus: row.mcsDocStatus,
+      srfSubmission: row.srfSubmission,
     });
   },
 );

@@ -101,8 +101,21 @@ export function getCurrentSnapshot(contractId: number, kind: RevisableDocument) 
   );
 }
 
+/**
+ * What approving leaves behind. Approving the claim also moves the SRF —
+ * MCS Approved, and Pending Invoice unless it is already past that — so the
+ * new values come back rather than having to be refetched.
+ */
+export interface ApproveResult {
+  locked: boolean;
+  revision: number;
+  status: string;
+  mcsDocStatus?: string | null;
+  srfSubmission?: string | null;
+}
+
 export function approveDocument(contractId: number, kind: RevisableDocument) {
-  return request<{ locked: boolean; revision: number; status: string }>(
+  return request<ApproveResult>(
     `/api/contracts/${contractId}/documents/${kind}/approve`,
     { method: "POST" },
   );

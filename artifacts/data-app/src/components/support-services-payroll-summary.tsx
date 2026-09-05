@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, X, Loader2, Printer } from "lucide-react";
+import { Plus, X, Loader2, Printer, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -15,6 +15,8 @@ import {
   eisBasis,
   type Statutory,
 } from "@/lib/support-services-claim-api";
+import { ClaimPayrollReferenceDialog } from "@/components/claim-payroll-reference-dialog";
+import { DocumentApprovalBar } from "@/components/document-approval";
 
 const money = (n: number) =>
   n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -159,8 +161,13 @@ const draftOf = (r: PayrollRow): Draft => ({
  * Generated from the Stage 4 job completion claim: the employee's name,
  * total salary and the two OT amounts are read from the claim on every
  * render and are read-only here, so the report can never disagree with the
- * claim it summarises. Everything payroll owns and the claim cannot know —
- * manual additions and deductions — is editable in place. Employer EPF, SOCSO
+ * claim it summarises. "Import salary & OT from HR" under a worker's name is
+ * the one way to move them: it writes HR's Basic Salary and OT for a month
+ * onto that worker's claim lines, and the report follows. Only those three
+ * figures are ever imported — the statutory contributions stay calculated.
+ *
+ * Everything payroll owns and the claim cannot know — manual additions and
+ * deductions — is editable in place. Employer EPF, SOCSO
  * and EIS are **calculated, not typed**: EPF is 13% of Basic Salary (12% above
  * RM5,000 a month, 4% from age 60), SOCSO is 1.75% of Basic + OT capped at
  * RM6,000 (1.25% from age 60) and EIS is 0.2% of that same capped base. Age
@@ -181,12 +188,25 @@ const draftOf = (r: PayrollRow): Draft => ({
 export function SupportServicesPayrollSummary({
   contractId,
   srfReference,
+  canApprove = false,
+  onApproved,
 }: {
   contractId: number;
   srfReference?: string | null;
+  /** Whether this user may approve — super admin, as the server requires. */
+  canApprove?: boolean;
+  /** Passed straight to the approval bar; see SupportServicesClaim. */
+  onApproved?: (result: {
+    mcsDocStatus?: string | null;
+    srfSubmission?: string | null;
+  }) => void;
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  // Which worker's "Import from HR payroll" dialog is open, if any. Held by
+  // name because that is what the report, the roster lookup and the stored
+  // payroll row are all keyed on.
+  const [importFor, setImportFor] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ["ss-payroll", contractId],
@@ -275,6 +295,25 @@ export function SupportServicesPayrollSummary({
         </Button>
       </div>
 
+      {/* The claim's approval state, shown on the report it covers.
+          Deliberately the same document — this report is generated from the
+          claim and locks with it — so this bar and the claim's own read one
+          query and cannot disagree. Approving marks the MCS Approved and
+          moves the SRF to Pending Invoice. Revise stays on the claim's bar:
+          reopening is an edit to the claim, not to this report. */}
+      <div className="flex flex-wrap items-center gap-2 px-4 pb-2 print:hidden">
+        <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          Approval
+        </span>
+        <DocumentApprovalBar
+          contractId={contractId}
+          kind="claim"
+          canApprove={canApprove}
+          showRevise={false}
+          onApproved={onApproved}
+        />
+      </div>
+
       <div className="overflow-x-auto print:overflow-visible">
         <table className="w-full border-collapse text-[11px] [&_th]:border [&_td]:border">
           <thead>
@@ -342,6 +381,19 @@ export function SupportServicesPayrollSummary({
                               {r.position && (
                                 <span className="block text-[9px] text-muted-foreground">{r.position}</span>
                               )}
+                              {/* Basic Salary and the two OT amounts, taken
+                                  from the month HR has already keyed in
+                                  rather than retyped. Sits under the name
+                                  because it acts on this worker's row alone;
+                                  hidden on the printed report. */}
+                              <button
+                                type="button"
+                                onClick={() => setImportFor(r.workerName)}
+                                title={`Import ${r.workerName}'s Basic Salary and OT from HR Contract Administration → Payroll Summary`}
+                                className="mt-0.5 inline-flex items-center gap-1 text-[9px] text-muted-foreground hover:text-primary print:hidden"
+                              >
+                                <Download className="w-2.5 h-2.5" /> Import salary &amp; OT from HR
+                              </button>
                             </td>
                             <td rowSpan={span} className={cn(FRAME, "px-1.5 py-1 text-right tabular-nums")}>
                               RM {money(r.totSal)}
@@ -524,6 +576,28 @@ export function SupportServicesPayrollSummary({
           </tfoot>
         </table>
       </div>
+
+      {/* The same dialog the claim itself uses, and deliberately so: Total
+          Salary and the two OT rows on this report are read back from the
+          claim lines, so bringing HR's figures onto the report means writing
+          them there. Nothing else crosses over — the employer contributions
+          stay calculated from the published EPF/SOCSO/EIS tables on every
+          read, and HR's additions, deductions and employee-side figures are
+          not brought across. */}
+      {importFor && (
+        <ClaimPayrollReferenceDialog
+          open
+          onOpenChange={(v) => !v && setImportFor(null)}
+          contractId={contractId}
+          worker={importFor}
+          onApplied={() => {
+            qc.invalidateQueries({ queryKey: ["ss-payroll", contractId] });
+            // The claim is what actually changed; the report is derived from
+            // it, so both caches have to catch up.
+            qc.invalidateQueries({ queryKey: ["ss-claim", contractId] });
+          }}
+        />
+      )}
 
       {save.isPending && (
         <p className="px-4 py-1.5 text-[10px] text-muted-foreground flex items-center gap-1.5 print:hidden">

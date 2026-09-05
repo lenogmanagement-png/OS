@@ -26,6 +26,8 @@ import {
   PencilLine,
   Ban,
   RotateCcw,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import {
   Popover,
@@ -1676,6 +1678,17 @@ export default function SrfList({
     () => new Set(DEFAULT_HIDDEN_COLUMNS),
   );
   const [viewMode, setViewMode] = useState<"classic" | "grouped">("classic");
+  /**
+   * Focus view — the table alone, filling the browser window.
+   *
+   * The list normally sits inside a contract's page, under its header, tabs
+   * and summary cards, which on a laptop leaves a few hundred pixels for a
+   * table of forty columns. Focus view lifts the whole component out to a
+   * fixed full-window layer so the same table gets the screen top to bottom.
+   * Nothing about the table itself changes — same rows, same filters, same
+   * inline editing — so it is a viewport change, not a second view mode.
+   */
+  const [focusView, setFocusView] = useState(false);
   const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
   // Drag-to-resize on the column headers — see useColumnResize above.
   const {
@@ -1747,7 +1760,33 @@ export default function SrfList({
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, []);
+    // Entering or leaving focus view moves the table's top edge, and the
+    // virtualizer works off a measured pixel height rather than CSS, so it
+    // has to be measured again.
+  }, [focusView]);
+
+  // While focused, the page behind must not scroll under the overlay, and
+  // Escape gets out — the same two things every full-window layer owes the
+  // reader. Both are undone on exit and on unmount.
+  useEffect(() => {
+    if (!focusView) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      // Not while typing in a cell: Escape there reverts the edit.
+      const el = e.target as HTMLElement | null;
+      const typing =
+        el?.tagName === "INPUT" ||
+        el?.tagName === "TEXTAREA" ||
+        el?.tagName === "SELECT";
+      if (e.key === "Escape" && !typing) setFocusView(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [focusView]);
 
   // Local optimistic overlay so edits show instantly without waiting on a
   // full refetch, while still calling the real API in the background.
@@ -2464,7 +2503,16 @@ export default function SrfList({
     !!statusFilter;
 
   return (
-    <div className="flex flex-col">
+    <div
+      className={
+        focusView
+          ? // A layer of its own rather than a CSS-only trick: fixed to the
+            // viewport, above the page chrome, with only the table inside it
+            // scrolling (its height is measured, see the effect above).
+            "fixed inset-0 z-50 flex flex-col overflow-hidden bg-background"
+          : "flex flex-col"
+      }
+    >
       {(pendingCount > 0 || failedCount > 0) && (
         <div
           className={`px-3 py-2 border-b flex items-center justify-between gap-2 text-xs ${failedCount > 0 ? "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300" : "bg-amber-50 text-amber-700 dark:bg-amber-400/15 dark:text-amber-200"}`}
@@ -2569,6 +2617,32 @@ export default function SrfList({
               Grouped
             </button>
           </div>
+          {/* The table alone, filling the window. Sits beside the view-mode
+              switch because it is the same kind of choice: how the list is
+              shown, not what it shows. */}
+          <button
+            onClick={() => setFocusView((v) => !v)}
+            title={
+              focusView
+                ? "Leave focus view (Esc)"
+                : "Focus view — show this table on its own, filling the window"
+            }
+            className={`flex items-center gap-1.5 text-[11px] border rounded-md px-2 py-1 transition-colors ${
+              focusView
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border text-muted-foreground hover:bg-muted"
+            }`}
+          >
+            {focusView ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5" /> Exit focus
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5" /> Focus view
+              </>
+            )}
+          </button>
           <button
             onClick={async () => {
               setExporting(true);

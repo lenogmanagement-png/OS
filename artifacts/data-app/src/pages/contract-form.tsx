@@ -2853,6 +2853,22 @@ function Stage5({
             invoiceLocked={invoiceStatus === "Approved" && !canAmendContract(user)}
             srfReference={srfReference}
             parentManpower={parentManpower}
+            // Approving the claim moves the SRF the same way approving a
+            // Manpower Control Sheet does above, and the form's own fields
+            // have to follow it — a cache invalidation cannot reach state
+            // react-hook-form is holding. The server's answer is written
+            // rather than assumed: an SRF already past Pending Invoice keeps
+            // the status it had.
+            onClaimApproved={(result) => {
+              setValue?.("mcsDocStatus", result.mcsDocStatus ?? "Approved", {
+                shouldDirty: false,
+              });
+              setValue?.("mcsApproved", true, { shouldDirty: false });
+              if (result.srfSubmission)
+                setValue?.("srfSubmission", result.srfSubmission, {
+                  shouldDirty: false,
+                });
+            }}
           />
         </div>
       )}

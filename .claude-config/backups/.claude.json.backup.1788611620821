@@ -46,7 +46,7 @@
     "auto-copy-config-hint": 30,
     "push-notif": 37
   },
-  "promptQueueUseCount": 166,
+  "promptQueueUseCount": 169,
   "cachedGrowthBookFeatures": {
     "tengu_cobalt_plinth_putguard": true,
     "tengu_ide_rc_auto_enable": true,
@@ -1412,7 +1412,7 @@
   "hasSeenAutoModeEntryWarning": true,
   "remoteControlUpsellSeenCount": 3,
   "feedbackSurveyState": {
-    "lastShownTime": 1788535862882
+    "lastShownTime": 1788608524460
   },
   "hasSeenAutoDefaultNotice": true,
   "skillUsage": {

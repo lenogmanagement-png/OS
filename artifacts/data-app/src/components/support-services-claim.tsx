@@ -27,6 +27,7 @@ import {
   type Statutory,
 } from "@/lib/support-services-claim-api";
 import { SupportServicesPayrollSummary } from "@/components/support-services-payroll-summary";
+import { useAuth } from "@/components/auth-provider";
 import { ClaimPayrollReferenceDialog } from "@/components/claim-payroll-reference-dialog";
 import {
   DocumentApprovalBar,
@@ -215,15 +216,30 @@ export function SupportServicesClaim({
   invoiceLocked,
   srfReference,
   parentManpower,
+  onClaimApproved,
 }: {
   contractId: number;
   invoiceLocked?: boolean;
   srfReference?: string | null;
+  /**
+   * Told what approving the claim did to the SRF — MCS Approved, and Pending
+   * Invoice unless it was already past that — so the form around this can put
+   * the same values in its own fields.
+   */
+  onClaimApproved?: (result: {
+    mcsDocStatus?: string | null;
+    srfSubmission?: string | null;
+  }) => void;
   /** Parent contract roster — the prorate calculator's source of full monthly salary. */
   parentManpower?: { name?: string | null; position: string; salary?: number | null }[];
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
+  // Mirrors the server: approving the claim is the Support Services
+  // equivalent of approving a Manpower Control Sheet, and that is a super
+  // admin gate. Revise stays available to whoever can edit the claim.
+  const canApproveClaim = user?.role === "super_admin";
   const [discardOpen, setDiscardOpen] = useState(false);
   /** The worker whose Payroll Summary reference dialog is open, if any. */
   const [payrollFor, setPayrollFor] = useState<string | null>(null);
@@ -431,10 +447,15 @@ export function SupportServicesClaim({
           </span>
           <span className="text-[11px] text-muted-foreground">
             {locked
-              ? "Approved and locked. Click Revise to reopen it — the approved state is kept."
-              : "Prefilled from the quoted manpower — fill in the quantity actually claimed. Statutory Contribution calculates itself from Basic Salary and OT."}
+              ? "Approved and locked, with the Payroll Summary below it. Click Revise to reopen it — the approved state is kept."
+              : "Prefilled from the quoted manpower — fill in the quantity actually claimed. Statutory Contribution calculates itself from Basic Salary and OT. Approving locks this and the Payroll Summary, marks the MCS Approved and moves the SRF to Pending Invoice."}
           </span>
-          <DocumentApprovalBar contractId={contractId} kind="claim" />
+          <DocumentApprovalBar
+            contractId={contractId}
+            kind="claim"
+            canApprove={canApproveClaim}
+            onApproved={onClaimApproved}
+          />
           <div className="ml-auto flex items-center gap-2">
             <Button
               type="button"
@@ -631,7 +652,12 @@ export function SupportServicesClaim({
         </div>
       </div>
 
-      <SupportServicesPayrollSummary contractId={contractId} srfReference={srfReference} />
+      <SupportServicesPayrollSummary
+        contractId={contractId}
+        srfReference={srfReference}
+        canApprove={canApproveClaim}
+        onApproved={onClaimApproved}
+      />
 
       <DiscardAllDialog
         endpoint={`/api/contracts/${contractId}/support-services-claim`}
