@@ -501,13 +501,24 @@ function Sel({
       <Controller
         name={name}
         control={control}
-        render={({ field }) => (
+        render={({ field }) => {
+          const current = field.value?.toString() ?? "";
+          return (
           <Select
-            value={field.value?.toString() ?? ""}
+            value={current}
             onValueChange={(v) => field.onChange(v === "__none__" ? null : v)}
           >
             <SelectTrigger className="h-9 text-sm">
-              <SelectValue placeholder={`Select ${label}`} />
+              {/* The label is passed as children rather than left to
+                  Radix's item-text portal, so a stored value that is not in
+                  the option list still shows rather than leaving an empty
+                  box — Payment Term is 0 on contracts saved before the empty
+                  -value bug in ui/select.tsx was fixed, and 0 is not one of
+                  the offered terms. Every option list here is plain strings
+                  whose label is the value, so the value is the label. */}
+              <SelectValue placeholder={`Select ${label}`}>
+                {current || undefined}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {!required && <SelectItem value="__none__">— None —</SelectItem>}
@@ -518,7 +529,8 @@ function Sel({
               ))}
             </SelectContent>
           </Select>
-        )}
+          );
+        }}
       />
     </F>
   );

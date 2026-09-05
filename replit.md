@@ -39,9 +39,8 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 - `contracts.mcsHasOt` is server-derived from the linked MCS/timesheet OT hours; it drives the Stage 7 OT-form requirement and is read-only in the form (stripped from create/update bodies).
 - Global search (Cmd/Ctrl+K command palette) across contracts and SRFs
 - Workflow Board (`/board`): Kanban of all SRFs grouped by current workflow stage
-- Digital Workflow (`/workflow`): interactive map of the Contract → SRF → 8-stage hierarchy
 - Activity Log (`/activity`): running history of all contract/SRF create/update/delete events
-- Routes: `/` (dashboard), `/contracts`, `/contracts/new`, `/contracts/:id`, `/contracts/:id/edit`, `/board`, `/workflow`, `/activity`, `/timesheet-mcs`
+- Routes: `/` (dashboard), `/contracts`, `/contracts/new`, `/contracts/:id`, `/contracts/:id/edit`, `/board`, `/activity`, `/timesheet-mcs`
 
 ### API Server (`artifacts/api-server`)
 - Express 5 backend serving all API routes at `/api`

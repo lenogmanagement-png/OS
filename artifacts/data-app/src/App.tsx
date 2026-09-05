@@ -42,7 +42,6 @@ import ContractWorkspace from "@/pages/contract-workspace";
 import ContractWeeklyProgress from "@/pages/contract-weekly-progress";
 import TimesheetMCS from "@/pages/timesheet-mcs";
 import Board from "@/pages/board";
-import DigitalWorkflow from "@/pages/digital-workflow";
 import ActivityPage from "@/pages/activity";
 import Performance from "@/pages/performance";
 import ContactDepository from "@/pages/contact-depository";
@@ -190,7 +189,6 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/contracts/:id" component={ContractWorkspace} />
         <Route path="/board" component={Board} />
-        <Route path="/workflow" component={DigitalWorkflow} />
         <Route path="/activity" component={ActivityPage} />
         <Route path="/timesheet-mcs" component={TimesheetMCS} />
         <Route path="/performance" component={Performance} />

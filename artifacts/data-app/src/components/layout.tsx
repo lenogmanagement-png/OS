@@ -5,7 +5,6 @@ import {
   LayoutDashboard,
   FileText,
   LayoutGrid,
-  Workflow,
   History,
   Gauge,
   BarChart3,
@@ -338,7 +337,6 @@ const FACILITY_ITEMS: NavItem[] = [
 ];
 
 const SYSTEM_ITEMS: NavItem[] = [
-  { href: "/workflow", label: "Digital Workflow", icon: Workflow },
   { href: "/activity", label: "Activity Log", icon: History },
 ];
 

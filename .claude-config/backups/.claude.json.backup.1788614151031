@@ -46,7 +46,7 @@
     "auto-copy-config-hint": 30,
     "push-notif": 37
   },
-  "promptQueueUseCount": 168,
+  "promptQueueUseCount": 170,
   "cachedGrowthBookFeatures": {
     "tengu_cobalt_plinth_putguard": true,
     "tengu_ide_rc_auto_enable": true,

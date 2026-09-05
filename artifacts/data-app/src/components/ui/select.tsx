@@ -16,7 +16,38 @@ function nodeText(node: React.ReactNode): string {
   return ""
 }
 
-const Select = SelectPrimitive.Root
+/**
+ * Radix's Root, with one guard: an empty `onValueChange` is dropped.
+ *
+ * Radix renders a hidden native <select> beside the trigger so the control
+ * takes part in native form submission, and it fires that select's change
+ * event whenever the value is set programmatically. On the change that
+ * matters here — a form being reset from a record it just loaded — the
+ * native <option>s have not registered yet, so the event reports "" and
+ * Radix passes that on as a real selection. Anything storing what it hears
+ * then overwrites the value that had just arrived.
+ *
+ * That is what emptied Schedule of Rate Type on a contract saved as anything
+ * other than the default (the default never changes, so no event fires), and
+ * what turned a Payment Term into 0 — the blanked "" reached the save as
+ * Number("").
+ *
+ * "" is never a real selection: Radix rejects an item with an empty value, so
+ * every selection a user can make is a non-empty string. Dropping it costs
+ * nothing and cannot hide a genuine choice.
+ */
+const Select = ({
+  onValueChange,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof SelectPrimitive.Root>) => (
+  <SelectPrimitive.Root
+    {...props}
+    onValueChange={
+      onValueChange && ((value: string) => value !== "" && onValueChange(value))
+    }
+  />
+)
+Select.displayName = SelectPrimitive.Root.displayName
 
 const SelectGroup = SelectPrimitive.Group
 

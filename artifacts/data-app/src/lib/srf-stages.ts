@@ -1,6 +1,6 @@
 // Shared SRF workflow stage logic — used by the contract form, the SRF Records
-// table, the Kanban board and the Digital Workflow map so the "current stage"
-// is computed identically everywhere.
+// table and the Kanban board, so the "current stage" is computed identically
+// everywhere.
 //
 // The workflow has 7 stages. Stages 1–6 are required and drive completion;
 // an SRF is "done" once Stage 6 (Submission & Payment) is complete. Stage 7
