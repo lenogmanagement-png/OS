@@ -215,6 +215,39 @@ export function isFullyComplete(v: StageInput): boolean {
   return v.srfSubmission === "Complete";
 }
 
+/**
+ * Is this SRF's Service Confirmation still owed?
+ *
+ * Complete submissions with no SC date — the same population the dashboard's
+ * "Pending to SC" card counts (`SRF_BUCKETS.pendingToSc` in the API's
+ * routes/dashboard.ts), so a contract's own Overview and the dashboard cannot
+ * report different money for the same question.
+ *
+ * The submission status is what narrows it. The SC date alone counts every
+ * SRF that merely has an invoice figure keyed in while the job is still being
+ * worked — on the live data that is 73 rows against 30 genuinely outstanding,
+ * and on one contract it read RM 519,828 where RM 37,775 was owed.
+ */
+export function isAwaitingSc(v: {
+  srfSubmission?: string | null;
+  scSubmissionDate?: string | null;
+}): boolean {
+  return isSubmissionComplete(v.srfSubmission) && !v.scSubmissionDate;
+}
+
+/**
+ * Has the money been received?
+ *
+ * "Received Payment" is what this app writes, but the column also holds
+ * "Paid" on legacy and imported rows — 43 of them — and reading only the
+ * first leaves those counted as still outstanding. Mirrors PAID_STATUSES on
+ * the server.
+ */
+export function isPaymentReceived(v: { paymentStatus?: string | null }): boolean {
+  const status = (v.paymentStatus ?? "").trim().toLowerCase();
+  return status === "received payment" || status === "paid";
+}
+
 export type SrfStatus = "Ongoing" | "Closed" | "Cancelled";
 
 // Lifecycle status of an SRF: manual cancellation wins, otherwise a fully

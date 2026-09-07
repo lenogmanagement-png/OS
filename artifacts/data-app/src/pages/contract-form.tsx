@@ -6,6 +6,7 @@ import { z } from "zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth-provider";
+import { usePresentationMode } from "@/components/presentation-mode";
 import { useContractRealtime, type RealtimeUser } from "@/lib/realtime";
 import { SearchableSelect } from "@/components/searchable-select";
 import {
@@ -338,7 +339,10 @@ const EMPTY: FormValues = {
   scSubmissionDate: "",
   invoiceAmount: null,
   cost: null,
-  miscCost: null,
+  // Same standing 10% the database column defaults to, so a new SRF shows
+  // the rate it will actually be costed at rather than a blank that reads
+  // as 0%.
+  miscCost: 0.1,
   erpDate: "",
   paymentStatus: "",
   expectedPayment: "",
@@ -3081,6 +3085,7 @@ function Stage6({
   const revision = invoiceRevision || 0;
   const locked = status === "Approved" && !canAmend;
   const nameLocked = !!invoiceNo && !canAmend;
+  const { presenting } = usePresentationMode();
   const fmt = (n: number | null, pct?: boolean) =>
     n == null
       ? "—"
@@ -3252,7 +3257,11 @@ function Stage6({
           A checkbox that could be ticked without approving, or unticked after
           approving, was a second answer to the same question. */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {costLockedBy ? (
+        {/* The cost inputs themselves — hidden, not just disabled, while
+            presenting to a client: an empty box labelled "Cost" still says
+            what is being tracked. The figures they feed (Total Cost, Profit,
+            Margin) drop out of the row below at the same time. */}
+        {presenting ? null : costLockedBy ? (
           <F label="Cost (MYR)">
             <Controller
               name="cost"
@@ -3292,14 +3301,16 @@ function Stage6({
             disabled={locked}
           />
         )}
-        <Inp
-          label="Misc Cost Rate (e.g. 0.10 = 10%)"
-          name="miscCost"
-          register={register}
-          type="number"
-          placeholder="0.10"
-          disabled={locked}
-        />
+        {!presenting && (
+          <Inp
+            label="Misc Cost Rate (e.g. 0.10 = 10%)"
+            name="miscCost"
+            register={register}
+            type="number"
+            placeholder="0.10"
+            disabled={locked}
+          />
+        )}
         <div className="sm:col-span-2 grid grid-cols-4 gap-3 mb-1">
           {[
             {
@@ -3310,9 +3321,10 @@ function Stage6({
                 ? "Totalled from the Stage 4 job completion claim"
                 : "Accepted from the Manpower Control Sheet's Final Claim panel",
             },
-            { label: "Total Cost", val: fmt(computed.totalCost) },
+            { label: "Total Cost", val: fmt(computed.totalCost), secret: true },
             {
               label: "Profit",
+              secret: true,
               val: fmt(computed.profit),
               color:
                 computed.profit != null
@@ -3323,6 +3335,7 @@ function Stage6({
             },
             {
               label: "Margin %",
+              secret: true,
               val: fmt(computed.margin, true),
               color:
                 computed.margin != null
@@ -3331,7 +3344,12 @@ function Stage6({
                     : "text-red-500"
                   : "",
             },
-          ].map((c) => (
+          ]
+            // Cost, profit and margin come off the screen while presenting to
+            // a client; the Final Claim Amount beside them is what the client
+            // is billed and stays.
+            .filter((c) => !((c as { secret?: boolean }).secret && presenting))
+            .map((c) => (
             <div
               key={c.label}
               className="bg-muted/40 border border-border rounded-lg p-3 text-center"

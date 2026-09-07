@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { usePresentationMode } from "@/components/presentation-mode";
 import {
   PieChart,
   Pie,
@@ -152,7 +153,6 @@ type CommercialSummary = {
     completedJob: number;
     pendingToSc: number;
     pendingPayment: number;
-    processingPayment: number;
     sentForPayment: number;
     paid: number;
     totalPoAmount: number;
@@ -1043,6 +1043,8 @@ export function CommercialDashboard({
     [chartHref, navigate],
   );
 
+  const { presenting } = usePresentationMode();
+
   const summary = useQuery<CommercialSummary>({
     queryKey: ["dashboard", "commercial-summary", filters],
     queryFn: async () => {
@@ -1357,10 +1359,10 @@ export function CommercialDashboard({
         ) : (
           <>
             {/* KPI row */}
-            {/* Nine tiles over two rows, 5 + 4. Flex rather than grid: a grid
-                would leave the short second row hanging off to the left,
-                while wrapped flex items can be centred. The basis figures are
-                one row's width minus the gaps it contains. */}
+            {/* Eight tiles over two rows, 5 + 3. Flex rather than grid: a
+                grid would leave the short second row hanging off to the
+                left, while wrapped flex items can be centred. The basis
+                figures are one row's width minus the gaps it contains. */}
             <div className="flex flex-wrap justify-center gap-2.5 [&>*]:basis-[calc(50%-5px)] sm:[&>*]:basis-[calc(33.333%-7px)] lg:[&>*]:basis-[calc(20%-8px)]">
               <KpiTile
                 href={drilldownHref("srfReceived")}
@@ -1405,13 +1407,6 @@ export function CommercialDashboard({
                 icon={Hourglass}
                 color={GOLD}
                 accentValue
-              />
-              <KpiTile
-                href={drilldownHref("processingPayment")}
-                label="Processing Payment"
-                value={String(d.kpis.processingPayment)}
-                icon={CreditCard}
-                color={GOLD}
               />
               <KpiTile
                 href={drilldownHref("sentForPayment")}
@@ -1755,7 +1750,10 @@ export function CommercialDashboard({
                 two "Cost vs Revenue vs Margin" charts on the same contract
                 that are built differently is worse than one. Inside a CTR the
                 inward-facing view is the Internal Analysis tab. */}
-            {!contractPinned && (
+            {/* …and never while presenting to a client: this panel is cost,
+                profit and margin, which is the whole of what that mode
+                hides. */}
+            {!contractPinned && !presenting && (
               <CostMarginPanel
                 data={d.costMarginMonthly ?? []}
                 onSlice={(month) => goToSlice({ month, monthBy: "start" })}

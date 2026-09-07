@@ -62,12 +62,25 @@ import SrfBulkUpdateDialog, {
   type BulkResult,
 } from "@/components/srf-bulk-update-dialog";
 import { ValueListFilter } from "@/components/value-list-filter";
+import { usePresentationMode } from "@/components/presentation-mode";
 
 /**
  * The one column that renders before the SRF Reference link cell, and only
  * on the dashboard drill-down where rows span several contracts.
  */
 const PARENT_CONTRACT_KEY = "parentCtrNumber";
+
+/**
+ * What client presentation mode takes off this table.
+ *
+ * Everything about what the work costs and what is made on it. The client
+ * sees the quotation, the PO, the invoice and where it has got to; the
+ * margin between them is Lenog's. Removed from the column set entirely
+ * rather than hidden, so they leave the Columns menu and the Excel export
+ * with the table — a presentation that can be exported back to full detail
+ * has not hidden anything.
+ */
+const CONFIDENTIAL_KEYS = ["cost", "miscCost", "totalCost", "margin", "profit"];
 
 /**
  * Columns the table starts with hidden.
@@ -1674,8 +1687,19 @@ export default function SrfList({
   // Not persisted anywhere on purpose — resets automatically the moment
   // this component remounts (switching to a different contract's SRF list),
   // back to DEFAULT_HIDDEN_COLUMNS.
-  const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(
+  const [pickedHiddenColumns, setHiddenColumns] = useState<Set<string>>(
     () => new Set(DEFAULT_HIDDEN_COLUMNS),
+  );
+  const { presenting } = usePresentationMode();
+  // What the table actually hides: the reader's own choices, plus the cost
+  // and profit columns while presenting. Kept separate so switching
+  // presentation mode off restores exactly the view they had.
+  const hiddenColumns = useMemo(
+    () =>
+      presenting
+        ? new Set([...pickedHiddenColumns, ...CONFIDENTIAL_KEYS])
+        : pickedHiddenColumns,
+    [pickedHiddenColumns, presenting],
   );
   const [viewMode, setViewMode] = useState<"classic" | "grouped">("classic");
   /**
@@ -1978,16 +2002,19 @@ export default function SrfList({
     return Number.isFinite(id) ? id : null;
   };
 
-  const columns = useMemo(
-    () =>
-      buildColumns(
-        sections && sections.length > 0
-          ? sections
-          : uniqueValues(records, "section"),
-        showParentContract,
-      ),
-    [sections, records, showParentContract],
-  );
+  const columns = useMemo(() => {
+    const all = buildColumns(
+      sections && sections.length > 0
+        ? sections
+        : uniqueValues(records, "section"),
+      showParentContract,
+    );
+    // Dropped from the column set, not just hidden — see CONFIDENTIAL_KEYS.
+    // This is what keeps them out of the Columns menu and the export too.
+    return presenting
+      ? all.filter((c) => !CONFIDENTIAL_KEYS.includes(String(c.key)))
+      : all;
+  }, [sections, records, showParentContract, presenting]);
   // Total physical columns in the data row — depends on view mode.
   // Grouped: running number + one per group with a visible field + any
   // visible standalone field. Classic: running number + every visible
@@ -2000,9 +2027,9 @@ export default function SrfList({
   // if its "Reset" is worth offering.
   const isDefaultHiddenColumns = useMemo(
     () =>
-      hiddenColumns.size === DEFAULT_HIDDEN_COLUMNS.length &&
-      DEFAULT_HIDDEN_COLUMNS.every((k) => hiddenColumns.has(k)),
-    [hiddenColumns],
+      pickedHiddenColumns.size === DEFAULT_HIDDEN_COLUMNS.length &&
+      DEFAULT_HIDDEN_COLUMNS.every((k) => pickedHiddenColumns.has(k)),
+    [pickedHiddenColumns],
   );
   // Where the SRF Reference link cell sits in the row: after Parent Contract
   // (drill-down only), before everything else — the order the header row is

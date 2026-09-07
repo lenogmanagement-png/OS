@@ -276,7 +276,13 @@ export const contractsTable = pgTable("contracts", {
 
   // Cost
   cost: numeric("cost", { precision: 18, scale: 2 }),
-  miscCost: numeric("misc_cost", { precision: 10, scale: 4 }), // percentage e.g. 0.1 = 10%
+  // Percentage as a fraction — 0.1 = 10% — and 10% is the standing rate, so
+  // it is the column default rather than something typed on every SRF. Still
+  // editable per SRF (the form's "Misc Cost Rate" field and the SRF list's
+  // "Misc Cost %" column both write it), and a row that means 0 can say 0.
+  // Existing rows are untouched: a default applies to inserts, so nothing
+  // already costed changes its Total Cost.
+  miscCost: numeric("misc_cost", { precision: 10, scale: 4 }).default("0.1"),
   // Per-person cost breakdown for Direct SoR SRFs, entered in Stage 4 just
   // above the Manpower Control Sheet. One row per person registered in
   // Stage 1's manpower list; `cost` above is the sum of every row's five

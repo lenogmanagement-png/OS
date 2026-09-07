@@ -81,6 +81,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { NotificationBell } from "@/components/notification-bell";
+import { PresentationModeToggle } from "@/components/presentation-mode";
 import { GlobalSearch } from "@/components/global-search";
 import { useTheme } from "@/components/theme-provider";
 import logoMark from "@/assets/lenog-mark.png";
@@ -959,6 +960,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
               <GlobalSearch />
             </div>
             <div className="flex-1 basis-0 min-w-0 flex items-center justify-end gap-1">
+            {/* Left of the bell — the thing you reach for just before
+                sharing a screen. */}
+            <PresentationModeToggle />
             <NotificationBell />
             <button
               onClick={handleRefreshAll}

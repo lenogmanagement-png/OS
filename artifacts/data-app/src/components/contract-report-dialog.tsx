@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Printer, FileText } from "lucide-react";
 import { printArea } from "@/lib/print-utils";
+import { usePresentationMode } from "@/components/presentation-mode";
 import lenogHeader from "@/assets/lenog-header.jpg";
 
 const MYR = (n: number | null | undefined) =>
@@ -69,6 +70,7 @@ export function ContractReportDialog({
   open: boolean;
   onOpenChange: (v: boolean) => void;
 }) {
+  const { presenting } = usePresentationMode();
   const [generated, setGenerated] = useState(false);
   const today = new Date().toLocaleDateString("en-MY", {
     day: "2-digit",
@@ -237,18 +239,24 @@ export function ContractReportDialog({
         {[
           { label: "Total PO Value", val: MYR(rollup.totalPo) },
           { label: "Total Invoiced", val: MYR(rollup.totalInvoiced) },
-          { label: "Total Cost", val: MYR(rollup.totalCost) },
-          {
-            label: "Profit",
-            val: MYR(rollup.totalInvoiced - rollup.totalCost),
-          },
-          {
-            label: "Margin",
-            val:
-              rollup.margin != null
-                ? `${(rollup.margin * 100).toFixed(1)}%`
-                : "—",
-          },
+          // Dropped from the printed report too while presenting — a report
+          // handed across a table is the same disclosure as a screen.
+          ...(presenting
+            ? []
+            : [
+                { label: "Total Cost", val: MYR(rollup.totalCost) },
+                {
+                  label: "Profit",
+                  val: MYR(rollup.totalInvoiced - rollup.totalCost),
+                },
+                {
+                  label: "Margin",
+                  val:
+                    rollup.margin != null
+                      ? `${(rollup.margin * 100).toFixed(1)}%`
+                      : "—",
+                },
+              ]),
           {
             label: "ACV Utilization",
             val: acvUtilization != null ? `${acvUtilization}%` : "—",

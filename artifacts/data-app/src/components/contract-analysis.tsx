@@ -32,6 +32,7 @@ import {
   DropdownMenuContent,
 } from "@/components/ui/dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
+import { usePresentationMode } from "@/components/presentation-mode";
 import { listContractManhours } from "@/lib/contract-manhours-api";
 import { isJobCompleted, srfStatus, type SrfStatus } from "@/lib/srf-stages";
 
@@ -456,6 +457,7 @@ export default function ContractAnalysis({
   acv?: number | null;
   acvTopups?: { amount: number; date: string; note: string | null }[] | null;
 }) {
+  const { presenting } = usePresentationMode();
   const [location, setLocation] = useState<string>(ALL);
   const [year, setYear] = useState<string>(ALL);
   const [month, setMonth] = useState<string>(ALL);
@@ -550,7 +552,10 @@ export default function ContractAnalysis({
     const pendingToSc = inScope.filter(
       (r) => r.invoiceAmount && !r.scSubmissionDate,
     ).length;
-    const processingPayment = inScope.filter(
+    // Named for what it counts. It was `processingPayment`, while the
+    // counter that reads it has always been labelled "Sent for Payment" —
+    // the label was right and the name was not.
+    const sentForPayment = inScope.filter(
       (r) => r.paymentStatus === "Sent for Payment",
     ).length;
     const paid = inScope.filter(
@@ -631,7 +636,7 @@ export default function ContractAnalysis({
       completedJob,
       ongoingJob,
       pendingToSc,
-      processingPayment,
+      sentForPayment,
       paid,
       poByYear,
       maxPoByYear,
@@ -1221,12 +1226,14 @@ export default function ContractAnalysis({
             sub="Sum of all invoice amounts"
             tone="blue"
           />
-          <KpiCard
-            label="Total Cost"
-            value={MYR(kpi.totalCost)}
-            sub="Sum of SRF cost entries"
-            tone="amber"
-          />
+          {!presenting && (
+            <KpiCard
+              label="Total Cost"
+              value={MYR(kpi.totalCost)}
+              sub="Sum of SRF cost entries"
+              tone="amber"
+            />
+          )}
           <div className="bg-card border border-border rounded-lg p-3.5">
             <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold mb-2">
               PO Value by Year
@@ -1263,7 +1270,7 @@ export default function ContractAnalysis({
           <MiniCounter label="On-going Job" value={kpi.ongoingJob} />
           <MiniCounter label="Completed Job" value={kpi.completedJob} />
           <MiniCounter label="Pending to SC" value={kpi.pendingToSc} />
-          <MiniCounter label="Sent for Payment" value={kpi.processingPayment} />
+          <MiniCounter label="Sent for Payment" value={kpi.sentForPayment} />
           <MiniCounter label="Pending PO" value={kpi.pendingPo} />
           <MiniCounter label="Paid" value={kpi.paid} />
         </div>

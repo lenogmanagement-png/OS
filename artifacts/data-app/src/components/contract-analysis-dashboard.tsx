@@ -681,9 +681,6 @@ export function ContractAnalysisDashboardOverview({
     const sentForPayment = records.filter(
       (r) => r.paymentStatus === "Sent for Payment",
     ).length;
-    const processingPayment = records.filter(
-      (r) => r.scSubmissionDate && !r.paymentStatus,
-    ).length;
     return {
       srfReceived,
       poReceived,
@@ -691,7 +688,6 @@ export function ContractAnalysisDashboardOverview({
       completedJob,
       pendingToSc,
       pendingPayment,
-      processingPayment,
       sentForPayment,
       paid,
     };
@@ -755,14 +751,13 @@ export function ContractAnalysisDashboardOverview({
 
   return (
     <div className="bg-muted/20 rounded-xl p-4 space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-8 gap-2">
         <KpiTile label="SRF Received" value={kpis.srfReceived} />
         <KpiTile label="PO Received" value={kpis.poReceived} />
         <KpiTile label="On-Going Job" value={kpis.ongoingJob} />
         <KpiTile label="Completed Job" value={kpis.completedJob} />
         <KpiTile label="Pending To SC" value={kpis.pendingToSc} />
         <KpiTile label="Pending Payment" value={kpis.pendingPayment} />
-        <KpiTile label="Processing Payment" value={kpis.processingPayment} />
         <KpiTile label="Sent for Payment" value={kpis.sentForPayment} />
         <KpiTile label="Paid" value={kpis.paid} />
       </div>

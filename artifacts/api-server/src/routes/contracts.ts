@@ -86,6 +86,14 @@ function computeFields(row: typeof contractsTable.$inferSelect) {
     cost: toNumOrNull(row.cost),
     miscCost: toNumOrNull(row.miscCost),
     acv: toNumOrNull(row.acv),
+    // Every `numeric` column has to be listed here. pg hands numerics back
+    // as strings to keep their precision, and the response schemas type
+    // them as `number` — so a numeric left out of this list does not just
+    // arrive as the wrong type, it fails ListContractsResponse.parse() and
+    // takes the whole response down with it. That is what emptied one
+    // contract's SRF list: actualPoAmount was set on two of its children,
+    // and those two strings threw for all 47.
+    actualPoAmount: toNumOrNull(row.actualPoAmount),
     totalCost,
     profit,
     margin,
@@ -450,6 +458,13 @@ router.post("/contracts", async (req, res): Promise<void> => {
     return;
   }
   const body = parsed.data as Record<string, unknown>;
+  // Misc cost runs at a standing 10% unless someone says otherwise. Applied
+  // here as well as on the column so it holds on a database that has not had
+  // the new default pushed yet, and so an SRF created by any route — the
+  // form, the importer, a partial claim — is costed the same way. Only when
+  // nothing was sent: a body that says 0 means 0, and a PATCH clearing the
+  // field later is left alone.
+  if (body["miscCost"] == null) body["miscCost"] = "0.1";
   if (body["parentContractId"]) {
     Object.assign(
       body,

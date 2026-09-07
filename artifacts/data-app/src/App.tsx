@@ -11,6 +11,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import { AppLayout } from "@/components/layout";
 import { AuthProvider, useAuth } from "@/components/auth-provider";
+import { PresentationModeProvider } from "@/components/presentation-mode";
 import { ModuleScope } from "@/components/module-scope";
 import type { ModuleKey } from "@/lib/auth-api";
 import HseToolbox from "@/pages/hse-toolbox";
@@ -416,7 +417,11 @@ function AppRouterSplit() {
   }
   return (
     <AuthProvider>
-      <RootRouter />
+      {/* Above the router: client presentation mode is a display setting for
+          the whole app, and must survive moving between pages. */}
+      <PresentationModeProvider>
+        <RootRouter />
+      </PresentationModeProvider>
     </AuthProvider>
   );
 }

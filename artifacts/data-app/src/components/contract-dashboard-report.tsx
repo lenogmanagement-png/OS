@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePresentationMode } from "@/components/presentation-mode";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Printer, FileText, Loader2 } from "lucide-react";
@@ -69,7 +70,6 @@ type Summary = {
     completedJob: number;
     pendingToSc: number;
     pendingPayment: number;
-    processingPayment: number;
     sentForPayment: number;
     paid: number;
     totalPoAmount: number;
@@ -463,6 +463,8 @@ export function ContractDashboardReport({
     return p.toString();
   })();
 
+  const { presenting } = usePresentationMode();
+
   const summary = useQuery<Summary>({
     queryKey: ["dashboard", "commercial-summary", "report", qs],
     queryFn: async () => {
@@ -703,10 +705,9 @@ export function ContractDashboardReport({
           </div>
         </Card>
         <Card title="Payment progress" caption="SRF counts at each stage, left to right.">
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
             <Stat label="Pending to SC" value={String(d.kpis.pendingToSc)} accent={ORANGE} />
             <Stat label="Pending Payment" value={String(d.kpis.pendingPayment)} accent={GOLD} />
-            <Stat label="Processing" value={String(d.kpis.processingPayment)} accent={GOLD} />
             <Stat label="Sent for Payment" value={String(d.kpis.sentForPayment)} accent={BLUE} />
             <Stat label="Paid" value={String(d.kpis.paid)} accent={TEAL} />
           </div>
@@ -842,7 +843,9 @@ export function ContractDashboardReport({
         </Card>
       </div>
 
-      <div style={{ marginTop: 12 }}>
+      {/* Cost, profit and margin — left out of the printed report entirely
+          while presenting to a client. */}
+      <div style={{ marginTop: 12, display: presenting ? "none" : undefined }}>
         <Card
           title="Cost vs Revenue vs Margin"
           caption="Total cost (the entered cost plus its misc-cost percentage) against invoiced revenue, and the margin the two produce. Margin is the month's summed profit over its summed revenue, not an average of the individual SRF margins. A month with revenue but no cost keyed yet reads 100% — the cost has not been entered, not that the work was free."

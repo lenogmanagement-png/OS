@@ -343,7 +343,12 @@ export function SrfImportDialog({
           invoiceAmount: row.invoiceAmount ? Number(row.invoiceAmount) : null,
           scSubmissionDate: row.scSubmissionDate || null,
           cost: row.cost ? Number(row.cost) : null,
-          miscCost: row.miscCost ? Number(row.miscCost) : null,
+          // Left out entirely when the cell is blank, so the column's 10%
+          // default applies; an explicit 0 in the sheet still means 0.
+          miscCost:
+            String(row.miscCost ?? "").trim() === ""
+              ? undefined
+              : Number(row.miscCost),
           erpDate: row.erpDate || null,
           paymentStatus: row.paymentStatus || null,
           cancelled: false,

@@ -35,7 +35,6 @@ function bool(v: unknown): boolean {
  * is what keeps the panels agreeing with each other.
  */
 const PAID_STATUSES = new Set(["received payment", "paid"]);
-const PROCESSING_STATUSES = new Set(["processing", "payment"]);
 
 const paymentStatusOf = (r: typeof contractsTable.$inferSelect) =>
   (r.paymentStatus || "").trim();
@@ -637,12 +636,9 @@ const MTCE_SECTIONS = new Set([
  *    "Paid", 38 "Payment", 13 "Processing", against 23 "Received Payment"
  *    and 15 "Sent for Payment". They are legacy and imported rows, and
  *    ignoring them left the Paid card showing 23 while counting those 716
- *    settled jobs as still Pending Payment. PAID_STATUSES and
- *    PROCESSING_STATUSES at the top of this file are therefore sets, not
- *    equality checks, and every panel here asks through them.
- *  - "Processing Payment" has no canonical status of its own: it means the
- *    SC is in and payment has not been started, which covers both a blank
- *    status and the legacy "Processing" / "Payment" values.
+ *    settled jobs as still Pending Payment. PAID_STATUSES at the top of this
+ *    file is therefore a set, not an equality check, and every panel here
+ *    asks through it.
  *  - Pending to SC and Pending Payment both key off the SC *date*, never
  *    `scStatus`, which is only auto-derived when an SRF is saved through the
  *    form and so is null or stale on imported rows. They are mutually
@@ -689,13 +685,6 @@ export const SRF_BUCKETS = {
     // to SC was narrowed would move nothing.
     matches: (r: typeof contractsTable.$inferSelect) =>
       str(r.scSubmissionDate) && !isPaid(r),
-  },
-  processingPayment: {
-    label: "Processing Payment",
-    matches: (r: typeof contractsTable.$inferSelect) =>
-      str(r.scSubmissionDate) &&
-      (!paymentStatusOf(r) ||
-        PROCESSING_STATUSES.has(paymentStatusOf(r).toLowerCase())),
   },
   sentForPayment: {
     label: "Sent for Payment",
@@ -967,8 +956,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     completedJob = 0,
     pendingToSc = 0;
   let pendingPayment = 0;
-  let processingPayment = 0,
-    sentForPayment = 0,
+  let sentForPayment = 0,
     paid = 0;
   let totalPoAmount = 0,
     totalInvoiceAmount = 0,
@@ -1095,7 +1083,6 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
       pendingPaymentAmount += invoiceAmount;
     }
 
-    if (SRF_BUCKETS.processingPayment.matches(r)) processingPayment++;
     if (SRF_BUCKETS.sentForPayment.matches(r)) sentForPayment++;
     if (SRF_BUCKETS.paid.matches(r)) paid++;
 
@@ -1208,7 +1195,6 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
       completedJob,
       pendingToSc,
       pendingPayment,
-      processingPayment,
       sentForPayment,
       paid,
       totalPoAmount: +totalPoAmount.toFixed(2),

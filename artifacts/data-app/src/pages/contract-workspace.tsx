@@ -71,7 +71,8 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useContractRealtime } from "@/lib/realtime";
-import { srfStatus } from "@/lib/srf-stages";
+import { srfStatus, isAwaitingSc, isPaymentReceived } from "@/lib/srf-stages";
+import { usePresentationMode } from "@/components/presentation-mode";
 import KanbanBoard, { type SrfRecord } from "@/components/kanban-board";
 import ManpowerPlanner from "@/components/manpower-planner";
 import ManpowerPoSrfTracking from "@/components/manpower-po-srf-tracking";
@@ -254,6 +255,7 @@ export default function ContractWorkspace() {
   const [dashboardReportOpen, setDashboardReportOpen] = useState(false);
   const [transmittalOpen, setTransmittalOpen] = useState(false);
   const { user } = useAuth();
+  const { presenting } = usePresentationMode();
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -359,28 +361,23 @@ export default function ContractWorkspace() {
       active.reduce((s, r) => s + (fn(r) ?? 0), 0);
     const totalPo = sum((r) => r.poValue);
     const totalInvoiced = sum((r) => r.invoiceAmount);
-    // "Pending SC" keys off the SC date itself, not scStatus. scStatus is
-    // only auto-derived from scSubmissionDate when the SRF is saved through
-    // the form, so imported and older rows can carry a real SC date with a
-    // null/stale scStatus — those were being counted as pending SC even
-    // though the SC was already submitted. The date is the authoritative
-    // signal, same reasoning as Stage 6 in lib/srf-stages.ts.
+    // Money whose Service Confirmation is still owed. One rule, shared with
+    // the dashboard card of the same name — see isAwaitingSc. It used to be
+    // the SC date alone, which counted every SRF carrying an invoice figure
+    // while the job was still being worked, and overstated this card several
+    // times over.
     const pendingSc = active
-      .filter((r) => !r.scSubmissionDate)
+      .filter(isAwaitingSc)
       .reduce((s, r) => s + (r.invoiceAmount ?? 0), 0);
     // Once the SC date is in, the money is no longer waiting on SC — it's
-    // waiting on payment. These two buckets are mutually exclusive and
-    // together cover everything not yet received.
+    // waiting on payment, until it is actually received.
     const pendingPayment = active
-      .filter(
-        (r) => r.scSubmissionDate && r.paymentStatus !== "Received Payment",
-      )
+      .filter((r) => r.scSubmissionDate && !isPaymentReceived(r))
       .reduce((s, r) => s + (r.invoiceAmount ?? 0), 0);
-    // "Paid" is never an actual value — this app only ever sets
-    // paymentStatus to "Sent for Payment" or "Received Payment", so this
-    // card silently read RM 0 for every contract.
+    // Legacy "Paid" counts as received too, or those rows show as neither
+    // received nor settled — see isPaymentReceived.
     const paymentReceived = active
-      .filter((r) => r.paymentStatus === "Received Payment")
+      .filter(isPaymentReceived)
       .reduce((s, r) => s + (r.invoiceAmount ?? 0), 0);
     const totalCost = sum((r) => r.totalCost);
     const margin =
@@ -605,18 +602,25 @@ export default function ContractWorkspace() {
               icon={Wallet}
               tone="emerald"
             />
-            <MetricCard
-              label="Total Cost"
-              value={MYR(rollup.totalCost)}
-              icon={Coins}
-              tone="rose"
-            />
-            <MetricCard
-              label="Overall Profit Margin"
-              value={PCT(rollup.margin)}
-              icon={Percent}
-              tone={(rollup.margin ?? 0) >= 0 ? "emerald" : "rose"}
-            />
+            {/* Cost and margin are Lenog's, not the client's — see
+                presentation-mode.tsx. Left out rather than blanked: an
+                obviously-redacted card is still an invitation to ask. */}
+            {!presenting && (
+              <>
+                <MetricCard
+                  label="Total Cost"
+                  value={MYR(rollup.totalCost)}
+                  icon={Coins}
+                  tone="rose"
+                />
+                <MetricCard
+                  label="Overall Profit Margin"
+                  value={PCT(rollup.margin)}
+                  icon={Percent}
+                  tone={(rollup.margin ?? 0) >= 0 ? "emerald" : "rose"}
+                />
+              </>
+            )}
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -659,7 +663,12 @@ export default function ContractWorkspace() {
               <TabsList>
                 <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
                 <TabsTrigger value="detailed">Detailed Analysis</TabsTrigger>
-                <TabsTrigger value="internal">Internal Analysis</TabsTrigger>
+                {/* Cost, profit and margin end to end — the one tab that is
+                    entirely what presentation mode hides, so the tab itself
+                    goes rather than opening onto a blank panel. */}
+                {!presenting && (
+                  <TabsTrigger value="internal">Internal Analysis</TabsTrigger>
+                )}
               </TabsList>
               {/* The same commercial dashboard as the main one, pinned to
                   this contract — its server filter already scopes to the
@@ -705,7 +714,8 @@ export default function ContractWorkspace() {
                   SRF children, so the three tabs always describe the same
                   set of records. */}
               <TabsContent value="internal" className="mt-3">
-                {!children.data || children.data.length === 0 ? (
+                {presenting ? null : !children.data ||
+                  children.data.length === 0 ? (
                   <div className="bg-card border rounded-lg p-10 text-center text-muted-foreground text-sm">
                     <BarChart3 className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
                     <p>No SRF records to analyze yet.</p>
@@ -1112,6 +1122,7 @@ function ManpowerTable({
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { presenting } = usePresentationMode();
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -1507,8 +1518,20 @@ function ManpowerTable({
     { key: "totalProfit", label: "Total Profit" },
     { key: "status", label: "Status" },
   ];
+  // The cost side of the roster: what a person costs, the mark-up on them
+  // and the profit that leaves. Hidden with everything else while
+  // presenting to a client.
+  const CONFIDENTIAL_COLUMNS = [
+    "salary",
+    "basicCosting",
+    "claimMarkup",
+    "totalCost",
+    "totalProfit",
+  ];
   const isColVisible = (key: string) =>
-    !hiddenColumns.has(key) && (key !== "claimMarkup" || showClaimMarkup);
+    !hiddenColumns.has(key) &&
+    (key !== "claimMarkup" || showClaimMarkup) &&
+    !(presenting && CONFIDENTIAL_COLUMNS.includes(key));
 
   return (
     <div className="space-y-4">
