@@ -15,7 +15,7 @@
 
 export const HSE_FORM_CODES = {
   toolbox: "LENOG-ISO-HSE-F02",
-  ppeInspection: "LENOG-ISO-HSE-PPE",
+  ppeInspection: "LENOG-ISO-HSE-F28",
   siteInspection: "LENOG-ISO-HSE-F05",
   scheduledWaste: "LENOG-ISO-HSE-F09",
   /** HSE meeting minutes — the Open Action Item meeting report. */

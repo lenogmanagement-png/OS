@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { PPE_CHECKLIST, PPE_ITEM_LABELS } from "@/lib/ppe-checklist";
+import { PPE_CHECKLIST, PPE_ITEM_LABELS, ppeItemLabel, romanise } from "@/lib/ppe-checklist";
 import {
   ppeItemPhotoUrl,
   ppeRefNo,
@@ -9,20 +9,38 @@ import {
 import lenogLogo from "@/assets/lenog-logo.png";
 
 /**
- * Printable PPE inspection form, built to match LENOG-ISO-HSE-F02 (the
- * toolbox attendance sheet) so the two read as one family of documents:
- * same header band, same detail table, same grey column headings, same
- * hairline borders at the same widths.
+ * Printable PPE inspection checklist — LENOG-ISO-HSE-F28 (rev.1), laid out to
+ * match the controlled Word template it replaces, down to the grey spacer row
+ * between sections and the three separate compliance columns.
  *
- * One block per person, each starting with a name band so a block cannot be
- * mistaken for a continuation of the one above it when the form runs over
- * several pages — and it always does, at twenty-two items per person.
+ * The template is **one sheet per worker**: its header block pairs the
+ * inspection's Date/Time/Area/Location with that one person's Name/IC/
+ * Position. So this renders a complete form per person rather than a shared
+ * header and a stack of blocks, and page-breaks between them. An inspection
+ * covering six people prints as six sheets, which is what gets signed.
  */
 
 const INK = "#000000";
-const HEAD_BG = "#f2f2f2";
+const HEAD_BG = "#d9d9d9";
+const BAND_BG = "#bfbfbf";
 const LINE = "#000000";
-const ROW_H = 22;
+
+const DOC_CODE = "LENOG-ISO-HSE-F28";
+
+/**
+ * The record's running number, without repeating the form code printed
+ * directly above it. An overridden ref that does not start with the code is
+ * shown whole — it could be anything, and truncating it would lose it.
+ */
+function shortRef(refNo: string): string {
+  return refNo.startsWith(`${DOC_CODE}-`) ? refNo.slice(DOC_CODE.length + 1) : refNo;
+}
+
+const COMPLIANCE_COLUMNS: { value: string; label: string }[] = [
+  { value: "yes", label: "Yes" },
+  { value: "no", label: "No" },
+  { value: "na", label: "NA" },
+];
 
 function longDate(iso: string): string {
   const d = new Date(iso + "T00:00:00");
@@ -34,12 +52,6 @@ function longDate(iso: string): string {
   });
 }
 
-const COMPLIANCE_LABEL: Record<string, string> = {
-  yes: "Yes",
-  no: "No",
-  na: "N/A",
-};
-
 const table: React.CSSProperties = {
   width: "100%",
   borderCollapse: "collapse",
@@ -48,26 +60,29 @@ const table: React.CSSProperties = {
 const cell: React.CSSProperties = {
   border: `1px solid ${LINE}`,
   padding: "3px 6px",
-  fontSize: 11,
-  height: ROW_H,
+  fontSize: 10.5,
   verticalAlign: "middle",
 };
 const label: React.CSSProperties = { ...cell, fontWeight: 700 };
+const cellCentre: React.CSSProperties = { ...cell, textAlign: "center" };
 const head: React.CSSProperties = {
   ...cell,
   fontWeight: 700,
   background: HEAD_BG,
   textAlign: "center",
 };
-const cellCentre: React.CSSProperties = { ...cell, textAlign: "center" };
-/** Grey full-width band — section headings and person headings. */
-const band: React.CSSProperties = {
-  ...cell,
-  fontWeight: 700,
-  background: HEAD_BG,
+/** The section heading row: number and title, white, spanning the tick columns. */
+const sectionRow: React.CSSProperties = { ...cell, fontWeight: 700 };
+/** The grey rule the template puts between sections. */
+const spacer: React.CSSProperties = {
+  border: `1px solid ${LINE}`,
+  background: BAND_BG,
+  height: 9,
+  padding: 0,
 };
 
-function FormHeader() {
+/** The banner every sheet carries, page 1 and page 2 alike on the template. */
+function FormHeader({ refNo }: { refNo: string }) {
   return (
     <table style={table}>
       <tbody>
@@ -75,8 +90,8 @@ function FormHeader() {
           <td
             style={{
               ...cell,
-              width: "23%",
-              height: 78,
+              width: "22%",
+              height: 72,
               textAlign: "center",
               padding: 8,
             }}
@@ -91,25 +106,34 @@ function FormHeader() {
             style={{
               ...cell,
               textAlign: "center",
-              fontSize: 18,
+              fontSize: 14,
               fontWeight: 700,
-              letterSpacing: 0.3,
+              lineHeight: 1.7,
             }}
           >
-            PPE INSPECTION FORM
+            PERSONAL PROTECTIVE EQUIPMENT
+            <br />
+            INSPECTION CHECKLIST
           </td>
           <td
             style={{
               ...cell,
               width: "24%",
               textAlign: "center",
-              fontSize: 9.5,
+              fontSize: 9,
               lineHeight: 1.5,
             }}
           >
             Doc No:
             <br />
-            LENOG-ISO-HSE-PPE (rev.1)
+            {DOC_CODE}
+            <br />
+            (rev.1)
+            {/* Not on the paper template, but this is the number the register
+                files the record under — printing it is what makes a returned
+                sheet traceable back to a row. */}
+            <br />
+            <span style={{ fontSize: 8 }}>Ref: {shortRef(refNo)}</span>
           </td>
         </tr>
       </tbody>
@@ -117,132 +141,261 @@ function FormHeader() {
   );
 }
 
-/** i, ii, iii… as the paper form numbers its sub-items. */
-function romanise(n: number): string {
-  return ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"][n - 1] ?? String(n);
+/** Date/Time/Area/Location beside the one worker this sheet is about. */
+function DetailsBlock({
+  inspection,
+  person,
+}: {
+  inspection: InspectionRecord;
+  person: PpeInspectionManpowerRecord;
+}) {
+  const rows: [string, string, string, string][] = [
+    ["Date", longDate(inspection.inspectionDate), "Employee details", ""],
+    ["Time", inspection.inspectionTime ?? "", "Name:", person.name],
+    ["Area", inspection.area ?? "", "IC:", person.nric],
+    ["Location", inspection.location ?? "", "Position:", person.position ?? ""],
+  ];
+
+  return (
+    <table style={{ ...table, marginTop: 12 }}>
+      <tbody>
+        <tr>
+          <td style={{ ...head, height: 18 }} colSpan={4}>
+            LENOG SDN BHD
+          </td>
+        </tr>
+        {rows.map(([leftLabel, leftValue, rightLabel, rightValue], i) => (
+          <tr key={leftLabel}>
+            <td style={{ ...label, width: "12%", height: 18 }}>{leftLabel}</td>
+            <td style={{ ...cell, width: "38%" }}>{leftValue}</td>
+            {/* Row 0's right half is the "Employee details" heading, which the
+                template spans across both right-hand columns. */}
+            {i === 0 ? (
+              <td style={label} colSpan={2}>
+                {rightLabel}
+              </td>
+            ) : (
+              <>
+                <td style={{ ...label, width: "13%" }}>{rightLabel}</td>
+                <td style={cell}>{rightValue}</td>
+              </>
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
 }
 
-function PersonBlock({
-  person,
-  index,
+/** One item row: description, the three tick columns, and the remark. */
+function ItemRow({
+  numeral,
+  description,
+  compliance,
+  remark,
+  italic,
 }: {
+  numeral: string;
+  description: string;
+  compliance: string | null;
+  remark: string;
+  italic?: boolean;
+}) {
+  return (
+    <tr>
+      <td style={{ ...cellCentre, height: 18 }}>{numeral}</td>
+      <td style={{ ...cell, ...(italic ? { fontStyle: "italic" } : null) }}>
+        {description}
+      </td>
+      {COMPLIANCE_COLUMNS.map((c) => (
+        <td key={c.value} style={{ ...cellCentre, fontWeight: 700 }}>
+          {compliance === c.value ? "✓" : ""}
+        </td>
+      ))}
+      <td style={cell}>{remark}</td>
+    </tr>
+  );
+}
+
+/** The reference-pictures box the template ends the checklist with. */
+function PicturesBox({
+  snapshots,
+}: {
+  snapshots: PpeInspectionManpowerRecord["items"];
+}) {
+  return (
+    <table style={{ ...table, marginTop: -1 }}>
+      <tbody>
+        <tr>
+          <td style={{ ...cell, height: snapshots.length ? undefined : 170, verticalAlign: "top" }}>
+            Pictures for reference:
+            {snapshots.length > 0 && (
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, 1fr)",
+                  gap: 6,
+                  marginTop: 6,
+                }}
+              >
+                {snapshots.map((item) => (
+                  <div key={item.id}>
+                    <img
+                      src={ppeItemPhotoUrl(item.id)}
+                      alt={item.itemKey}
+                      style={{
+                        width: "100%",
+                        height: 130,
+                        objectFit: "cover",
+                        border: `1px solid ${LINE}`,
+                      }}
+                    />
+                    {/* A photo of a finding means nothing detached from the
+                        item it evidences, so every one is captioned. */}
+                    <p style={{ fontSize: 8, marginTop: 2, lineHeight: 1.3 }}>
+                      {ppeItemLabel(item.itemKey)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+/** One complete F28 sheet, for one worker. */
+function PersonSheet({
+  inspection,
+  person,
+  isLast,
+}: {
+  inspection: InspectionRecord;
   person: PpeInspectionManpowerRecord;
-  index: number;
+  isLast: boolean;
 }) {
   const byKey = new Map(person.items.map((i) => [i.itemKey, i]));
-  // Answers whose item is no longer on the form still have to print — the
-  // checklist keys are append-only by convention, not by constraint.
-  const orphans = person.items.filter((i) => !PPE_ITEM_LABELS[i.itemKey]);
+  // Answers whose question F28 dropped still print — the checklist keys are
+  // append-only, and a form must read back as it was actually filled in.
+  const retired = person.items.filter((i) => !PPE_ITEM_LABELS[i.itemKey]);
   const snapshots = person.items.filter((i) => i.photoFileName);
 
   return (
-    <div style={{ marginTop: 16 }}>
-      <table style={table}>
-        <tbody>
-          <tr>
-            <td style={{ ...band, width: "6%", textAlign: "center" }}>
-              {index + 1}
-            </td>
-            <td style={{ ...label, width: "12%" }}>Name:</td>
-            <td style={cell}>{person.name}</td>
-            <td style={{ ...label, width: "10%" }}>NRIC:</td>
-            <td style={{ ...cell, width: "22%" }}>{person.nric}</td>
-          </tr>
-        </tbody>
-      </table>
+    <div
+      style={{
+        breakAfter: isLast ? "auto" : "page",
+        pageBreakAfter: isLast ? "auto" : "always",
+      }}
+    >
+      <FormHeader refNo={ppeRefNo(inspection)} />
+      <DetailsBlock inspection={inspection} person={person} />
 
-      <table style={{ ...table, marginTop: 6 }}>
+      <table style={{ ...table, marginTop: 12 }}>
+        <colgroup>
+          <col style={{ width: "6%" }} />
+          <col style={{ width: "48%" }} />
+          <col style={{ width: "6%" }} />
+          <col style={{ width: "6%" }} />
+          <col style={{ width: "6%" }} />
+          <col style={{ width: "28%" }} />
+        </colgroup>
         <thead>
           <tr>
-            <th style={{ ...head, width: "6%" }}>No</th>
-            <th style={head}>Item</th>
-            <th style={{ ...head, width: "13%" }}>Compliance</th>
-            <th style={{ ...head, width: "26%" }}>Remark</th>
+            <th rowSpan={2} style={head}>
+              No
+            </th>
+            <th rowSpan={2} style={head}>
+              Descriptions
+            </th>
+            <th colSpan={3} style={head}>
+              Compliance
+            </th>
+            <th rowSpan={2} style={head}>
+              Remarks
+            </th>
+          </tr>
+          <tr>
+            {COMPLIANCE_COLUMNS.map((c) => (
+              <th key={c.value} style={head}>
+                {c.label}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
           {PPE_CHECKLIST.map((group, gIndex) => (
             <Fragment key={group.key}>
+              {gIndex > 0 && (
+                <tr>
+                  <td style={spacer} colSpan={6} />
+                </tr>
+              )}
               <tr>
-                <td style={{ ...band, textAlign: "center" }}>{gIndex + 1}</td>
-                <td style={band} colSpan={3}>
+                <td style={{ ...sectionRow, textAlign: "center", height: 18 }}>
+                  {gIndex + 1}
+                </td>
+                <td style={sectionRow} colSpan={5}>
                   {group.title}
                 </td>
               </tr>
               {group.items.map((item, iIndex) => {
                 const answer = byKey.get(item.key);
                 return (
-                  <tr key={item.key}>
-                    <td style={cellCentre}>{romanise(iIndex + 1)}</td>
-                    <td style={cell}>{item.label}</td>
-                    <td
-                      style={{
-                        ...cellCentre,
-                        fontWeight: answer?.compliance === "no" ? 700 : 400,
-                      }}
-                    >
-                      {answer ? COMPLIANCE_LABEL[answer.compliance] ?? answer.compliance : ""}
-                    </td>
-                    <td style={cell}>{answer?.remark ?? ""}</td>
-                  </tr>
+                  <ItemRow
+                    key={item.key}
+                    numeral={`${romanise(iIndex + 1)}.`}
+                    description={item.label}
+                    compliance={answer?.compliance ?? null}
+                    remark={answer?.remark ?? ""}
+                  />
                 );
               })}
             </Fragment>
           ))}
-          {orphans.map((answer) => (
-            <tr key={answer.id}>
-              <td style={cellCentre} />
-              <td style={{ ...cell, fontStyle: "italic" }}>
-                {answer.itemKey} (item no longer on the form)
-              </td>
-              <td style={cellCentre}>
-                {COMPLIANCE_LABEL[answer.compliance] ?? answer.compliance}
-              </td>
-              <td style={cell}>{answer.remark ?? ""}</td>
-            </tr>
-          ))}
+
+          {retired.length > 0 && (
+            <>
+              <tr>
+                <td style={spacer} colSpan={6} />
+              </tr>
+              <tr>
+                <td style={{ ...sectionRow, textAlign: "center" }} />
+                <td style={sectionRow} colSpan={5}>
+                  Recorded against earlier revisions of this form
+                </td>
+              </tr>
+              {retired.map((answer) => (
+                <ItemRow
+                  key={answer.id}
+                  numeral=""
+                  description={ppeItemLabel(answer.itemKey)}
+                  compliance={answer.compliance}
+                  remark={answer.remark ?? ""}
+                  italic
+                />
+              ))}
+            </>
+          )}
         </tbody>
       </table>
 
-      {/* Snapshots follow the person they belong to, captioned with the item
-          they evidence — a photo of a finding is meaningless detached from it. */}
-      {snapshots.length > 0 && (
-        <div style={{ marginTop: 8, breakInside: "avoid", pageBreakInside: "avoid" }}>
-          <table style={table}>
-            <tbody>
-              <tr>
-                <td style={band}>Snapshots — {person.name}</td>
-              </tr>
-            </tbody>
-          </table>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(3, 1fr)",
-              gap: 6,
-              marginTop: 6,
-            }}
-          >
-            {snapshots.map((item) => (
-              <div key={item.id}>
-                <img
-                  src={ppeItemPhotoUrl(item.id)}
-                  alt={item.itemKey}
-                  style={{
-                    width: "100%",
-                    height: 140,
-                    objectFit: "cover",
-                    border: `1px solid ${LINE}`,
-                  }}
-                />
-                <p style={{ fontSize: 8.5, marginTop: 2, lineHeight: 1.3 }}>
-                  {PPE_ITEM_LABELS[item.itemKey] ?? item.itemKey}
-                </p>
+      <PicturesBox snapshots={snapshots} />
+
+      <table style={{ ...table, marginTop: 26 }}>
+        <tbody>
+          <tr>
+            <td style={{ ...cell, width: "50%", height: 92, verticalAlign: "top" }}>
+              Prepared by:
+              <div style={{ marginTop: 46, fontSize: 9.5 }}>
+                {inspection.preparedBy ?? inspection.ledBy ?? inspection.inspectedBy ?? ""}
               </div>
-            ))}
-          </div>
-        </div>
-      )}
+            </td>
+            <td style={{ ...cell, height: 92, verticalAlign: "top" }}>Reviewed by:</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -254,12 +407,6 @@ export function PpeInspectionDocument({
   inspection: InspectionRecord;
   people: PpeInspectionManpowerRecord[];
 }) {
-  const totalItems = people.reduce((n, p) => n + p.items.length, 0);
-  const nonCompliant = people.reduce(
-    (n, p) => n + p.items.filter((i) => i.compliance === "no").length,
-    0,
-  );
-
   return (
     <div
       className="bg-white"
@@ -270,66 +417,14 @@ export function PpeInspectionDocument({
         color: INK,
       }}
     >
-      <FormHeader />
-
-      <table style={{ ...table, marginTop: 14 }}>
-        <tbody>
-          <tr>
-            <td style={{ ...label, width: "11%" }}>Date:</td>
-            <td style={{ ...cell, width: "23%" }}>{longDate(inspection.inspectionDate)}</td>
-            <td style={{ ...label, width: "10%" }}>Time:</td>
-            <td style={{ ...cell, width: "10%" }}>{inspection.inspectionTime ?? ""}</td>
-            <td style={{ ...label, width: "12%" }}>Location:</td>
-            <td style={cell}>{inspection.location ?? ""}</td>
-          </tr>
-          <tr>
-            <td style={label} colSpan={2}>
-              Reference No:
-            </td>
-            <td style={{ ...cell, fontWeight: 700 }} colSpan={4}>
-              {ppeRefNo(inspection)}
-            </td>
-          </tr>
-          <tr>
-            <td style={label} colSpan={2}>
-              Led By:
-            </td>
-            <td style={cell} colSpan={4}>
-              {inspection.ledBy ?? inspection.inspectedBy ?? ""}
-            </td>
-          </tr>
-          <tr>
-            <td style={label} colSpan={2}>
-              Result:
-            </td>
-            <td style={{ ...cell, fontWeight: 700 }} colSpan={4}>
-              {inspection.result === "pass" ? "PASS" : "FAIL"} — {nonCompliant}{" "}
-              non-compliance{nonCompliant === 1 ? "" : "s"} out of {totalItems}{" "}
-              item{totalItems === 1 ? "" : "s"} checked across {people.length}{" "}
-              personnel
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
       {people.map((person, index) => (
-        <PersonBlock key={person.id} person={person} index={index} />
+        <PersonSheet
+          key={person.id}
+          inspection={inspection}
+          person={person}
+          isLast={index === people.length - 1}
+        />
       ))}
-
-      <table style={{ ...table, marginTop: 20 }}>
-        <tbody>
-          <tr>
-            <td style={{ ...head, width: "50%" }}>Inspected By</td>
-            <td style={head}>Acknowledged By</td>
-          </tr>
-          <tr>
-            <td style={{ ...cell, height: 64, verticalAlign: "bottom" }}>
-              Name: {inspection.ledBy ?? inspection.inspectedBy ?? ""}
-            </td>
-            <td style={{ ...cell, height: 64, verticalAlign: "bottom" }}>Name:</td>
-          </tr>
-        </tbody>
-      </table>
     </div>
   );
 }

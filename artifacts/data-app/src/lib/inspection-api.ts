@@ -35,6 +35,12 @@ export interface InspectionRecord {
   refNo: string | null;
   workActivity: string;
   location: string | null;
+  /**
+   * Printed above Location on the PPE form. Optional on the type rather than
+   * required: the register's own create/edit form does not ask for it, and
+   * every record written before F28 has none.
+   */
+  area?: string | null;
   inspectedBy: string | null;
   finding: string;
   result: InspectionResult;
@@ -123,6 +129,8 @@ export interface PpeInspectionManpowerRecord {
   inspectionId: number;
   name: string;
   nric: string;
+  /** "Employee details" on F28. Null on people recorded before it was asked for. */
+  position: string | null;
   sortOrder: number;
   items: PpeInspectionItemRecord[];
 }
@@ -130,11 +138,13 @@ export interface PpeInspectionManpowerRecord {
 export type PpeFormPayload = {
   inspectionDate: string;
   inspectionTime?: string | null;
+  area?: string | null;
   location?: string | null;
   ledBy?: string | null;
   manpower: {
     name: string;
     nric: string;
+    position?: string | null;
     items: { itemKey: string; compliance: string; remark?: string | null }[];
   }[];
 };

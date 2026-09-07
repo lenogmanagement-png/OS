@@ -33,6 +33,7 @@ import {
   PPE_CHECKLIST_ITEMS,
   PPE_COMPLIANCE_OPTIONS,
   MAX_SNAPSHOT_BYTES,
+  romanise,
   type PpeCompliance,
 } from "@/lib/ppe-checklist";
 import { createPpeInspection, uploadPpeItemPhoto } from "@/lib/inspection-api";
@@ -59,6 +60,7 @@ type Answer = {
 type Person = {
   name: string;
   nric: string;
+  position: string;
   answers: Record<string, Answer>;
 };
 
@@ -66,6 +68,7 @@ function blankPerson(): Person {
   return {
     name: "",
     nric: "",
+    position: "",
     answers: Object.fromEntries(
       PPE_CHECKLIST_ITEMS.map((i) => [
         i.key,
@@ -90,6 +93,7 @@ export function PpeInspectionWizard({
   const [details, setDetails] = useState({
     inspectionDate: "",
     inspectionTime: "",
+    area: "",
     location: "",
     ledBy: "",
   });
@@ -98,7 +102,13 @@ export function PpeInspectionWizard({
 
   function reset() {
     setStep(0);
-    setDetails({ inspectionDate: "", inspectionTime: "", location: "", ledBy: "" });
+    setDetails({
+      inspectionDate: "",
+      inspectionTime: "",
+      area: "",
+      location: "",
+      ledBy: "",
+    });
     setPeople([blankPerson()]);
   }
 
@@ -162,11 +172,13 @@ export function PpeInspectionWizard({
       const payload = {
         inspectionDate: details.inspectionDate,
         inspectionTime: details.inspectionTime.trim() || null,
+        area: details.area.trim() || null,
         location: details.location.trim() || null,
         ledBy: details.ledBy.trim() || null,
         manpower: people.map((p) => ({
           name: p.name.trim(),
           nric: p.nric.trim(),
+          position: p.position.trim() || null,
           items: PPE_CHECKLIST_ITEMS.map((i) => ({
             itemKey: i.key,
             compliance: p.answers[i.key].compliance,
@@ -290,6 +302,15 @@ export function PpeInspectionWizard({
                 />
               </div>
               <div className="space-y-1.5">
+                <Label htmlFor="ppe-area">Area</Label>
+                <Input
+                  id="ppe-area"
+                  placeholder="e.g. Jetty"
+                  value={details.area}
+                  onChange={(e) => setDetails((d) => ({ ...d, area: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
                 <Label htmlFor="ppe-location">Location</Label>
                 <Input
                   id="ppe-location"
@@ -316,7 +337,7 @@ export function PpeInspectionWizard({
 
         {step > 0 && person && (
           <div className="space-y-4 py-2">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-3 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="ppe-name">Full name</Label>
                 <Input
@@ -331,6 +352,14 @@ export function PpeInspectionWizard({
                   id="ppe-nric"
                   value={person.nric}
                   onChange={(e) => patchPerson({ nric: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ppe-position">Position</Label>
+                <Input
+                  id="ppe-position"
+                  value={person.position}
+                  onChange={(e) => patchPerson({ position: e.target.value })}
                 />
               </div>
             </div>
@@ -474,9 +503,4 @@ export function PpeInspectionWizard({
       </DialogContent>
     </Dialog>
   );
-}
-
-/** i, ii, iii… as the paper form numbers its sub-items. */
-function romanise(n: number): string {
-  return ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"][n - 1] ?? String(n);
 }

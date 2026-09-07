@@ -12,7 +12,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { PPE_CHECKLIST, PPE_ITEM_LABELS } from "@/lib/ppe-checklist";
+import { PPE_CHECKLIST, PPE_ITEM_LABELS, ppeItemLabel } from "@/lib/ppe-checklist";
 import { RefNoEditor } from "@/components/ref-no-editor";
 import {
   getPpeInspection,
@@ -94,7 +94,8 @@ export function PpeInspectionDetail({
                     {pIndex + 1}. {person.name}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
-                    {person.nric} ·{" "}
+                    {person.nric}
+                    {person.position ? ` · ${person.position}` : ""} ·{" "}
                     {noCount === 0
                       ? "fully compliant"
                       : `${noCount} non-compliance${noCount === 1 ? "" : "s"}`}
@@ -138,15 +139,17 @@ export function PpeInspectionDetail({
                   </div>
                 ))}
 
-                {/* Answers filed under a key no longer on the form still have
-                    to be readable — the checklist is append-only by
-                    convention, not by constraint. */}
+                {/* Answers filed under a question the form no longer asks
+                    still have to be readable — the checklist is append-only by
+                    convention, not by constraint. ppeItemLabel keeps the
+                    wording of the retired question rather than showing a bare
+                    key, which would tell a reader nothing. */}
                 {person.items
                   .filter((i) => !PPE_ITEM_LABELS[i.itemKey])
                   .map((answer) => (
                     <div key={answer.id} className="flex items-start gap-2 text-xs">
                       <span className="flex-1 italic text-muted-foreground">
-                        {answer.itemKey} (item no longer on the form)
+                        {ppeItemLabel(answer.itemKey)} (no longer on the form)
                       </span>
                       <span className={`w-12 shrink-0 ${COMPLIANCE_STYLE[answer.compliance]}`}>
                         {COMPLIANCE_LABEL[answer.compliance] ?? answer.compliance}

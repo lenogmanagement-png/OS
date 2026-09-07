@@ -50,6 +50,7 @@ router.use("/hse/inspections", requireOperationOrSuperAdmin);
 const ppeFormSchema = z.object({
   inspectionDate: z.string().min(1),
   inspectionTime: z.string().optional().nullable(),
+  area: z.string().optional().nullable(),
   location: z.string().optional().nullable(),
   ledBy: z.string().optional().nullable(),
   manpower: z
@@ -57,6 +58,7 @@ const ppeFormSchema = z.object({
       z.object({
         name: z.string().min(1, "Each person needs a name"),
         nric: z.string().min(1, "Each person needs an NRIC"),
+        position: z.string().optional().nullable(),
         items: z.array(
           z.object({
             itemKey: z.string().min(1),
@@ -103,6 +105,7 @@ router.post("/hse/inspections/ppe", async (req, res): Promise<void> => {
     contractId: null,
     inspectionDate: form.inspectionDate,
     inspectionTime: form.inspectionTime ?? null,
+    area: form.area ?? null,
     inspectionType: "PPE Inspection",
     type: "routine",
     workActivity: "PPE Inspection",
@@ -137,6 +140,7 @@ router.post("/hse/inspections/ppe", async (req, res): Promise<void> => {
         inspectionId: inspection.id,
         name: person.name,
         nric: person.nric,
+        position: person.position?.trim() || null,
         sortOrder: index,
       })
       .returning();

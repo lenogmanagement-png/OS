@@ -9,12 +9,10 @@ import {
   ChevronRight,
   FileUp,
   Loader2,
-  Plus,
   Search,
   Trash2,
   TriangleAlert,
   Users,
-  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -158,98 +156,6 @@ function NumCell({
         "focus:bg-primary/[0.07] disabled:opacity-60",
       )}
     />
-  );
-}
-
-function TextCell({
-  value,
-  onCommit,
-  placeholder,
-  disabled,
-  className,
-}: {
-  value: string;
-  onCommit: (v: string) => void;
-  placeholder?: string;
-  disabled?: boolean;
-  className?: string;
-}) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  return (
-    <input
-      value={draft}
-      disabled={disabled}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => draft !== value && onCommit(draft)}
-      placeholder={placeholder}
-      className={cn(
-        "w-full rounded-sm bg-transparent px-1 py-0.5 text-[11px] outline-none",
-        "focus:bg-primary/[0.07] disabled:opacity-60",
-        className,
-      )}
-    />
-  );
-}
-
-/**
- * The free-text additions or deductions on one row.
- *
- * Kept in the cell rather than behind a dialog: an allowance and an advance
- * are the two things most likely to differ from last month, and a payroll
- * clerk working down a column should not have to open anything to see them.
- * Every change commits the whole list, so the parent never has to merge.
- */
-function AdjustmentsCell({
-  items,
-  onChange,
-  disabled,
-  addLabel,
-}: {
-  items: PayrollAdjustment[];
-  onChange: (items: PayrollAdjustment[]) => void;
-  disabled?: boolean;
-  addLabel: string;
-}) {
-  const edit = (i: number, patch: Partial<PayrollAdjustment>) =>
-    onChange(items.map((a, j) => (j === i ? { ...a, ...patch } : a)));
-
-  return (
-    <div className="space-y-0.5">
-      {items.map((a, i) => (
-        <div key={i} className="flex items-center gap-0.5">
-          <TextCell
-            value={a.label}
-            disabled={disabled}
-            placeholder="Label"
-            onCommit={(v) => edit(i, { label: v })}
-          />
-          <NumCell
-            value={toNum(a.amount)}
-            disabled={disabled}
-            onCommit={(n) => edit(i, { amount: n })}
-          />
-          <button
-            type="button"
-            disabled={disabled}
-            title="Remove"
-            onClick={() => onChange(items.filter((_, j) => j !== i))}
-            className="text-muted-foreground hover:text-destructive shrink-0 disabled:opacity-40"
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </div>
-      ))}
-      <button
-        type="button"
-        disabled={disabled}
-        title={addLabel}
-        onClick={() => onChange([...items, { label: "", amount: 0 }])}
-        className="text-muted-foreground hover:text-foreground inline-flex items-center gap-0.5 text-[10px] disabled:opacity-40"
-      >
-        <Plus className="h-2.5 w-2.5" /> Add
-      </button>
-    </div>
   );
 }
 
@@ -597,9 +503,18 @@ function ContractCards({ year, month }: { year: number; month: number }) {
 
 // ─── The month: one editable row per worker ─────────────────────────────
 
-/** The columns, grouped the way the header spans them. */
+/**
+ * The columns the table shows, grouped the way the header spans them.
+ *
+ * Earnings and the employer's contributions only — what the month costs the
+ * company. Emp code, the free-text adjustments and the employee-side
+ * statutory columns (EPF, SOCSO, EIS, PCB) are deliberately not here: they
+ * are the worker's payslip, not this report. They are still stored, still
+ * written by the PDF import, and still preserved on every save (`draftOf`
+ * reads them straight off the row), so hiding them costs nothing and showing
+ * them again is one line.
+ */
 const EARNINGS: PayrollMoneyField[] = ["basicSalary", "otNormal", "otSunPh"];
-const EMPLOYEE: PayrollMoneyField[] = ["empEpf", "empSocso", "empEis", "pcb"];
 const EMPLOYER: PayrollMoneyField[] = ["emplyrEpf", "emplyrSocso", "emplyrEis", "hrdf"];
 
 const FRAME = "border border-border";
@@ -631,7 +546,8 @@ function draftOf(r: PayrollRow): Draft {
  * The contract comes from the URL rather than component state so that the
  * drill-down is a real place: the back button returns to the contract list,
  * and a link to one contract's payroll can be shared. Null is "all contracts",
- * which is fine for reading but not for importing — see the Import button.
+ * which reads and imports the same way one contract does — the import just
+ * matches against the whole roster instead of a dozen names.
  */
 function MonthDetail({
   year,
@@ -703,16 +619,13 @@ function MonthDetail({
     });
   }, [rows, search, onlyFilled]);
 
-  const monthTotals = useMemo(() => {
-    let nett = 0;
+  const monthTotal = useMemo(() => {
     let total = 0;
     for (const r of rows) {
       if (!r.filled) continue;
-      const t = payrollTotals(r);
-      nett += t.nettWages;
-      total += t.totalCost;
+      total += payrollTotals(r).totalCost;
     }
-    return { nett, total };
+    return total;
   }, [rows]);
 
   const commit = (row: PayrollRow, patch: Partial<Draft>) => {
@@ -736,20 +649,16 @@ function MonthDetail({
           <p className="text-muted-foreground mt-1 text-sm">
             {MONTH_NAMES[month - 1]} {year} ·{" "}
             {rows.filter((r) => r.filled).length} of {rows.length} workers keyed in ·
-            Nett RM {formatMoney(monthTotals.nett)} · Total cost RM{" "}
-            {formatMoney(monthTotals.total)}
+            Total cost RM {formatMoney(monthTotal)}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <Button
-            onClick={() => setImportOpen(true)}
-            disabled={!canWrite || contractId === null}
-          >
+          <Button onClick={() => setImportOpen(true)} disabled={!canWrite}>
             <FileUp className="mr-2 h-4 w-4" /> Import from PDF
           </Button>
           {canWrite && contractId === null && (
             <p className="text-muted-foreground text-xs">
-              Choose a contract first — the import matches against its workers.
+              Matched against every worker on the roster.
             </p>
           )}
         </div>
@@ -832,23 +741,11 @@ function MonthDetail({
                 <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 text-left")}>
                   Worker
                 </th>
-                <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 text-left")}>
-                  Emp Code
-                </th>
                 <th colSpan={EARNINGS.length} className={cn(FRAME, "px-1.5 py-1")}>
                   Earnings
                 </th>
-                <th colSpan={2} className={cn(FRAME, "px-1.5 py-1")}>
-                  Adjustments
-                </th>
-                <th colSpan={EMPLOYEE.length} className={cn(FRAME, "px-1.5 py-1")}>
-                  Employee deductions
-                </th>
                 <th colSpan={EMPLOYER.length} className={cn(FRAME, "px-1.5 py-1")}>
                   Employer contributions
-                </th>
-                <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[90px]")}>
-                  Nett Wages
                 </th>
                 <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[90px]")}>
                   Total Cost
@@ -861,12 +758,6 @@ function MonthDetail({
                     {f === "basicSalary" ? "Basic Salary" : f === "otNormal" ? "OT Normal" : "OT Sun/PH"}
                   </th>
                 ))}
-                <th className={cn(FRAME, "px-1.5 py-1 min-w-[110px]")}>Additions</th>
-                <th className={cn(FRAME, "px-1.5 py-1 min-w-[110px]")}>Deductions</th>
-                <th className={cn(FRAME, "px-1.5 py-1 min-w-[75px]")}>EPF</th>
-                <th className={cn(FRAME, "px-1.5 py-1 min-w-[75px]")}>SOCSO</th>
-                <th className={cn(FRAME, "px-1.5 py-1 min-w-[70px]")}>EIS</th>
-                <th className={cn(FRAME, "px-1.5 py-1 min-w-[70px]")}>PCB</th>
                 <th className={cn(FRAME, "px-1.5 py-1 min-w-[75px]")}>EPF</th>
                 <th className={cn(FRAME, "px-1.5 py-1 min-w-[75px]")}>SOCSO</th>
                 <th className={cn(FRAME, "px-1.5 py-1 min-w-[70px]")}>EIS</th>
@@ -898,14 +789,6 @@ function MonthDetail({
                         )}
                       </div>
                     </td>
-                    <td className={cn(FRAME, "px-0.5 align-top")}>
-                      <TextCell
-                        value={r.empCode ?? ""}
-                        disabled={!canWrite}
-                        placeholder="—"
-                        onCommit={(v) => commit(r, { empCode: v })}
-                      />
-                    </td>
                     {EARNINGS.map((f) => (
                       <td key={f} className={cn(FRAME, "px-0.5 align-top")}>
                         <NumCell
@@ -915,25 +798,7 @@ function MonthDetail({
                         />
                       </td>
                     ))}
-                    {/* Additions and deductions sit between earnings and the
-                        statutory columns, matching the header spans. */}
-                    <td className={cn(FRAME, "px-1 py-1 align-top")}>
-                      <AdjustmentsCell
-                        items={r.additions ?? []}
-                        disabled={!canWrite}
-                        addLabel="Add an addition"
-                        onChange={(items) => commit(r, { additions: items })}
-                      />
-                    </td>
-                    <td className={cn(FRAME, "px-1 py-1 align-top")}>
-                      <AdjustmentsCell
-                        items={r.deductions ?? []}
-                        disabled={!canWrite}
-                        addLabel="Add a deduction"
-                        onChange={(items) => commit(r, { deductions: items })}
-                      />
-                    </td>
-                    {[...EMPLOYEE, ...EMPLOYER].map((f) => (
+                    {EMPLOYER.map((f) => (
                       <td
                         key={f}
                         className={cn(
@@ -949,9 +814,6 @@ function MonthDetail({
                         />
                       </td>
                     ))}
-                    <td className={cn(FRAME, "px-1 py-1 text-right tabular-nums font-medium")}>
-                      {formatMoney(t.nettWages)}
-                    </td>
                     <td className={cn(FRAME, "px-1 py-1 text-right tabular-nums font-semibold")}>
                       {formatMoney(t.totalCost)}
                     </td>
@@ -1013,7 +875,13 @@ function ImportDialog({
   onOpenChange: (v: boolean) => void;
   year: number;
   month: number;
-  /** The contract being imported into. Never null — the button gates on it. */
+  /**
+   * The contract being imported into, or null on Overall. Null is a real
+   * import, not a blocked one: the match then runs against the whole roster,
+   * which is what lets a single company-wide register be uploaded in one go.
+   * It matches less confidently — a name that two contracts share resolves to
+   * neither — so the review screen says so and leaves those rows to a human.
+   */
   contractId: number | null;
   contractLabel: string | null;
   onApplied: () => void;
@@ -1170,7 +1038,12 @@ function ImportDialog({
           </DialogTitle>
           <DialogDescription>
             The PDF is read by OCR and matched to
-            {contractLabel ? ` the workers on ${contractLabel}` : " the manpower roster"}.
+            {contractLabel
+              ? ` the workers on ${contractLabel}`
+              : " every active worker on the roster, across all contracts"}.
+            {contractLabel
+              ? ""
+              : " A name two contracts share is left for you to place rather than guessed at."}{" "}
             Nothing is saved until you confirm below.
           </DialogDescription>
         </DialogHeader>
@@ -1267,7 +1140,6 @@ function ImportDialog({
                     <th className={cn(FRAME, "px-1.5 py-1")}>Basic</th>
                     <th className={cn(FRAME, "px-1.5 py-1")}>OT Nrm</th>
                     <th className={cn(FRAME, "px-1.5 py-1")}>OT Sun/PH</th>
-                    <th className={cn(FRAME, "px-1.5 py-1")}>Nett</th>
                     <th className={cn(FRAME, "px-1.5 py-1")}>Total Cost</th>
                   </tr>
                 </thead>
@@ -1340,9 +1212,6 @@ function ImportDialog({
                       </td>
                       <td className={cn(FRAME, "px-1 py-1 text-right tabular-nums")}>
                         {formatMoney(r.otSunPh)}
-                      </td>
-                      <td className={cn(FRAME, "px-1 py-1 text-right tabular-nums")}>
-                        {formatMoney(r.nettWages)}
                       </td>
                       <td className={cn(FRAME, "px-1 py-1 text-right font-semibold tabular-nums")}>
                         {formatMoney(r.totalCost)}

@@ -52,6 +52,12 @@ export const inspectionScheduleTable = pgTable("inspection_schedule", {
    */
   inspectionTime: text("inspection_time"),
   ledBy: text("led_by"),
+  /**
+   * The area of the site, printed above Location on LENOG-ISO-HSE-F28. A
+   * coarser bearing than `location` rather than a replacement for it — the
+   * paper form asks for both. Nullable and additive, like the two above.
+   */
+  area: text("area"),
   /** Signed off at the foot of the site inspection form. */
   preparedBy: text("prepared_by"),
 

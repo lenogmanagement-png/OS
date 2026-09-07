@@ -38,6 +38,13 @@ export const ppeInspectionManpowerTable = pgTable("ppe_inspection_manpower", {
 
   name: text("name").notNull(),
   nric: text("nric").notNull(),
+  /**
+   * Asked for by the "Employee details" block on LENOG-ISO-HSE-F28, which
+   * prints Name, IC and Position together. Nullable and additive: the people
+   * recorded before the form asked for it simply print a blank cell, which is
+   * what the paper form would have looked like anyway.
+   */
+  position: text("position"),
   /** Order the people were checked in, so the form reads back as it was filled. */
   sortOrder: integer("sort_order").notNull().default(0),
 
