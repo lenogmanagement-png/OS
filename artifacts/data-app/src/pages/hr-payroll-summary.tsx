@@ -45,6 +45,7 @@ import {
   formatMoney,
   getPayrollMonth,
   matchPayrollRows,
+  PAYROLL_FIELD_LABELS,
   listPayrollContracts,
   listPayrollMonthContracts,
   listPayrollMonths,
@@ -515,7 +516,14 @@ function ContractCards({ year, month }: { year: number; month: number }) {
  * them again is one line.
  */
 const EARNINGS: PayrollMoneyField[] = ["basicSalary", "otNormal", "otSunPh"];
-const EMPLOYER: PayrollMoneyField[] = ["emplyrEpf", "emplyrSocso", "emplyrEis", "hrdf"];
+const EMPLOYER: PayrollMoneyField[] = ["emplyrEpf", "emplyrSocso", "emplyrEis"];
+
+/**
+ * Header cell. `bg-muted` is on the cell rather than the row because the
+ * sticky <thead> paints nothing of its own — a transparent header lets the
+ * rows scroll visibly through it.
+ */
+const HEAD = "bg-muted";
 
 const FRAME = "border border-border";
 
@@ -734,34 +742,41 @@ function MonthDetail({
             : `No active manpower registered against ${contractLabel ?? "this contract"}.`}
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="max-h-[70vh] overflow-auto">
           <table className="w-full border-collapse text-[11px]">
-            <thead className="bg-muted/50">
+            {/* Sticky on the <thead>, not on the cells. Pinning the two rows
+                separately means giving row two a `top` equal to row one's
+                height, and that height is not a constant — "Basic Salary"
+                wraps to two lines at a narrow width or a browser zoom, and
+                the second row then rides up over the first. Sticking the
+                section moves both rows as one block with nothing to measure. */}
+            <thead className="sticky top-0 z-10">
               <tr>
-                <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 text-left")}>
+                <th rowSpan={2} className={cn(FRAME, HEAD, "px-1.5 py-1 text-left")}>
                   Worker
                 </th>
-                <th colSpan={EARNINGS.length} className={cn(FRAME, "px-1.5 py-1")}>
+                <th colSpan={EARNINGS.length} className={cn(FRAME, HEAD, "px-1.5 py-1")}>
                   Earnings
                 </th>
-                <th colSpan={EMPLOYER.length} className={cn(FRAME, "px-1.5 py-1")}>
+                <th colSpan={EMPLOYER.length} className={cn(FRAME, HEAD, "px-1.5 py-1")}>
                   Employer contributions
                 </th>
-                <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[90px]")}>
+                <th rowSpan={2} className={cn(FRAME, HEAD, "px-1.5 py-1 min-w-[90px]")}>
                   Total Cost
                 </th>
-                <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1")} />
+                <th rowSpan={2} className={cn(FRAME, HEAD, "px-1.5 py-1")} />
               </tr>
               <tr>
-                {[...EARNINGS].map((f) => (
-                  <th key={f} className={cn(FRAME, "px-1.5 py-1 min-w-[80px]")}>
-                    {f === "basicSalary" ? "Basic Salary" : f === "otNormal" ? "OT Normal" : "OT Sun/PH"}
+                {/* Pinned below row one rather than at 0. The offset is row
+                    one's height: 11px text on py-1 with a hairline each side. */}
+                {[...EARNINGS, ...EMPLOYER].map((f) => (
+                  <th
+                    key={f}
+                    className={cn(FRAME, HEAD, "px-1.5 py-1 min-w-[75px]")}
+                  >
+                    {PAYROLL_FIELD_LABELS[f]}
                   </th>
                 ))}
-                <th className={cn(FRAME, "px-1.5 py-1 min-w-[75px]")}>EPF</th>
-                <th className={cn(FRAME, "px-1.5 py-1 min-w-[75px]")}>SOCSO</th>
-                <th className={cn(FRAME, "px-1.5 py-1 min-w-[70px]")}>EIS</th>
-                <th className={cn(FRAME, "px-1.5 py-1 min-w-[70px]")}>HRDF</th>
               </tr>
             </thead>
             <tbody>
@@ -1130,7 +1145,7 @@ function ImportDialog({
 
             <div className="max-h-[45vh] overflow-auto">
               <table className="w-full border-collapse text-[11px]">
-                <thead className="bg-muted/50 sticky top-0">
+                <thead className="bg-muted sticky top-0 z-10">
                   <tr>
                     <th className={cn(FRAME, "px-1.5 py-1 w-8")} />
                     <th className={cn(FRAME, "px-1.5 py-1 text-left")}>Read from PDF</th>
