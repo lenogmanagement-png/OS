@@ -20,9 +20,21 @@ type SrfLite = {
   srfReference?: string | null;
   quotationNo?: string | null;
   cancelled?: boolean | null;
-  /** An extra SRF for the month — OT-only, usually. Kept out of the match. */
+  /** An extra SRF for the month — OT-only, usually. Shown, badged, after the main one. */
   isAdditionalSrf?: boolean | null;
 };
+
+/** One SRF a person is on in a month, with the three numbers it carries. */
+type TrackedSrf = {
+  srfId: number;
+  quotationNo: string | null;
+  srfReference: string | null;
+  poNo: string | null;
+  isAdditional: boolean;
+};
+
+/** Shared empty result, so an unmatched cell is not a new array each render. */
+const EMPTY: TrackedSrf[] = [];
 // `name` is optional to match the generated Manpower type, where it is
 // `name?: string | null`. Declaring it required here made every real
 // Manpower[] fail to assign.
@@ -122,6 +134,48 @@ function TrackedNumber({
   );
 }
 
+/**
+ * The Quo / SRF / PO trio for a single SRF. `entry` is null for a month the
+ * person is on no SRF at all, which still prints the three dashes — an empty
+ * cell would read as "not loaded" rather than "nothing raised", and spotting
+ * the latter is the whole point of the tracker.
+ */
+function SrfNumbers({
+  entry,
+  onOpen,
+}: {
+  entry: TrackedSrf | null;
+  onOpen: (srfId: number) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      {entry?.isAdditional && (
+        <span className="self-start rounded bg-amber-500/15 px-1 text-[9px] font-semibold text-amber-600 dark:text-amber-500">
+          Additional
+        </span>
+      )}
+      <TrackedNumber
+        label="Quo"
+        value={entry?.quotationNo ?? null}
+        srfId={entry?.srfId ?? null}
+        onOpen={onOpen}
+      />
+      <TrackedNumber
+        label="SRF"
+        value={entry?.srfReference ?? null}
+        srfId={entry?.srfId ?? null}
+        onOpen={onOpen}
+      />
+      <TrackedNumber
+        label="PO"
+        value={entry?.poNo ?? null}
+        srfId={entry?.srfId ?? null}
+        onOpen={onOpen}
+      />
+    </div>
+  );
+}
+
 export default function ManpowerPoSrfTracking({
   manpower,
   srfs,
@@ -140,21 +194,19 @@ export default function ManpowerPoSrfTracking({
   const currentKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const nextKey = shiftMonth(currentKey, 1);
 
-  // Additional SRFs are excluded here rather than further down, so nothing
-  // below has to remember they exist: an SRF marked additional is an extra one
-  // raised against people the month's main SRF already covers — an OT-only
-  // SRF, typically — and showing its numbers in a person's cell would displace
-  // the SRF that actually carries their month.
+  // Additional SRFs used to be excluded here. They were excluded because a
+  // cell could only show one SRF, and an additional one — an extra SRF raised
+  // against people the month's main SRF already covers, usually OT-only —
+  // would have displaced the SRF that actually carries the month. A cell now
+  // shows every SRF a person is on, so there is nothing left to displace and
+  // hiding them would only lose the OT paperwork. They are sorted last and
+  // badged instead, so "which one carries the month" is still readable.
   const monthlySrfs = useMemo(
-    () =>
-      srfs.filter(
-        (s) =>
-          s.type === "Monthly Manpower" && !s.cancelled && !s.isAdditionalSrf,
-      ),
+    () => srfs.filter((s) => s.type === "Monthly Manpower" && !s.cancelled),
     [srfs],
   );
 
-  // person id -> month key -> matched SRF's trackable numbers
+  // person id -> month key -> every SRF that month put them on
   //
   // Matched by name, not id: Stage 1's Manpower Details table (manpowerRows)
   // only ever saves the selected person's name as a string — there is no
@@ -166,25 +218,13 @@ export default function ManpowerPoSrfTracking({
   // be credited for the same SRF/PO/quotation. Worth a proper id-based
   // link later if that turns out to matter in practice.
   //
-  // One person can still legitimately land on two SRFs in a month — a
-  // re-raised SRF, or one someone forgot to mark additional. The first match
-  // wins rather than the last: iteration order is the order the children came
-  // back in, and "whichever happened to be read last" is not a rule anybody
-  // could predict from the screen. Marking the extra one Additional in Stage 1
-  // is how that is actually settled.
+  // A person legitimately lands on more than one SRF in a month — an OT-only
+  // additional SRF beside the main one, or a re-raised SRF — and each carries
+  // its own quotation, SRF reference and PO. This used to keep the first match
+  // and drop the rest, which quietly hid a PO that had genuinely been raised.
+  // Every match is kept now; the cell stacks them.
   const lookup = useMemo(() => {
-    const map = new Map<
-      number,
-      Map<
-        string,
-        {
-          srfId: number;
-          quotationNo: string | null;
-          srfReference: string | null;
-          poNo: string | null;
-        }
-      >
-    >();
+    const map = new Map<number, Map<string, TrackedSrf[]>>();
     for (const s of monthlySrfs) {
       const mk = monthKeyOf(s);
       if (!mk) continue;
@@ -197,16 +237,28 @@ export default function ManpowerPoSrfTracking({
       for (const person of manpower) {
         const personName = (person.name || "").trim().toLowerCase();
         if (!personName || !rowNames.has(personName)) continue;
-        const byMonth = map.get(person.id) ?? new Map();
-        if (!byMonth.has(mk)) {
-          byMonth.set(mk, {
-            srfId: s.id,
-            quotationNo: s.quotationNo || null,
-            srfReference: s.srfReference || null,
-            poNo: s.poNo || null,
-          });
-        }
+        const byMonth = map.get(person.id) ?? new Map<string, TrackedSrf[]>();
+        const list = byMonth.get(mk) ?? [];
+        list.push({
+          srfId: s.id,
+          quotationNo: s.quotationNo || null,
+          srfReference: s.srfReference || null,
+          poNo: s.poNo || null,
+          isAdditional: !!s.isAdditionalSrf,
+        });
+        byMonth.set(mk, list);
         map.set(person.id, byMonth);
+      }
+    }
+    // The SRF carrying the month reads first; additional ones follow. Ties
+    // break on id so the order is stable rather than however the children
+    // happened to come back from the API.
+    for (const byMonth of map.values()) {
+      for (const list of byMonth.values()) {
+        list.sort(
+          (a, b) =>
+            Number(a.isAdditional) - Number(b.isAdditional) || a.srfId - b.srfId,
+        );
       }
     }
     return map;
@@ -227,15 +279,9 @@ export default function ManpowerPoSrfTracking({
     return [...past, ...base];
   }, [expanded, currentKey, nextKey]);
 
-  function cellFor(personId: number, monthKey: string) {
-    return (
-      lookup.get(personId)?.get(monthKey) ?? {
-        srfId: null as number | null,
-        quotationNo: null as string | null,
-        srfReference: null as string | null,
-        poNo: null as string | null,
-      }
-    );
+  /** Every SRF this person is on in this month, in reading order. */
+  function cellFor(personId: number, monthKey: string): TrackedSrf[] {
+    return lookup.get(personId)?.get(monthKey) ?? EMPTY;
   }
 
   // Every month that has data, plus current and next so the dropdown always
@@ -263,7 +309,7 @@ export default function ManpowerPoSrfTracking({
       return activeManpower;
     }
     return activeManpower.filter((m) => {
-      const cells = visibleMonthKeys.map((mk) => cellFor(m.id, mk));
+      const cells = visibleMonthKeys.flatMap((mk) => cellFor(m.id, mk));
       return (
         matchesAvailability(
           quoFilter,
@@ -289,6 +335,8 @@ export default function ManpowerPoSrfTracking({
     srfFilter,
     poFilter,
   ]);
+
+  const openSrf = (id: number) => setLocation(`/contracts/${id}/edit`);
 
   const filtersActive =
     monthFilter !== "all" ||
@@ -427,37 +475,35 @@ export default function ManpowerPoSrfTracking({
                       </div>
                     </td>
                     {visibleMonthKeys.map((mk) => {
-                      const cell = cellFor(m.id, mk);
+                      const entries = cellFor(m.id, mk);
                       return (
                         <td
                           key={mk}
                           className="px-2 py-2 text-center align-top"
                         >
-                          <div className="flex flex-col gap-1 w-32 mx-auto">
-                            <TrackedNumber
-                              label="Quo"
-                              value={cell.quotationNo}
-                              srfId={cell.srfId}
-                              onOpen={(id) =>
-                                setLocation(`/contracts/${id}/edit`)
-                              }
-                            />
-                            <TrackedNumber
-                              label="SRF"
-                              value={cell.srfReference}
-                              srfId={cell.srfId}
-                              onOpen={(id) =>
-                                setLocation(`/contracts/${id}/edit`)
-                              }
-                            />
-                            <TrackedNumber
-                              label="PO"
-                              value={cell.poNo}
-                              srfId={cell.srfId}
-                              onOpen={(id) =>
-                                setLocation(`/contracts/${id}/edit`)
-                              }
-                            />
+                          <div className="flex flex-col gap-1.5 w-32 mx-auto">
+                            {entries.length === 0 ? (
+                              <SrfNumbers
+                                entry={null}
+                                onOpen={openSrf}
+                              />
+                            ) : (
+                              entries.map((entry, i) => (
+                                <div
+                                  key={entry.srfId}
+                                  className={
+                                    i > 0
+                                      ? "pt-1.5 border-t border-dashed border-border"
+                                      : undefined
+                                  }
+                                >
+                                  <SrfNumbers
+                                    entry={entry}
+                                    onOpen={openSrf}
+                                  />
+                                </div>
+                              ))
+                            )}
                           </div>
                         </td>
                       );
