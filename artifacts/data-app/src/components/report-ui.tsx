@@ -245,13 +245,17 @@ export function KpiRow({
   cols = 6,
 }: {
   children: ReactNode;
-  cols?: 3 | 4 | 5 | 6;
+  cols?: 3 | 4 | 5 | 6 | 7;
 }) {
   const wide = {
     3: "xl:grid-cols-3",
     4: "xl:grid-cols-4",
     5: "xl:grid-cols-5",
     6: "xl:grid-cols-6",
+    // Seven only unfolds at 2xl. Seven 160px tiles need ~1400px of grid, so on
+    // a 1280px laptop this stays a 4-up that wraps cleanly rather than
+    // squeezing every label onto two lines.
+    7: "xl:grid-cols-4 2xl:grid-cols-7",
   }[cols];
   // 2-up on phones, 3-up on tablet and laptop, the full run only once there
   // is width for it — six 160px tiles side by side on a 1280px laptop leaves

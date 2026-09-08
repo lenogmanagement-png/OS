@@ -107,6 +107,22 @@ export const employeesTable = pgTable("employees", {
   // inactive; rows are never deleted, so historical headcount stays correct.
   exitDate: date("exit_date"),
   exitReason: text("exit_reason"),
+  /**
+   * WHY the engagement ended — `resignation` or `end_of_tenure`.
+   *
+   * The distinction is not cosmetic: attrition measures people the company
+   * lost, and a fixed-term contract reaching its agreed end date is not a
+   * loss. Counting the two together inflates the attrition rate every time a
+   * batch of ICS contracts lapses on schedule, which is precisely when the
+   * number is read.
+   *
+   * Nullable, and null means `resignation`. Every exit recorded before this
+   * column existed went through the one "Record exit" action, which is the
+   * attrition path — so the default preserves what those rows already meant
+   * rather than quietly reclassifying history. Read it through
+   * `isAttritionExit()` instead of comparing to a string.
+   */
+  exitType: text("exit_type"),
 
   // ── Contact ───────────────────────────────────────────────────────
   email: text("email"),
@@ -120,6 +136,50 @@ export const employeesTable = pgTable("employees", {
 });
 
 export const EMPLOYMENT_TYPES = ["FTE", "ICS", "Intern"] as const;
+
+/**
+ * How an engagement ended.
+ *
+ *  - `resignation` — the person left. This is attrition.
+ *  - `end_of_tenure` — the contracted term ran out and was not renewed. The
+ *    person is gone and out of headcount exactly as with a resignation, but
+ *    the company did not lose anybody it was trying to keep, so it is not
+ *    attrition.
+ */
+export const EXIT_TYPES = ["resignation", "end_of_tenure"] as const;
+export type ExitType = (typeof EXIT_TYPES)[number];
+
+/**
+ * Whether an exit counts against attrition. Null — every row written before
+ * the column existed — means yes, because the only exit action at the time
+ * was the resignation one.
+ */
+export function isAttritionExit(exitType: string | null | undefined): boolean {
+  return exitType !== "end_of_tenure";
+}
+
+/**
+ * The SQL predicate for the same rule, for the aggregate queries that cannot
+ * round-trip through the function above. Written once so a dashboard tile and
+ * the attrition page can never drift apart on what counts.
+ *
+ * `alias` is a table alias, never user input — every call site passes a
+ * literal — and is interpolated because an identifier cannot be bound.
+ */
+export const ATTRITION_EXIT_SQL = (alias = "e") =>
+  `(${alias}.exit_type IS DISTINCT FROM 'end_of_tenure')`;
+
+/**
+ * Interns are excluded from every workforce figure except their own headcount
+ * tile: an internship is a programme with its own intake and its own end date,
+ * and folding it into headcount, tenure, age and hiring charts moves those
+ * numbers for a reason that has nothing to do with the workforce being
+ * measured. Written once so every query and chart draws the line in the same
+ * place.
+ */
+export const WORKFORCE_TYPES = ["FTE", "ICS"] as const;
+export const EXCLUDE_INTERN_SQL = (alias = "e") =>
+  `(${alias}.employment_type <> 'Intern')`;
 export const GENDERS = ["Male", "Female"] as const;
 
 /**
@@ -209,6 +269,7 @@ const baseEmployeeSchema = createInsertSchema(employeesTable, {
     contractEndDate: true,
     exitDate: true,
     exitReason: true,
+    exitType: true,
     email: true,
     phone: true,
     photo: true,

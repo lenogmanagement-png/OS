@@ -44,6 +44,7 @@ import {
   Building2,
   Settings2,
   UserMinus,
+  CalendarX2,
   Recycle,
   FolderKanban,
   MapPin,
@@ -355,15 +356,33 @@ const HRMS_ITEMS: NavItem[] = [
     label: "HRMS Dashboard",
     icon: LayoutDashboard,
   },
+  // Every screen that is a list of people, behind one toggle. The three are
+  // one register split by whether the person still works here and, if not,
+  // why they left — the directory deliberately hides anyone with an exit
+  // date, so the two exit screens are exactly the rows it excludes. Sitting
+  // them side by side at the top level read as three unrelated modules.
+  // href is unused for a sub-group — see NavItem.
   {
-    href: "/hrms/employees",
-    label: "Employee Directory",
+    href: "",
+    label: "Staff Directory",
     icon: Users,
-  },
-  {
-    href: "/hrms/attrition",
-    label: "Resigned & Attrition",
-    icon: UserMinus,
+    items: [
+      {
+        href: "/hrms/employees",
+        label: "Employee Directory",
+        icon: Users,
+      },
+      {
+        href: "/hrms/attrition",
+        label: "Resigned & Attrition",
+        icon: UserMinus,
+      },
+      {
+        href: "/hrms/end-of-contract",
+        label: "End of Contract",
+        icon: CalendarX2,
+      },
+    ],
   },
   {
     href: "/hrms/reference",

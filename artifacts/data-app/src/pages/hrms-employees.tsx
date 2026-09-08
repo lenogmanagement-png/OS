@@ -17,6 +17,7 @@ import {
   Trash2,
   Upload,
   ShieldAlert,
+  CalendarX2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -75,6 +76,7 @@ import {
   MALAYSIAN_STATES,
   FIXED_TERM_TYPES,
   EMPLOYMENT_CHANGE_REASONS,
+  type ExitType,
   type Employee,
   type EmploymentType,
   type EmploymentPeriod,
@@ -311,13 +313,35 @@ export default function HrmsEmployeesPage() {
       toast({ title: "Could not save", description: e.message, variant: "destructive" }),
   });
 
+  /**
+   * Both ways out of the directory, which differ in one thing: whether the
+   * departure counts against attrition.
+   *
+   * A resignation is somebody the company lost. A contract reaching its agreed
+   * end date is not — nobody was trying to keep them past a term both sides
+   * signed up to — so counting the two together makes the attrition rate jump
+   * every time a batch of ICS contracts lapses on schedule, which is exactly
+   * when the number gets read. Everything else about the two is identical: the
+   * row survives, the exit date is today, and headcount history stays correct.
+   */
   const exitMutation = useMutation({
-    mutationFn: (id: number) => exitEmployee(id),
-    onSuccess: () => {
+    mutationFn: ({ id, exitType }: { id: number; exitType: ExitType }) =>
+      exitEmployee(id, undefined, undefined, exitType),
+    onSuccess: (_res, vars) => {
       invalidate();
+      // Both exit registers: which of the two the person lands on depends on
+      // the button that was pressed, and the other one must not keep a stale
+      // count of the total.
+      queryClient.invalidateQueries({ queryKey: ["hrms-exits"] });
       toast({
-        title: "Exit recorded",
-        description: "The record is kept so headcount history stays correct.",
+        title:
+          vars.exitType === "end_of_tenure"
+            ? "End of tenure recorded"
+            : "Exit recorded",
+        description:
+          vars.exitType === "end_of_tenure"
+            ? "They are out of headcount, and this does not count as attrition."
+            : "The record is kept so headcount history stays correct.",
       });
     },
     onError: (e: Error) =>
@@ -752,15 +776,35 @@ export default function HrmsEmployeesPage() {
                       onClick={() => {
                         if (
                           confirm(
-                            `Record an exit for ${e.fullName}? The record is kept, not deleted, so headcount history stays correct.`,
+                            `Record an exit for ${e.fullName}? The record is kept, not deleted, so headcount history stays correct. This counts as attrition — use End of Tenure if their contract simply ran out.`,
                           )
                         )
-                          exitMutation.mutate(e.id);
+                          exitMutation.mutate({
+                            id: e.id,
+                            exitType: "resignation",
+                          });
                       }}
                       className="text-muted-foreground hover:text-destructive transition-colors"
-                      title="Record exit"
+                      title="Record exit (resignation — counts as attrition)"
                     >
                       <UserMinus className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (
+                          confirm(
+                            `Record end of tenure for ${e.fullName}? Their contract ran its course — they leave the active directory, but this is NOT counted as attrition.`,
+                          )
+                        )
+                          exitMutation.mutate({
+                            id: e.id,
+                            exitType: "end_of_tenure",
+                          });
+                      }}
+                      className="text-muted-foreground hover:text-amber-600 transition-colors"
+                      title="End of tenure (contract ended — not attrition)"
+                    >
+                      <CalendarX2 className="w-3.5 h-3.5" />
                     </button>
                     {mayDelete && (
                       <button

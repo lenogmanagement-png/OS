@@ -123,13 +123,26 @@ interface DashboardData {
     unfiltered: string[];
   };
   headline: {
+    /** Active headcount EXCLUDING interns — see `intern` for those. */
     total: number;
     fte: number;
     ics: number;
+    /**
+     * Active interns. The only figure on this page that counts them: every
+     * chart and every other tile excludes internships, because a cohort
+     * arriving or finishing on an academic calendar moves those numbers for
+     * reasons that say nothing about the workforce they measure.
+     */
     intern: number;
     exited: number;
+    /** Exits the attrition rate is built from — end-of-tenure excluded. */
+    attrition_exited?: number;
     avg_age: string | null;
     attrition_rate: string | null;
+    /** Average years of service — join date to exit date, or to today. */
+    avg_tenure_years?: string | null;
+    /** How many non-intern records have a join date to compute it from. */
+    tenure_basis?: number;
   };
   /**
    * Fields added after the first release of this page are typed optional on
@@ -158,7 +171,6 @@ interface DashboardData {
       month: string;
       fte: number;
       ics: number;
-      intern: number;
       total: number;
     }[];
     onboardingByDeptMonth?: {
@@ -185,11 +197,20 @@ interface DashboardData {
       position: string;
       department: string;
       level: string | null;
+      /** The linked grade code, falling back to the legacy free-text band. */
+      grade: string | null;
       headcount: number;
       status: string;
       requested_date: string | null;
+      /** The date it is meant to be filled by; null when none was committed. */
+      deadline: string | null;
       closed_date: string | null;
       requested_by: string | null;
+      /** Linked employee name, else the name typed at offer stage. */
+      filled_by: string | null;
+      /** Derived server-side: past the deadline and still unfilled. */
+      delayed: boolean;
+      days_late: number | null;
       remark: string | null;
       age_days: number | null;
     }[];
@@ -257,6 +278,10 @@ const STATUS_LABEL: Record<string, string> = {
   on_hold: "On Hold",
   not_completed: "Not Completed",
   cancelled: "Cancelled",
+  // Derived, not stored: an open or on-hold request past the date it was meant
+  // to be filled by. The server groups on the same expression, so this bucket
+  // is a real slice of the total rather than an overlay on Open.
+  delayed: "Delayed",
 };
 const statusLabel = (s: string) => STATUS_LABEL[s] ?? s;
 
@@ -338,11 +363,11 @@ function ShareDonut({
   /**
    * Every category gets its own slice — nothing is folded into "Other".
    *
-   * That needs more colours than the palette has. Rather than cycling it,
-   * which would give two departments the identical fill, slices past the sixth
-   * take the same hue shifted in lightness: adjacent slices still differ in
-   * hue, and a slice differs from its same-hue twin six positions away by
-   * being visibly lighter. The legend names every slice, and the table view
+   * That can need more colours than the palette has. Rather than cycling it,
+   * which would give two departments the identical fill, slices past the last
+   * palette slot take the same hue shifted in lightness: adjacent slices still
+   * differ in hue, and a slice differs from its same-hue twin a full lap away
+   * by being visibly lighter. The legend names every slice, and the table view
    * carries the exact figures, so the colour is doing recognition work rather
    * than carrying the value on its own.
    */
@@ -500,12 +525,14 @@ export default function HrmsDashboardPage() {
   });
 
   // Hires and exits share a year axis; merged so the two series line up.
+  // FTE and ICS only — interns are excluded from every chart on this page, so
+  // there is no Intern series to plot here.
   const ageByType = useMemo(() => {
     if (!data) return [];
     const bands = ["20-24", "25-29", "30-34", "35-39", "40+"];
     return bands.map((b) => {
       const row: Record<string, string | number> = { band: b };
-      ["FTE", "ICS", "Intern"].forEach((t) => {
+      ["FTE", "ICS"].forEach((t) => {
         row[t] =
           data.demographics.byAgeBand.find(
             (r) => r.band === b && r.employment_type === t,
@@ -583,7 +610,6 @@ export default function HrmsDashboardPage() {
         month: r.month,
         FTE: r.fte,
         ICS: r.ics,
-        Intern: r.intern,
         total: r.total,
       })),
     [data],
@@ -749,10 +775,12 @@ export default function HrmsDashboardPage() {
           value={employmentType}
           onChange={setEmploymentType}
           allLabel="All Types"
+          // No Intern option: internships are excluded from every chart here,
+          // so filtering to them would return a page of empty plots — which
+          // reads as "no data" rather than "excluded by design".
           options={[
             { value: "FTE", label: "FTE" },
             { value: "ICS", label: "ICS" },
-            { value: "Intern", label: "Intern" },
           ]}
         />
         <FilterSelect
@@ -805,24 +833,65 @@ export default function HrmsDashboardPage() {
           forceMount={pdfPreparing || undefined} className="mt-4 space-y-3">
           <SectionHeader>Main HR Summary</SectionHeader>
 
-          <KpiRow>
-            <KpiTile label="Total Headcount" value={h.total} sub="Active employees" accent="teal" />
+          <KpiRow cols={7}>
+            <KpiTile
+              label="Total Headcount"
+              value={h.total}
+              sub="Active FTE + ICS"
+              accent="teal"
+            />
             <KpiTile label="Active FTE" value={h.fte} sub="Full-time employees" accent="teal" />
             <KpiTile label="Active ICS" value={h.ics} sub="Contract staff" accent="blue" />
-            <KpiTile label="Active Interns" value={h.intern} sub="Internship programme" accent="amber" />
+            {/* The one tile that counts interns. Everything else on this page,
+                this row's Total Headcount included, leaves them out. */}
+            <KpiTile
+              label="Active Interns"
+              value={h.intern}
+              sub="Not in any other figure"
+              accent="amber"
+            />
             <KpiTile
               label="Average Age"
               value={h.avg_age ?? "—"}
               sub={h.avg_age ? "Years" : "Needs dates of birth"}
               accent="purple"
             />
+            {/* Length of service, join date to exit date — or to today for
+                anyone still here, which is the only endpoint an open-ended FTE
+                contract has. Past staff are counted: leaving is what a
+                completed tenure is, and averaging only the people still here
+                would report how long the survivors have stayed. */}
+            <KpiTile
+              label="Average Employee Tenure"
+              value={
+                h.avg_tenure_years != null
+                  ? `${Number(h.avg_tenure_years).toFixed(1)} yrs`
+                  : "—"
+              }
+              sub={
+                h.avg_tenure_years != null
+                  ? "Join date to exit, or to today"
+                  : "Needs join dates"
+              }
+              accent="green"
+            />
             <KpiTile
               label="Attrition Rate"
               value={h.attrition_rate != null ? `${h.attrition_rate}%` : "—"}
-              sub={`${h.exited} exits on record`}
+              sub={`${h.attrition_exited ?? h.exited} resignations on record`}
               accent="orange"
             />
           </KpiRow>
+
+          {/* Said once, plainly, rather than left to be inferred from tiles
+              that quietly disagree with the Employee Directory's row count. */}
+          <p className="text-[11px] text-muted-foreground">
+            Interns are excluded from every figure and chart on this dashboard
+            except the Active Interns tile — an internship runs to a fixed term
+            on an academic calendar, so folding it in moves headcount, tenure,
+            hiring and attrition for reasons that have nothing to do with the
+            workforce being measured.
+          </p>
 
           <Row className="mt-3">
             <ChartCard
@@ -916,7 +985,7 @@ export default function HrmsDashboardPage() {
                         style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
                       />
                     </Bar>
-                    <Bar dataKey="fall" stackId="w" fill={palette[5]}>
+                    <Bar dataKey="fall" stackId="w" fill={palette[3]}>
                       <LabelList
                         dataKey="net"
                         position="top"
@@ -924,7 +993,7 @@ export default function HrmsDashboardPage() {
                         style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
                       />
                     </Bar>
-                    <Bar dataKey="total" stackId="w" fill={palette[2]}>
+                    <Bar dataKey="total" stackId="w" fill={palette[1]}>
                       <LabelList
                         dataKey="total"
                         position="top"
@@ -1003,12 +1072,11 @@ export default function HrmsDashboardPage() {
               height={CH_LG}
               table={
                 <DataTable
-                  cols={["Month", "FTE", "ICS", "Intern", "Total"]}
+                  cols={["Month", "FTE", "ICS", "Total"]}
                   rows={hiresByMonth.map((r) => [
                     r.month,
                     r.FTE,
                     r.ICS,
-                    r.Intern,
                     r.total,
                   ])}
                 />
@@ -1034,8 +1102,7 @@ export default function HrmsDashboardPage() {
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
                   <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
                   <Bar dataKey="FTE" stackId="hire" fill={palette[0]} />
-                  <Bar dataKey="ICS" stackId="hire" fill={palette[2]} />
-                  <Bar dataKey="Intern" stackId="hire" fill={palette[1]} />
+                  <Bar dataKey="ICS" stackId="hire" fill={palette[1]} />
                 </BarChart>
               </ResponsiveContainer>
             </ChartCard>
@@ -1184,12 +1251,11 @@ export default function HrmsDashboardPage() {
               height={CH}
               table={
                 <DataTable
-                  cols={["Band", "FTE", "ICS", "Intern"]}
+                  cols={["Band", "FTE", "ICS"]}
                   rows={ageByType.map((r) => [
                     r.band as string,
                     r.FTE as number,
                     r.ICS as number,
-                    r.Intern as number,
                   ])}
                 />
               }
@@ -1209,7 +1275,6 @@ export default function HrmsDashboardPage() {
                     <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
                     <Bar dataKey="FTE" fill={palette[0]} radius={[4, 4, 0, 0]} />
                     <Bar dataKey="ICS" fill={palette[1]} radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="Intern" fill={palette[2]} radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -1226,7 +1291,7 @@ export default function HrmsDashboardPage() {
                 />
               }
             >
-              <CategoryBar data={data.demographics.byGrade} color={palette[3]} />
+              <CategoryBar data={data.demographics.byGrade} color={palette[6]} />
             </ChartCard>
           </Row>
 
@@ -1290,7 +1355,7 @@ export default function HrmsDashboardPage() {
               width and read as buttons rather than as figures — the same data
               at the same weight as the Main Summary KPIs makes the two tabs
               scan alike. The row is `cols` wide so it fills the dashboard. */}
-          <KpiRow cols={6}>
+          <KpiRow cols={7}>
             <KpiTile
               label="Total Requests"
               value={data.hiring.byStatus.reduce((s, r) => s + r.value, 0)}
@@ -1396,25 +1461,36 @@ export default function HrmsDashboardPage() {
                     "RRF No",
                     "Position",
                     "Department",
-                    "Level",
+                    "Grade",
                     "Heads",
+                    "Requested By",
                     "Requested",
+                    "Deadline",
                     "Age",
                     "Status",
-                    "Requested By",
+                    "Filled By",
                   ]}
                   rows={(data.hiring.openRequisitions ?? []).map((r) => [
                     r.rrf_no,
                     r.position,
                     r.department,
-                    r.level ?? "—",
+                    // The linked grade code, falling back to the legacy band
+                    // for requests raised before grades reached this form.
+                    r.grade ?? r.level ?? "—",
                     r.headcount,
+                    r.requested_by ?? "—",
                     r.requested_date ?? "—",
+                    r.deadline ?? "—",
                     // Days open for anything still moving; days it took to
                     // stop for anything that already has.
                     r.age_days != null ? `${r.age_days}d` : "—",
-                    statusLabel(r.status),
-                    r.requested_by ?? "—",
+                    // Delayed displaces the stored status, and says by how
+                    // much — "Delayed" alone does not tell you whether it is a
+                    // week or a quarter late.
+                    r.delayed
+                      ? `Delayed ${r.days_late != null ? `${r.days_late}d` : ""}`.trim()
+                      : statusLabel(r.status),
+                    r.filled_by ?? "—",
                   ])}
                 />
               </div>
@@ -1748,7 +1824,7 @@ export default function HrmsDashboardPage() {
                     <YAxis tick={axisTick} tickFormatter={(v) => `${v / 1000}k`} />
                     <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => MYR(v)} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
                     <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
-                    <Bar dataKey="Budget" fill={palette[3]} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="Budget" fill={palette[2]} radius={[4, 4, 0, 0]} />
                     <Bar dataKey="Spent" fill={palette[0]} radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -1778,7 +1854,7 @@ export default function HrmsDashboardPage() {
                   <YAxis tick={axisTick} allowDecimals={false} />
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
                   <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
-                  <Bar dataKey="target_hours" name="Target" fill={palette[3]} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="target_hours" name="Target" fill={palette[2]} radius={[4, 4, 0, 0]} />
                   <Bar dataKey="actual_hours" name="Actual" fill={palette[0]} radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
@@ -1839,7 +1915,7 @@ export default function HrmsDashboardPage() {
                   <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
                   <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11, paddingTop: 2 }} iconSize={9} iconType="circle" />
                   <Bar dataKey="completed" name="Completed" fill={palette[0]} radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="hours" name="Hours" fill={palette[3]} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="hours" name="Hours" fill={palette[2]} radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </ChartCard>

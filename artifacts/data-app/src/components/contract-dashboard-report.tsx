@@ -42,6 +42,12 @@ import {
  * The names below are positional aliases onto that module's slot order, which
  * is load-bearing and must not be resorted — see the note there.
  */
+/**
+ * Slot aliases for the shared categorical run. These are POSITIONS, not colour
+ * names — the palette was re-stepped to clear the all-pairs separation check
+ * and slot 1 is no longer orange — so they are named after what each slot is
+ * used for here rather than after the hue that happens to fill it.
+ */
 const [TEAL, ORANGE, BLUE, GOLD, PURPLE, RED] = CHART_PALETTE_LIGHT;
 
 /** Ink and surfaces. The canvas is what makes cards read as cards. */

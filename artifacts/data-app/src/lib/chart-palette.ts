@@ -3,42 +3,65 @@ import { useEffect, useState } from "react";
 /**
  * Categorical chart palette, in fixed assignment order.
  *
- * Both runs are validated (OKLab CVD ΔE, chroma floor, lightness band,
- * contrast vs surface). Two things about them are deliberate:
+ * Both runs are validated with the OKLab checker (CVD ΔE, chroma floor,
+ * lightness band, contrast vs surface) on ADJACENT pairs *and* on ALL pairs.
+ * The all-pairs check is the one that matters here and the one the previous
+ * six-step run failed: a donut, a legend and a multi-line chart put every
+ * colour against every other, not just its neighbours, and the old orange
+ * (#f5934a) and gold (#c9973d) sat at ΔE 7.7 under normal vision and 2.0 under
+ * protanopia — the same colour, in practice, wherever they met. Blue and
+ * purple were nearly as close at 11.9. This run's worst all-pairs figures are
+ * 19.1 (light) and 18.4 (dark) under normal vision, both comfortably over the
+ * 15 floor.
  *
- *  1. The order is NOT the app's original teal→blue→orange→purple→gold→red.
- *     In that order the adjacent pair red↔gold scored ΔE 6.1 under deuteranopia,
- *     inside the 6–8 "floor" band where a palette is only legal with secondary
- *     encoding. Moving orange and gold apart from their neighbours lifts the
- *     worst adjacent pair to ΔE 10.8. Order is load-bearing — do not resort.
+ * Three things about them are deliberate:
  *
- *  2. Dark is a separate set of steps, not a filter or opacity change on the
- *     light one. The light steps sit at OKLCH L 0.67–0.75, outside the
- *     0.48–0.67 band that holds ≥3:1 against a dark surface.
+ *  1. Eight steps, not six. The old run ran out at six and the donuts fell
+ *     back to re-using a hue at a different lightness, which is what "why are
+ *     two departments the same colour" actually was. Eight covers every
+ *     categorical chart in the app; past that a series still folds into
+ *     "Other" rather than cycling.
  *
- * The light run carries a contrast warning (several steps sit below 3:1 on a
- * near-white surface), which obliges visible relief: every chart using it
- * ships a legend, and the dashboards pair each chart with a table view.
+ *  2. The order is load-bearing and is NOT sorted by hue. It is the ordering
+ *     that maximises the weakest *adjacent* pair — the pair that ends up
+ *     touching in a stacked bar — which lands at ΔE 20.0 (light) and 15.3
+ *     (dark) under CVD simulation. Re-sorting these into a pleasing rainbow
+ *     puts the close pairs back next to each other. Do not resort.
+ *
+ *  3. Dark is a separate set of steps, not a filter or an opacity change on
+ *     the light one: the light steps sit outside the OKLCH L 0.48–0.67 band
+ *     that holds up against a dark surface. Slots keep their hue family across
+ *     the two runs where the dark band allows it; the narrow band means a
+ *     couple of slots shift family, which is invisible in use because nobody
+ *     sees both themes at once.
+ *
+ * Both runs carry a contrast warning (some steps sit below 3:1 on their
+ * surface), which obliges visible relief: every chart using them ships a
+ * legend, and each dashboard pairs its charts with a table view.
  *
  * Hues are assigned in order and never cycled — a 9th series folds into
  * "Other" rather than reusing slot 1.
  */
 export const CHART_PALETTE_LIGHT = [
   "#1fbf9f", // teal
-  "#f5934a", // orange
-  "#4f9be0", // blue
-  "#c9973d", // gold
-  "#7c6fe0", // purple
-  "#e85c5c", // red
+  "#137ca4", // deep blue
+  "#d3ad0b", // gold
+  "#ca1966", // crimson
+  "#b6a0fb", // lavender
+  "#966802", // bronze
+  "#9142d0", // purple
+  "#fd7881", // salmon
 ] as const;
 
 export const CHART_PALETTE_DARK = [
-  "#14a085",
-  "#d97706",
-  "#3b82c4",
-  "#a87c2a",
-  "#6d5fd0",
-  "#d14a4a",
+  "#067650", // green-teal
+  "#179ec2", // cyan
+  "#a78e08", // gold
+  "#a20f9d", // magenta
+  "#9370ff", // lavender
+  "#b63e0b", // burnt orange
+  "#0456d9", // blue
+  "#f13f8a", // pink
 ] as const;
 
 /**

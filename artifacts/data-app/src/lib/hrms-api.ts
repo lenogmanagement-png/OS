@@ -116,6 +116,12 @@ export interface Employee {
   contractEndDate: string | null;
   exitDate: string | null;
   exitReason: string | null;
+  /**
+   * Why the engagement ended. Null on every exit recorded before the field
+   * existed, which means `resignation` — read `countsAsAttrition` rather than
+   * comparing this yourself.
+   */
+  exitType: ExitType | null;
   email: string | null;
   phone: string | null;
   photo: string | null;
@@ -123,6 +129,11 @@ export interface Employee {
   age: number | null;
   /** Derived server-side: true while exitDate is null. */
   active: boolean;
+  /**
+   * Derived server-side: whether this exit counts against attrition. False for
+   * anyone still here, and for a contract that simply ran its course.
+   */
+  countsAsAttrition: boolean;
   /** Days until contractEndDate; negative once lapsed, null if open-ended. */
   contractDaysRemaining: number | null;
   createdAt: string;
@@ -135,6 +146,7 @@ export type EmployeeInput = Partial<
     | "id"
     | "age"
     | "active"
+    | "countsAsAttrition"
     | "contractDaysRemaining"
     | "createdAt"
     | "updatedAt"
@@ -253,22 +265,52 @@ export interface ExitedEmployee extends Employee {
 }
 
 export interface AttritionReport {
+  /** The scope the server applied; null when the whole register was asked for. */
+  exitType: ExitType | null;
   rows: ExitedEmployee[];
   summary: {
+    /** Whole-register figures — NOT scoped, so both exit screens agree. */
     totalExits: number;
+    /** Exits that count against attrition — everything but end-of-tenure. */
+    attritionExits: number;
+    /** Contracts that simply ran their course. Not attrition. */
+    tenureEndExits: number;
     exitsLast12Months: number;
+    attritionLast12Months: number;
+    /** Exits matching the requested scope — the rows actually returned. */
+    scopedExits: number;
+    scopedLast12Months: number;
+    /** Active non-intern headcount — the attrition denominator. */
     activeHeadcount: number;
-    /** Exits in the last 12 months over current active headcount. */
+    /**
+     * Attrition exits in the last 12 months over current active headcount.
+     * End-of-tenure exits and interns are out of it on both sides.
+     */
     attritionRate: number | null;
+    /**
+     * Average tenure at the point of leaving, over the rows in scope with
+     * interns excluded. Attrition exits only when no scope was requested.
+     */
     avgTenureMonths: number | null;
   };
+  /** All three breakdowns are scoped the same way `rows` is. */
   byYear: { year: number; value: number }[];
   byDepartment: { name: string; value: number }[];
   byReason: { name: string; value: number }[];
 }
 
-export function getAttrition(): Promise<AttritionReport> {
-  return request<AttritionReport>("/api/hrms/attrition");
+/**
+ * The exit register, optionally narrowed to one kind of exit.
+ *
+ * Scoping is a server concern rather than a filter on `rows`: the summary
+ * tiles and the year/department/reason breakdowns have to be computed over the
+ * same set the table shows, and filtering here would leave every figure above
+ * the table counting the other half too.
+ */
+export function getExitRegister(exitType?: ExitType): Promise<AttritionReport> {
+  return request<AttritionReport>(
+    `/api/hrms/attrition${exitType ? `?exitType=${exitType}` : ""}`,
+  );
 }
 
 /** Clear an exit — they did not leave after all, or they came back. */
@@ -320,15 +362,38 @@ export function deleteEmployeePermanently(
   );
 }
 
-/** Records an exit date rather than deleting — history must survive. */
+/**
+ * How an engagement ended.
+ *
+ *  - `resignation` — the person left. Counts as attrition.
+ *  - `end_of_tenure` — the contract reached its agreed end and was not
+ *    renewed. They are out of headcount exactly as a resignation is, but the
+ *    company did not lose anybody it was trying to keep, so it does not count
+ *    against attrition.
+ */
+export const EXIT_TYPES = ["resignation", "end_of_tenure"] as const;
+export type ExitType = (typeof EXIT_TYPES)[number];
+
+export const EXIT_TYPE_LABEL: Record<ExitType, string> = {
+  resignation: "Resigned",
+  end_of_tenure: "End of Tenure",
+};
+
+/**
+ * Records an exit date rather than deleting — history must survive.
+ *
+ * `exitType` defaults to `resignation` server-side when omitted, which is what
+ * every call written before the field meant.
+ */
 export function exitEmployee(
   id: number,
   exitDate?: string,
   exitReason?: string,
-): Promise<{ ok: boolean; exitDate: string }> {
+  exitType?: ExitType,
+): Promise<{ ok: boolean; exitDate: string; exitType: ExitType }> {
   return request(`/api/hrms/employees/${id}`, {
     method: "DELETE",
-    body: JSON.stringify({ exitDate, exitReason }),
+    body: JSON.stringify({ exitDate, exitReason, exitType }),
   });
 }
 
@@ -694,13 +759,21 @@ export type RecruitmentStatus =
   | "not_completed"
   | "cancelled";
 
+/**
+ * The status a request is SHOWN as. "Delayed" is not one of the stored values
+ * — it is derived from the deadline on every read and displaces whatever the
+ * request is stored as, so it can never be written back by mistake.
+ */
+export type RecruitmentDisplayStatus = RecruitmentStatus | "delayed";
+
 /** Display labels; the DB stores the underscored form. */
-export const RECRUITMENT_STATUS_LABEL: Record<RecruitmentStatus, string> = {
+export const RECRUITMENT_STATUS_LABEL: Record<RecruitmentDisplayStatus, string> = {
   open: "Open",
   completed: "Completed",
   on_hold: "On Hold",
   not_completed: "Not Completed",
   cancelled: "Cancelled",
+  delayed: "Delayed",
 };
 
 export const RECRUITMENT_LEVELS = [
@@ -730,6 +803,9 @@ export interface RecruitmentRequest {
   employmentType: string | null;
   headcount: number;
   requestedDate: string | null;
+  /** The date the position is meant to be filled by; null when none was set. */
+  deadline: string | null;
+  /** The stored status — never "delayed"; that is `displayStatus`. */
   status: RecruitmentStatus;
   closedDate: string | null;
   filledEmployeeId: number | null;
@@ -745,9 +821,21 @@ export interface RecruitmentRequest {
   remark: string | null;
   /** Derived server-side from requestedDate → closedDate. */
   daysToFill: number | null;
+  /** Derived server-side: past its deadline and still unfilled. */
+  delayed: boolean;
+  /** Derived server-side: "delayed" when late, else the stored status. */
+  displayStatus: RecruitmentDisplayStatus;
+  /** Derived server-side: whole days past the deadline, null when not late. */
+  daysLate: number | null;
 }
 
-export function listRequests(status?: RecruitmentStatus): Promise<RecruitmentRequest[]> {
+/**
+ * `status` filters on the *displayed* status, so "delayed" is a valid value
+ * here even though it is never stored.
+ */
+export function listRequests(
+  status?: RecruitmentDisplayStatus,
+): Promise<RecruitmentRequest[]> {
   return request<RecruitmentRequest[]>(
     `/api/hrms/recruitment/requests${status ? `?status=${status}` : ""}`,
   );
@@ -777,10 +865,13 @@ export function deleteRequest(id: number): Promise<{ ok: boolean }> {
 }
 
 export function getRecruitmentSummary(): Promise<{
-  byStatus: { status: RecruitmentStatus; count: number }[];
+  /** Counted on the displayed status, so "delayed" is one of the buckets. */
+  byStatus: { status: RecruitmentDisplayStatus; count: number }[];
   byDepartment: { department: string | null; count: number }[];
   byLevel: { level: string | null; count: number }[];
   avgDaysToFill: number | null;
+  /** Open or on-hold requests past their deadline. */
+  delayed: number;
 }> {
   return request("/api/hrms/recruitment/summary");
 }

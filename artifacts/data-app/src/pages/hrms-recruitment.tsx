@@ -8,6 +8,7 @@ import {
   Link2,
   Clock,
   Upload,
+  AlarmClock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,8 +58,10 @@ import {
   RECRUITMENT_EMPLOYMENT_TYPES,
   type RecruitmentRequest,
   type RecruitmentStatus,
+  type RecruitmentDisplayStatus,
 } from "@/lib/hrms-api";
 
+/** The statuses a request can be SAVED as — "delayed" is not one of them. */
 const STATUSES: RecruitmentStatus[] = [
   "open",
   "completed",
@@ -67,12 +70,23 @@ const STATUSES: RecruitmentStatus[] = [
   "cancelled",
 ];
 
-const STATUS_STYLE: Record<RecruitmentStatus, string> = {
+/**
+ * What the filter offers. "Delayed" is derived from the deadline rather than
+ * stored, so it can be filtered and shown but never chosen on the form — the
+ * request is still Open or On Hold underneath.
+ */
+const FILTER_STATUSES: RecruitmentDisplayStatus[] = [...STATUSES, "delayed"];
+
+const STATUS_STYLE: Record<RecruitmentDisplayStatus, string> = {
   completed: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
   open: "bg-blue-500/15 text-blue-700 dark:text-blue-400",
   on_hold: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
   not_completed: "bg-rose-500/15 text-rose-700 dark:text-rose-400",
   cancelled: "bg-muted text-muted-foreground",
+  // Deliberately the loudest of the set: it is the only status that means
+  // something has gone wrong against a commitment, rather than describing
+  // where a request has got to.
+  delayed: "bg-red-600/20 text-red-700 dark:text-red-300 font-semibold",
 };
 
 const EMPTY = {
@@ -83,6 +97,7 @@ const EMPTY = {
   employmentType: "",
   headcount: "1",
   requestedDate: "",
+  deadline: "",
   status: "open" as RecruitmentStatus,
   closedDate: "",
   filledEmployeeId: "",
@@ -159,6 +174,7 @@ export default function HrmsRecruitmentPage() {
       employmentType: form.employmentType || null,
       headcount: Number(form.headcount) || 1,
       requestedDate: form.requestedDate || null,
+      deadline: form.deadline || null,
       status: form.status,
       closedDate: form.closedDate || null,
       filledEmployeeId: form.filledEmployeeId ? Number(form.filledEmployeeId) : null,
@@ -208,6 +224,7 @@ export default function HrmsRecruitmentPage() {
       employmentType: r.employmentType ?? "",
       headcount: String(r.headcount ?? 1),
       requestedDate: r.requestedDate ?? "",
+      deadline: r.deadline ?? "",
       status: r.status,
       closedDate: r.closedDate ?? "",
       filledEmployeeId: r.filledEmployeeId ? String(r.filledEmployeeId) : "",
@@ -233,9 +250,11 @@ export default function HrmsRecruitmentPage() {
 
   const rows = useMemo(() => {
     const all = requests ?? [];
+    // Filters on the displayed status so "Delayed" narrows to the late ones,
+    // and "Open" no longer returns rows the table is showing as Delayed.
     return statusFilter === "__all__"
       ? all
-      : all.filter((r) => r.status === statusFilter);
+      : all.filter((r) => r.displayStatus === statusFilter);
   }, [requests, statusFilter]);
 
   const counts = useMemo(() => {
@@ -299,12 +318,17 @@ export default function HrmsRecruitmentPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-7 gap-3">
         <Tile label="Total Requests" value={requests?.length ?? 0} />
         <Tile label="Completed" value={counts.completed ?? 0} tone="text-emerald-600" />
         <Tile label="Open" value={counts.open ?? 0} tone="text-blue-600" />
         <Tile label="On Hold" value={counts.on_hold ?? 0} tone="text-amber-600" />
         <Tile label="Not Completed" value={counts.not_completed ?? 0} tone="text-rose-600" />
+        <Tile
+          label="Delayed"
+          value={summary?.delayed ?? counts.delayed ?? 0}
+          tone="text-red-600"
+        />
         <Tile
           label="Avg Days to Fill"
           value={summary?.avgDaysToFill ?? "—"}
@@ -343,7 +367,7 @@ export default function HrmsRecruitmentPage() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="__all__">All statuses</SelectItem>
-            {STATUSES.map((s) => (
+            {FILTER_STATUSES.map((s) => (
               <SelectItem key={s} value={s}>
                 {RECRUITMENT_STATUS_LABEL[s]}
               </SelectItem>
@@ -359,7 +383,7 @@ export default function HrmsRecruitmentPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              {/* RRF No, Department, Level, Requested and Status are short,
+              {/* RRF No, Department, Grade, the dates and Status are short,
                   uniform values — centring them lines the column up and stops
                   the eye tracking a ragged left edge across the row. Position
                   stays left-aligned because it is free text of varying length,
@@ -370,8 +394,11 @@ export default function HrmsRecruitmentPage() {
               <TableHead className="text-xs text-center">Department</TableHead>
               <TableHead className="text-xs text-center">Grade</TableHead>
               <TableHead className="text-xs text-center">Type</TableHead>
+              <TableHead className="text-xs text-center">Requested By</TableHead>
               <TableHead className="text-xs text-center">Requested</TableHead>
+              <TableHead className="text-xs text-center">Deadline</TableHead>
               <TableHead className="text-xs text-center">Status</TableHead>
+              <TableHead className="text-xs text-center">Filled By</TableHead>
               <TableHead className="text-xs text-right">Days</TableHead>
               <TableHead className="text-xs w-20"></TableHead>
             </TableRow>
@@ -379,14 +406,14 @@ export default function HrmsRecruitmentPage() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={9} className="text-center text-xs py-8 text-muted-foreground">
+                <TableCell colSpan={12} className="text-center text-xs py-8 text-muted-foreground">
                   Loading…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={9} className="text-center text-xs py-8 text-muted-foreground">
+                <TableCell colSpan={12} className="text-center text-xs py-8 text-muted-foreground">
                   No requests match this filter.
                 </TableCell>
               </TableRow>
@@ -398,13 +425,45 @@ export default function HrmsRecruitmentPage() {
                 <TableCell className="text-xs text-center">{r.departmentName ?? "—"}</TableCell>
                 <TableCell className="text-xs text-center">{r.gradeLabel ?? "—"}</TableCell>
                 <TableCell className="text-xs text-center">{r.employmentType ?? "—"}</TableCell>
+                <TableCell className="text-xs text-center">{r.requestedBy ?? "—"}</TableCell>
                 <TableCell className="text-xs text-center">{r.requestedDate ?? "—"}</TableCell>
+                <TableCell className="text-xs text-center whitespace-nowrap">
+                  {r.deadline ? (
+                    <span className={r.delayed ? "text-red-600 font-medium" : ""}>
+                      {r.deadline}
+                    </span>
+                  ) : (
+                    "—"
+                  )}
+                </TableCell>
                 <TableCell className="text-center">
+                  {/* The derived status, not the stored one: a request past
+                      its deadline reads as Delayed while still being saved as
+                      Open or On Hold underneath. */}
                   <span
-                    className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${STATUS_STYLE[r.status]}`}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${STATUS_STYLE[r.displayStatus]}`}
+                    title={
+                      r.delayed
+                        ? `${RECRUITMENT_STATUS_LABEL[r.status]} — ${r.daysLate}d past the ${r.deadline} deadline`
+                        : undefined
+                    }
                   >
-                    {RECRUITMENT_STATUS_LABEL[r.status]}
+                    {r.delayed && <AlarmClock className="w-3 h-3" />}
+                    {RECRUITMENT_STATUS_LABEL[r.displayStatus]}
+                    {r.delayed && r.daysLate != null ? ` ${r.daysLate}d` : ""}
                   </span>
+                </TableCell>
+                <TableCell className="text-xs text-center">
+                  {r.filledByName ? (
+                    <span title={r.filledByLinked ? "Linked employee record" : "Typed name — not linked to a record yet"}>
+                      {r.filledByName}
+                      {!r.filledByLinked && (
+                        <span className="text-muted-foreground"> *</span>
+                      )}
+                    </span>
+                  ) : (
+                    "—"
+                  )}
                 </TableCell>
                 <TableCell className="text-xs text-right tabular-nums">
                   {r.daysToFill != null ? (
@@ -558,6 +617,19 @@ export default function HrmsRecruitmentPage() {
                 value={form.requestedDate}
                 onChange={(e) => setForm({ ...form, requestedDate: e.target.value })}
               />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Deadline</Label>
+              <Input
+                type="date"
+                className="h-9"
+                value={form.deadline}
+                onChange={(e) => setForm({ ...form, deadline: e.target.value })}
+              />
+              <p className="text-[10px] text-muted-foreground">
+                The date this should be filled by. Past it and still open, the
+                request shows as Delayed — nothing to set by hand.
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Status</Label>

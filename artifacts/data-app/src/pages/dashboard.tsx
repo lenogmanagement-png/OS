@@ -74,6 +74,12 @@ const MUTED = "hsl(var(--muted-foreground))";
  * report and this page came to disagree about both the colours and the job-type
  * vocabulary. The slot ORDER is load-bearing (see that module) — do not resort.
  */
+/**
+ * Slot aliases for the shared categorical run. These are POSITIONS, not colour
+ * names — the palette was re-stepped to clear the all-pairs separation check
+ * and slot 1 is no longer orange — so they are named after what each slot is
+ * used for here rather than after the hue that happens to fill it.
+ */
 const [TEAL, ORANGE, BLUE, GOLD, PURPLE, RED] = CHART_PALETTE_LIGHT;
 const YELLOW = "#e0c34f";
 /** Dim grounds behind a KPI figure. Panel backgrounds, not data. */

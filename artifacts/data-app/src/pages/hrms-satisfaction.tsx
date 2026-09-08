@@ -54,7 +54,12 @@ import {
   Legend,
   ResponsiveContainer,
 } from "recharts";
-import { legendCaps } from "@/lib/chart-palette";
+import {
+  legendCaps,
+  useChartPalette,
+  tooltipStyle,
+  gridStyle,
+} from "@/lib/chart-palette";
 import { useToast } from "@/hooks/use-toast";
 import {
   listSurveyRounds,
@@ -91,6 +96,7 @@ function Tile({
 }
 
 export default function HrmsSatisfactionPage() {
+  const palette = useChartPalette();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [roundOpen, setRoundOpen] = useState(false);
@@ -352,22 +358,20 @@ export default function HrmsSatisfactionPage() {
         <div style={{ width: "100%", height: 260 }}>
           <ResponsiveContainer>
             <LineChart data={trend}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              {/* The shared palette and tooltip, not a private pair of hex
+                  values: this chart plots the same two measures as the one on
+                  the HRMS dashboard, and the two were drawn in different
+                  colours. The literals it used were also fixed across themes,
+                  so they were tuned for neither. */}
+              <CartesianGrid {...gridStyle} vertical={false} />
               <XAxis dataKey="period" tick={{ fontSize: 10 }} />
               <YAxis domain={[50, 100]} tick={{ fontSize: 10 }} />
-              <RTooltip
-                contentStyle={{
-                  background: "hsl(var(--card))",
-                  border: "1px solid hsl(var(--border))",
-                  borderRadius: 6,
-                  fontSize: 11,
-                }}
-              />
+              <RTooltip contentStyle={tooltipStyle} />
               <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
               <Line
                 type="monotone"
                 dataKey="ENP"
-                stroke="#00897b"
+                stroke={palette[0]}
                 strokeWidth={2}
                 dot={{ r: 3 }}
                 connectNulls
@@ -375,7 +379,7 @@ export default function HrmsSatisfactionPage() {
               <Line
                 type="monotone"
                 dataKey="ESI ×20"
-                stroke="#d97706"
+                stroke={palette[1]}
                 strokeWidth={2}
                 dot={{ r: 3 }}
                 connectNulls

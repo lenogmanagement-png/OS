@@ -42,12 +42,17 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
   const departmentId = asId(req.query["departmentId"]);
   const gradeId = asId(req.query["gradeId"]);
   const employmentTypeRaw = req.query["employmentType"];
-  // Whitelisted rather than passed through: it reaches a WHERE clause, and
-  // an unbounded string here is a filter on a column with a known domain.
+  /**
+   * Whitelisted rather than passed through: it reaches a WHERE clause, and an
+   * unbounded string here is a filter on a column with a known domain.
+   *
+   * "Intern" is deliberately NOT offered. Interns are excluded from every
+   * figure on this dashboard except their own headcount tile (see
+   * `empFilter`), so filtering to them would return a page of empty charts —
+   * which reads as "no data" rather than "excluded by design".
+   */
   const employmentType =
-    employmentTypeRaw === "FTE" ||
-    employmentTypeRaw === "ICS" ||
-    employmentTypeRaw === "Intern"
+    employmentTypeRaw === "FTE" || employmentTypeRaw === "ICS"
       ? employmentTypeRaw
       : null;
 
@@ -60,7 +65,7 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
    * through `sql.raw` because an identifier cannot be a bound parameter. It
    * is never user input; every call site passes a literal.
    */
-  function empFilter(alias: string) {
+  function userFilter(alias: string) {
     const a = sql.raw(alias);
     const parts = [];
     if (departmentId != null) parts.push(sql` AND ${a}.department_id = ${departmentId}`);
@@ -69,35 +74,99 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
     return parts.length ? sql.join(parts, sql``) : sql``;
   }
 
+  /**
+   * The predicate every chart on this dashboard runs under: the sidebar
+   * filters, plus the standing exclusion of interns.
+   *
+   * An internship is a programme, not a job. Its intake arrives in cohorts on
+   * an academic calendar and every one of them ends on schedule, so leaving
+   * interns in moves headcount, tenure, age, hiring and attrition for reasons
+   * that say nothing about the workforce those charts are measuring — a
+   * finishing cohort reads as a wave of departures, and an arriving one as a
+   * hiring spree. They are reported in one place instead: the Active Interns
+   * tile, which is the only figure that uses `userFilter` directly.
+   */
+  function empFilter(alias: string) {
+    return sql`${userFilter(alias)} AND ${sql.raw(alias)}.employment_type <> 'Intern'`;
+  }
+
   /** Department-only predicate, for tables that have no employment type or grade. */
   function deptFilter(alias: string, column = "department_id") {
     if (departmentId == null) return sql``;
     return sql` AND ${sql.raw(alias)}.${sql.raw(column)} = ${departmentId}`;
   }
 
-  // ── Headline counts ──────────────────────────────────────────────────
+  /* ── Headline counts ──────────────────────────────────────────────────
+   *
+   * The one query on this route that runs under `userFilter` rather than
+   * `empFilter`, because the Active Interns tile is the single place interns
+   * are reported. Every other figure here restates the exclusion in its own
+   * FILTER clause instead — `active` below is the shared definition of a head
+   * that counts.
+   */
   const [headline] = rowsOf(
     await db.execute(sql`
-      SELECT count(*) FILTER (WHERE exit_date IS NULL)::int                            AS total,
-             count(*) FILTER (WHERE exit_date IS NULL AND employment_type='FTE')::int    AS fte,
-             count(*) FILTER (WHERE exit_date IS NULL AND employment_type='ICS')::int    AS ics,
-             count(*) FILTER (WHERE exit_date IS NULL AND employment_type='Intern')::int AS intern,
-             count(*) FILTER (WHERE exit_date IS NOT NULL)::int                          AS exited,
+      WITH w AS (
+        SELECT *,
+               (exit_date IS NULL)                             AS is_active,
+               (employment_type <> 'Intern')                   AS is_workforce,
+               (exit_type IS DISTINCT FROM 'end_of_tenure')    AS is_attrition
+        FROM employees e
+        WHERE true ${userFilter("e")}
+      )
+      SELECT count(*) FILTER (WHERE is_active AND is_workforce)::int              AS total,
+             count(*) FILTER (WHERE is_active AND employment_type='FTE')::int     AS fte,
+             count(*) FILTER (WHERE is_active AND employment_type='ICS')::int     AS ics,
+             count(*) FILTER (WHERE is_active AND employment_type='Intern')::int  AS intern,
+             count(*) FILTER (WHERE NOT is_active AND is_workforce)::int          AS exited,
+             -- The exits the rate below is actually built from, so the tile's
+             -- caption cannot quote a number the rate did not use.
+             count(*) FILTER (WHERE NOT is_active AND is_workforce AND is_attrition)::int
+                                                                                  AS attrition_exited,
              -- Attrition: exits in the last 12 months over CURRENT active
              -- headcount. Not average headcount over the period — that would
              -- need a headcount series, and this denominator is the one the
              -- other tiles on the row are counting.
+             --
+             -- A contract reaching its agreed end date is not attrition, so
+             -- end_of_tenure exits are out of the numerator; interns are out
+             -- of both sides, because an internship ending on schedule is the
+             -- same non-event at cohort scale.
+             --
              -- Reported as NULL rather than 0 when there is no headcount to
              -- divide by, so an empty system does not read as "0% attrition".
-             CASE WHEN count(*) FILTER (WHERE exit_date IS NULL) > 0
+             CASE WHEN count(*) FILTER (WHERE is_active AND is_workforce) > 0
                   THEN ROUND(
-                    (count(*) FILTER (WHERE exit_date >= CURRENT_DATE - interval '12 months')::numeric
-                     / NULLIF(count(*) FILTER (WHERE exit_date IS NULL), 0)) * 100, 1)
-             END                                                                          AS attrition_rate,
+                    (count(*) FILTER (
+                       WHERE is_workforce AND is_attrition
+                         AND exit_date >= CURRENT_DATE - interval '12 months'
+                     )::numeric
+                     / NULLIF(count(*) FILTER (WHERE is_active AND is_workforce), 0)) * 100, 1)
+             END                                                                  AS attrition_rate,
              ROUND(AVG(EXTRACT(YEAR FROM age(CURRENT_DATE, date_of_birth)))
-                   FILTER (WHERE exit_date IS NULL AND date_of_birth IS NOT NULL), 1)    AS avg_age
-      FROM employees e
-      WHERE true ${empFilter("e")}
+                   FILTER (WHERE is_active AND is_workforce
+                             AND date_of_birth IS NOT NULL), 1)                   AS avg_age,
+             /*
+              * Average length of service, in years.
+              *
+              * Measured from the join date to the day the engagement ended —
+              * the exit date for anyone who has left, today for anyone still
+              * here, which is the only endpoint an open-ended FTE contract
+              * has. Past staff are included on purpose: leaving is what a
+              * completed tenure IS, and averaging only the people still here
+              * reports how long the survivors have stayed rather than how long
+              * people stay.
+              *
+              * Anyone without a join date is skipped rather than counted as
+              * zero, which would drag the average down for a missing field.
+              */
+             ROUND(AVG(
+                     (COALESCE(exit_date, CURRENT_DATE) - join_date)::numeric / 365.25
+                   ) FILTER (WHERE is_workforce AND join_date IS NOT NULL
+                               AND COALESCE(exit_date, CURRENT_DATE) >= join_date), 1)
+                                                                                  AS avg_tenure_years,
+             count(*) FILTER (WHERE is_workforce AND join_date IS NOT NULL)::int  AS tenure_basis
+      FROM w
     `),
   );
 
@@ -271,11 +340,14 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
              months.m                                        AS sort_key,
              count(v.employee_id) FILTER (WHERE v.employment_type='FTE')::int    AS fte,
              count(v.employee_id) FILTER (WHERE v.employment_type='ICS')::int    AS ics,
-             count(v.employee_id) FILTER (WHERE v.employment_type='Intern')::int AS intern,
              count(v.employee_id)::int                        AS total
       FROM months
+      -- The join filter above drops anyone who is an intern *today*; this
+      -- drops the intern *period* of somebody who has since converted, which
+      -- would otherwise put an internship start back on the hiring chart.
       LEFT JOIN hire_events v
         ON date_trunc('month', v.hire_date) = months.m
+       AND v.employment_type <> 'Intern'
       GROUP BY months.m ORDER BY months.m
     `),
   );
@@ -382,12 +454,25 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
   );
 
   // ── Hiring ───────────────────────────────────────────────────────────
+  /**
+   * Grouped on the DISPLAYED status, so a request past its deadline counts as
+   * Delayed instead of being buried in Open. "Delayed" is derived here rather
+   * than stored — the request is still open or on hold underneath — which is
+   * why it is a CASE and not a column. Same expression as the one the
+   * recruitment API applies row by row, so the chart and the table agree.
+   */
   const recruitmentByStatus = rowsOf(
     await db.execute(sql`
-      SELECT status AS name, count(*)::int AS value
+      SELECT CASE
+               WHEN r.status IN ('open','on_hold')
+                AND r.deadline IS NOT NULL
+                AND r.deadline < CURRENT_DATE THEN 'delayed'
+               ELSE r.status
+             END AS name,
+             count(*)::int AS value
       FROM hrms_recruitment_requests r
       WHERE true ${deptFilter("r")}
-      GROUP BY status
+      GROUP BY 1
     `),
   );
   const recruitmentByDepartment = rowsOf(
@@ -417,17 +502,39 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
   const openRequisitions = rowsOf(
     await db.execute(sql`
       SELECT r.rrf_no, r.position, r.level, r.headcount, r.status,
-             r.requested_date, r.closed_date, r.requested_by, r.remark,
+             r.requested_date, r.deadline, r.closed_date, r.requested_by,
+             r.remark,
              COALESCE(d.name, 'Unassigned') AS department,
+             -- The grade asked for. The linked grade wins and the legacy
+             -- free-text band is the fallback, matching what the recruitment
+             -- register resolves so the two never disagree on a row.
+             COALESCE(g.code, r.level)      AS grade,
+             -- Who is down to fill it: the linked employee record if there is
+             -- one, else the name typed at offer stage.
+             COALESCE(e.full_name, r.filled_name) AS filled_by,
+             (r.status IN ('open','on_hold')
+              AND r.deadline IS NOT NULL
+              AND r.deadline < CURRENT_DATE)      AS delayed,
+             CASE WHEN r.status IN ('open','on_hold')
+                   AND r.deadline IS NOT NULL
+                   AND r.deadline < CURRENT_DATE
+                  THEN (CURRENT_DATE - r.deadline)::int
+             END                                  AS days_late,
              CASE WHEN r.requested_date IS NOT NULL
                   THEN (COALESCE(r.closed_date, CURRENT_DATE) - r.requested_date)::int
              END AS age_days
       FROM hrms_recruitment_requests r
       LEFT JOIN hrms_departments d ON d.id = r.department_id
+      LEFT JOIN hrms_grades g      ON g.id = r.grade_id
+      LEFT JOIN employees e        ON e.id = r.filled_employee_id
       WHERE r.status <> 'completed' ${deptFilter("r")}
       ORDER BY
-        -- Still-moving requests first, then held, then the closed-unfilled
-        -- ones; oldest first inside each group.
+        -- Late first — a request that has blown its deadline is the one to
+        -- read before any of the merely-open ones — then still-moving, held,
+        -- and the closed-unfilled ones; oldest first inside each group.
+        CASE WHEN r.status IN ('open','on_hold')
+              AND r.deadline IS NOT NULL
+              AND r.deadline < CURRENT_DATE THEN 0 ELSE 1 END,
         CASE r.status WHEN 'open' THEN 0 WHEN 'on_hold' THEN 1
                       WHEN 'not_completed' THEN 2 ELSE 3 END,
         r.requested_date NULLS LAST

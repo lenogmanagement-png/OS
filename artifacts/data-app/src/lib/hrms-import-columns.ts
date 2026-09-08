@@ -391,6 +391,12 @@ export const GRADE_IMPORT_COLUMNS: readonly ImportColumn[] = [
  * already in the directory, so the row is matched by code or NRIC and a name
  * that matches nobody is reported rather than silently adding a person.
  */
+/**
+ * Carries no exit-type column on purpose: the import is launched from one of
+ * the two exit registers, and every row it writes lands in that register's
+ * scope. A column here could file a row on the other screen, which would look
+ * like the import silently dropping it.
+ */
 export const EXIT_IMPORT_COLUMNS: readonly ImportColumn[] = [
   {
     key: "employee",
@@ -440,6 +446,15 @@ export const RECRUITMENT_IMPORT_COLUMNS: readonly ImportColumn[] = [
     key: "requestedDate",
     label: "Requested Date",
     example: "2025-01-14",
+    parse: parseDate,
+  },
+  // The date the position is meant to be filled by. A request past this and
+  // still unfilled shows as Delayed — derived on read, so importing the date
+  // is all it takes.
+  {
+    key: "deadline",
+    label: "Deadline",
+    example: "2025-02-28",
     parse: parseDate,
   },
   {

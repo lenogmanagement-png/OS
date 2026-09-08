@@ -58,6 +58,20 @@ export const hrmsRecruitmentRequestsTable = pgTable(
     headcount: integer("headcount").notNull().default(1),
 
     requestedDate: date("requested_date"),
+    /**
+     * The date the position is meant to be filled by.
+     *
+     * Stored, because it is a commitment made when the request is raised —
+     * not derived from the requested date plus a fixed service level, which
+     * would be the same promise for a driver and for a department head.
+     *
+     * It is what makes the derived "Delayed" state possible: a request past
+     * this date and still unfilled is late, and that is a different thing
+     * from merely being open. Nullable, so requests raised before the field
+     * existed (and any raised without a committed date) simply never go
+     * delayed rather than going delayed immediately.
+     */
+    deadline: date("deadline"),
     status: text("status").notNull().default("open"),
     closedDate: date("closed_date"),
 
@@ -139,6 +153,7 @@ export const insertHrmsRecruitmentRequestSchema = createInsertSchema(
     level: true,
     headcount: true,
     requestedDate: true,
+    deadline: true,
     closedDate: true,
     filledEmployeeId: true,
     filledName: true,
@@ -151,6 +166,48 @@ export type HrmsRecruitmentRequest =
 export type InsertHrmsRecruitmentRequest = z.infer<
   typeof insertHrmsRecruitmentRequestSchema
 >;
+
+/**
+ * Statuses that mean "still to be filled". Only these can go Delayed — a
+ * completed request was filled, and a cancelled or abandoned one is not
+ * waiting on anybody, so a passed deadline says nothing about either.
+ */
+export const RECRUITMENT_OPEN_STATUSES = ["open", "on_hold"] as const;
+
+/**
+ * Whether a request has run past the date it was meant to be filled by.
+ *
+ * Derived on every read, never stored — the same treatment open action items
+ * give `overdue`, and for the same reason: a stored flag is wrong from the
+ * midnight after it is written, and nothing would ever set it.
+ *
+ * `today` is injectable so the server and the client can be asked the same
+ * question about the same day rather than each consulting its own clock.
+ */
+export function isRecruitmentDelayed(
+  deadline: string | null,
+  status: string,
+  today: string = new Date().toISOString().slice(0, 10),
+): boolean {
+  if (!deadline) return false;
+  if (!(RECRUITMENT_OPEN_STATUSES as readonly string[]).includes(status))
+    return false;
+  return deadline < today;
+}
+
+/**
+ * What to show as the status: "Delayed" displaces the stored one when the
+ * deadline has passed. `delayed` is a *display* status and is never written
+ * back — the request is still open or on hold underneath, and that is what
+ * the next edit has to preserve.
+ */
+export function recruitmentDisplayStatus(
+  deadline: string | null,
+  status: string,
+  today?: string,
+): string {
+  return isRecruitmentDelayed(deadline, status, today) ? "delayed" : status;
+}
 
 /** Whole days between request and close; null while still open. */
 export function daysToFill(

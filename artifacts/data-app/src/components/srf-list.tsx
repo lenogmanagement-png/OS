@@ -849,16 +849,6 @@ function stickyTint(row: ChildRecord, idx: number): string {
    not complete and past its end date is Pending Closure, complete with no
    service confirmation date is Pending SC.
    Cancelled records drop out of all of them. ───────────────────────── */
-function isMcsDone(row: ChildRecord): boolean {
-  return row.mcsDocStatus === "Approved" || row.mcsDocStatus === "Signed";
-}
-function isCwcDone(row: ChildRecord): boolean {
-  return row.cwcApproval === "Yes";
-}
-// "Finalised" = the invoice actually has a number and a date on it.
-function isInvoiceDone(row: ChildRecord): boolean {
-  return !!row.invoiceNo && !!row.invoiceDate;
-}
 function isScDone(row: ChildRecord): boolean {
   return !!row.scSubmissionDate;
 }
@@ -886,8 +876,13 @@ const STATUS_PREDICATES: Record<StatusFilter, (r: ChildRecord) => boolean> = {
     r.srfSubmission !== "Complete" &&
     !!r.dateEnd &&
     r.dateEnd < todayIso(),
-  invoice: (r) =>
-    !r.cancelled && isMcsDone(r) && isCwcDone(r) && !isInvoiceDone(r),
+  // Keyed off the submission status the SRF actually carries, not inferred
+  // from the MCS and CWC being done. Requiring both of those *and* an
+  // unfinalised invoice meant the card counted a state nobody keys in
+  // practice, so it read 0 while SRFs sat in "Pending Invoice" all along —
+  // and it disagreed with the Pending Invoice value in the status column
+  // next to it, which is the field Finance actually sets.
+  invoice: (r) => !r.cancelled && r.srfSubmission === "Pending Invoice",
   // The SRF submission is done and the only thing still outstanding is the
   // service confirmation date. Keyed off srfSubmission rather than the
   // invoice: an SRF can be submitted complete without the invoice having
@@ -2593,7 +2588,7 @@ export default function SrfList({
         />
         <SummaryCard
           label="Pending Invoice"
-          hint="MCS & CWC done, invoice not finalised yet"
+          hint="SRF submission status is Pending Invoice"
           value={summary.invoice}
           accent="bg-orange-400"
           tone="text-orange-700 dark:text-orange-300"

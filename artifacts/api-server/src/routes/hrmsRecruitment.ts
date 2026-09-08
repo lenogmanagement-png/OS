@@ -7,6 +7,8 @@ import {
   hrmsGradesTable,
   employeesTable,
   insertHrmsRecruitmentRequestSchema,
+  isRecruitmentDelayed,
+  recruitmentDisplayStatus,
   daysToFill,
 } from "@workspace/db";
 import { requireModule } from "../middlewares/auth";
@@ -27,6 +29,7 @@ const selectShape = {
   employmentType: hrmsRecruitmentRequestsTable.employmentType,
   headcount: hrmsRecruitmentRequestsTable.headcount,
   requestedDate: hrmsRecruitmentRequestsTable.requestedDate,
+  deadline: hrmsRecruitmentRequestsTable.deadline,
   status: hrmsRecruitmentRequestsTable.status,
   closedDate: hrmsRecruitmentRequestsTable.closedDate,
   filledEmployeeId: hrmsRecruitmentRequestsTable.filledEmployeeId,
@@ -59,6 +62,7 @@ function baseQuery() {
 
 type Row = {
   requestedDate: string | null;
+  deadline: string | null;
   closedDate: string | null;
   status: string;
   filledEmployeeName: string | null;
@@ -86,6 +90,30 @@ function shape(r: Row) {
      * available here still show what they were raised for.
      */
     gradeLabel: r.gradeCode ?? r.level ?? null,
+    /**
+     * Late: past the date it was meant to be filled by, and still unfilled.
+     *
+     * Derived per read, never stored — nothing would ever set a stored flag,
+     * and it would be wrong from the midnight after it was written. The stored
+     * `status` is left untouched alongside it: a delayed request is still open
+     * or on hold underneath, and that is what the next edit has to save back.
+     */
+    delayed: isRecruitmentDelayed(r.deadline, r.status),
+    /** What to show as the status — "delayed" displaces the stored value. */
+    displayStatus: recruitmentDisplayStatus(r.deadline, r.status),
+    /**
+     * Whole days past the deadline; null when it has not been passed. Signed
+     * the way `daysToFill` is, so a table can sort on lateness directly.
+     */
+    daysLate: (() => {
+      const due = r.deadline;
+      if (!due || !isRecruitmentDelayed(due, r.status)) return null;
+      const dueMs = new Date(due + "T00:00:00").getTime();
+      const todayMs = new Date(
+        new Date().toISOString().slice(0, 10) + "T00:00:00",
+      ).getTime();
+      return Math.round((todayMs - dueMs) / 86400000);
+    })(),
   };
 }
 
@@ -95,9 +123,12 @@ router.get("/hrms/recruitment/requests", async (req, res): Promise<void> => {
   );
   const status = req.query["status"];
   const shaped = rows.map((r) => shape(r as Row));
+  // Filters on the *displayed* status, so asking for "delayed" returns the
+  // late ones rather than nothing, and asking for "open" no longer returns
+  // the ones the table is showing as Delayed.
   res.json(
     typeof status === "string" && status
-      ? shaped.filter((r) => r.status === status)
+      ? shaped.filter((r) => r.displayStatus === status)
       : shaped,
   );
 });
@@ -214,9 +245,19 @@ router.get("/hrms/recruitment/unlinked", async (_req, res): Promise<void> => {
 
 /** KPI + chart aggregates for the Hiring tab. */
 router.get("/hrms/recruitment/summary", async (_req, res): Promise<void> => {
+  // Grouped on the displayed status, so "Delayed" is its own bucket and the
+  // tiles add up to the total instead of double-counting the late ones under
+  // Open. The same CASE the shape() helper applies row by row.
   const byStatus = await db.execute(sql`
-    SELECT status, count(*)::int AS count
-    FROM hrms_recruitment_requests GROUP BY status
+    SELECT CASE
+             WHEN status IN ('open','on_hold')
+              AND deadline IS NOT NULL
+              AND deadline < CURRENT_DATE THEN 'delayed'
+             ELSE status
+           END AS status,
+           count(*)::int AS count
+    FROM hrms_recruitment_requests
+    GROUP BY 1
   `);
   const byDepartment = await db.execute(sql`
     SELECT d.name AS department, count(*)::int AS count
@@ -233,11 +274,18 @@ router.get("/hrms/recruitment/summary", async (_req, res): Promise<void> => {
     FROM hrms_recruitment_requests
     WHERE status='completed' AND closed_date IS NOT NULL AND requested_date IS NOT NULL
   `);
+  const delayed = await db.execute(sql`
+    SELECT count(*)::int AS count
+    FROM hrms_recruitment_requests
+    WHERE status IN ('open','on_hold')
+      AND deadline IS NOT NULL AND deadline < CURRENT_DATE
+  `);
   res.json({
     byStatus: byStatus.rows ?? byStatus,
     byDepartment: byDepartment.rows ?? byDepartment,
     byLevel: byLevel.rows ?? byLevel,
     avgDaysToFill: (avgFill.rows ?? avgFill)[0]?.avg_days ?? null,
+    delayed: (delayed.rows ?? delayed)[0]?.count ?? 0,
   });
 });
 

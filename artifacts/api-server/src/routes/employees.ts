@@ -13,6 +13,8 @@ import {
   insertHrmsGradeSchema,
   insertHrmsSubDepartmentSchema,
   HISTORY_TRACKED_FIELDS,
+  EXIT_TYPES,
+  isAttritionExit,
   ageFrom,
   daysUntil,
 } from "@workspace/db";
@@ -65,6 +67,7 @@ const employeeSelect = {
   contractEndDate: employeesTable.contractEndDate,
   exitDate: employeesTable.exitDate,
   exitReason: employeesTable.exitReason,
+  exitType: employeesTable.exitType,
   email: employeesTable.email,
   phone: employeesTable.phone,
   photo: employeesTable.photo,
@@ -76,6 +79,8 @@ type EmployeeRow = Record<string, unknown> & {
   dateOfBirth: string | null;
   contractEndDate: string | null;
   exitDate: string | null;
+  exitType?: string | null;
+  employmentType?: string | null;
 };
 
 function shape(row: EmployeeRow) {
@@ -92,6 +97,12 @@ function shape(row: EmployeeRow) {
      * wrong by one every midnight.
      */
     contractDaysRemaining: row.exitDate ? null : daysUntil(row.contractEndDate),
+    /**
+     * Whether this exit counts against attrition. Derived rather than left to
+     * each reader to work out from `exitType`, so the directory, the attrition
+     * page and the dashboard cannot disagree about what a null means.
+     */
+    countsAsAttrition: row.exitDate ? isAttritionExit(row.exitType) : false,
   };
 }
 
@@ -734,6 +745,13 @@ router.patch("/hrms/employees/:id", async (req, res): Promise<void> => {
 /**
  * Employees are never hard-deleted — headcount history and (later) training
  * records depend on the row surviving. "Deleting" records an exit date.
+ *
+ * `exitType` says whether the departure counts against attrition. It is
+ * whitelisted rather than passed through: the value drives a reported metric,
+ * and an unrecognised string here would silently create a third category that
+ * every aggregate would then have to guess about. Anything unrecognised —
+ * including the field being absent, which is every caller written before it
+ * existed — falls back to `resignation`, the meaning those callers already had.
  */
 router.delete("/hrms/employees/:id", async (req, res): Promise<void> => {
   const id = Number(req.params.id);
@@ -745,11 +763,15 @@ router.delete("/hrms/employees/:id", async (req, res): Promise<void> => {
     typeof req.body?.exitDate === "string"
       ? req.body.exitDate
       : new Date().toISOString().slice(0, 10);
+  const exitType = (EXIT_TYPES as readonly string[]).includes(req.body?.exitType)
+    ? (req.body.exitType as string)
+    : "resignation";
   const [updated] = await db
     .update(employeesTable)
     .set({
       exitDate,
       exitReason: req.body?.exitReason ?? null,
+      exitType,
       updatedAt: new Date(),
     })
     .where(eq(employeesTable.id, id))
@@ -775,11 +797,15 @@ router.delete("/hrms/employees/:id", async (req, res): Promise<void> => {
   } catch (err) {
     console.error("[hrms] failed to close employment period on exit", err);
   }
-  res.json({ ok: true, exitDate });
+  res.json({ ok: true, exitDate, exitType });
 });
 
 /**
- * Everyone who has left, with how long they stayed.
+ * The exit register: everyone who has left, with how long they stayed.
+ *
+ * Serves both exit screens — Resigned & Attrition and End of Contract — via
+ * `?exitType=`. The path is still `/hrms/attrition` because that is what it
+ * has always been and renaming it would break nothing but gain nothing.
  *
  * A separate endpoint rather than a client-side filter of `?includeExited=true`
  * for two reasons: tenure is a date calculation that belongs next to the data,
@@ -793,8 +819,53 @@ router.delete("/hrms/employees/:id", async (req, res): Promise<void> => {
  * where the split lives.
  */
 router.get("/hrms/attrition", async (req, res): Promise<void> => {
+  /**
+   * Which half of the register to return.
+   *
+   *  - `resignation`   — people the company lost. This is attrition.
+   *  - `end_of_tenure` — contracts that ran their agreed course.
+   *  - omitted         — everybody who has left.
+   *
+   * The two are separate screens because they are separate questions: one is
+   * "are we losing people", the other is "whose contract has lapsed". Scoping
+   * happens here rather than in the client so the summary rows and the
+   * year/department/reason breakdowns are computed over the same set the table
+   * shows — filtering `rows` in the browser would leave every figure above it
+   * counting the other half as well.
+   *
+   * Whitelisted: it reaches a WHERE clause.
+   */
+  const exitTypeRaw = req.query["exitType"];
+  const exitType = (EXIT_TYPES as readonly string[]).includes(
+    exitTypeRaw as string,
+  )
+    ? (exitTypeRaw as string)
+    : null;
+
+  /**
+   * The scope predicate as a trailing `AND ...`, for a query using `column`
+   * to refer to `employees.exit_type`.
+   *
+   * `resignation` has to match NULL too — every exit recorded before
+   * `exit_type` existed went through the resignation path, and excluding them
+   * would empty the attrition register of its own history.
+   *
+   * Takes the column rather than a table alias because the aggregate queries
+   * below are hand-written SQL with three different aliases (`e`, and none at
+   * all) while the row query goes through Drizzle, where the alias is the
+   * table name.
+   */
+  const exitScope = (column: unknown) =>
+    exitType === "end_of_tenure"
+      ? sql` AND ${column} = 'end_of_tenure'`
+      : exitType === "resignation"
+        ? sql` AND ${column} IS DISTINCT FROM 'end_of_tenure'`
+        : sql``;
+
   const rows = await baseQuery()
-    .where(sql`${employeesTable.exitDate} IS NOT NULL`)
+    .where(
+      sql`${employeesTable.exitDate} IS NOT NULL ${exitScope(employeesTable.exitType)}`,
+    )
     .orderBy(desc(employeesTable.exitDate));
 
   const shaped = rows.map((r) => {
@@ -818,55 +889,108 @@ router.get("/hrms/attrition", async (req, res): Promise<void> => {
     return { ...row, tenureMonths };
   });
 
+  /**
+   * Attrition counts people the company LOST. A fixed-term contract reaching
+   * its agreed end date is not a loss, so `end_of_tenure` exits are excluded
+   * from every attrition figure while staying on the list below — they left,
+   * and the register is a record of who left.
+   *
+   * Interns are excluded from the rate on both sides of the division, for the
+   * same reason the headcount tile excludes them: an internship ends by
+   * design, and a cohort finishing on schedule would otherwise read as a
+   * hiring crisis. The exit *list* still shows them.
+   */
+  /**
+   * Deliberately NOT scoped: these are the whole-register figures, so both
+   * screens agree on how many people have left in total and on the company
+   * attrition rate, and neither reports a rate computed over its own half.
+   * The scoped counts ride alongside as `scoped_*`.
+   */
   const [summary] = (await db.execute(sql`
     SELECT
       count(*)::int AS total_exits,
+      count(*) FILTER (WHERE exit_type IS DISTINCT FROM 'end_of_tenure')::int AS attrition_exits,
+      count(*) FILTER (WHERE exit_type = 'end_of_tenure')::int AS tenure_end_exits,
       count(*) FILTER (WHERE exit_date >= CURRENT_DATE - interval '12 months')::int AS exits_last_12m,
-      (SELECT count(*)::int FROM employees WHERE exit_date IS NULL) AS active_headcount
+      count(*) FILTER (
+        WHERE exit_date >= CURRENT_DATE - interval '12 months'
+          AND exit_type IS DISTINCT FROM 'end_of_tenure'
+          AND employment_type <> 'Intern'
+      )::int AS attrition_last_12m,
+      count(*) FILTER (WHERE true ${exitScope(sql.raw("exit_type"))})::int AS scoped_exits,
+      count(*) FILTER (
+        WHERE exit_date >= CURRENT_DATE - interval '12 months'
+          ${exitScope(sql.raw("exit_type"))}
+      )::int AS scoped_last_12m,
+      (SELECT count(*)::int FROM employees
+        WHERE exit_date IS NULL AND employment_type <> 'Intern') AS active_headcount
     FROM employees WHERE exit_date IS NOT NULL
   `)).rows as Record<string, number>[];
 
+  // The three breakdowns are scoped the same way the table is, so the badges
+  // above it describe the rows underneath rather than the whole register.
   const byYear = (await db.execute(sql`
     SELECT EXTRACT(YEAR FROM exit_date)::int AS year, count(*)::int AS value
-    FROM employees WHERE exit_date IS NOT NULL
+    FROM employees
+    WHERE exit_date IS NOT NULL ${exitScope(sql.raw("exit_type"))}
     GROUP BY 1 ORDER BY 1
   `)).rows;
 
   const byDepartment = (await db.execute(sql`
     SELECT COALESCE(d.name, 'Unassigned') AS name, count(*)::int AS value
     FROM employees e LEFT JOIN hrms_departments d ON d.id = e.department_id
-    WHERE e.exit_date IS NOT NULL
+    WHERE e.exit_date IS NOT NULL ${exitScope(sql.raw("e.exit_type"))}
     GROUP BY d.name ORDER BY count(*) DESC
   `)).rows;
 
   const byReason = (await db.execute(sql`
     SELECT COALESCE(NULLIF(TRIM(exit_reason), ''), 'Not recorded') AS name,
            count(*)::int AS value
-    FROM employees WHERE exit_date IS NOT NULL
+    FROM employees
+    WHERE exit_date IS NOT NULL ${exitScope(sql.raw("exit_type"))}
     GROUP BY 1 ORDER BY count(*) DESC
   `)).rows;
 
-  const tenures = shaped
+  /**
+   * Average tenure at the point of leaving, over the rows in scope, interns
+   * excluded — a three-month placement that ended as planned is not evidence
+   * about how long people stay.
+   *
+   * With no scope this stays attrition-only, which is what the field has
+   * always meant and what the dashboard reads it as; a scoped request
+   * averages exactly what it asked for.
+   */
+  const tenureRows = exitType ? shaped : shaped.filter((r) => r.countsAsAttrition);
+  const tenures = tenureRows
+    .filter((r) => r.employmentType !== "Intern")
     .map((r) => r.tenureMonths)
     .filter((t): t is number => t != null);
 
   res.json({
+    /** Echoed back so the client can label what it is looking at. */
+    exitType,
     rows: shaped,
     summary: {
       totalExits: summary?.total_exits ?? 0,
+      attritionExits: summary?.attrition_exits ?? 0,
+      tenureEndExits: summary?.tenure_end_exits ?? 0,
       exitsLast12Months: summary?.exits_last_12m ?? 0,
+      attritionLast12Months: summary?.attrition_last_12m ?? 0,
+      /** Exits matching the requested `exitType` — the rows actually returned. */
+      scopedExits: summary?.scoped_exits ?? 0,
+      scopedLast12Months: summary?.scoped_last_12m ?? 0,
       activeHeadcount: summary?.active_headcount ?? 0,
       /**
-       * Exits in the last 12 months over current active headcount — the same
-       * definition the HRMS dashboard tile uses, so the two agree. Null rather
-       * than 0 when there is nobody to divide by, so an empty system does not
-       * read as "0% attrition".
+       * Attrition exits in the last 12 months over current active headcount —
+       * the same definition the HRMS dashboard tile uses, so the two agree.
+       * Null rather than 0 when there is nobody to divide by, so an empty
+       * system does not read as "0% attrition".
        */
       attritionRate:
         summary?.active_headcount > 0
           ? Number(
               (
-                (summary.exits_last_12m / summary.active_headcount) *
+                (summary.attrition_last_12m / summary.active_headcount) *
                 100
               ).toFixed(1),
             )
@@ -899,7 +1023,12 @@ router.post("/hrms/employees/:id/reinstate", async (req, res): Promise<void> => 
   }
   const [updated] = await db
     .update(employeesTable)
-    .set({ exitDate: null, exitReason: null, updatedAt: new Date() })
+    .set({
+      exitDate: null,
+      exitReason: null,
+      exitType: null,
+      updatedAt: new Date(),
+    })
     .where(eq(employeesTable.id, id))
     .returning();
   if (!updated) {

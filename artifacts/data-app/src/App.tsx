@@ -64,6 +64,7 @@ import AiAssistant from "@/pages/ai-assistant";
 import HrmsEmployees from "@/pages/hrms-employees";
 import HrmsReference from "@/pages/hrms-reference";
 import HrmsAttrition from "@/pages/hrms-attrition";
+import HrmsEndOfContract from "@/pages/hrms-end-of-contract";
 import HrmsTraining from "@/pages/hrms-training";
 import HrmsRecruitment from "@/pages/hrms-recruitment";
 import HrmsSatisfaction from "@/pages/hrms-satisfaction";
@@ -283,6 +284,11 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/hrms/attrition">
           <ModuleRoute moduleKey="hrms" component={HrmsAttrition} />
+        </Route>
+        {/* The other half of the exit register — contracts that ran their
+            course, which leave headcount but are not attrition. */}
+        <Route path="/hrms/end-of-contract">
+          <ModuleRoute moduleKey="hrms" component={HrmsEndOfContract} />
         </Route>
         <Route path="/hrms/reference">
           <ModuleRoute moduleKey="hrms" component={HrmsReference} />
