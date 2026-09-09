@@ -10,6 +10,7 @@ import {
   unique,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
+import { optionalDateInput } from "./fields";
 import { z } from "zod/v4";
 import { contractsTable } from "./contracts";
 
@@ -209,7 +210,14 @@ export const insertTransmittalItemSchema = createInsertSchema(
     sortOrder: z.number().int().optional(),
     ctrNumber: z.string().nullable().optional(),
     srfReference: z.string().nullable().optional(),
-    srfDate: z.string().nullable().optional(),
+    // `transmittal_items.srf_date`/`po_date` are real `date` columns, but the
+    // SRF rows these are copied from hold theirs as **text** (see
+    // `contracts.srf_date`/`po_date`), and the contract form saves `""` for a
+    // date nobody filled in. Copied across verbatim, that `""` reaches
+    // Postgres as a date and the issue fails with `invalid input syntax for
+    // type date: ""` — so these go through the same normaliser every other
+    // nullable date column in the schema uses, not a bare `z.string()`.
+    srfDate: optionalDateInput,
     poNo: z.string().nullable().optional(),
     poValue: z
       .union([z.number(), z.string()])
@@ -218,7 +226,7 @@ export const insertTransmittalItemSchema = createInsertSchema(
       .transform((v) =>
         v === null || v === undefined || v === "" ? null : String(v),
       ),
-    poDate: z.string().nullable().optional(),
+    poDate: optionalDateInput,
     invoiceNo: z.string().nullable().optional(),
     invoiceAmount: z
       .union([z.number(), z.string()])
