@@ -33,7 +33,7 @@
     "remote-control": 33,
     "voice-mode": 49,
     "no-flicker": 49,
-    "dynamic-workflows": 49,
+    "dynamic-workflows": 52,
     "workflow-size-prompting-ambient": 52,
     "guest-passes": 50,
     "agents-view-multiclauding": 8,
@@ -47,7 +47,7 @@
     "push-notif": 37,
     "git-worktrees": 51
   },
-  "promptQueueUseCount": 179,
+  "promptQueueUseCount": 180,
   "cachedGrowthBookFeatures": {
     "tengu_drift_lantern": true,
     "tengu_saffron_lattice": {
@@ -1380,7 +1380,7 @@
   "officialMarketplaceAutoInstallAttempted": true,
   "officialMarketplaceAutoInstalled": true,
   "fullscreenUpsellSeenCount": 3,
-  "closedIssuesLastChecked": 1788851901509,
+  "closedIssuesLastChecked": 1788941707312,
   "tipLifetimeShownCounts": {
     "artifact-publish-plan": 5,
     "new-user-warmup": 3,
@@ -1407,7 +1407,7 @@
     "remote-control": 3,
     "voice-mode": 5,
     "no-flicker": 5,
-    "dynamic-workflows": 13,
+    "dynamic-workflows": 14,
     "workflow-size-prompting-ambient": 5,
     "guest-passes": 13,
     "agents-view-multiclauding": 5,

@@ -328,6 +328,192 @@ function NetTransactionForecastPanel({
   );
 }
 
+type SCurvePoint = {
+  month: string;
+  po: number | null;
+  srf: number | null;
+  sc: number | null;
+  payment: number | null;
+  poMonthly: number;
+  srfMonthly: number;
+  scMonthly: number;
+  paymentMonthly: number;
+};
+
+type SCurveData = {
+  series: SCurvePoint[];
+  counts: { po: number; srf: number; sc: number; payment: number };
+  totals: { po: number; srf: number; sc: number; payment: number };
+  implausibleDates: number;
+};
+
+/**
+ * S-Curve — cumulative RM against time, for the four stages money passes
+ * through between an order and a payment.
+ *
+ * Read vertically it is a conversion funnel with a time axis: the gap between
+ * two curves at any month is value that has cleared the earlier stage and not
+ * the later one. Read horizontally the same gap is how long that is taking.
+ * Cumulative rather than monthly for exactly that reason — monthly bars answer
+ * "how busy was March", this answers "where is the money".
+ *
+ * Each curve starts where its first value lands rather than at zero, so the
+ * four do not sit stacked on the axis for however long the earliest record
+ * predates them.
+ */
+function SCurvePanel({ data }: { data: SCurveData | undefined }) {
+  const series = data?.series ?? [];
+  const empty =
+    series.length === 0 ||
+    (data != null &&
+      data.counts.po +
+        data.counts.srf +
+        data.counts.sc +
+        data.counts.payment ===
+        0);
+
+  const LINES = [
+    {
+      key: "po",
+      name: "PO Received",
+      color: BLUE,
+      note: "SRF start date · PO value, or the invoice once raised",
+    },
+    {
+      key: "srf",
+      name: "SRF Submitted",
+      color: TEAL,
+      note: "Closure date · same amount",
+    },
+    {
+      key: "sc",
+      name: "SC Submitted",
+      color: GOLD,
+      note: "SC submission date · invoice amount",
+    },
+    {
+      key: "payment",
+      name: "Payment Received",
+      color: PURPLE,
+      note: "Expected payment date · invoice amount, received only",
+    },
+  ] as const;
+
+  return (
+    <Panel title="S-Curve — Cumulative Value by Stage">
+      <p className="text-[10px] mb-2" style={{ color: MUTED }}>
+        Cumulative RM against time. The vertical gap between two curves is
+        value that has cleared the earlier stage but not the later one; the
+        horizontal gap is how long that is taking.
+        {data && data.implausibleDates > 0 && (
+          <>
+            {" "}
+            {data.implausibleDates} date
+            {data.implausibleDates === 1 ? " was" : "s were"} outside a
+            plausible year and left off the axis.
+          </>
+        )}
+      </p>
+      {empty ? (
+        <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
+          No data
+        </p>
+      ) : (
+        <>
+          <ResponsiveContainer width="100%" height={440}>
+            <LineChart
+              data={series}
+              margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
+            >
+              <CartesianGrid
+                strokeDasharray="3 3"
+                vertical={false}
+                stroke={BORDER}
+              />
+              <XAxis
+                dataKey="month"
+                tickFormatter={monthLabel}
+                tick={{ fontSize: 10, fill: MUTED }}
+                tickLine={false}
+                axisLine={false}
+              />
+              <YAxis
+                tickFormatter={(v) => MYR(v)}
+                tick={{ fontSize: 10, fill: MUTED }}
+                tickLine={false}
+                axisLine={false}
+              />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: PANEL,
+                  border: `1px solid ${BORDER}`,
+                  borderRadius: 8,
+                  fontSize: 11,
+                }}
+                labelFormatter={monthLabel}
+                formatter={(v: number) => MYR(v, false)}
+              />
+              <Legend
+                formatter={legendCaps}
+                wrapperStyle={{ fontSize: 10, color: MUTED }}
+              />
+              {LINES.map((l) => (
+                <Line
+                  key={l.key}
+                  type="monotone"
+                  dataKey={l.key}
+                  name={l.name}
+                  stroke={l.color}
+                  strokeWidth={2}
+                  dot={false}
+                  // A curve is null until its first value; joining across that
+                  // would draw it back to the start of the axis.
+                  connectNulls={false}
+                />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
+
+          {/* What each curve ended at, and how many SRFs built it — a curve
+              that stops early is usually a stage nothing has reached yet
+              rather than a gap in the chart. */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 mt-3">
+            {LINES.map((l) => (
+              <div
+                key={l.key}
+                className="rounded-lg border px-2.5 py-2"
+                style={{ borderColor: BORDER }}
+              >
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="inline-block w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: l.color }}
+                  />
+                  <span
+                    className="text-[10px] font-semibold uppercase tracking-wider truncate"
+                    style={{ color: MUTED }}
+                  >
+                    {l.name}
+                  </span>
+                </div>
+                <div
+                  className="text-[15px] font-semibold mt-0.5"
+                  style={{ color: TEXT }}
+                >
+                  {MYR(data?.totals[l.key] ?? 0)}
+                </div>
+                <div className="text-[10px]" style={{ color: MUTED }}>
+                  {data?.counts[l.key] ?? 0} SRFs · {l.note}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </Panel>
+  );
+}
+
 /**
  * Cost vs Revenue vs Margin — directly under Contract Forecast vs Actual.
  *
@@ -1069,6 +1255,11 @@ export function CommercialDashboard({
     },
   });
 
+  const sCurve = useQuery<SCurveData>({
+    queryKey: ["dashboard", "s-curve", filters],
+    queryFn: async () => (await fetch(`/api/dashboard/s-curve?${qs}`)).json(),
+  });
+
   const pendingClaims = useQuery<
     {
       id: number;
@@ -1749,6 +1940,8 @@ export function CommercialDashboard({
               data={d.netTransactionMonthly}
               latestContractEndDate={d.latestContractEndDate}
             />
+
+            <SCurvePanel data={sCurve.data} />
 
             {/* Company-wide only. Pinned to a single contract this panel is
                 answering the question Internal Analysis already answers for

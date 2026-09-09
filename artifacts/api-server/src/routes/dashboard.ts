@@ -443,6 +443,217 @@ router.get("/dashboard/monthly-trend", async (req, res): Promise<void> => {
   );
 });
 
+/**
+ * S-curve — cumulative value against time, across the four stages money
+ * passes through on its way from an order to a payment.
+ *
+ * Each SRF contributes at most one point to each series, at the date that
+ * stage happened, and the series are then accumulated month by month. That is
+ * what makes the four curves readable together: the vertical gap between two
+ * of them at any month is the value that has cleared the earlier stage but not
+ * the later one, and the horizontal gap is how long that took.
+ *
+ *   1. PO            — dateStart,         PO value, or the invoice once raised
+ *   2. SRF submitted — closure date,      same amount rule
+ *   3. SC submitted  — scSubmissionDate,  invoice amount
+ *   4. Payment       — expectedPayment,   invoice amount
+ *
+ * The amount rule on the first two is "what this job is worth, as well as it
+ * is currently known": the PO value is the figure until an invoice replaces
+ * it with what was actually billed. The later two are invoice-only because
+ * neither stage exists before there is an invoice to submit.
+ */
+router.get("/dashboard/s-curve", async (req, res): Promise<void> => {
+  const allRows = await db.select().from(contractsTable);
+  const { contractId, sectionName, fromDate, toDate } = req.query as Record<
+    string,
+    string
+  >;
+  const rows = filterRows(allRows, contractId, sectionName, fromDate, toDate);
+
+  /**
+   * These date columns are text and the live table holds values that are not
+   * dates at all, so anything that does not start YYYY-MM-DD is not a date
+   * here either — the same guard `dateish` applies in routes/weeklyProgress.ts.
+   */
+  //
+  // A well-formed date is not automatically a plausible one. The live table
+  // holds PO dates of 0026-07-31, 1900-07-09, 1906-04-30, 1930-07-11 and
+  // 1959-01-18, and an invoice date of 1904-12-10 — all mis-keys, all passing
+  // the format check. Every real date on these columns falls in 2024-2026, and
+  // one row reading year 26 would stretch the axis across two thousand years
+  // of empty months and make the chart unreadable. They are counted and
+  // reported rather than dropped silently.
+  const MIN_YEAR = 2000;
+  const MAX_YEAR = new Date().getUTCFullYear() + 10;
+  let implausibleDates = 0;
+
+  const monthOf = (v: unknown): string | null => {
+    const t = typeof v === "string" ? v.trim() : "";
+    if (!/^\d{4}-\d{2}-\d{2}/.test(t)) return null;
+    const year = Number(t.slice(0, 4));
+    if (year < MIN_YEAR || year > MAX_YEAR) {
+      implausibleDates++;
+      return null;
+    }
+    return t.slice(0, 7);
+  };
+
+  /**
+   * When the SRF closed, mirroring `closedOn` in routes/weeklyProgress.ts so
+   * the two modules do not disagree about a closure date: Stage 6's editable
+   * Closure Date is what the business says it is and wins, the untouched
+   * status stamp covers SRFs closed before that field existed, and the SC and
+   * invoice dates cover the ones closed before either — the two dates nearest
+   * closure that those records actually carry.
+   */
+  const closureMonthOf = (r: typeof contractsTable.$inferSelect) =>
+    monthOf(r.srfClosureDate) ??
+    (r.srfClosedAt
+      ? // Malaysian local time: a Monday-morning close is still Sunday in UTC,
+        // which would land in the wrong month at a month boundary.
+        monthOf(
+          new Date(r.srfClosedAt).toLocaleDateString("en-CA", {
+            timeZone: "Asia/Kuala_Lumpur",
+          }),
+        )
+      : null) ??
+    monthOf(r.scSubmissionDate) ??
+    monthOf(r.invoiceDate);
+
+  /** PO value until an invoice exists, then what was actually billed. */
+  const orderValueOf = (r: typeof contractsTable.$inferSelect) =>
+    truthyNum(r.invoiceAmount) ? toNum(r.invoiceAmount) : toNum(r.poValue);
+
+  type Bucket = { po: number; srf: number; sc: number; payment: number };
+  const months = new Map<string, Bucket>();
+  const bucket = (m: string): Bucket => {
+    let b = months.get(m);
+    if (!b) {
+      b = { po: 0, srf: 0, sc: 0, payment: 0 };
+      months.set(m, b);
+    }
+    return b;
+  };
+
+  let poCount = 0;
+  let srfCount = 0;
+  let scCount = 0;
+  let paymentCount = 0;
+
+  for (const r of rows) {
+    const order = orderValueOf(r);
+    const invoice = toNum(r.invoiceAmount);
+
+    // Dated by when the job starts, not by the PO date. The two are usually
+    // within a day of each other (median: the PO lands the day after the SRF
+    // starts) but `dateStart` is on 2,139 of the 2,140 SRFs carrying a value
+    // against `poDate`'s 2,018, and it holds none of the mis-keyed years that
+    // `poDate` does — so the curve begins where the work does and loses fewer
+    // records to a missing date.
+    const poMonth = monthOf(r.dateStart);
+    if (poMonth && order > 0) {
+      bucket(poMonth).po += order;
+      poCount++;
+    }
+
+    const srfMonth = closureMonthOf(r);
+    if (srfMonth && order > 0) {
+      bucket(srfMonth).srf += order;
+      srfCount++;
+    }
+
+    const scMonth = monthOf(r.scSubmissionDate);
+    if (scMonth && invoice > 0) {
+      bucket(scMonth).sc += invoice;
+      scCount++;
+    }
+
+    // Only SRFs whose money has actually come in. The series is what has been
+    // received, not what is expected — including the unpaid ones would make it
+    // a second copy of the SC curve shifted along the axis, and it would claim
+    // payments that have not happened. `expectedPayment` is the date because
+    // it is the only payment-side date the record carries; `isPaid` is what
+    // decides whether it belongs on the curve at all.
+    const paymentMonth = monthOf(r.expectedPayment);
+    if (paymentMonth && invoice > 0 && isPaid(r)) {
+      bucket(paymentMonth).payment += invoice;
+      paymentCount++;
+    }
+  }
+
+  /**
+   * Every month from the first to the last, including the ones nothing
+   * happened in.
+   *
+   * The X axis is time, and dropping an empty month would draw the curve
+   * straight from October to December as though November did not exist —
+   * compressing the axis exactly where the work went quiet, which is
+   * information an S-curve is read for.
+   */
+  const present = [...months.keys()].sort();
+  const sorted: string[] = [];
+  if (present.length > 0) {
+    const last = present[present.length - 1]!;
+    let [y, m] = present[0]!.split("-").map(Number) as [number, number];
+    for (let guard = 0; guard < 1200; guard++) {
+      const key = `${y}-${String(m).padStart(2, "0")}`;
+      sorted.push(key);
+      if (key === last) break;
+      if (++m > 12) {
+        m = 1;
+        y++;
+      }
+    }
+  }
+
+  /**
+   * A series is null until its first contribution and carries its running
+   * total forward after it, rather than sitting on zero across months it has
+   * no reading for.
+   *
+   * Both halves matter to an S-curve. Leading zeros would draw four lines
+   * along the axis for however long the earliest record predates them, and a
+   * gap after the last contribution would end the curve early — but the value
+   * accumulated so far is still true in those months, which is exactly what a
+   * flat run on an S-curve means.
+   */
+  const running: Bucket = { po: 0, srf: 0, sc: 0, payment: 0 };
+  const started = { po: false, srf: false, sc: false, payment: false };
+
+  const series = sorted.map((month) => {
+    const b = months.get(month) ?? { po: 0, srf: 0, sc: 0, payment: 0 };
+    const point: Record<string, string | number | null> = { month };
+    for (const key of ["po", "srf", "sc", "payment"] as const) {
+      if (b[key] !== 0) started[key] = true;
+      running[key] += b[key];
+      point[key] = started[key] ? +running[key].toFixed(2) : null;
+      // The month's own movement, for the tooltip — the cumulative figure
+      // alone cannot say whether a flat stretch is a quiet month or no data.
+      point[`${key}Monthly`] = +b[key].toFixed(2);
+    }
+    return point;
+  });
+
+  res.json({
+    series,
+    // What each curve was actually built from, so the client can say when one
+    // is empty because nothing has reached that stage rather than because the
+    // filter excluded everything.
+    counts: { po: poCount, srf: srfCount, sc: scCount, payment: paymentCount },
+    // Dates that parsed but fell outside a plausible year — mis-keys, left off
+    // the axis. Surfaced so the page can say so instead of quietly differing
+    // from the record counts elsewhere on the dashboard.
+    implausibleDates,
+    totals: {
+      po: +running.po.toFixed(2),
+      srf: +running.srf.toFixed(2),
+      sc: +running.sc.toFixed(2),
+      payment: +running.payment.toFixed(2),
+    },
+  });
+});
+
 router.get("/dashboard/contracts", async (req, res): Promise<void> => {
   const rows = await db
     .select({
