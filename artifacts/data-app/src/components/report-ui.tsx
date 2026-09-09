@@ -456,6 +456,10 @@ const STATUS_ACCENT: Record<string, AccentKey> = {
   // and it needs a different action.
   incomplete: "orange",
   active: "red",
+  // Custody — a PPE holding is either back on the shelf or still out with
+  // someone. "On loan" is a normal state, not a warning, so it reads blue.
+  returned: "green",
+  "on loan": "blue",
 };
 
 /** Pill carrying a state word, tinted from the accent set. */

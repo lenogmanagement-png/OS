@@ -14,6 +14,9 @@ import {
   Undo2,
   Pencil,
   ShieldAlert,
+  Trash2,
+  Share2,
+  Search,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,6 +51,16 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { SearchableSelect } from "@/components/searchable-select";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -79,7 +92,9 @@ import {
   listPpeIssuance,
   createPpeItem,
   createPpeReceipt,
-  createPpeIssuance,
+  createPpeIssuanceBatch,
+  delegatePpeIssuance,
+  deletePpeIssuance,
   updatePpeIssuance,
   listHseLocations,
   type PpeItem,
@@ -501,6 +516,15 @@ function EditItemDialog({
   );
 }
 
+/**
+ * Issue PPE — one person, one or more items.
+ *
+ * The person is keyed once and the items are a list under it, because that is
+ * how the hand-over actually happens: someone collects a helmet, a coverall
+ * and two pairs of gloves at the same counter and signs once. The server
+ * still writes one row per item under a shared batch id, so each item returns
+ * and counts against stock on its own.
+ */
 function IssueDialog({
   open,
   onOpenChange,
@@ -515,45 +539,67 @@ function IssueDialog({
   const qc = useQueryClient();
   const { toast } = useToast();
   const contractOptions = useHseContractOptions();
-  const EMPTY = {
-    holderName: "",
-    nric: "",
-    phone: "",
-    contractAttachedTo: "",
+
+  const EMPTY_LINE = {
     itemId: "",
     quantity: "1",
-    issuedDate: new Date().toISOString().slice(0, 10),
-    issuedBy: "",
     size: "",
     brand: "",
     condition: "Good",
     remark: "",
   };
+  type Line = typeof EMPTY_LINE;
+
+  const EMPTY = {
+    holderName: "",
+    nric: "",
+    phone: "",
+    contractAttachedTo: "",
+    issuedDate: new Date().toISOString().slice(0, 10),
+    issuedBy: "",
+  };
   const [form, setForm] = useState(EMPTY);
+  const [lines, setLines] = useState<Line[]>([{ ...EMPTY_LINE }]);
+
+  const setLine = (i: number, patch: Partial<Line>) =>
+    setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+
+  // Every line needs an item; a line with none is not a half-filled loan, it
+  // is a row the storekeeper has not got to yet.
+  const filled = lines.filter((l) => l.itemId);
+  const valid = !!form.holderName.trim() && filled.length === lines.length && lines.length > 0;
 
   const create = useMutation({
     mutationFn: () =>
-      createPpeIssuance({
-        itemId: Number(form.itemId),
+      createPpeIssuanceBatch({
         locationId,
         holderName: form.holderName.trim(),
         nric: form.nric.trim() || null,
         phone: form.phone.trim() || null,
         contractAttachedTo: form.contractAttachedTo || null,
         issuedBy: form.issuedBy.trim() || null,
-        quantity: Number(form.quantity) || 1,
         issuedDate: form.issuedDate || null,
-        size: form.size.trim() || null,
-        brand: form.brand.trim() || null,
-        condition: form.condition || null,
-        remark: form.remark.trim() || null,
+        lines: lines.map((l) => ({
+          itemId: Number(l.itemId),
+          quantity: Number(l.quantity) || 1,
+          size: l.size.trim() || null,
+          brand: l.brand.trim() || null,
+          condition: l.condition || null,
+          remark: l.remark.trim() || null,
+        })),
       }),
-    onSuccess: () => {
+    onSuccess: (created) => {
       qc.invalidateQueries({ queryKey: ["hse-ppe-issuance"] });
       qc.invalidateQueries({ queryKey: ["hse-ppe-stock"] });
       setForm(EMPTY);
+      setLines([{ ...EMPTY_LINE }]);
       onOpenChange(false);
-      toast({ title: "PPE issued" });
+      toast({
+        title:
+          created.length > 1
+            ? `${created.length} items issued to ${created[0]?.holderName ?? "holder"}`
+            : "PPE issued",
+      });
     },
     onError: (err: unknown) =>
       toast({
@@ -565,12 +611,13 @@ function IssueDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[88vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Issue PPE</DialogTitle>
           <DialogDescription>
-            Records who took what. Issuing reduces on-hand stock, which is
-            received minus issued.
+            Records who took what. Add as many items as the person is taking —
+            they are signed for as one hand-over but each item is returned, and
+            counts against on-hand stock, on its own.
           </DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
@@ -620,27 +667,6 @@ function IssueDialog({
             />
           </div>
           <div className="space-y-1 col-span-2">
-            <Label className="text-xs">Item taken</Label>
-            <SearchableSelect
-              value={form.itemId}
-              onChange={(v) => setForm({ ...form, itemId: v })}
-              options={items.map((i) => ({ value: String(i.id), label: i.name }))}
-              placeholder="Select an item…"
-              searchPlaceholder="Search the catalogue…"
-              emptyText="No matching item. Register it first."
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Quantity</Label>
-            <Input
-              className="h-9"
-              type="number"
-              min={1}
-              value={form.quantity}
-              onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1">
             <Label className="text-xs">Issued by</Label>
             <Input
               className="h-9"
@@ -649,49 +675,117 @@ function IssueDialog({
               onChange={(e) => setForm({ ...form, issuedBy: e.target.value })}
             />
           </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Size</Label>
-            <Input
-              className="h-9"
-              value={form.size}
-              onChange={(e) => setForm({ ...form, size: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Brand</Label>
-            <Input
-              className="h-9"
-              value={form.brand}
-              onChange={(e) => setForm({ ...form, brand: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Condition</Label>
-            <Select value={form.condition} onValueChange={(v) => setForm({ ...form, condition: v })}>
-              <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {CONDITIONS.map((c) => (
-                  <SelectItem key={c} value={c}>{c}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1 col-span-2">
-            <Label className="text-xs">Remark</Label>
-            <Textarea
-              rows={2}
-              value={form.remark}
-              onChange={(e) => setForm({ ...form, remark: e.target.value })}
-            />
-          </div>
         </div>
+
+        <div className="space-y-2.5 pt-1">
+          <div className="flex items-center justify-between">
+            <Label className="text-xs font-semibold">
+              Items taken ({lines.length})
+            </Label>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1 text-[11px]"
+              onClick={() => setLines((ls) => [...ls, { ...EMPTY_LINE }])}
+            >
+              <Plus className="h-3 w-3" /> Add item
+            </Button>
+          </div>
+
+          {lines.map((line, i) => (
+            <div
+              key={i}
+              className="rounded-md border border-card-border p-3 space-y-2.5"
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                  Item {i + 1}
+                </span>
+                {lines.length > 1 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 ml-auto gap-1 text-[11px] text-muted-foreground"
+                    onClick={() =>
+                      setLines((ls) => ls.filter((_, j) => j !== i))
+                    }
+                  >
+                    <Trash2 className="h-3 w-3" /> Remove
+                  </Button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1 col-span-2">
+                  <Label className="text-xs">Item taken</Label>
+                  <SearchableSelect
+                    value={line.itemId}
+                    onChange={(v) => setLine(i, { itemId: v })}
+                    options={items.map((it) => ({
+                      value: String(it.id),
+                      label: it.name,
+                    }))}
+                    placeholder="Select an item…"
+                    searchPlaceholder="Search the catalogue…"
+                    emptyText="No matching item. Register it first."
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Quantity</Label>
+                  <Input
+                    className="h-9"
+                    type="number"
+                    min={1}
+                    value={line.quantity}
+                    onChange={(e) => setLine(i, { quantity: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Condition</Label>
+                  <Select
+                    value={line.condition}
+                    onValueChange={(v) => setLine(i, { condition: v })}
+                  >
+                    <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {CONDITIONS.map((c) => (
+                        <SelectItem key={c} value={c}>{c}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Size</Label>
+                  <Input
+                    className="h-9"
+                    value={line.size}
+                    onChange={(e) => setLine(i, { size: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Brand</Label>
+                  <Input
+                    className="h-9"
+                    value={line.brand}
+                    onChange={(e) => setLine(i, { brand: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1 col-span-2">
+                  <Label className="text-xs">Remark</Label>
+                  <Textarea
+                    rows={2}
+                    value={line.remark}
+                    onChange={(e) => setLine(i, { remark: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button
-            disabled={!form.holderName.trim() || !form.itemId || create.isPending}
-            onClick={() => create.mutate()}
-          >
-            Issue
+          <Button disabled={!valid || create.isPending} onClick={() => create.mutate()}>
+            {lines.length > 1 ? `Issue ${lines.length} items` : "Issue"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -699,13 +793,6 @@ function IssueDialog({
   );
 }
 
-/**
- * Recording a return.
- *
- * The holding stays on the register — it is the record that the person had
- * the item, and for how long. What the return adds is when it came back and
- * in what state, which is what decides whether it gets reissued or replaced.
- */
 /**
  * Correct an issuance record.
  *
@@ -893,6 +980,225 @@ function EditIssuanceDialog({
   );
 }
 
+/**
+ * Hand a holding on to someone else.
+ *
+ * Asks for the same things as issuing does, because that is what it is from
+ * the delegate's side — they are now the holder and have to be identifiable
+ * months later. The item is not asked for: it is the one being passed on, and
+ * a delegation that could change it would be a new issue under the wrong name.
+ */
+function DelegateDialog({
+  row,
+  onOpenChange,
+}: {
+  row: PpeIssuanceRow | null;
+  onOpenChange: (v: boolean) => void;
+}) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const contractOptions = useHseContractOptions();
+  const EMPTY = {
+    holderName: "",
+    nric: "",
+    phone: "",
+    contractAttachedTo: "",
+    issuedBy: "",
+    issuedDate: new Date().toISOString().slice(0, 10),
+    quantity: "1",
+    size: "",
+    brand: "",
+    condition: "Good",
+    remark: "",
+  };
+  const [form, setForm] = useState(EMPTY);
+
+  // Reopening for a different holding must not carry the last one's details
+  // over — the fields are about the person receiving it.
+  useEffect(() => {
+    if (row) {
+      setForm({
+        ...EMPTY,
+        // The delegate takes over what the holder was signed for, and the
+        // item's own details travel with it rather than being re-keyed.
+        quantity: String(row.quantity),
+        size: row.size ?? "",
+        brand: row.brand ?? "",
+        // Whoever holds it now is the one handing it over.
+        issuedBy: row.holderName,
+        contractAttachedTo: row.contractAttachedTo ?? "",
+      });
+    }
+  }, [row?.id]);
+
+  const save = useMutation({
+    mutationFn: () =>
+      delegatePpeIssuance(row!.id, {
+        holderName: form.holderName.trim(),
+        nric: form.nric.trim() || null,
+        phone: form.phone.trim() || null,
+        contractAttachedTo: form.contractAttachedTo || null,
+        issuedBy: form.issuedBy.trim() || null,
+        issuedDate: form.issuedDate || null,
+        quantity: Number(form.quantity) || 1,
+        size: form.size.trim() || null,
+        brand: form.brand.trim() || null,
+        condition: form.condition || null,
+        remark: form.remark.trim() || null,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["hse-ppe-issuance"] });
+      qc.invalidateQueries({ queryKey: ["hse-ppe-verification"] });
+      onOpenChange(false);
+      toast({ title: "PPE delegated" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Could not delegate the holding",
+        description: String(err instanceof Error ? err.message : err),
+        variant: "destructive",
+      }),
+  });
+
+  return (
+    <Dialog open={!!row} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Delegate PPE</DialogTitle>
+          <DialogDescription>
+            Passes {row?.itemName ?? "this item"} from {row?.holderName} to
+            someone else. The delegate becomes the holder and returns it
+            themselves; the original record stays as it was, and on-hand stock
+            does not change because nothing left the store.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <Label className="text-xs">Name</Label>
+            <Input
+              className="h-9"
+              value={form.holderName}
+              onChange={(e) => setForm({ ...form, holderName: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">NRIC</Label>
+            <Input
+              className="h-9"
+              placeholder="e.g. 900101-01-5555"
+              value={form.nric}
+              onChange={(e) => setForm({ ...form, nric: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Phone number</Label>
+            <Input
+              className="h-9"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Date</Label>
+            <Input
+              className="h-9"
+              type="date"
+              value={form.issuedDate}
+              onChange={(e) => setForm({ ...form, issuedDate: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1 col-span-2">
+            <Label className="text-xs">Contract</Label>
+            <SearchableSelect
+              value={form.contractAttachedTo}
+              onChange={(v) => setForm({ ...form, contractAttachedTo: v })}
+              options={contractOptions.map(({ value, label }) => ({ value, label }))}
+              placeholder="Select a contract…"
+              searchPlaceholder="Search by CTR number, reference or description…"
+              emptyText="No matching contract."
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Quantity</Label>
+            <Input
+              className="h-9"
+              type="number"
+              min={1}
+              max={row?.quantity ?? 1}
+              value={form.quantity}
+              onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+            />
+            <p className="text-[10px] text-muted-foreground">
+              Held: {row?.quantity ?? 0}
+              {row?.unit ? ` ${row.unit}` : ""}. Part of a holding can be
+              passed on — the rest stays with {row?.holderName}.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Delegated by</Label>
+            <Input
+              className="h-9"
+              value={form.issuedBy}
+              onChange={(e) => setForm({ ...form, issuedBy: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Size</Label>
+            <Input
+              className="h-9"
+              value={form.size}
+              onChange={(e) => setForm({ ...form, size: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Brand</Label>
+            <Input
+              className="h-9"
+              value={form.brand}
+              onChange={(e) => setForm({ ...form, brand: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Condition</Label>
+            <Select
+              value={form.condition}
+              onValueChange={(v) => setForm({ ...form, condition: v })}
+            >
+              <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {CONDITIONS.map((c) => (
+                  <SelectItem key={c} value={c}>{c}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1 col-span-2">
+            <Label className="text-xs">Remark</Label>
+            <Textarea
+              rows={2}
+              value={form.remark}
+              onChange={(e) => setForm({ ...form, remark: e.target.value })}
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button
+            disabled={
+              !form.holderName.trim() ||
+              !(Number(form.quantity) > 0) ||
+              save.isPending
+            }
+            onClick={() => save.mutate()}
+          >
+            Delegate
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function ReturnDialog({
   row,
   onOpenChange,
@@ -998,11 +1304,22 @@ export default function HsePpePage() {
   const [addItemOpen, setAddItemOpen] = useState(false);
   const [issueOpen, setIssueOpen] = useState(false);
   const [returning, setReturning] = useState<PpeIssuanceRow | null>(null);
+  const [delegating, setDelegating] = useState<PpeIssuanceRow | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PpeIssuanceRow | null>(
+    null,
+  );
   const [editingItem, setEditingItem] = useState<PpeItem | null>(null);
   const [editingIssuance, setEditingIssuance] = useState<PpeIssuanceRow | null>(
     null,
   );
   const [showReturned, setShowReturned] = useState(false);
+  // Scoped to the Stock tab, and separate from the page-level location
+  // filter: that one changes which movements the numbers are derived from,
+  // these only narrow which of the derived rows are shown.
+  const [stockSearch, setStockSearch] = useState("");
+  const [stockStatus, setStockStatus] = useState("all");
+  const [stockCategory, setStockCategory] = useState("all");
+  const [stockClass, setStockClass] = useState("all");
   const [receipt, setReceipt] = useState({
     itemId: "",
     quantity: "",
@@ -1053,12 +1370,40 @@ export default function HsePpePage() {
       }),
   });
 
+  /**
+   * Remove a holding outright. For a mis-keyed entry — a holding that came to
+   * an end is recorded with Return, which keeps the record that the person
+   * had it. Deleting also puts the quantity back on the shelf, since on-hand
+   * is received minus issued.
+   */
+  const removeIssuance = useMutation({
+    mutationFn: (row: PpeIssuanceRow) => deletePpeIssuance(row.id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["hse-ppe-issuance"] });
+      qc.invalidateQueries({ queryKey: ["hse-ppe-stock"] });
+      qc.invalidateQueries({ queryKey: ["hse-ppe-verification"] });
+      setPendingDelete(null);
+      toast({ title: "Holding deleted" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Could not delete the holding",
+        description: String(err instanceof Error ? err.message : err),
+        variant: "destructive",
+      }),
+  });
+
   const contractLabels = useHseContractLabels();
 
   // Only HSE super admins may see the verification view. The server enforces
   // this with requireHseSuperAdmin; disabling the query here just avoids a
   // guaranteed 403 for everyone else.
   const canVerify =
+    user?.role === "super_admin" || user?.role === "hse_super_admin";
+
+  // The same line the server draws with requireHseSuperAdmin / canDeleteHseRecord.
+  // Hiding the button is a courtesy; the server is what enforces it.
+  const canDelete =
     user?.role === "super_admin" || user?.role === "hse_super_admin";
   const { data: verificationData } = useQuery({
     queryKey: ["hse-ppe-verification", locationId],
@@ -1074,13 +1419,138 @@ export default function HsePpePage() {
     [items],
   );
 
+  // Categories offered are the ones actually in the catalogue, so the filter
+  // can never be set to something that matches nothing.
+  const stockCategories = useMemo(
+    () =>
+      [...new Set(items.map((i) => i.category).filter(Boolean))].sort() as string[],
+    [items],
+  );
+
+  /**
+   * The stock rows the chart and the inventory table are drawn from.
+   *
+   * Both, not just the chart: they are the same rows on the same tab, and a
+   * chart narrowed to four items above a table still listing forty reads as a
+   * bug. The KPI tiles stay on the full set — they are the page's headline
+   * counts, not a view of this tab.
+   *
+   * Category and class come from the catalogue rather than the derived stock
+   * row, which carries only what the stock query returns.
+   */
+  const filteredStock = useMemo(() => {
+    const q = stockSearch.trim().toLowerCase();
+    return stock.filter((s) => {
+      const item = itemById.get(s.id);
+      if (q && !s.name.toLowerCase().includes(q)) return false;
+      if (stockStatus !== "all" && s.status !== stockStatus) return false;
+      if (stockCategory !== "all" && item?.category !== stockCategory) return false;
+      // "unclassified" is a real state — items registered before the
+      // consumable/returnable split — so it is selectable rather than being
+      // lumped in with one of the two.
+      if (stockClass === "unclassified") {
+        if (item?.itemClass) return false;
+      } else if (stockClass !== "all" && item?.itemClass !== stockClass) {
+        return false;
+      }
+      return true;
+    });
+  }, [stock, itemById, stockSearch, stockStatus, stockCategory, stockClass]);
+
+  const stockFiltersActive =
+    stockSearch.trim() !== "" ||
+    stockStatus !== "all" ||
+    stockCategory !== "all" ||
+    stockClass !== "all";
+
+  const resetStockFilters = () => {
+    setStockSearch("");
+    setStockStatus("all");
+    setStockCategory("all");
+    setStockClass("all");
+  };
+
   // Returned holdings stay on the register — they are the record that the
   // person had the item — but the list is read to answer "who is holding
   // what", so they are out of the way until asked for.
-  const visibleIssuance = useMemo(
-    () => (showReturned ? issuance : issuance.filter((r) => !r.returned)),
-    [issuance, showReturned],
-  );
+  //
+  // Rows issued together are kept together and the holder is printed once: the
+  // register is read as "what did this person take", and repeating the same
+  // name, NRIC and contract down three lines hides that they were one
+  // hand-over. Each row stays its own line because each item is returned on
+  // its own.
+  const visibleIssuance = useMemo(() => {
+    const rows = showReturned ? issuance : issuance.filter((r) => !r.returned);
+
+    // Order preserved from the server (newest issue first) and batch siblings
+    // pulled up to the first row of their batch, so a loan reads as a block
+    // wherever its date places it.
+    const byBatch = new Map<string, PpeIssuanceRow[]>();
+    const ordered: PpeIssuanceRow[] = [];
+    // A delegation is emitted under its parent below, so it is skipped here —
+    // unless the parent is filtered out of view (returned, hidden), in which
+    // case it stands on its own rather than disappearing with it.
+    const visibleIds = new Set(rows.map((r) => r.id));
+    const parentVisible = (r: PpeIssuanceRow) =>
+      r.delegatedFromId != null && visibleIds.has(r.delegatedFromId);
+
+    for (const r of rows) {
+      if (parentVisible(r)) continue;
+      if (!r.batchId) {
+        ordered.push(r);
+        continue;
+      }
+      const group = byBatch.get(r.batchId);
+      if (group) {
+        group.push(r);
+      } else {
+        const fresh = [r];
+        byBatch.set(r.batchId, fresh);
+        ordered.push(r); // placeholder; expanded below
+      }
+    }
+
+    // Delegations hang under the holding they came out of rather than
+    // standing on their own line in date order — the register is read as
+    // "who has this item now", and that answer is the chain, not two
+    // unrelated rows that happen to name the same helmet.
+    const byParent = new Map<number, PpeIssuanceRow[]>();
+    for (const r of rows) {
+      if (r.delegatedFromId == null) continue;
+      const kids = byParent.get(r.delegatedFromId);
+      if (kids) kids.push(r);
+      else byParent.set(r.delegatedFromId, [r]);
+    }
+    const withDelegations = (
+      r: PpeIssuanceRow,
+      depth: number,
+      firstOfBatch: boolean,
+      batchSize: number,
+    ): {
+      row: PpeIssuanceRow;
+      firstOfBatch: boolean;
+      batchSize: number;
+      depth: number;
+      delegatedCount: number;
+    }[] => {
+      const kids = byParent.get(r.id) ?? [];
+      return [
+        { row: r, firstOfBatch, batchSize, depth, delegatedCount: kids.length },
+        // Recursive: a delegate can pass the item on again, and each hand-over
+        // sits under the one it came from.
+        ...kids.flatMap((k) => withDelegations(k, depth + 1, true, 1)),
+      ];
+    };
+
+    return ordered.flatMap((head) => {
+      const group = head.batchId ? byBatch.get(head.batchId)! : [head];
+      // A batch whose siblings are filtered out (returned, hidden) is no
+      // longer a visible loan of many — it should not claim to be one.
+      return group.flatMap((r, i) =>
+        withDelegations(r, 0, i === 0, group.length),
+      );
+    });
+  }, [issuance, showReturned]);
 
   // Unclassified is a real state — items registered before the consumable/
   // returnable split exists — so it reads as "—" rather than guessing one.
@@ -1202,34 +1672,83 @@ export default function HsePpePage() {
           <SectionHeader>Stock on Hand</SectionHeader>
 
           <div className="mb-3.5">
+            <FilterBar active={stockFiltersActive} onReset={resetStockFilters}>
+              <div className="relative flex-1 min-w-[200px] max-w-xs">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Search items…"
+                  value={stockSearch}
+                  onChange={(e) => setStockSearch(e.target.value)}
+                  className="h-9 pl-8 text-xs bg-surface-raised"
+                />
+              </div>
+              <FilterSelect
+                label="Status"
+                value={stockStatus}
+                onChange={setStockStatus}
+                allLabel="Any Status"
+                options={[
+                  { value: "critical", label: "Critical" },
+                  { value: "reorder", label: "Reorder" },
+                  { value: "ok", label: "OK" },
+                ]}
+              />
+              <FilterSelect
+                label="Category"
+                value={stockCategory}
+                onChange={setStockCategory}
+                allLabel="All Categories"
+                options={stockCategories.map((c) => ({ value: c, label: c }))}
+              />
+              <FilterSelect
+                label="Class"
+                value={stockClass}
+                onChange={setStockClass}
+                allLabel="Any Class"
+                options={[
+                  { value: "returnable", label: "Returnable" },
+                  { value: "consumable", label: "Consumable" },
+                  { value: "unclassified", label: "Unclassified" },
+                ]}
+              />
+            </FilterBar>
+          </div>
+
+          <div className="mb-3.5">
             <ChartCard
-              title="Stock Level Overview — Current vs Thresholds"
+              title={`Stock Level Overview — Current vs Thresholds${
+                stockFiltersActive
+                  ? ` (${filteredStock.length} of ${stock.length})`
+                  : ""
+              }`}
               height={255}
               table={
                 <DataTable
                   cols={["Item", "On hand", "Minimum", "Reorder at"]}
-                  rows={stock.map((s) => [
+                  rows={filteredStock.map((s) => [
                     s.name, NUM(s.on_hand), NUM(s.min_stock), NUM(s.reorder_level),
                   ])}
                 />
               }
             >
-              {stock.length === 0 ? (
+              {filteredStock.length === 0 ? (
                 <div className="h-full grid place-items-center px-6">
                   <p className="text-xs text-muted-foreground text-center">
-                    No PPE items registered yet.
+                    {stock.length === 0
+                      ? "No PPE items registered yet."
+                      : "No item matches these filters."}
                   </p>
                 </div>
               ) : (
                 <ResponsiveContainer>
-                  <ComposedChart data={stock} margin={{ top: 14, right: 8, left: -14, bottom: 4 }}>
+                  <ComposedChart data={filteredStock} margin={{ top: 14, right: 8, left: -14, bottom: 4 }}>
                     <CartesianGrid {...gridStyle} vertical={false} />
                     <XAxis dataKey="name" tick={{ ...axisTick, fontSize: 9 }} interval={0} angle={-20} textAnchor="end" height={62} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
                     <Legend formatter={legendCaps} iconSize={8} wrapperStyle={{ fontSize: 10 }} />
                     <Bar dataKey="on_hand" name="On hand" radius={[4, 4, 0, 0]} maxBarSize={30}>
-                      {stock.map((s, i) => (
+                      {filteredStock.map((s, i) => (
                         <Cell
                           key={i}
                           fill={
@@ -1250,14 +1769,23 @@ export default function HsePpePage() {
             </ChartCard>
           </div>
 
-          <ReportCard title="Inventory" bodyClassName="overflow-x-auto -mx-4 px-4">
+          <ReportCard
+            title={`Inventory (${filteredStock.length}${
+              stockFiltersActive ? ` of ${stock.length}` : ""
+            })`}
+            bodyClassName="overflow-x-auto -mx-4 px-4"
+          >
             {isLoading ? (
               <p className="text-xs text-muted-foreground py-6 text-center">Loading…</p>
             ) : (
               <DataTable
                 cols={["Item", "Class", "Unit", "Price", "Received", "Issued", "On hand", "Minimum", "Reorder at", "Status", ""]}
-                empty="No PPE items registered yet."
-                rows={stock.map((s) => [
+                empty={
+                  stock.length === 0
+                    ? "No PPE items registered yet."
+                    : "No item matches these filters."
+                }
+                rows={filteredStock.map((s) => [
                   s.name,
                   classBadge(itemById.get(s.id)?.itemClass ?? null),
                   UNITS.find((u) => u.value === s.unit)?.label ?? s.unit,
@@ -1303,36 +1831,83 @@ export default function HsePpePage() {
             <DataTable
               cols={[
                 "Name", "NRIC", "Phone", "Contract", "Item taken", "Qty",
-                "Issued", "Months held", "Issued by", "Condition", "Returned", "",
+                "Issued", "Months held", "Issued by", "Condition", "Status", "",
               ]}
               empty="No PPE has been issued yet."
-              rows={visibleIssuance.map((r) => [
-                r.holderName,
-                r.nric ?? "—",
-                r.phone ?? "—",
-                contractLabels.label(r.contractAttachedTo) || "—",
+              rows={visibleIssuance.map((
+                { row: r, firstOfBatch, batchSize, depth, delegatedCount },
+              ) => [
+                // A delegated row names its own holder — it is a different
+                // person — and is indented under the holding it came from. A
+                // batch continuation names nobody, because it is the same
+                // hand-over as the line above.
+                depth > 0 ? (
+                  <span
+                    className="flex items-center gap-1.5"
+                    style={{ paddingLeft: depth * 16 }}
+                  >
+                    <span className="text-muted-foreground">↳</span>
+                    {r.holderName}
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] border-violet-500/40 text-violet-600"
+                    >
+                      Delegated
+                    </Badge>
+                  </span>
+                ) : firstOfBatch ? (
+                  <span className="flex items-center gap-1.5">
+                    {r.holderName}
+                    {batchSize > 1 && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] border-primary/40 text-primary"
+                      >
+                        {batchSize} items
+                      </Badge>
+                    )}
+                    {delegatedCount > 0 && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] border-violet-500/40 text-violet-600"
+                      >
+                        {delegatedCount} delegated
+                      </Badge>
+                    )}
+                  </span>
+                ) : (
+                  // Continuation of the loan above — the holder is not
+                  // repeated, so the block reads as one hand-over.
+                  <span className="text-muted-foreground pl-3">↳</span>
+                ),
+                depth > 0 || firstOfBatch ? r.nric ?? "—" : "",
+                depth > 0 || firstOfBatch ? r.phone ?? "—" : "",
+                depth > 0 || firstOfBatch
+                  ? contractLabels.label(r.contractAttachedTo) || "—"
+                  : "",
                 r.itemName ?? "—",
                 r.quantity,
                 r.issuedDate ?? "—",
                 r.monthsHeld ?? "—",
                 r.issuedBy ?? "—",
                 r.condition ?? "—",
+                // Where the item is, as a state rather than a control. The
+                // Return button in the actions column is what records a
+                // return — it collects the date and condition, which is the
+                // half of the record worth having.
                 r.returned ? (
-                  <span className="text-xs">
-                    {r.returnedDate ?? "Yes"}
-                    {r.returnCondition ? ` · ${r.returnCondition}` : ""}
+                  <span className="inline-flex items-center gap-1.5 justify-end">
+                    <StatusBadge status="Returned" />
+                    {(r.returnedDate || r.returnCondition) && (
+                      <span className="text-[10px] text-muted-foreground">
+                        {r.returnedDate ?? ""}
+                        {r.returnedDate && r.returnCondition ? " · " : ""}
+                        {r.returnCondition ?? ""}
+                      </span>
+                    )}
                   </span>
                 ) : (
-                  <Checkbox
-                    checked={false}
-                    aria-label="Record return"
-                    onCheckedChange={(v) => {
-                      // Ticking opens the dialog rather than saving straight
-                      // away: a return without its date and condition is the
-                      // half of the record worth having.
-                      if (v === true) setReturning(r);
-                    }}
-                  />
+                  <StatusBadge status="On Loan" />
                 ),
                 <div className="flex items-center gap-1">
                   <Button
@@ -1344,13 +1919,33 @@ export default function HsePpePage() {
                     <Pencil className="h-3 w-3" /> Edit
                   </Button>
                   {!r.returned && (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 gap-1 text-[11px]"
+                        onClick={() => setDelegating(r)}
+                      >
+                        <Share2 className="h-3 w-3" /> Delegate
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 gap-1 text-[11px]"
+                        onClick={() => setReturning(r)}
+                      >
+                        <Undo2 className="h-3 w-3" /> Return
+                      </Button>
+                    </>
+                  )}
+                  {canDelete && (
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-6 gap-1 text-[11px]"
-                      onClick={() => setReturning(r)}
+                      className="h-6 gap-1 text-[11px] text-destructive hover:text-destructive"
+                      onClick={() => setPendingDelete(r)}
                     >
-                      <Undo2 className="h-3 w-3" /> Return
+                      <Trash2 className="h-3 w-3" /> Delete
                     </Button>
                   )}
                 </div>,
@@ -1358,10 +1953,16 @@ export default function HsePpePage() {
             />
           </ReportCard>
           <p className="text-[10px] text-muted-foreground mt-3">
-            Months held is derived from the issue date on every read, so it
-            cannot go stale the way a written-in figure would. Returned
-            holdings stay on the register, and returned PPE is not added back
-            to on-hand stock.
+            Items handed over together are grouped under one holder and
+            marked with an item count, but stay separate lines — each is
+            returned, and counts against stock, on its own. A delegated
+            holding sits under the one it came out of: the delegate is the
+            holder now and returns it themselves, the original line stays as
+            the record that the first person signed for it, and on-hand stock
+            is unchanged because nothing left the store. Months held is
+            derived from the issue date on every read, so it cannot go stale
+            the way a written-in figure would. Returned holdings stay on the
+            register, and returned PPE is not added back to on-hand stock.
           </p>
         </TabsContent>
 
@@ -1460,6 +2061,50 @@ export default function HsePpePage() {
         locationId={locFilter ?? null}
       />
       <ReturnDialog row={returning} onOpenChange={() => setReturning(null)} />
+      <DelegateDialog
+        row={delegating}
+        onOpenChange={() => setDelegating(null)}
+      />
+
+      <AlertDialog
+        open={pendingDelete !== null}
+        onOpenChange={(o) => {
+          if (!o) setPendingDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this holding?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete && (
+                <>
+                  <strong>{pendingDelete.itemName ?? "This item"}</strong> issued
+                  to <strong>{pendingDelete.holderName}</strong>
+                  {pendingDelete.issuedDate ? ` on ${pendingDelete.issuedDate}` : ""}
+                  . This erases the record that they ever had it and puts{" "}
+                  {pendingDelete.quantity} back on hand. It cannot be undone —
+                  if the item was handed back, record a return instead, which
+                  keeps the history.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removeIssuance.isPending}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                if (pendingDelete) removeIssuance.mutate(pendingDelete);
+              }}
+              disabled={removeIssuance.isPending}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <EditItemDialog item={editingItem} onOpenChange={() => setEditingItem(null)} />
       <EditIssuanceDialog
         row={editingIssuance}

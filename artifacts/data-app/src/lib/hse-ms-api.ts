@@ -158,6 +158,16 @@ export interface PpeStockRow {
 
 export interface PpeIssuanceRow {
   id: number;
+  /**
+   * Set when the holding was one of several handed over together. Null on a
+   * standalone loan, and on everything issued before batches existed.
+   */
+  batchId: string | null;
+  /**
+   * The holding this one was passed on from. Null means it came from the
+   * store; set means someone delegated it to this holder.
+   */
+  delegatedFromId: number | null;
   itemId: number;
   itemName: string | null;
   unit: string | null;
@@ -264,6 +274,63 @@ export const createPpeIssuance = (input: Partial<PpeIssuanceRow>) =>
     body: JSON.stringify(input),
   });
 
+/** One item on a multi-item loan — the part that differs line to line. */
+export interface PpeIssuanceLine {
+  itemId: number;
+  quantity: number;
+  size?: string | null;
+  brand?: string | null;
+  condition?: string | null;
+  remark?: string | null;
+}
+
+/**
+ * Issue several items to one person in one hand-over. The holder details are
+ * sent once and the server copies them onto each line, writing one row per
+ * item under a shared batch id — so each item still returns, and counts
+ * against stock, on its own.
+ */
+export const createPpeIssuanceBatch = (input: {
+  locationId?: number | null;
+  holderName: string;
+  nric?: string | null;
+  phone?: string | null;
+  contractAttachedTo?: string | null;
+  issuedBy?: string | null;
+  issuedDate?: string | null;
+  lines: PpeIssuanceLine[];
+}) =>
+  request<PpeIssuanceRow[]>("/api/hse/ppe/issuance/batch", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+
+/**
+ * Pass a holding on to someone else. Writes a new holding for the delegate,
+ * linked back to the one it came from — the item and location are inherited
+ * server-side, and stock does not move because nothing left the store.
+ */
+export const delegatePpeIssuance = (
+  id: number,
+  input: {
+    holderName: string;
+    nric?: string | null;
+    phone?: string | null;
+    contractAttachedTo?: string | null;
+    issuedBy?: string | null;
+    issuedDate?: string | null;
+    quantity: number;
+    size?: string | null;
+    brand?: string | null;
+    condition?: string | null;
+    remark?: string | null;
+  },
+) =>
+  request<PpeIssuanceRow>(`/api/hse/ppe/issuance/${id}/delegate`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+
 /**
  * Edits one holding — in practice, recording that it came back. Merged
  * server-side against the stored record, so a partial patch is safe.
@@ -276,6 +343,16 @@ export const updatePpeIssuance = (
     method: "PATCH",
     body: JSON.stringify(input),
   });
+
+/**
+ * Remove a holding from the register. HSE super admins only, server-enforced.
+ *
+ * For a mis-keyed entry — an item handed back is recorded with a return,
+ * which keeps the record that the person had it. Deleting puts the quantity
+ * back on the shelf, since on-hand is received minus issued.
+ */
+export const deletePpeIssuance = (id: number) =>
+  request<{ ok: true }>(`/api/hse/ppe/issuance/${id}`, { method: "DELETE" });
 
 /** Correct a receipt — a mis-keyed quantity, or a cost known only later. */
 export const updatePpeReceipt = (

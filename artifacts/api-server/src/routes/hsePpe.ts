@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Router, type IRouter } from "express";
 import { eq, asc, desc, sql } from "drizzle-orm";
 import {
@@ -66,9 +67,13 @@ router.get("/hse/ppe/stock", async (req, res): Promise<void> => {
         GROUP BY r.item_id
       ) rec ON rec.item_id = it.id
       LEFT JOIN (
+        -- Delegated holdings are excluded: passing gloves on to a crew member
+        -- moves who holds them, it does not take a second pair off the shelf.
+        -- Counting them here would show stock leaving the store twice for one
+        -- issue, and on-hand would drift below what is actually on the rack.
         SELECT i.item_id, SUM(i.quantity)::int AS qty
         FROM hse_ppe_issuance i
-        WHERE true ${issLocFilter}
+        WHERE i.delegated_from_id IS NULL ${issLocFilter}
         GROUP BY i.item_id
       ) iss ON iss.item_id = it.id
       WHERE it.active = 1
@@ -256,6 +261,8 @@ router.get("/hse/ppe/issuance", async (req, res): Promise<void> => {
   const q = db
     .select({
       id: hsePpeIssuanceTable.id,
+      batchId: hsePpeIssuanceTable.batchId,
+      delegatedFromId: hsePpeIssuanceTable.delegatedFromId,
       itemId: hsePpeIssuanceTable.itemId,
       itemName: hsePpeItemsTable.name,
       unit: hsePpeItemsTable.unit,
@@ -307,12 +314,158 @@ router.get("/hse/ppe/issuance", async (req, res): Promise<void> => {
   );
 });
 
+/**
+ * Issue several items to one person in a single loan.
+ *
+ * Writes one row per item, all sharing a generated `batchId`, rather than one
+ * row carrying a list: returns, conditions and stock all work per item, and a
+ * combined row could record none of them. The batch id is what lets the
+ * register show the three rows back as the one hand-over they were.
+ *
+ * The holder details are given once and copied onto every line — the register
+ * is read a line at a time (who holds this helmet), so each row has to stand
+ * on its own without a join back to its siblings.
+ *
+ * All-or-nothing: a half-written loan would leave a person signed for items
+ * they were never handed, so the inserts share a transaction.
+ */
+router.post("/hse/ppe/issuance/batch", async (req, res): Promise<void> => {
+  const { lines, ...shared } = req.body ?? {};
+  if (!Array.isArray(lines) || lines.length === 0) {
+    res.status(400).json({ error: "At least one item line is required." });
+    return;
+  }
+
+  // A one-line hand-over is not a batch: null means standalone, and stamping
+  // an id on a lone row would make the register group a loan of one.
+  const batchId = lines.length > 1 ? randomUUID() : null;
+  const parsedLines: (typeof hsePpeIssuanceTable.$inferInsert)[] = [];
+  for (const [i, line] of lines.entries()) {
+    const parsed = insertHsePpeIssuanceSchema.safeParse({
+      ...shared,
+      ...line,
+      batchId,
+    });
+    if (!parsed.success) {
+      res.status(400).json({ error: `Item ${i + 1}: ${parsed.error.message}` });
+      return;
+    }
+    if (
+      !Number.isInteger(Number(parsed.data.quantity)) ||
+      Number(parsed.data.quantity) <= 0
+    ) {
+      res
+        .status(400)
+        .json({ error: `Item ${i + 1}: quantity must be a positive integer` });
+      return;
+    }
+    parsedLines.push(parsed.data);
+  }
+
+  const created = await db.transaction((tx) =>
+    tx.insert(hsePpeIssuanceTable).values(parsedLines).returning(),
+  );
+  res.status(201).json(created);
+});
+
 router.post("/hse/ppe/issuance", async (req, res): Promise<void> => {
   const parsed = insertHsePpeIssuanceSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+  const [created] = await db
+    .insert(hsePpeIssuanceTable)
+    .values(parsed.data)
+    .returning();
+  res.status(201).json(created);
+});
+
+/**
+ * Delegate a holding — the person who signed for it passes it to someone else.
+ *
+ * Written as another issuance row pointing back at the one it came from, not
+ * as a field on the original. The delegate is a holder like any other: they
+ * return the item themselves, in their own condition, and the verification
+ * view finds them holding it. Rewriting the original's holder instead would
+ * lose the fact that the first person ever had it, which is the whole point of
+ * a register that gets signed.
+ *
+ * The item and the location are inherited, never taken from the request — a
+ * delegation that could change the item would be a new issue wearing the wrong
+ * name, and the store did not hand anything over.
+ */
+router.post("/hse/ppe/issuance/:id/delegate", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [parent] = await db
+    .select()
+    .from(hsePpeIssuanceTable)
+    .where(eq(hsePpeIssuanceTable.id, id));
+  if (!parent) {
+    res.status(404).json({ error: "Issuance record not found" });
+    return;
+  }
+  // A holding that is back at the store is not the holder's to pass on.
+  if (parent.returned) {
+    res.status(400).json({
+      error: "This holding has been returned and cannot be delegated.",
+    });
+    return;
+  }
+
+  const quantity = Number(req.body?.quantity ?? 1);
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    res.status(400).json({ error: "quantity must be a positive integer" });
+    return;
+  }
+
+  // You cannot pass on more than you hold. Counted from the delegations
+  // already made against this holding rather than from a stored remainder,
+  // the same reason on-hand stock is derived: a running balance and the rows
+  // behind it start disagreeing the first time one is edited.
+  const [{ delegated = 0 } = { delegated: 0 }] = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(SUM(quantity), 0)::int AS delegated
+      FROM hse_ppe_issuance
+      WHERE delegated_from_id = ${id}
+    `),
+  ) as { delegated: number }[];
+  const remaining = parent.quantity - delegated;
+  if (quantity > remaining) {
+    res.status(400).json({
+      error:
+        remaining > 0
+          ? `Only ${remaining} of ${parent.quantity} left to delegate on this holding.`
+          : "Everything on this holding has already been delegated.",
+    });
+    return;
+  }
+
+  const parsed = insertHsePpeIssuanceSchema.safeParse({
+    ...req.body,
+    quantity,
+    delegatedFromId: parent.id,
+    // Inherited, and deliberately after the spread so the request cannot
+    // redirect a delegation onto a different item or location.
+    itemId: parent.itemId,
+    locationId: parent.locationId,
+    // A delegation is its own hand-over, not part of the batch the original
+    // was signed for in.
+    batchId: null,
+    returned: false,
+    returnedDate: null,
+    returnCondition: null,
+    returnRemark: null,
+  });
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
   const [created] = await db
     .insert(hsePpeIssuanceTable)
     .values(parsed.data)
@@ -350,6 +503,62 @@ router.patch("/hse/ppe/issuance/:id", async (req, res): Promise<void> => {
   res.json(updated);
 });
 
+/**
+ * Remove a holding from the register outright.
+ *
+ * HSE super admins only — the same line `canDeleteHseRecord` draws everywhere
+ * else in the module. This is for a mis-keyed entry, not for a holding that
+ * came to an end: an item handed back is recorded with Return, which keeps the
+ * record that the person had it. Deleting erases that history, and because
+ * on-hand stock is derived as received minus issued, it also puts the quantity
+ * back on the shelf.
+ *
+ * A holding that has been delegated is refused rather than cascaded. Its
+ * delegations are other people's holdings, and taking someone off the register
+ * as a side effect of tidying up the row above them is not a decision this
+ * endpoint should make on its own — the message says to remove them first.
+ */
+router.delete(
+  "/hse/ppe/issuance/:id",
+  requireHseSuperAdmin,
+  async (req, res): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    const [existing] = await db
+      .select()
+      .from(hsePpeIssuanceTable)
+      .where(eq(hsePpeIssuanceTable.id, id));
+    if (!existing) {
+      res.status(404).json({ error: "Issuance record not found" });
+      return;
+    }
+
+    const [{ delegations = 0 } = { delegations: 0 }] = rowsOf(
+      await db.execute(sql`
+        SELECT COUNT(*)::int AS delegations
+        FROM hse_ppe_issuance
+        WHERE delegated_from_id = ${id}
+      `),
+    ) as { delegations: number }[];
+    if (delegations > 0) {
+      res.status(409).json({
+        error: `This holding has been delegated to ${delegations} other ${
+          delegations === 1 ? "person" : "people"
+        }. Delete ${delegations === 1 ? "that holding" : "those holdings"} first.`,
+      });
+      return;
+    }
+
+    await db.delete(hsePpeIssuanceTable).where(eq(hsePpeIssuanceTable.id, id));
+    // A body, not a 204: every fetch client in this module parses the
+    // response, so an empty one throws on the way to the toast.
+    res.json({ ok: true });
+  },
+);
+
 // ─── PPE Verification ──────────────────────────────────────────────────
 
 /**
@@ -380,6 +589,8 @@ router.get(
     const q = db
       .select({
         id: hsePpeIssuanceTable.id,
+        batchId: hsePpeIssuanceTable.batchId,
+        delegatedFromId: hsePpeIssuanceTable.delegatedFromId,
         itemId: hsePpeIssuanceTable.itemId,
         itemName: hsePpeItemsTable.name,
         itemClass: hsePpeItemsTable.itemClass,

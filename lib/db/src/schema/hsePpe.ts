@@ -100,6 +100,38 @@ export const hsePpeReceiptsTable = pgTable("hse_ppe_receipts", {
  */
 export const hsePpeIssuanceTable = pgTable("hse_ppe_issuance", {
   id: serial("id").primaryKey(),
+  /**
+   * Groups the rows that were handed over together in one loan — a helmet, a
+   * coverall and a pair of gloves signed for at the same counter by the same
+   * person.
+   *
+   * Still one row per item, because that is the grain everything downstream
+   * works at: a coverall comes back while the helmet stays out, each with its
+   * own condition, and stock is derived per item. A single row carrying a list
+   * of items could not record either. The batch is therefore a label over the
+   * rows rather than a table of its own — nothing to keep in step, and the
+   * register can group by it to show the loan as one entry.
+   *
+   * Nullable, and null means a standalone single-item loan: every holding
+   * issued before this existed keeps working untouched.
+   */
+  batchId: text("batch_id"),
+  /**
+   * Set when this holding was passed on from another one: the id of the
+   * issuance it came out of. Null means the item came from the store.
+   *
+   * A delegation is a change of custody, not a new issue — the supervisor who
+   * signed for ten pairs of gloves hands two to a crew member, and the store
+   * has not moved. Modelled as another issuance row so the delegate is a
+   * holder like any other (they return it, its condition is theirs, the
+   * verification view finds them) with the link back saying where it came
+   * from. Self-referencing by id and untyped as an FK, the same shape as
+   * `contracts.parent_contract_id`.
+   *
+   * The one thing it must not do is count as stock going out twice, so the
+   * on-hand derivation ignores rows that have this set — see the stock query.
+   */
+  delegatedFromId: integer("delegated_from_id"), // null = issued from the store
   itemId: integer("item_id")
     .notNull()
     .references(() => hsePpeItemsTable.id, { onDelete: "cascade" }),
