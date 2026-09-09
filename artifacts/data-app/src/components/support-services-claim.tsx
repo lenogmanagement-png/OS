@@ -28,6 +28,7 @@ import {
 } from "@/lib/support-services-claim-api";
 import { SupportServicesPayrollSummary } from "@/components/support-services-payroll-summary";
 import { useAuth } from "@/components/auth-provider";
+import { isContractSuperAdmin } from "@/lib/auth-api";
 import { ClaimPayrollReferenceDialog } from "@/components/claim-payroll-reference-dialog";
 import {
   DocumentApprovalBar,
@@ -239,7 +240,7 @@ export function SupportServicesClaim({
   // Mirrors the server: approving the claim is the Support Services
   // equivalent of approving a Manpower Control Sheet, and that is a super
   // admin gate. Revise stays available to whoever can edit the claim.
-  const canApproveClaim = user?.role === "super_admin";
+  const canApproveClaim = isContractSuperAdmin(user);
   const [discardOpen, setDiscardOpen] = useState(false);
   /** The worker whose Payroll Summary reference dialog is open, if any. */
   const [payrollFor, setPayrollFor] = useState<string | null>(null);

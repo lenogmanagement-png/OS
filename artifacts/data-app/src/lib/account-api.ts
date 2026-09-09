@@ -126,5 +126,6 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   super_admin: "Super Admin",
   hr_super_admin: "HR Super Admin",
   hse_super_admin: "HSE Super Admin",
+  dc_super_admin: "DC Super Admin",
   user: "User",
 };

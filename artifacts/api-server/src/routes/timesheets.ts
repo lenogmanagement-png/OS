@@ -22,6 +22,7 @@ import {
 } from "@workspace/db/schema";
 import { eq, and, or, inArray, isNull, sql } from "drizzle-orm";
 import { nameKey, namesOverlap } from "../lib/workerNames";
+import { canAdministerContracts } from "../middlewares/auth";
 import OpenAI from "openai";
 import {
   hoursForDay,
@@ -867,7 +868,7 @@ router.delete("/mcs/:sheetId/sign", async (req, res) => {
     if (!sheet) return res.status(404).json({ error: "Sheet not found" });
     if (!sheet.preparedByUserId) return res.json(sheet);
 
-    if (sheet.preparedByUserId !== user.id && user.role !== "super_admin") {
+    if (sheet.preparedByUserId !== user.id && !canAdministerContracts(user)) {
       return res.status(403).json({
         error: "Only the person who signed this sheet can remove it.",
       });

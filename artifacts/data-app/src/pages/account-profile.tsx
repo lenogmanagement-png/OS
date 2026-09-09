@@ -287,6 +287,10 @@ export default function AccountProfilePage() {
                 " — super admins hold every module regardless of grants."}
               {p.role === "hr_super_admin" &&
                 " — HR super admins always hold HRMS and can see salary bands."}
+              {p.role === "hse_super_admin" &&
+                " — HSE super admins always hold HSE and can delete HSE records."}
+              {p.role === "dc_super_admin" &&
+                " — DC super admins always hold Contract Management, with full super admin rights inside it."}
             </p>
           </div>
         </Card>

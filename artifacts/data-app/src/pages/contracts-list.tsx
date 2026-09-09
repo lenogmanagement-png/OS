@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/components/auth-provider";
+import { isContractSuperAdmin } from "@/lib/auth-api";
 import {
   Search,
   ArrowRight,
@@ -372,7 +373,7 @@ export default function ContractsList() {
           {/* Super admin only, and deliberately not a per-card action: it
               reads every contract at once, and it does it without taking the
               editing lock that opening a contract normally takes. */}
-          {user?.role === "super_admin" && (
+          {isContractSuperAdmin(user) && (
             <Link href="/contracts/audit">
               <Button size="sm" variant="outline" className="gap-1.5">
                 <Eye className="w-4 h-4" />

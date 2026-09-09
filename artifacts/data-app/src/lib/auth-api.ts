@@ -6,15 +6,37 @@ export type Department =
   | "Sales"
   | "Technical"
   | "Human Resource";
-// Mirrors USER_ROLES in the API. Neither departmental super admin is a
-// scoped-down super admin: "hr_super_admin" confers HRMS access and
+// Mirrors USER_ROLES in the API. The first two departmental super admins are
+// not scoped-down super admins: "hr_super_admin" confers HRMS access and
 // salary-band visibility, "hse_super_admin" confers HSE access and the right
 // to delete UAUC reports. Nothing beyond that in either case.
+//
+// "dc_super_admin" (Document Control) is the one that genuinely is scoped
+// down: it holds Contract Management and every super-admin action inside it,
+// and nothing outside it. Gate contract-side UI on `isContractSuperAdmin`
+// below rather than on `role === "super_admin"`, or the role will be able to
+// call an endpoint the interface never offers it.
 export type UserRole =
   | "super_admin"
   | "hr_super_admin"
   | "hse_super_admin"
+  | "dc_super_admin"
   | "user";
+
+/**
+ * Mirror of `canAdministerContracts` on the server — may this user perform the
+ * super-admin-only actions inside Contract Management (approve an MCS or a
+ * claim, Discard All, delete an archived revision or a transmittal, remove
+ * someone else's signature, override the editing lock)?
+ *
+ * The server is the boundary; this only decides what gets drawn. Anything
+ * outside Contract Management keeps checking `role === "super_admin"`.
+ */
+export function isContractSuperAdmin(
+  user?: { role?: string } | null,
+): boolean {
+  return user?.role === "super_admin" || user?.role === "dc_super_admin";
+}
 export type UserStatus = "pending" | "approved" | "rejected";
 export type ModuleKey =
   | "contract_management"

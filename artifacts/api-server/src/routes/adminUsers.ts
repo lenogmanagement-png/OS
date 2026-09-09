@@ -275,8 +275,9 @@ router.patch(
 );
 
 // Set a user's role: "user", "hr_super_admin" (HRMS control plus salary-band
-// visibility), "hse_super_admin" (HSE control plus deleting UAUC reports) or
-// "super_admin". Neither departmental role reaches outside its own module —
+// visibility), "hse_super_admin" (HSE control plus deleting UAUC reports),
+// "dc_super_admin" (Contract Management, with every super-admin action inside
+// it) or "super_admin". No departmental role reaches outside its own module —
 // see USER_ROLES.
 // Self-demotion is blocked so a super admin can't accidentally lock everyone
 // (including themselves) out of the Admin module.
@@ -312,7 +313,9 @@ router.patch("/admin/users/:id/role", async (req, res): Promise<void> => {
 
   // Promoting to super admin means full access to every module by
   // definition — clear any prior module-access restriction so it doesn't
-  // linger, unused, in case they're ever demoted back later.
+  // linger, unused, in case they're ever demoted back later. Deliberately not
+  // done for dc_super_admin: that role owns Contract Management and nothing
+  // else, so whatever else they were granted still has to be honoured.
   const [updated] = await db
     .update(usersTable)
     .set({

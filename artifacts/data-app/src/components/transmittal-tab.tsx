@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth-provider";
+import { isContractSuperAdmin } from "@/lib/auth-api";
 import {
   TransmittalDocument,
   formatTransmittalDate,
@@ -104,7 +105,7 @@ export function TransmittalTab({
     enabled: activeSearch.trim().length > 0,
   });
 
-  const canDelete = user?.role === "super_admin";
+  const canDelete = isContractSuperAdmin(user);
   const all = useMemo(() => transmittals ?? [], [transmittals]);
 
   const remove = useMutation({

@@ -5,6 +5,7 @@ import {
   hrmsRecruitmentRequestsTable,
   hrmsDepartmentsTable,
   hrmsGradesTable,
+  companiesTable,
   employeesTable,
   insertHrmsRecruitmentRequestSchema,
   isRecruitmentDelayed,
@@ -21,6 +22,9 @@ const selectShape = {
   id: hrmsRecruitmentRequestsTable.id,
   rrfNo: hrmsRecruitmentRequestsTable.rrfNo,
   position: hrmsRecruitmentRequestsTable.position,
+  companyId: hrmsRecruitmentRequestsTable.companyId,
+  companyName: companiesTable.name,
+  companyCode: companiesTable.code,
   departmentId: hrmsRecruitmentRequestsTable.departmentId,
   departmentName: hrmsDepartmentsTable.name,
   gradeId: hrmsRecruitmentRequestsTable.gradeId,
@@ -55,6 +59,10 @@ function baseQuery() {
       eq(hrmsRecruitmentRequestsTable.gradeId, hrmsGradesTable.id),
     )
     .leftJoin(
+      companiesTable,
+      eq(hrmsRecruitmentRequestsTable.companyId, companiesTable.id),
+    )
+    .leftJoin(
       employeesTable,
       eq(hrmsRecruitmentRequestsTable.filledEmployeeId, employeesTable.id),
     );
@@ -69,6 +77,8 @@ type Row = {
   filledName: string | null;
   gradeCode: string | null;
   level: string | null;
+  companyName: string | null;
+  companyCode: string | null;
 } & Record<string, unknown>;
 
 /** Time-to-fill is derived on read so it can never disagree with the dates. */
@@ -90,6 +100,12 @@ function shape(r: Row) {
      * available here still show what they were raised for.
      */
     gradeLabel: r.gradeCode ?? r.level ?? null,
+    /**
+     * One field for the client to render: the short code where the company has
+     * one, else its registered name. Resolved here so a table cell and a chart
+     * axis cannot disagree about what to call the same entity.
+     */
+    companyLabel: r.companyCode || r.companyName || null,
     /**
      * Late: past the date it was meant to be filled by, and still unfilled.
      *

@@ -60,6 +60,7 @@ import {
   type RecruitmentStatus,
   type RecruitmentDisplayStatus,
 } from "@/lib/hrms-api";
+import { listCompanies, companyLabel } from "@/lib/companies-api";
 
 /** The statuses a request can be SAVED as — "delayed" is not one of them. */
 const STATUSES: RecruitmentStatus[] = [
@@ -92,6 +93,7 @@ const STATUS_STYLE: Record<RecruitmentDisplayStatus, string> = {
 const EMPTY = {
   rrfNo: "",
   position: "",
+  companyId: "",
   departmentId: "",
   gradeId: "",
   employmentType: "",
@@ -132,6 +134,7 @@ export default function HrmsRecruitmentPage() {
   const [editing, setEditing] = useState<RecruitmentRequest | null>(null);
   const [form, setForm] = useState({ ...EMPTY });
   const [statusFilter, setStatusFilter] = useState("__all__");
+  const [companyFilter, setCompanyFilter] = useState("__all__");
   const [importOpen, setImportOpen] = useState(false);
   const { user } = useAuth();
   const canWrite = useCanWrite();
@@ -155,6 +158,13 @@ export default function HrmsRecruitmentPage() {
     queryKey: ["hrms-grades"],
     queryFn: listGrades,
   });
+  // Active entities only — a retired company must not be attachable to a new
+  // request, while the ones that already name it still render it fine, because
+  // the label is resolved server-side from the row's own join.
+  const { data: companies, error: companiesError } = useQuery({
+    queryKey: ["companies"],
+    queryFn: () => listCompanies(),
+  });
   const { data: employees, error: employeesError } = useQuery({
     queryKey: ["hrms-employees"],
     queryFn: () => listEmployees(),
@@ -169,6 +179,7 @@ export default function HrmsRecruitmentPage() {
     return {
       rrfNo: form.rrfNo,
       position: form.position,
+      companyId: form.companyId ? Number(form.companyId) : null,
       departmentId: form.departmentId ? Number(form.departmentId) : null,
       gradeId: form.gradeId ? Number(form.gradeId) : null,
       employmentType: form.employmentType || null,
@@ -219,6 +230,7 @@ export default function HrmsRecruitmentPage() {
     setForm({
       rrfNo: r.rrfNo,
       position: r.position,
+      companyId: r.companyId ? String(r.companyId) : "",
       departmentId: r.departmentId ? String(r.departmentId) : "",
       gradeId: r.gradeId ? String(r.gradeId) : "",
       employmentType: r.employmentType ?? "",
@@ -239,6 +251,10 @@ export default function HrmsRecruitmentPage() {
     () => makeLookup(departments, (d) => [d.name], "Department"),
     [departments],
   );
+  const companyLookup = useMemo(
+    () => makeLookup(companies, (c) => [c.name, c.code], "Company"),
+    [companies],
+  );
   const gradeLookup = useMemo(
     () => makeLookup(grades, (g) => [g.code], "Grade"),
     [grades],
@@ -252,10 +268,21 @@ export default function HrmsRecruitmentPage() {
     const all = requests ?? [];
     // Filters on the displayed status so "Delayed" narrows to the late ones,
     // and "Open" no longer returns rows the table is showing as Delayed.
-    return statusFilter === "__all__"
-      ? all
-      : all.filter((r) => r.displayStatus === statusFilter);
-  }, [requests, statusFilter]);
+    let list =
+      statusFilter === "__all__"
+        ? all
+        : all.filter((r) => r.displayStatus === statusFilter);
+    if (companyFilter !== "__all__")
+      list = list.filter((r) =>
+        // "__none__" is requests raised before the register existed, which is
+        // a real thing to want to find — they are the ones needing a company
+        // attached, and no company id can match them.
+        companyFilter === "__none__"
+          ? r.companyId == null
+          : String(r.companyId) === companyFilter,
+      );
+    return list;
+  }, [requests, statusFilter, companyFilter]);
 
   const counts = useMemo(() => {
     const m: Record<string, number> = {};
@@ -374,6 +401,20 @@ export default function HrmsRecruitmentPage() {
             ))}
           </SelectContent>
         </Select>
+        <Select value={companyFilter} onValueChange={setCompanyFilter}>
+          <SelectTrigger className="h-9 w-56">
+            <SelectValue placeholder="All companies" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All companies</SelectItem>
+            {(companies ?? []).map((c) => (
+              <SelectItem key={c.id} value={String(c.id)}>
+                {c.name}
+              </SelectItem>
+            ))}
+            <SelectItem value="__none__">Not attributed</SelectItem>
+          </SelectContent>
+        </Select>
         <span className="text-xs text-muted-foreground ml-auto">
           {rows.length} of {requests?.length ?? 0}
         </span>
@@ -390,6 +431,7 @@ export default function HrmsRecruitmentPage() {
                   which centring makes harder to scan, and Days stays right so
                   the digits align. */}
               <TableHead className="text-xs text-center">RRF No</TableHead>
+              <TableHead className="text-xs text-center">Company</TableHead>
               <TableHead className="text-xs">Position</TableHead>
               <TableHead className="text-xs text-center">Department</TableHead>
               <TableHead className="text-xs text-center">Grade</TableHead>
@@ -406,14 +448,14 @@ export default function HrmsRecruitmentPage() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={12} className="text-center text-xs py-8 text-muted-foreground">
+                <TableCell colSpan={13} className="text-center text-xs py-8 text-muted-foreground">
                   Loading…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={12} className="text-center text-xs py-8 text-muted-foreground">
+                <TableCell colSpan={13} className="text-center text-xs py-8 text-muted-foreground">
                   No requests match this filter.
                 </TableCell>
               </TableRow>
@@ -421,6 +463,15 @@ export default function HrmsRecruitmentPage() {
             {rows.map((r) => (
               <TableRow key={r.id}>
                 <TableCell className="text-xs font-mono text-center">{r.rrfNo}</TableCell>
+                <TableCell className="text-xs text-center whitespace-nowrap">
+                  {/* The short code where the entity has one — a legal name
+                      does not fit a table cell — with the full name on hover. */}
+                  {r.companyLabel ? (
+                    <span title={r.companyName ?? undefined}>{r.companyLabel}</span>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </TableCell>
                 <TableCell className="text-xs font-medium">{r.position}</TableCell>
                 <TableCell className="text-xs text-center">{r.departmentName ?? "—"}</TableCell>
                 <TableCell className="text-xs text-center">{r.gradeLabel ?? "—"}</TableCell>
@@ -526,6 +577,43 @@ export default function HrmsRecruitmentPage() {
                 value={form.position}
                 onChange={(e) => setForm({ ...form, position: e.target.value })}
               />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Company</Label>
+              <Select
+                value={form.companyId}
+                onValueChange={(v) => setForm({ ...form, companyId: v })}
+              >
+                <SelectTrigger className="h-9">
+                  <SelectValue placeholder="Select…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(companies ?? []).map((c) => (
+                    <SelectItem key={c.id} value={String(c.id)}>
+                      {c.name}
+                      {c.code ? ` (${c.code})` : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {/* The register is shared and managed under System, so an empty
+                  dropdown is a setup gap rather than a fault in this form —
+                  unless the request failed, which looks identical and is not. */}
+              {companiesError ? (
+                <p className="text-[10px] text-destructive">
+                  Could not load companies: {companiesError.message}
+                </p>
+              ) : (companies ?? []).length === 0 ? (
+                <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                  No companies registered yet — add them under System → Company
+                  Register.
+                </p>
+              ) : editing && editing.companyId == null ? (
+                <p className="text-[10px] text-muted-foreground">
+                  Raised before the company register existed. Picking one here
+                  attributes it.
+                </p>
+              ) : null}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Department</Label>
@@ -757,14 +845,21 @@ export default function HrmsRecruitmentPage() {
       {mayImport && (
         <SpreadsheetImportDialog
           title="Import Recruitment Requests"
-          description="One row per RRF. Department is matched by name. 'Filled By' is a plain name — it is stored as typed and linked to an employee record later, since the person hired is often not in the directory yet."
+          description="One row per RRF. Company and Department are matched by name. 'Filled By' is a plain name — it is stored as typed and linked to an employee record later, since the person hired is often not in the directory yet."
           fileName="HRMS_Recruitment_Request_Import_Template"
           columns={RECRUITMENT_IMPORT_COLUMNS}
           createRow={(v) => {
-            const { department: _d, grade: _g, filledName, ...rest } = v;
+            const {
+              department: _d,
+              grade: _g,
+              company: _c,
+              filledName,
+              ...rest
+            } = v;
             const name = ((filledName as string) ?? "").trim();
             return createRequest({
               ...rest,
+              companyId: companyLookup(v.company as string),
               departmentId: deptLookup(v.department as string),
               gradeId: gradeLookup(v.grade as string),
               filledName: name || null,

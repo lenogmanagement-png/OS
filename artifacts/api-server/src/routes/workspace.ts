@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { eq, and, isNotNull } from "drizzle-orm";
 import { db, contractsTable } from "@workspace/db";
 import { isJobCompleted } from "../lib/srfRules";
+import { canAdministerContracts } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -54,7 +55,10 @@ router.get("/workspace/tasks", async (req, res): Promise<void> => {
     return;
   }
 
-  const isSuperAdmin = user.role === "super_admin";
+  // A DC super admin is a super admin inside Contract Management, and this
+  // whole page is Contract Management — so they see the same categories,
+  // including the MCS approval queue they can now act on.
+  const isSuperAdmin = canAdministerContracts(user);
   // Delegation model: Finance owns Quotation, Payment & Invoice. Contract
   // Management owns SRF, PO, Job Progress, MCS, CWC, Supporting Documents
   // & Submission. A super admin sees every category, including MCS

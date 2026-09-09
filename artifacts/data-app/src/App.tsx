@@ -13,7 +13,7 @@ import { AppLayout } from "@/components/layout";
 import { AuthProvider, useAuth } from "@/components/auth-provider";
 import { PresentationModeProvider } from "@/components/presentation-mode";
 import { ModuleScope } from "@/components/module-scope";
-import type { ModuleKey } from "@/lib/auth-api";
+import { isContractSuperAdmin, type ModuleKey } from "@/lib/auth-api";
 import HseToolbox from "@/pages/hse-toolbox";
 import HseScheduledWaste from "@/pages/hse-scheduled-waste";
 import ToolboxAttendancePage from "@/pages/toolbox-attendance";
@@ -44,6 +44,7 @@ import ContractWeeklyProgress from "@/pages/contract-weekly-progress";
 import TimesheetMCS from "@/pages/timesheet-mcs";
 import Board from "@/pages/board";
 import ActivityPage from "@/pages/activity";
+import SystemCompanies from "@/pages/system-companies";
 import Performance from "@/pages/performance";
 import ContactDepository from "@/pages/contact-depository";
 import HseManpowerPage from "@/pages/hse-manpower";
@@ -112,6 +113,23 @@ function SuperAdminRoute({
   return <Component />;
 }
 
+// The Contract Management equivalent — a DC super admin is a super admin
+// inside this module, so the contract-side super-admin screens open for them
+// too. Mirrors `requireContractSuperAdmin` on the server.
+function ContractSuperAdminRoute({
+  component: Component,
+}: {
+  component: () => React.JSX.Element;
+}) {
+  const { user } = useAuth();
+  if (!isContractSuperAdmin(user)) return <NotFound />;
+  return (
+    <ModuleScope moduleKey="contract_management">
+      <Component />
+    </ModuleScope>
+  );
+}
+
 // Frontend mirror of `hasModuleAccess` on the server. The null case is
 // deliberate and must match: a user whose moduleAccess has never been set by
 // a super admin keeps access to everything, so shipping a new module doesn't
@@ -129,6 +147,7 @@ function ModuleRoute({
     user.role === "super_admin" ||
     (user.role === "hr_super_admin" && moduleKey === "hrms") ||
     (user.role === "hse_super_admin" && moduleKey === "hse") ||
+    (user.role === "dc_super_admin" && moduleKey === "contract_management") ||
     user.moduleAccess == null ||
     user.moduleAccess.includes(moduleKey);
   if (!allowed) return <NotFound />;
@@ -187,11 +206,16 @@ function AuthenticatedRouter() {
         </Route>
         {/* Above /contracts/:id, or wouter reads "audit" as a contract id. */}
         <Route path="/contracts/audit">
-          <SuperAdminRoute component={ContractDataViewer} />
+          <ContractSuperAdminRoute component={ContractDataViewer} />
         </Route>
         <Route path="/contracts/:id" component={ContractWorkspace} />
         <Route path="/board" component={Board} />
         <Route path="/activity" component={ActivityPage} />
+        {/* The group's legal entities. Under System because it is not an HRMS
+            list — recruitment is only the first module to point at it. */}
+        <Route path="/system/companies">
+          <ModuleRoute moduleKey="system" component={SystemCompanies} />
+        </Route>
         <Route path="/timesheet-mcs" component={TimesheetMCS} />
         <Route path="/performance" component={Performance} />
         <Route path="/contact-depository" component={ContactDepository} />

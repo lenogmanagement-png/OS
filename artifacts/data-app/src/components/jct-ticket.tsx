@@ -6,6 +6,7 @@ import { Printer, PenLine, Loader2, X } from "lucide-react";
 import { printArea } from "@/lib/print-utils";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth-provider";
+import { isContractSuperAdmin } from "@/lib/auth-api";
 import {
   useGetProposalsByContract,
   getGetProposalsByContractQueryKey,
@@ -641,7 +642,7 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
                     the signer and super admins just avoids offering an action
                     that would come back 403. */}
                 {(user?.id === signature.signedByUserId ||
-                  user?.role === "super_admin") && (
+                  isContractSuperAdmin(user)) && (
                   <Button
                     size="sm"
                     variant="ghost"

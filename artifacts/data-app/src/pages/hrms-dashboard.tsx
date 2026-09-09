@@ -195,6 +195,8 @@ interface DashboardData {
     openRequisitions?: {
       rrf_no: string;
       position: string;
+      /** The company's short code, else its name; null when unattributed. */
+      company: string | null;
       department: string;
       level: string | null;
       /** The linked grade code, falling back to the legacy free-text band. */
@@ -1459,6 +1461,7 @@ export default function HrmsDashboardPage() {
                 <DataTable
                   cols={[
                     "RRF No",
+                    "Company",
                     "Position",
                     "Department",
                     "Grade",
@@ -1472,6 +1475,7 @@ export default function HrmsDashboardPage() {
                   ]}
                   rows={(data.hiring.openRequisitions ?? []).map((r) => [
                     r.rrf_no,
+                    r.company ?? "—",
                     r.position,
                     r.department,
                     // The linked grade code, falling back to the legacy band

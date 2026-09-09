@@ -17,7 +17,7 @@ import {
   contractsTable,
   documentRevisionsTable,
 } from "@workspace/db";
-import { requireSuperAdmin } from "../middlewares/auth";
+import { requireContractSuperAdmin } from "../middlewares/auth";
 import {
   DOCUMENT_LABEL,
   isLocked,
@@ -130,7 +130,7 @@ router.get("/document-revisions/:revisionId", async (req, res): Promise<void> =>
  */
 router.post(
   "/contracts/:id/documents/:kind/approve",
-  requireSuperAdmin,
+  requireContractSuperAdmin,
   async (req, res): Promise<void> => {
     // String(): with a middleware in front, Express widens req.params to
     // string | string[] here but not on the routes without one.

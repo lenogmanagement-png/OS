@@ -67,6 +67,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
   user: "User",
   hr_super_admin: "HR Super Admin",
   hse_super_admin: "HSE Super Admin",
+  dc_super_admin: "DC Super Admin",
   super_admin: "Super Admin",
 };
 
@@ -76,6 +77,8 @@ const ROLE_CONFIRM: Record<UserRole, (name: string) => string> = {
     `Make ${n} an HR super admin? They'll get the HRMS module and can see grade salary bands. No access outside HRMS.`,
   hse_super_admin: (n) =>
     `Make ${n} an HSE super admin? They'll get the HSE module and can delete UAUC reports. No access outside HSE.`,
+  dc_super_admin: (n) =>
+    `Make ${n} a DC super admin? They'll get the Contract Management module with full super admin powers inside it — approving MCS sheets and claims, Discard All, deleting transmittals and archived revisions, and overriding the record lock. No access outside Contract Management, and not the Users page.`,
   super_admin: (n) =>
     `Make ${n} a super admin? They'll get full access to every module, including this Users page.`,
 };
@@ -284,6 +287,7 @@ function ManagementPanel({ user }: { user: PublicUser }) {
               <SelectItem value="user">User</SelectItem>
               <SelectItem value="hr_super_admin">HR Super Admin</SelectItem>
               <SelectItem value="hse_super_admin">HSE Super Admin</SelectItem>
+              <SelectItem value="dc_super_admin">DC Super Admin</SelectItem>
               <SelectItem value="super_admin">Super Admin</SelectItem>
             </SelectContent>
           </Select>
@@ -355,6 +359,7 @@ function ManagementPanel({ user }: { user: PublicUser }) {
             what the interface shows.
             {user.role === "hr_super_admin" && " HR super admins always keep edit access to HRMS."}
             {user.role === "hse_super_admin" && " HSE super admins always keep edit access to HSE."}
+            {user.role === "dc_super_admin" && " DC super admins always keep edit access to Contract Management."}
           </p>
         </div>
       )}

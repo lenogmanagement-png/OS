@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
 import { db, jctSignaturesTable, signaturesTable } from "@workspace/db";
+import { canAdministerContracts } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -89,7 +90,7 @@ router.delete(
       res.json(null);
       return;
     }
-    if (row.signedByUserId !== user.id && user.role !== "super_admin") {
+    if (row.signedByUserId !== user.id && !canAdministerContracts(user)) {
       res.status(403).json({
         error: `Only ${row.signedByName} or a super admin can remove this signature.`,
       });

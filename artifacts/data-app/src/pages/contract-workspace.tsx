@@ -101,6 +101,7 @@ import { SrfTransmittalDialog } from "@/components/srf-transmittal-dialog";
 import { TransmittalTab } from "@/components/transmittal-tab";
 import { ManpowerPersonalDetailsDialog } from "@/components/manpower-personal-details-dialog";
 import { useAuth } from "@/components/auth-provider";
+import { isContractSuperAdmin } from "@/lib/auth-api";
 
 const PARENT_TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
@@ -743,7 +744,7 @@ export default function ContractWorkspace() {
                 )}
               </h3>
               <div className="flex items-center gap-2">
-                {user?.role === "super_admin" &&
+                {isContractSuperAdmin(user) &&
                   children.data &&
                   children.data.length > 0 && (
                     <Button

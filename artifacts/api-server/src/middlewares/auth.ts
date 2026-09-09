@@ -118,11 +118,23 @@ export const requireSuperAdmin: RequestHandler = (req, res, next) => {
  * to anyone holding the module, because those records are a documentation
  * trail: closing one is a status change, removing one destroys the record
  * that the observation or action ever existed. Only these two roles may do it.
+ *
+ * `dc_super_admin` (Document Control) is the widest of the three, and the one
+ * that genuinely is a scoped-down `super_admin`: it confers every super-admin
+ * privilege that lives *inside* Contract Management — approving an MCS or a
+ * claim document, discarding all SRFs under a contract, deleting an archived
+ * quotation revision or a transmittal, removing someone else's signature,
+ * overriding the editing lock, and the full workspace task list. It confers
+ * none of the system-wide ones: Users, account profiles, signatures
+ * administration, process ownership, login monitoring, the AI assistant and
+ * account search all stay `super_admin` alone, as does every other module.
+ * `canAdministerContracts` below is the single predicate for the boundary.
  */
 export const USER_ROLES = [
   "super_admin",
   "hr_super_admin",
   "hse_super_admin",
+  "dc_super_admin",
   "user",
 ] as const;
 export type UserRole = (typeof USER_ROLES)[number];
@@ -148,6 +160,40 @@ export function canReadCompensation(user: PublicUser): boolean {
 export function canDeleteHseRecord(user: PublicUser): boolean {
   return user.role === "super_admin" || user.role === "hse_super_admin";
 }
+
+/**
+ * May this user perform the super-admin-only actions *inside* Contract
+ * Management?
+ *
+ * The counterpart to `canReadCompensation` and `canDeleteHseRecord`, but
+ * broader by design: where those name one privilege each, DC super admin is
+ * meant to stand in for the super admin across the whole module, so this is
+ * the predicate every contract-side super-admin gate uses. Anything outside
+ * Contract Management keeps checking `role === "super_admin"` directly — that
+ * difference is the entire point of the role.
+ */
+export function canAdministerContracts(user: PublicUser): boolean {
+  return user.role === "super_admin" || user.role === "dc_super_admin";
+}
+
+/**
+ * Gate for the Contract Management actions that were super-admin-only before
+ * DC super admin existed: MCS and claim approval, Discard All, deleting an
+ * archived quotation revision or a transmittal.
+ */
+export const requireContractSuperAdmin: RequestHandler = (req, res, next) => {
+  if (!req.user) {
+    res.status(401).json({ error: "Not authenticated" });
+    return;
+  }
+  if (!canAdministerContracts(req.user)) {
+    res.status(403).json({
+      error: "Super admin access required",
+    });
+    return;
+  }
+  next();
+};
 
 export const requireHseSuperAdmin: RequestHandler = (req, res, next) => {
   if (!req.user) {
@@ -238,7 +284,7 @@ export type ModuleKey = (typeof MODULE_KEYS)[number];
  *
  * View-only is a *narrowing* of a grant, never a grant of its own: a key here
  * that is not also in `moduleAccess` does nothing, because the module was not
- * reachable in the first place. Super admins and the two module super-admin
+ * reachable in the first place. Super admins and the three module super-admin
  * roles are never read-only in the module they own — the role is the grant,
  * and a role that could not act would be a contradiction.
  */
@@ -249,6 +295,8 @@ export function isModuleViewOnly(
   if (user.role === "super_admin") return false;
   if (user.role === "hr_super_admin" && moduleKey === "hrms") return false;
   if (user.role === "hse_super_admin" && moduleKey === "hse") return false;
+  if (user.role === "dc_super_admin" && moduleKey === "contract_management")
+    return false;
   return user.moduleViewOnly?.includes(moduleKey) ?? false;
 }
 
@@ -275,6 +323,10 @@ export function hasModuleAccess(
   if (user.role === "hr_super_admin" && moduleKey === "hrms") return true;
   // Same bargain for HSE: the role carries its own module and nothing more.
   if (user.role === "hse_super_admin" && moduleKey === "hse") return true;
+  // And for Contract Management. A DC super admin owns that module outright;
+  // every other module is still decided by their explicit grants below.
+  if (user.role === "dc_super_admin" && moduleKey === "contract_management")
+    return true;
   if (user.moduleAccess == null) return true;
   return user.moduleAccess.includes(moduleKey);
 }

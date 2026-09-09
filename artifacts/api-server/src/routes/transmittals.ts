@@ -11,6 +11,7 @@ import {
   type Transmittal,
   type TransmittalItem,
 } from "@workspace/db";
+import { canAdministerContracts } from "../middlewares/auth";
 
 /**
  * SRF Submission Transmittals.
@@ -283,7 +284,7 @@ router.patch("/transmittals/:id", async (req, res): Promise<void> => {
  * un-transmitted and can go on a new sheet.
  */
 router.delete("/transmittals/:id", async (req, res): Promise<void> => {
-  if (req.user?.role !== "super_admin") {
+  if (!req.user || !canAdministerContracts(req.user)) {
     res.status(403).json({
       error: "Deleting a transmittal is restricted to super admins.",
     });

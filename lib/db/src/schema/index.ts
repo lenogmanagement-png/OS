@@ -23,6 +23,7 @@ export * from "./bocReports";
 export * from "./openActionItems";
 export * from "./hseMeetings";
 export * from "./contacts";
+export * from "./companies";
 export * from "./subDepartments";
 export * from "./loginLogs";
 export * from "./supportServicesSor";

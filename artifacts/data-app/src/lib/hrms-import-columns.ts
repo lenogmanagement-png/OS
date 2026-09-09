@@ -435,6 +435,10 @@ export const RECRUITMENT_IMPORT_COLUMNS: readonly ImportColumn[] = [
     required: true,
     parse: parseRecruitmentStatus,
   },
+  // Matched by name against the System company register. A name that matches
+  // nothing fails the row rather than registering a new entity — creating a
+  // legal entity is an administrative act, not a side effect of an import.
+  { key: "company", label: "Company", example: "Lenog Sdn Bhd" },
   { key: "department", label: "Department", example: "Engineering" },
   // Matched by code against `hrms_grades`, the same list the employee record
   // picks from. The old free-text "Level" column is gone: a request and the

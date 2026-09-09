@@ -340,6 +340,7 @@ const FACILITY_ITEMS: NavItem[] = [
 
 const SYSTEM_ITEMS: NavItem[] = [
   { href: "/activity", label: "Activity Log", icon: History },
+  { href: "/system/companies", label: "Company Register", icon: Building2 },
 ];
 
 const ADMIN_ITEMS: NavItem[] = [
@@ -753,6 +754,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
     if (user.role === "hr_super_admin" && key === "hrms") return true;
     // Same for an HSE super admin: HSE, and nothing else.
     if (user.role === "hse_super_admin" && key === "hse") return true;
+    // And a DC super admin: Contract Management, and nothing else. Other
+    // modules still come from their explicit grants below.
+    if (user.role === "dc_super_admin" && key === "contract_management")
+      return true;
     if (user.moduleAccess == null) return true;
     return user.moduleAccess.includes(key);
   };

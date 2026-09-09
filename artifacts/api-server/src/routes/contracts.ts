@@ -29,7 +29,11 @@ import {
   GetContractResponse,
   UpdateContractResponse,
 } from "@workspace/api-zod";
-import { requireSuperAdmin, hasModuleAccess } from "../middlewares/auth";
+import {
+  requireContractSuperAdmin,
+  canAdministerContracts,
+  hasModuleAccess,
+} from "../middlewares/auth";
 import { startRevision } from "../lib/documentRevisions";
 import {
   broadcastContractUpdate,
@@ -552,7 +556,7 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
   }
 
   const patch = { ...(parsed.data as Record<string, unknown>) };
-  const isSuperAdmin = req.user?.role === "super_admin";
+  const isSuperAdmin = req.user ? canAdministerContracts(req.user) : false;
   // Amending submitted/approved fields is allowed for anyone with contract
   // management access, not just super admins — only Discard All (a
   // separate, irreversible bulk action, see the discard route below) stays
@@ -887,7 +891,7 @@ router.delete("/contracts/:id", async (req, res): Promise<void> => {
 // regular single-record delete above, since it's destructive at scale.
 router.delete(
   "/contracts/:id/children",
-  requireSuperAdmin,
+  requireContractSuperAdmin,
   async (req, res): Promise<void> => {
     const id = parseInt(req.params["id"] as string, 10);
     if (isNaN(id)) {
@@ -935,7 +939,7 @@ router.delete(
 // for Finance.
 router.post(
   "/contracts/:id/mcs-approve",
-  requireSuperAdmin,
+  requireContractSuperAdmin,
   async (req, res): Promise<void> => {
     const id = parseInt(req.params["id"] as string, 10);
     if (isNaN(id)) {
@@ -1164,7 +1168,7 @@ router.post(
 // only, since this permanently discards that archived record.
 router.delete(
   "/contracts/:id/quotation-revision-history/:revision",
-  requireSuperAdmin,
+  requireContractSuperAdmin,
   async (req, res): Promise<void> => {
     const id = parseInt(req.params["id"] as string, 10);
     const revision = parseInt(req.params["revision"] as string, 10);

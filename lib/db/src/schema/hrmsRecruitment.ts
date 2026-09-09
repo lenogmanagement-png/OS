@@ -10,6 +10,7 @@ import {
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { employeesTable } from "./employees";
+import { companiesTable } from "./companies";
 import { hrmsDepartmentsTable, hrmsGradesTable } from "./hrmsReference";
 
 /**
@@ -27,6 +28,16 @@ export const hrmsRecruitmentRequestsTable = pgTable(
     id: serial("id").primaryKey(),
     rrfNo: text("rrf_no").notNull(),
     position: text("position").notNull(),
+    /**
+     * Which legal entity the head is being raised for. The group hires through
+     * more than one, and a request that does not say which one it belongs to
+     * cannot be approved, budgeted or reported against the right company.
+     *
+     * Nullable and additive: requests raised before the register existed stay
+     * unattributed rather than being silently assigned to whichever company
+     * happened to be first in the list.
+     */
+    companyId: integer("company_id").references(() => companiesTable.id),
     departmentId: integer("department_id").references(() => hrmsDepartmentsTable.id),
     /**
      * The grade being recruited for — G9, G12 — pointing at the same table the
@@ -148,6 +159,7 @@ export const insertHrmsRecruitmentRequestSchema = createInsertSchema(
 )
   .omit({ id: true, createdAt: true, updatedAt: true })
   .partial({
+    companyId: true,
     departmentId: true,
     gradeId: true,
     level: true,

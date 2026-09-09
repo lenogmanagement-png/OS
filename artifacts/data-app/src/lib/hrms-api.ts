@@ -791,6 +791,12 @@ export interface RecruitmentRequest {
   id: number;
   rrfNo: string;
   position: string;
+  /** The legal entity the head is raised for; null on pre-register requests. */
+  companyId: number | null;
+  companyName: string | null;
+  companyCode: string | null;
+  /** Server-resolved: the company's short code, else its registered name. */
+  companyLabel: string | null;
   departmentId: number | null;
   departmentName: string | null;
   gradeId: number | null;

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth-provider";
+import { isContractSuperAdmin } from "@/lib/auth-api";
 import { usePresentationMode } from "@/components/presentation-mode";
 import { useContractRealtime, type RealtimeUser } from "@/lib/realtime";
 import { SearchableSelect } from "@/components/searchable-select";
@@ -398,6 +399,7 @@ function canAmendContract(
 ): boolean {
   if (!user) return false;
   if (user.role === "super_admin") return true;
+  if (user.role === "dc_super_admin") return true;
   if (user.moduleAccess == null) return true;
   return user.moduleAccess.includes("contract_management");
 }
@@ -2071,7 +2073,7 @@ function QuotationRevisionHistory({
   const [deleting, setDeleting] = useState<number | null>(null);
   const { user } = useAuth();
   const { toast } = useToast();
-  const isSuperAdmin = user?.role === "super_admin";
+  const isSuperAdmin = isContractSuperAdmin(user);
 
   if (history.length === 0) return null;
 
@@ -2729,7 +2731,7 @@ function Stage5({
   const [approving, setApproving] = useState(false);
   const canApprove =
     !isSupportServices &&
-    user?.role === "super_admin" &&
+    isContractSuperAdmin(user) &&
     mcsDocStatus === "Pending Approval";
 
   async function handleApprove() {
@@ -3926,7 +3928,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
       setLockedBy(status.locked && !status.isMine ? status.holder : null);
     },
   });
-  const isLocked = !!lockedBy && currentUser?.role !== "super_admin";
+  const isLocked = !!lockedBy && !isContractSuperAdmin(currentUser);
 
   const urlStage = searchParams.get("stage");
   const [activeStage, setActiveStage] = useState<number>(() => {
@@ -4697,7 +4699,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
               {lockedBy.firstName} {lockedBy.lastName}
             </span>{" "}
             currently has this record open.
-            {currentUser?.role === "super_admin"
+            {isContractSuperAdmin(currentUser)
               ? " As a super admin you can still edit and save, but changes may conflict with theirs."
               : " It's read-only here until they leave. This updates automatically the moment they're done."}
           </p>

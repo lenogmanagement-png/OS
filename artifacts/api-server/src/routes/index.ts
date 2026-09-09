@@ -50,6 +50,7 @@ import adminManpowerOvertimeRouter from "./adminManpowerOvertime";
 import adminManpowerLeaveRouter from "./adminManpowerLeave";
 import adminManpowerRecordsRouter from "./adminManpowerRecords";
 import contactsRouter from "./contacts";
+import companiesRouter from "./companies";
 import subDepartmentsRouter from "./subDepartments";
 import workspaceRouter from "./workspace";
 import aiAssistantRouter from "./aiAssistant";
@@ -152,6 +153,10 @@ router.use(adminManpowerOvertimeRouter);
 router.use(adminManpowerClaimsRouter);
 router.use(adminManpowerRecordsRouter);
 router.use(contactsRouter);
+// Below requireAuth: the register is readable by any signed-in user because
+// it is a picker on other modules' forms, and gates its own writes on the
+// System module. See the router.
+router.use(companiesRouter);
 router.use(subDepartmentsRouter);
 router.use(workspaceRouter);
 router.use(aiAssistantRouter);

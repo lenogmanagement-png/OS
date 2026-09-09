@@ -26,6 +26,7 @@ import {
   List,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { isContractSuperAdmin } from "@/lib/auth-api";
 import { printArea } from "@/lib/print-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -3071,7 +3072,7 @@ export default function MCSEditor({
             signer and super admins just avoids offering an action that would
             come back 403. */}
         {(currentUser?.id === signedBy.userId ||
-          currentUser?.role === "super_admin") && (
+          isContractSuperAdmin(currentUser)) && (
           <Button
             variant="ghost"
             size={size}

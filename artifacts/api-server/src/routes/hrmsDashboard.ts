@@ -505,6 +505,10 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
              r.requested_date, r.deadline, r.closed_date, r.requested_by,
              r.remark,
              COALESCE(d.name, 'Unassigned') AS department,
+             -- Which legal entity the head was raised for. The short code
+             -- wins where there is one, matching what the recruitment
+             -- register renders, so the two tables call it the same thing.
+             COALESCE(NULLIF(co.code, ''), co.name) AS company,
              -- The grade asked for. The linked grade wins and the legacy
              -- free-text band is the fallback, matching what the recruitment
              -- register resolves so the two never disagree on a row.
@@ -526,6 +530,7 @@ router.get("/hrms/dashboard", async (req, res): Promise<void> => {
       FROM hrms_recruitment_requests r
       LEFT JOIN hrms_departments d ON d.id = r.department_id
       LEFT JOIN hrms_grades g      ON g.id = r.grade_id
+      LEFT JOIN companies co       ON co.id = r.company_id
       LEFT JOIN employees e        ON e.id = r.filled_employee_id
       WHERE r.status <> 'completed' ${deptFilter("r")}
       ORDER BY
