@@ -58,6 +58,24 @@ function todayStr(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+/**
+ * Today in Malaysian local time, as YYYY-MM-DD.
+ *
+ * `todayStr()` above is UTC, which is eight hours behind: an SRF closed
+ * before 8am local would be dated the previous day, and the Weekly Contract
+ * Progress Update — which reads closure dates in Asia/Kuala_Lumpur — would
+ * report it in the wrong week. Only the closure date uses this; the other
+ * auto-filled dates keep the UTC behaviour they were written with.
+ */
+function todayStrKL(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kuala_Lumpur",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 // Add `days` calendar days to a YYYY-MM-DD date string; returns YYYY-MM-DD or null.
 function addDaysStr(dateStr: string, days: number): string | null {
   const d = new Date(dateStr + "T00:00:00Z");
@@ -701,9 +719,19 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
   const nowClosed = next.srfSubmission === "Complete";
   if (nowClosed && !wasClosed) {
     patch.srfClosedAt = new Date();
+    // Seed the editable closure date from the same transition, unless this
+    // request already carries one — the form fills it in the moment the
+    // status is set to Complete, and a date the user typed there must win
+    // over today's. Also left alone if the record somehow already has one.
+    if (!String(patch.srfClosureDate ?? existing.srfClosureDate ?? "").trim()) {
+      patch.srfClosureDate = todayStrKL();
+      next.srfClosureDate = patch.srfClosureDate as string;
+    }
   } else if (!nowClosed && wasClosed) {
     // Reopened — the old closure date is no longer true of this record.
     patch.srfClosedAt = null;
+    patch.srfClosureDate = null;
+    next.srfClosureDate = null;
   }
   // Everything this SRF inherits from its parent — CTR Code (via Section),
   // Plant, Client. Sits with expectedPayment below because all of them are

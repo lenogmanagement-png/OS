@@ -262,6 +262,26 @@ export const contractsTable = pgTable("contracts", {
    */
   srfClosedAt: timestamp("srf_closed_at", { withTimezone: true }),
 
+  /**
+   * The closure date as the business states it — Stage 6's one editable date.
+   *
+   * Seeded from `srfClosedAt` (the same transition writes both, as the
+   * Malaysian-local calendar day) and then left alone, so someone can correct
+   * it to the day the SRF actually closed rather than the day it was keyed
+   * in. Re-saving an already-closed SRF never moves it; reopening clears it,
+   * the same as `srfClosedAt`.
+   *
+   * Kept separate from `srfClosedAt` rather than making that column editable:
+   * the stamp stays the untouched record of when the status moved, and this
+   * is the reported figure. Weekly Contract Progress Update reads this first
+   * — see the COALESCE in routes/weeklyProgress.ts.
+   *
+   * `text` holding YYYY-MM-DD, matching every other user-entered date on this
+   * table (`invoiceDate`, `scSubmissionDate`) and what an <input type="date">
+   * submits.
+   */
+  srfClosureDate: text("srf_closure_date"),
+
   // Invoice / Claim
   invoiceNo: text("invoice_no"),
   invoiceDate: text("invoice_date"),

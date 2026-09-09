@@ -60,17 +60,24 @@ router.get("/contracts/weekly-progress", async (req, res): Promise<void> => {
   /**
    * When an SRF closed.
    *
-   * `srf_closed_at` is stamped the moment `srf_submission` turns "Complete"
-   * (see the PATCH handler in routes/contracts.ts) and is the real answer.
-   * It is null on everything closed before that column existed, so those fall
-   * back to the SC date and then the invoice date — the two dates closest to
-   * closure that the record actually carries. The client says as much on the
-   * card rather than presenting a proxy as the thing itself.
+   * `srf_closure_date` is Stage 6's Closure Date — seeded from the moment
+   * `srf_submission` turns "Complete" and editable afterwards (see the PATCH
+   * handler in routes/contracts.ts), so it is what the business says the
+   * closure date is and it wins.
+   *
+   * `srf_closed_at` behind it is the untouched stamp of the same transition,
+   * and covers SRFs closed after that column existed but before anyone had a
+   * Closure Date field to type into. Both are null on everything closed
+   * earlier still, so those fall back to the SC date and then the invoice
+   * date — the two dates closest to closure that the record actually carries.
+   * The client says as much on the card rather than presenting a proxy as the
+   * thing itself.
    *
    * Timestamps are read in Malaysian local time: a Monday-morning close is
    * still the previous Sunday in UTC, which would report it in the wrong week.
    */
   const closedOn = sql`COALESCE(
+    ${dateish("srf_closure_date")},
     to_char(c.srf_closed_at AT TIME ZONE 'Asia/Kuala_Lumpur', 'YYYY-MM-DD'),
     ${dateish("sc_submission_date")},
     ${dateish("invoice_date")}

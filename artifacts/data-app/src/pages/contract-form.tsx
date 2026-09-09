@@ -209,6 +209,7 @@ const schema = z.object({
   mcsDocStatus: z.string().optional().nullable(),
   cwcApproval: z.string().optional().nullable(),
   srfSubmission: z.string().optional().nullable(),
+  srfClosureDate: z.string().optional().nullable(),
   invoiceNo: z.string().optional().nullable(),
   invoiceDate: z.string().optional().nullable(),
   scSubmissionDate: z.string().optional().nullable(),
@@ -335,6 +336,7 @@ const EMPTY: FormValues = {
   mcsDocStatus: "",
   cwcApproval: "",
   srfSubmission: "",
+  srfClosureDate: "",
   invoiceNo: "",
   invoiceDate: "",
   scSubmissionDate: "",
@@ -387,6 +389,24 @@ const TYPES = [
 const SOR_TYPES = ["Fixed SoR", "Support Services SoR", "Direct SoR"];
 const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
 const SRF_STATUSES = ["Pending Invoice", "Invoiced", "Signed", "Complete"];
+
+/**
+ * Today in Malaysian local time, as YYYY-MM-DD — what an <input type="date">
+ * expects and what the server stamps a closure with.
+ *
+ * Pinned to the timezone rather than read off the browser: the same SRF must
+ * not close on a different day depending on where it was marked complete
+ * from, and the Weekly Contract Progress Update buckets by Malaysian weeks.
+ * en-CA is the locale that formats as YYYY-MM-DD.
+ */
+function todayLocalStr(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kuala_Lumpur",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
 
 // Mirrors the backend's hasModuleAccess("contract_management") exactly —
 // super admin always passes, a user whose moduleAccess is still null has
@@ -3482,6 +3502,7 @@ function Stage9({
   control,
   contractId,
   srfSubmission,
+  srfClosureDate,
   expectedPayment,
   scSubmissionDate,
   erpDate,
@@ -3493,6 +3514,7 @@ function Stage9({
   control: Control;
   contractId?: number;
   srfSubmission?: string | null;
+  srfClosureDate?: string | null;
   expectedPayment?: string | null;
   scSubmissionDate?: string | null;
   erpDate?: string | null;
@@ -3502,6 +3524,7 @@ function Stage9({
   actualPoAmount?: number | null;
 }) {
   const submissionDone = srfSubmission === "Complete";
+  const closureDated = !!srfClosureDate;
   const scDone = !!scSubmissionDate;
   // The service confirmation is what gets billed against the PO, so the PO it
   // will be billed against has to exist first. Both halves are required: an
@@ -3535,16 +3558,34 @@ function Stage9({
             SRF Submission Status
           </p>
         </div>
-        <Sel
-          label="Status"
-          name="srfSubmission"
-          options={SRF_STATUSES}
-          control={control}
-        />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Sel
+            label="Status"
+            name="srfSubmission"
+            options={SRF_STATUSES}
+            control={control}
+          />
+          {/*
+            The closure date sits beside the status because it is the status's
+            date: setting the status to Complete fills it in, and it is only
+            ever here to be corrected afterwards. Always editable — an SRF is
+            often keyed in days after it actually closed, and the Weekly
+            Contract Progress Update reports the week this date falls in.
+          */}
+          <F label="Closure Date">
+            <Input
+              className="h-9 text-sm"
+              type="date"
+              {...register("srfClosureDate")}
+            />
+          </F>
+        </div>
         <p className="text-[11px] text-muted-foreground mt-1.5">
           {submissionDone
-            ? "Complete"
-            : "Marked complete once set to \u201cComplete\u201d."}
+            ? closureDated
+              ? "Complete \u2014 reported as closed in the week of this date."
+              : "Complete \u2014 enter the closure date so this SRF is reported in the right week."
+            : "Marked complete once set to \u201cComplete\u201d. The closure date fills in automatically then, and can be changed."}
         </p>
       </div>
       <div className={cardClass(actualPoDone)}>
@@ -3893,6 +3934,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     "mcsDocStatus",
     "cwcApproval",
     "srfSubmission",
+    "srfClosureDate",
     "invoiceNo",
     "invoiceDate",
     "invoiceAmount",
@@ -4091,6 +4133,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
         sectionFreeText: record.sectionFreeText ?? "",
         tsFromWorker: record.tsFromWorker ?? "",
         invoiceDate: record.invoiceDate ?? "",
+        srfClosureDate: record.srfClosureDate ?? "",
         scSubmissionDate: record.scSubmissionDate ?? "",
         erpDate: record.erpDate ?? "",
         expectedPayment: record.expectedPayment ?? "",
@@ -4237,6 +4280,36 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
       setValue("paymentStatus", "Sent for Payment", { shouldDirty: false });
     }
   }, [erpDateVal, paymentStatusVal, setValue]);
+
+  // Stage 6 — the closure date follows the submission status, so the date is
+  // already there when someone marks an SRF Complete and they only have to
+  // touch it if the SRF actually closed on some other day.
+  //
+  // Only the transition writes, tracked against the previous value rather
+  // than the current one: an effect keyed on "is it Complete" alone would
+  // re-clear a hand-entered date on every render pass, and would fire on
+  // mount for every record that loads already Complete. The same rule runs
+  // on the server (routes/contracts.ts), which is what covers the SRF list's
+  // inline edit, bulk update and the AI assistant — this only makes the form
+  // show the date before it is saved.
+  const srfSubmissionVal = watch("srfSubmission");
+  const prevSubmissionRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const prev = prevSubmissionRef.current;
+    prevSubmissionRef.current = srfSubmissionVal;
+    if (prev === undefined) return; // first pass — the record's loaded value
+    const wasComplete = prev === "Complete";
+    const nowComplete = srfSubmissionVal === "Complete";
+    if (nowComplete && !wasComplete) {
+      if (!getValues("srfClosureDate")) {
+        setValue("srfClosureDate", todayLocalStr(), { shouldDirty: true });
+      }
+    } else if (!nowComplete && wasComplete) {
+      // Reopened — the closure date is no longer true of this record. The
+      // server clears it on the same transition.
+      setValue("srfClosureDate", "", { shouldDirty: true });
+    }
+  }, [srfSubmissionVal, setValue, getValues]);
 
   const costVal = watch("cost");
   const miscVal = watch("miscCost");
@@ -5041,6 +5114,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                     control={control}
                     contractId={contractId}
                     srfSubmission={vals.srfSubmission}
+                    srfClosureDate={vals.srfClosureDate}
                     expectedPayment={vals.expectedPayment}
                     scSubmissionDate={vals.scSubmissionDate}
                     erpDate={vals.erpDate}
