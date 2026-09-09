@@ -1,9 +1,9 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, type ReactNode } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Pencil, Archive, ArchiveRestore, ShieldAlert, Users, UserCheck, Timer, AlertTriangle, FileText, Upload, Search, X, LayoutDashboard, Table2, CalendarClock, Trash2 } from "lucide-react";
+import { Plus, Pencil, Archive, ArchiveRestore, ShieldAlert, Users, UserCheck, Timer, AlertTriangle, FileText, Upload, Search, X, LayoutDashboard, Table2, CalendarClock, Trash2, ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/auth-provider";
 import { HseImportDialog } from "@/components/hse-import-dialog";
@@ -27,19 +27,18 @@ import {
   ReportTabsList,
   ReportTab,
   DataTable,
+  legendGrid,
 } from "@/components/report-ui";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
+  PieChart,
+  Pie,
+  Cell,
   Tooltip as RTooltip,
   Legend,
   ResponsiveContainer,
 } from "recharts";
-import { STATUS_COLORS, useIsDark, tooltipStyle, gridStyle, axisTick, legendCaps } from "@/lib/chart-palette";
+import { STATUS_COLORS, useIsDark, tooltipStyle } from "@/lib/chart-palette";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
@@ -364,6 +363,9 @@ function ManpowerFormFields({ register, watch, control, errors }: { register: Re
   );
 }
 
+/** Both headline pies share one height so the row lines up. */
+const PIE_HEIGHT = 230;
+
 /** Whole days from today to `date`; negative once it has passed. */
 function daysUntil(date: string): number {
   const d = new Date(date + "T00:00:00");
@@ -372,41 +374,205 @@ function daysUntil(date: string): number {
   return Math.round((d.getTime() - today.getTime()) / 86_400_000);
 }
 
-/** Stacked status bar, shared by both dashboard charts. */
-function StatusBars({
-  data,
+/**
+ * Both dashboard charts read the same four roster states, so they share one
+ * shape: a single pie for the overall picture, and — behind an expander — the
+ * same pie repeated once per contract or per certificate.
+ *
+ * Splitting it that way is what the stacked bars could not do. A bar per
+ * contract answers "how do contracts compare", but the question asked of this
+ * page first is "where does the roster stand", and that was only ever legible
+ * by summing the bars by eye.
+ */
+
+/**
+ * Zero-count states are dropped rather than drawn as nothing: an empty slice
+ * still claims a legend entry and a colour, which reads as a state that
+ * exists and happens to be at zero.
+ */
+function statusSlices(
+  tally: Record<RosterStatus, number>,
+  colors: Record<RosterStatus, string>,
+) {
+  return STATUS_STACK.map((s) => ({
+    name: s.label,
+    value: tally[s.key],
+    fill: colors[s.key],
+  })).filter((d) => d.value > 0);
+}
+
+const emptyPlot = (message: string) => (
+  <div className="h-full flex items-center justify-center px-6">
+    <p className="text-xs text-muted-foreground text-center">{message}</p>
+  </div>
+);
+
+/** Slice geometry shared by both sizes — the 2px surface gap is the secondary
+ *  encoding the expired/expiring pair needs under colour-vision deficiency,
+ *  the same job the gap did between the old stacked segments. */
+const SLICE_PROPS = {
+  dataKey: "value",
+  paddingAngle: 2,
+  stroke: "hsl(var(--card))",
+  strokeWidth: 2,
+} as const;
+
+/** The overall pie: one card-sized reading of a whole tally, legend below. */
+function StatusPie({
+  tally,
   colors,
-  height,
+  empty,
 }: {
-  data: ({ label: string } & Record<RosterStatus, number>)[];
+  tally: Record<RosterStatus, number>;
   colors: Record<RosterStatus, string>;
-  height: number;
+  empty: string;
+}) {
+  const data = statusSlices(tally, colors);
+  if (data.length === 0) return emptyPlot(empty);
+  return (
+    <ResponsiveContainer>
+      <PieChart>
+        <Pie {...SLICE_PROPS} data={data} cx="50%" cy="45%" outerRadius="82%">
+          {data.map((d, i) => (
+            <Cell key={i} fill={d.fill} />
+          ))}
+        </Pie>
+        <RTooltip contentStyle={tooltipStyle} />
+        <Legend {...legendGrid(data.length, { round: true })} />
+      </PieChart>
+    </ResponsiveContainer>
+  );
+}
+
+/**
+ * One row of a breakdown. No legend of its own — a dozen identical legends
+ * would be most of the panel; the strip above the grid names the colours once
+ * for all of them.
+ */
+function MiniStatusPie({
+  label,
+  sub,
+  tally,
+  colors,
+}: {
+  label: string;
+  sub: string;
+  tally: Record<RosterStatus, number>;
+  colors: Record<RosterStatus, string>;
+}) {
+  const data = statusSlices(tally, colors);
+  return (
+    <div className="flex flex-col items-center gap-1 min-w-0">
+      <div className="h-[96px] w-full">
+        {data.length === 0 ? (
+          <div className="h-full flex items-center justify-center">
+            <span className="text-[10px] text-muted-foreground">No data</span>
+          </div>
+        ) : (
+          <ResponsiveContainer>
+            <PieChart>
+              <Pie {...SLICE_PROPS} data={data} cx="50%" cy="50%" outerRadius="92%">
+                {data.map((d, i) => (
+                  <Cell key={i} fill={d.fill} />
+                ))}
+              </Pie>
+              <RTooltip contentStyle={tooltipStyle} />
+            </PieChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+      <p
+        className="text-[10.5px] font-medium text-center leading-tight line-clamp-2 w-full"
+        title={label}
+      >
+        {label}
+      </p>
+      <p className="text-[9.5px] text-muted-foreground tabular-nums">{sub}</p>
+    </div>
+  );
+}
+
+/** Names the four colours once for a whole grid of legend-less mini pies. */
+function StatusKey({ colors }: { colors: Record<RosterStatus, string> }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {STATUS_STACK.map((s) => (
+        <span key={s.key} className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+          <span
+            className="w-2 h-2 rounded-full shrink-0"
+            style={{ backgroundColor: colors[s.key] }}
+          />
+          {s.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** The arrow under a chart that opens its breakdown. */
+function ExpandToggle({
+  open,
+  onToggle,
+  label,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  label: string;
 }) {
   return (
-    <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={data} layout="vertical" margin={{ top: 4, right: 12, bottom: 0, left: 4 }}>
-        <CartesianGrid {...gridStyle} horizontal={false} />
-        <XAxis type="number" allowDecimals={false} tick={axisTick} />
-        <YAxis type="category" dataKey="label" width={132} tick={axisTick} />
-        <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-        <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10 }} />
-        {STATUS_STACK.map((seg, i) => (
-          <Bar
-            key={seg.key}
-            dataKey={seg.key}
-            name={seg.label}
-            stackId="s"
-            fill={colors[seg.key]}
-            /* 2px surface gap between segments — the secondary encoding the
-               expired/expiring pair needs under colour-vision deficiency. */
-            stroke="hsl(var(--card))"
-            strokeWidth={2}
-            barSize={14}
-            radius={i === STATUS_STACK.length - 1 ? [0, 4, 4, 0] : undefined}
-          />
-        ))}
-      </BarChart>
-    </ResponsiveContainer>
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      onClick={onToggle}
+      aria-expanded={open}
+      className="w-full h-7 gap-1 text-[10.5px] text-muted-foreground hover:text-foreground"
+    >
+      {open ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+      {label}
+    </Button>
+  );
+}
+
+/**
+ * The panel an expander opens: the same states again, one pie per row, with
+ * the numbers underneath so the breakdown is readable without the colours.
+ */
+function BreakdownPanel({
+  title,
+  items,
+  colors,
+  table,
+}: {
+  title: string;
+  items: { label: string; sub: string; tally: Record<RosterStatus, number> }[];
+  colors: Record<RosterStatus, string>;
+  table: ReactNode;
+}) {
+  return (
+    <ReportCard title={title}>
+      <StatusKey colors={colors} />
+      {items.length === 0 ? (
+        <p className="text-xs text-muted-foreground text-center py-8">
+          No manpower in this scope.
+        </p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-4 mt-3">
+            {items.map((it) => (
+              <MiniStatusPie
+                key={it.label}
+                label={it.label}
+                sub={it.sub}
+                tally={it.tally}
+                colors={colors}
+              />
+            ))}
+          </div>
+          <div className="mt-4 border-t border-card-border pt-1">{table}</div>
+        </>
+      )}
+    </ReportCard>
   );
 }
 
@@ -418,6 +584,13 @@ function StatusBars({
 function ManpowerDashboard({ records }: { records: HseManpower[] }) {
   const colors = useStatusStackColors();
   const contractLabels = useContractLabels();
+
+  // Both breakdowns start closed. The overall pie is the answer to the
+  // question this tab is opened with; the per-contract and per-certificate
+  // splits are the follow-up, and putting them behind an arrow keeps the two
+  // headline charts side by side at a readable size.
+  const [contractOpen, setContractOpen] = useState(false);
+  const [certOpen, setCertOpen] = useState(false);
 
   // Readiness per contract. Unassigned people are their own row rather than
   // dropped — an unattached person is exactly the kind of gap this is for.
@@ -454,6 +627,23 @@ function ManpowerDashboard({ records }: { records: HseManpower[] }) {
     return { label: c.label, ...t, required };
   });
 
+  /** The whole roster in one tally — the same reading, not split by contract. */
+  const overall = records.reduce((acc, r) => {
+    acc[rosterStatus(r)]++;
+    return acc;
+  }, emptyTally());
+
+  /**
+   * Coverage across every certificate at once. One check per person per
+   * certificate their specification obliges, which is what the per-certificate
+   * rows already count — summing them is the same population, not a second
+   * one, so the overall pie and the breakdown always agree.
+   */
+  const certOverall = byCert.reduce((acc, c) => {
+    for (const s of STATUS_STACK) acc[s.key] += c[s.key];
+    return acc;
+  }, emptyTally());
+
   // Every certificate date coming due, soonest first — the actionable list.
   const upcoming = records
     .flatMap((r) =>
@@ -467,39 +657,99 @@ function ManpowerDashboard({ records }: { records: HseManpower[] }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard
-          title="Readiness by contract"
-          height={Math.max(180, byContract.length * 34 + 46)}
-          table={
-            <DataTable
-              cols={["Contract", "Valid", "Expiring", "Expired", "Incomplete"]}
-              rows={byContract.map((c) => [c.label, c.valid, c.expiring_soon, c.expired, c.incomplete])}
-              empty="No manpower in this scope."
-            />
-          }
-        >
-          <StatusBars data={byContract} colors={colors} height={Math.max(180, byContract.length * 34 + 46)} />
-        </ChartCard>
+      {/* Two overall pies side by side, each with its own breakdown folded
+          underneath. `items-start` so opening one does not stretch the other
+          column's card to match. */}
+      <div className="grid gap-4 lg:grid-cols-2 items-start">
+        <div className="space-y-2">
+          <ChartCard
+            title="Roster readiness"
+            subtitle="Everyone in scope, by PIMS validity."
+            height={PIE_HEIGHT}
+            table={
+              <DataTable
+                cols={["Status", "Personnel"]}
+                rows={STATUS_STACK.map((s) => [s.label, overall[s.key]])}
+                empty="No manpower in this scope."
+              />
+            }
+          >
+            <StatusPie tally={overall} colors={colors} empty="No manpower in this scope." />
+          </ChartCard>
 
-        <ChartCard
-          title="Certificate coverage"
-          height={Math.max(180, byCert.length * 34 + 46)}
-          aside={
-            <p className="text-[10px] text-muted-foreground mb-2">
-              Counted only over the people whose specification requires that certificate.
-            </p>
-          }
-          table={
-            <DataTable
-              cols={["Certificate", "Required of", "Valid", "Expiring", "Expired", "Missing"]}
-              rows={byCert.map((c) => [c.label, c.required, c.valid, c.expiring_soon, c.expired, c.incomplete])}
-              empty="No manpower in this scope."
+          <ExpandToggle
+            open={contractOpen}
+            onToggle={() => setContractOpen((v) => !v)}
+            label={
+              contractOpen
+                ? "Hide the contract breakdown"
+                : `Break down by contract (${byContract.length})`
+            }
+          />
+          {contractOpen && (
+            <BreakdownPanel
+              title="Readiness by contract"
+              colors={colors}
+              items={byContract.map((c) => ({
+                label: c.label,
+                sub: `${c.total} ${c.total === 1 ? "person" : "people"}`,
+                tally: c,
+              }))}
+              table={
+                <DataTable
+                  cols={["Contract", "Valid", "Expiring", "Expired", "Incomplete"]}
+                  rows={byContract.map((c) => [c.label, c.valid, c.expiring_soon, c.expired, c.incomplete])}
+                  empty="No manpower in this scope."
+                />
+              }
             />
-          }
-        >
-          <StatusBars data={byCert} colors={colors} height={Math.max(180, byCert.length * 34 + 46)} />
-        </ChartCard>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <ChartCard
+            title="Certificate coverage"
+            subtitle="Every certificate a person's specification requires, counted as one check."
+            height={PIE_HEIGHT}
+            table={
+              <DataTable
+                cols={["Status", "Checks"]}
+                rows={STATUS_STACK.map((s) => [s.label, certOverall[s.key]])}
+                empty="No manpower in this scope."
+              />
+            }
+          >
+            <StatusPie tally={certOverall} colors={colors} empty="No manpower in this scope." />
+          </ChartCard>
+
+          <ExpandToggle
+            open={certOpen}
+            onToggle={() => setCertOpen((v) => !v)}
+            label={
+              certOpen
+                ? "Hide the certificate breakdown"
+                : `Break down by certificate (${byCert.length})`
+            }
+          />
+          {certOpen && (
+            <BreakdownPanel
+              title="Coverage by certificate"
+              colors={colors}
+              items={byCert.map((c) => ({
+                label: c.label,
+                sub: `${c.required} required`,
+                tally: c,
+              }))}
+              table={
+                <DataTable
+                  cols={["Certificate", "Required of", "Valid", "Expiring", "Expired", "Missing"]}
+                  rows={byCert.map((c) => [c.label, c.required, c.valid, c.expiring_soon, c.expired, c.incomplete])}
+                  empty="No manpower in this scope."
+                />
+              }
+            />
+          )}
+        </div>
       </div>
 
       <ReportCard

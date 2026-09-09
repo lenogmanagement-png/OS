@@ -2062,21 +2062,21 @@ export default function HseDashboardPage() {
             <KpiTile
               label="Total Personnel"
               value={NUM(data.entry?.total)}
-              sub="On the HSE roster"
+              sub="Active HSE roster"
               accent="teal"
               icon={<Users className="w-3.5 h-3.5" />}
             />
             <KpiTile
               label="All Documents Clear"
               value={NUM(data.entry?.valid)}
-              sub="Beyond 60 days"
+              sub="Beyond 30 days"
               accent="green"
               icon={<UserCheck className="w-3.5 h-3.5" />}
             />
             <KpiTile
               label="Expiring Soon"
               value={NUM(data.entry?.expiring)}
-              sub="Within 60 days"
+              sub="Within 30 days"
               accent="amber"
               icon={<Timer className="w-3.5 h-3.5" />}
             />
@@ -2151,7 +2151,10 @@ export default function HseDashboardPage() {
                 PIMS validity is the earliest of the five base certificates and
                 is never stored. Anyone missing any of the five has no PIMS
                 validity at all — counted as "Incomplete", which is a different
-                state from expired and needs a different action.
+                state from expired and needs a different action. Counted off the
+                active roster on the same 30-day window as Manpower Plant Entry
+                Monitoring, so these tiles match that register; archived people
+                are excluded from both.
               </p>
             </ReportCard>
           </div>

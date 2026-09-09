@@ -18,6 +18,8 @@ import {
   XCircle,
   CircleDot,
   AlertOctagon,
+  Lock,
+  Unlock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { KpiRow, KpiTile } from "@/components/report-ui";
@@ -55,6 +57,8 @@ import {
   listInspections,
   createInspection,
   updateInspection,
+  closeInspectionCase,
+  reopenInspectionCase,
   deleteInspection,
   INSPECTION_TYPES,
   ppeRefNo,
@@ -152,6 +156,32 @@ export default function InspectionSchedulePage() {
     mutationFn: (values: FormValues) => updateInspection(editing!.id, values as any),
     onSuccess: () => { invalidate(); setDialogOpen(false); toast({ title: "Inspection updated" }); },
     onError: (err: unknown) => toast({ title: "Failed to update", description: String(err), variant: "destructive" }),
+  });
+
+  /**
+   * Closing and reopening a case, from the register rather than from the Open
+   * Action Item the failed ones export. Both cascade on the server, so the
+   * action item list is refetched with the register — leaving it stale would
+   * show an item as open against a case this page has just closed.
+   */
+  const closeCaseMutation = useMutation({
+    mutationFn: (r: InspectionRecord) => closeInspectionCase(r.id),
+    onSuccess: () => {
+      invalidate();
+      queryClient.invalidateQueries({ queryKey: ["open-action-items"] });
+      toast({ title: "Case closed" });
+    },
+    onError: (err: unknown) => toast({ title: "Failed to close the case", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
+  });
+
+  const reopenCaseMutation = useMutation({
+    mutationFn: (r: InspectionRecord) => reopenInspectionCase(r.id),
+    onSuccess: () => {
+      invalidate();
+      queryClient.invalidateQueries({ queryKey: ["open-action-items"] });
+      toast({ title: "Case reopened" });
+    },
+    onError: (err: unknown) => toast({ title: "Failed to reopen the case", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
   });
 
   const deleteMutation = useMutation({
@@ -497,7 +527,7 @@ export default function InspectionSchedulePage() {
               <TableHead>Case</TableHead>
               <TableHead>Corrective due</TableHead>
               <TableHead>Preventive due</TableHead>
-              <TableHead className="w-24"></TableHead>
+              <TableHead className="w-36"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -529,8 +559,8 @@ export default function InspectionSchedulePage() {
                 <TableCell>{r.correctiveActionDueDate ?? "—"}</TableCell>
                 <TableCell>{r.preventiveActionDueDate ?? "—"}</TableCell>
                 <TableCell>
-                  <div className="flex gap-1 justify-center">
-                    <Button size="icon" variant="ghost" onClick={() => openEdit(r)}><Pencil className="h-3.5 w-3.5" /></Button>
+                  <div className="flex gap-1 justify-center flex-nowrap">
+                    <Button size="icon" variant="ghost" title="Edit inspection" onClick={() => openEdit(r)}><Pencil className="h-3.5 w-3.5" /></Button>
                     {r.inspectionType === "PPE Inspection" && (
                       <Button
                         size="icon"
@@ -549,6 +579,34 @@ export default function InspectionSchedulePage() {
                         onClick={() => setSiteDetailFor(r)}
                       >
                         <ListChecks className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                    {/* Every entry can be settled and unsettled from here,
+                        not only the failed ones — a passing report still gets
+                        signed off, and before this the only route to "closed"
+                        was through an Open Action Item most entries never
+                        raise. Reopening a passing entry returns it to no case
+                        rather than inventing an open one; that is decided on
+                        the server, from the result. */}
+                    {r.caseStatus === "closed" ? (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="Reopen case"
+                        disabled={reopenCaseMutation.isPending}
+                        onClick={() => reopenCaseMutation.mutate(r)}
+                      >
+                        <Unlock className="h-3.5 w-3.5" />
+                      </Button>
+                    ) : (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="Close case"
+                        disabled={closeCaseMutation.isPending}
+                        onClick={() => closeCaseMutation.mutate(r)}
+                      >
+                        <Lock className="h-3.5 w-3.5" />
                       </Button>
                     )}
                     {canDelete && (

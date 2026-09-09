@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import fs from "fs";
 import path from "path";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, sql } from "drizzle-orm";
 import {
   db,
   inspectionScheduleTable,
@@ -165,6 +165,116 @@ router.patch("/hse/inspections/:id", async (req, res): Promise<void> => {
       dueDate: updated.correctiveActionDueDate,
     });
   }
+
+  res.json(updated);
+});
+
+/**
+ * Closes a register entry's case directly from the Site Reporting Register.
+ *
+ * Until now `caseStatus` could only move to "closed" as a side effect of
+ * closing the Open Action Item exported from a failed inspection — and most
+ * entries never get one, so there was no way to mark them settled. Closing
+ * here is the same decision, taken from the register instead.
+ *
+ * Any Open Action Item still open against this inspection is closed with it,
+ * in the same shape `PATCH /hse/open-action-items/:id/close` writes. The
+ * cascade already runs the other way; without this direction a case could
+ * read "closed" in the register while its action item sat open on the master
+ * list, and the two counts would disagree.
+ */
+router.patch("/hse/inspections/:id/close", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const closedAt = new Date();
+  const [updated] = await db
+    .update(inspectionScheduleTable)
+    .set({ caseStatus: "closed", caseClosedAt: closedAt })
+    .where(eq(inspectionScheduleTable.id, id))
+    .returning();
+  if (!updated) {
+    res.status(404).json({ error: "Record not found" });
+    return;
+  }
+
+  await db
+    .update(openActionItemsTable)
+    .set({
+      status: "closed",
+      closedAt,
+      // Keep the lifecycle in step with open/closed, exactly as the action
+      // item's own close endpoint does.
+      previousStatus: sql`${openActionItemsTable.currentStatus}`,
+      currentStatus: "complete",
+    })
+    .where(
+      and(
+        eq(openActionItemsTable.sourceType, "inspection"),
+        eq(openActionItemsTable.sourceInspectionId, id),
+        eq(openActionItemsTable.status, "open"),
+      ),
+    );
+
+  res.json(updated);
+});
+
+/**
+ * Reopens a closed case.
+ *
+ * A passing inspection opens no case at all — that is what a null
+ * `caseStatus` means — so reopening one restores "no case" rather than
+ * inventing an open case against a clean report. Only a failed inspection
+ * goes back to "open". `result` is the reliable test: every path that writes
+ * this table sets "fail" exactly when it opens a case (the two wizards derive
+ * it from their checklists, see ppeInspections.ts and siteInspections.ts).
+ *
+ * Action items closed with the case come back open too, otherwise the case is
+ * open with nothing left on the master list to act on. They return as
+ * "in_progress": the work is live again, and claiming "yet to start" would
+ * discard the fact that it had been carried through once.
+ */
+router.patch("/hse/inspections/:id/reopen", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [existing] = await db
+    .select()
+    .from(inspectionScheduleTable)
+    .where(eq(inspectionScheduleTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "Record not found" });
+    return;
+  }
+
+  const [updated] = await db
+    .update(inspectionScheduleTable)
+    .set({
+      caseStatus: existing.result === "fail" ? "open" : null,
+      caseClosedAt: null,
+    })
+    .where(eq(inspectionScheduleTable.id, id))
+    .returning();
+
+  await db
+    .update(openActionItemsTable)
+    .set({
+      status: "open",
+      closedAt: null,
+      previousStatus: sql`${openActionItemsTable.currentStatus}`,
+      currentStatus: "in_progress",
+    })
+    .where(
+      and(
+        eq(openActionItemsTable.sourceType, "inspection"),
+        eq(openActionItemsTable.sourceInspectionId, id),
+        eq(openActionItemsTable.status, "closed"),
+      ),
+    );
 
   res.json(updated);
 });

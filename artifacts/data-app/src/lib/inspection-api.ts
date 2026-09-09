@@ -102,6 +102,28 @@ export function updateInspection(id: number, input: Partial<InsertInspection>) {
   return request<InspectionRecord>(`/api/hse/inspections/${id}`, { method: "PATCH", body: JSON.stringify(input) });
 }
 
+/**
+ * Marks the entry's case settled. Available on every row in the register, not
+ * only failed ones — an entry with no case is simply recorded as closed.
+ * Closes any Open Action Item still open against the inspection too.
+ */
+export function closeInspectionCase(id: number) {
+  return request<InspectionRecord>(`/api/hse/inspections/${id}/close`, {
+    method: "PATCH",
+  });
+}
+
+/**
+ * Puts a closed case back. A failed inspection returns to "open"; a passing
+ * one returns to having no case at all, which is the state it was in before
+ * it was closed. Action items closed with the case come back open.
+ */
+export function reopenInspectionCase(id: number) {
+  return request<InspectionRecord>(`/api/hse/inspections/${id}/reopen`, {
+    method: "PATCH",
+  });
+}
+
 // Server-side this sits behind requireHseSuperAdmin, so a non-super-admin
 // gets a 403 with a readable message even if the button somehow shows.
 // Deleting a register entry also removes its checklist, its findings and any
