@@ -735,7 +735,7 @@ export default function HseDashboardPage() {
                 )}
               </ChartCard>
 
-              <HsePlanningCalendar />
+              <HsePlanningCalendar height={CH} />
 
               <ChartCard
                 title="UAUC Classification"

@@ -49,10 +49,19 @@ const DOT_LABEL: Record<ActivityState, string> = {
   none: "no module to check against",
 };
 
-/** How many dots fit on one line of a dashboard-width day cell. */
-const MAX_DOTS = 4;
+/** How many dots fit beside the date in a day cell this size. */
+const MAX_DOTS = 3;
 
-export function HsePlanningCalendar({ className }: { className?: string }) {
+export function HsePlanningCalendar({
+  className,
+  /**
+   * Height of the card BODY, matching ChartCard's `height` prop — the cards
+   * in a row must share it or the row looks ragged. The month grid divides
+   * whatever is left after the header and the tally, so a day cell is about
+   * twenty pixels: the date and its dots on one line, not a stack of chips.
+   */
+  height = 200,
+}: { className?: string; height?: number }) {
   const [, setLocation] = useLocation();
   // Opens on the current month, and follows the clock — the cursor is derived
   // from today rather than stored, so a session left open overnight into a new
@@ -120,142 +129,146 @@ export function HsePlanningCalendar({ className }: { className?: string }) {
   return (
     <ReportCard
       title="Planning Calendar"
-      className={cn("flex flex-col", className)}
+      className={className}
     >
-      <div className="flex items-center justify-between gap-2 mb-2.5">
-        <p className="font-display text-[11px] font-bold uppercase tracking-[0.12em] truncate">
-          {monthLabel}
-        </p>
-        {/* Two months only, as a segmented pair rather than arrows: there is
-            nowhere else to go from here, and a chevron would imply there is. */}
-        <div className="flex rounded-md border overflow-hidden shrink-0">
-          {(
-            [
-              ["last", "Last month"],
-              ["this", "This month"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setChoice(value)}
-              className={cn(
-                "px-2 py-1 text-[10px] font-medium transition-colors",
-                choice === value
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-transparent text-muted-foreground hover:bg-muted",
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-7 gap-1">
-        {WEEKDAYS.map((d) => (
-          <div
-            key={d}
-            className="text-center font-display text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground"
-          >
-            {d.slice(0, 1)}
-          </div>
-        ))}
-        {cells.map((date, i) => {
-          if (!date) return <div key={i} className="min-h-[44px]" />;
-          const key = toDateKey(date);
-          const dayActivities = activitiesByDate.get(key) ?? [];
-          const isToday = key === todayKey;
-          const shown = dayActivities.slice(0, MAX_DOTS);
-          const extra = dayActivities.length - shown.length;
-          return (
-            <div
-              key={i}
-              role={dayActivities.length ? "button" : undefined}
-              tabIndex={dayActivities.length ? 0 : undefined}
-              onClick={() => dayActivities.length && setLocation("/hse/weekly-activity")}
-              onKeyDown={(e) => {
-                if (dayActivities.length && (e.key === "Enter" || e.key === " ")) {
-                  e.preventDefault();
-                  setLocation("/hse/weekly-activity");
-                }
-              }}
-              title={
-                dayActivities.length
-                  ? dayActivities
-                      .map((a) =>
-                        [
-                          key,
-                          a.activityTime,
-                          `${a.activity} (${weeklyActivityMeta(a.activityType).label})`,
-                          DOT_LABEL[stateOf(a)],
-                        ]
-                          .filter(Boolean)
-                          .join(" — "),
-                      )
-                      .join("\n")
-                  : undefined
-              }
-              className={cn(
-                "min-h-[44px] rounded-md border p-1 flex flex-col gap-1",
-                isToday ? "border-primary bg-primary/[0.06]" : "bg-muted/30",
-                dayActivities.length &&
-                  "cursor-pointer transition-colors hover:border-primary/60 hover:bg-primary/[0.04]",
-              )}
-            >
-              <span
+      <div className="flex flex-col" style={{ height }}>
+        <div className="flex items-center justify-between gap-2 mb-1.5 shrink-0">
+          <p className="font-display text-[11px] font-bold uppercase tracking-[0.12em] truncate">
+            {monthLabel}
+          </p>
+          {/* Two months only, as a segmented pair rather than arrows: there is
+              nowhere else to go from here, and a chevron would imply there is. */}
+          <div className="flex rounded-md border overflow-hidden shrink-0">
+            {(
+              [
+                ["last", "Last"],
+                ["this", "This"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setChoice(value)}
+                title={value === "last" ? "Show last month" : "Show this month"}
                 className={cn(
-                  "text-[10px] tabular-nums leading-none",
-                  isToday ? "font-bold text-primary" : "text-muted-foreground",
+                  "px-1.5 py-0.5 text-[9.5px] font-medium transition-colors",
+                  choice === value
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-transparent text-muted-foreground hover:bg-muted",
                 )}
               >
-                {date.getDate()}
-              </span>
-              {shown.length > 0 && (
-                <span className="flex items-center gap-[3px] flex-wrap">
-                  {shown.map((a) => (
-                    <span
-                      key={a.id}
-                      className={cn("h-1.5 w-1.5 rounded-full", DOT[stateOf(a)])}
-                      aria-hidden
-                    />
-                  ))}
-                  {extra > 0 && (
-                    <span className="text-[9px] leading-none text-muted-foreground">
-                      +{extra}
-                    </span>
-                  )}
-                </span>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
 
-      {/* The legend doubles as the month's tally — the same three states, each
-          with how many of them there are, so the dots below and the numbers
-          above can't drift apart. */}
-      <div className="flex items-center gap-x-3 gap-y-1 flex-wrap mt-2.5">
-        {(
-          [
-            ["done", "Done"],
-            ["pending", "Pending"],
-            ["missed", "Missed"],
-          ] as const
-        ).map(([state, label]) => (
-          <span
-            key={state}
-            className="flex items-center gap-1.5 text-[10px] text-muted-foreground"
-          >
-            <span className={cn("h-1.5 w-1.5 rounded-full", DOT[state])} />
-            {label} <span className="tabular-nums font-medium">{tally[state]}</span>
-          </span>
-        ))}
-        {monthActivities.length === 0 && (
-          <span className="text-[10px] text-muted-foreground">
-            Nothing planned this month.
-          </span>
-        )}
+        <div className="grid grid-cols-7 gap-[3px] shrink-0 mb-[3px]">
+          {WEEKDAYS.map((d) => (
+            <div
+              key={d}
+              className="text-center font-display text-[8.5px] font-bold uppercase tracking-[0.08em] text-muted-foreground leading-none"
+            >
+              {d.slice(0, 1)}
+            </div>
+          ))}
+        </div>
+
+        {/* The grid takes the height the header and tally leave and splits it
+            evenly, so five-week and six-week months both end flush with the
+            charts beside them instead of one running taller. */}
+        <div className="grid grid-cols-7 gap-[3px] flex-1 min-h-0 [grid-auto-rows:minmax(0,1fr)]">
+          {cells.map((date, i) => {
+            if (!date) return <div key={i} />;
+            const key = toDateKey(date);
+            const dayActivities = activitiesByDate.get(key) ?? [];
+            const isToday = key === todayKey;
+            const shown = dayActivities.slice(0, MAX_DOTS);
+            const extra = dayActivities.length - shown.length;
+            return (
+              <div
+                key={i}
+                role={dayActivities.length ? "button" : undefined}
+                tabIndex={dayActivities.length ? 0 : undefined}
+                onClick={() => dayActivities.length && setLocation("/hse/weekly-activity")}
+                onKeyDown={(e) => {
+                  if (dayActivities.length && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    setLocation("/hse/weekly-activity");
+                  }
+                }}
+                title={
+                  dayActivities.length
+                    ? dayActivities
+                        .map((a) =>
+                          [
+                            key,
+                            a.activityTime,
+                            `${a.activity} (${weeklyActivityMeta(a.activityType).label})`,
+                            DOT_LABEL[stateOf(a)],
+                          ]
+                            .filter(Boolean)
+                            .join(" — "),
+                        )
+                        .join("\n")
+                    : undefined
+                }
+                className={cn(
+                  "rounded-[3px] border px-1 flex items-center justify-between gap-0.5 overflow-hidden",
+                  isToday ? "border-primary bg-primary/[0.06]" : "bg-muted/30",
+                  dayActivities.length &&
+                    "cursor-pointer transition-colors hover:border-primary/60 hover:bg-primary/[0.04]",
+                )}
+              >
+                <span
+                  className={cn(
+                    "text-[9px] tabular-nums leading-none",
+                    isToday ? "font-bold text-primary" : "text-muted-foreground",
+                  )}
+                >
+                  {date.getDate()}
+                </span>
+                {shown.length > 0 && (
+                  <span className="flex items-center gap-[2px] shrink-0">
+                    {shown.map((a) => (
+                      <span
+                        key={a.id}
+                        className={cn("h-1.5 w-1.5 rounded-full", DOT[stateOf(a)])}
+                        aria-hidden
+                      />
+                    ))}
+                    {extra > 0 && (
+                      <span className="text-[8px] leading-none text-muted-foreground">
+                        +{extra}
+                      </span>
+                    )}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* The legend doubles as the month's tally — the same three states,
+            each with how many of them there are, so the dots above and the
+            numbers below can't drift apart. */}
+        <div className="flex items-center gap-x-2.5 flex-wrap mt-1.5 shrink-0">
+          {(
+            [
+              ["done", "Done"],
+              ["pending", "Pending"],
+              ["missed", "Missed"],
+            ] as const
+          ).map(([state, label]) => (
+            <span
+              key={state}
+              className="flex items-center gap-1 text-[9.5px] leading-none text-muted-foreground"
+            >
+              <span className={cn("h-1.5 w-1.5 rounded-full", DOT[state])} />
+              {label} <span className="tabular-nums font-medium">{tally[state]}</span>
+            </span>
+          ))}
+        </div>
       </div>
     </ReportCard>
   );
