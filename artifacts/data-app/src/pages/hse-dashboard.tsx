@@ -58,6 +58,7 @@ import {
   type AccentKey,
 } from "@/lib/chart-palette";
 import { MultiSelectFilter } from "@/components/multi-select-filter";
+import { HsePlanningCalendar } from "@/components/hse-planning-calendar";
 import {
   SectionHeader,
   Chip,
@@ -652,9 +653,9 @@ export default function HseDashboardPage() {
 
           {/*
             Two columns: headline tiles, chips and trend charts read across the
-            page, with the Safety Index beside them on the right as a standing
-            reference. Below xl the two stack, the index last — it is the
-            slower-moving figure of the two.
+            page, with the Safety Index and the activity closure meters beside
+            them on the right as a standing reference. Below xl the two stack,
+            the reference column last — it is the slower-moving half.
 
             The incident trend sits below both, outside the grid: one line per
             year over twelve months needs the full width to be read, and a
@@ -734,13 +735,7 @@ export default function HseDashboardPage() {
                 )}
               </ChartCard>
 
-              <ReportCard title="HSE Activity Closure">
-                <div className="flex flex-col gap-3 py-1">
-                  {activityMeters.map((m) => (
-                    <MeterRow key={m.label} label={m.label} done={m.done} total={m.total} />
-                  ))}
-                </div>
-              </ReportCard>
+              <HsePlanningCalendar />
 
               <ChartCard
                 title="UAUC Classification"
@@ -761,12 +756,28 @@ export default function HseDashboardPage() {
               </div>
             </div>
 
-            <ReportCard title="HSE Safety Index Indicator">
-              <HseSafetyIndex
-                index={data.incidents.safetyIndex}
-                scope={indexScope}
-              />
-            </ReportCard>
+            {/*
+              The right-hand column is the standing reference: the slower-moving
+              Safety Index, and under it the four closure meters at the same
+              320px width. The closure card is sized by its content — four
+              meters and no more — rather than stretched to match anything.
+            */}
+            <div className="flex flex-col gap-3.5">
+              <ReportCard title="HSE Safety Index Indicator">
+                <HseSafetyIndex
+                  index={data.incidents.safetyIndex}
+                  scope={indexScope}
+                />
+              </ReportCard>
+
+              <ReportCard title="HSE Activity Closure">
+                <div className="flex flex-col gap-2.5">
+                  {activityMeters.map((m) => (
+                    <MeterRow key={m.label} label={m.label} done={m.done} total={m.total} />
+                  ))}
+                </div>
+              </ReportCard>
+            </div>
           </div>
 
           <div className="mt-3.5">

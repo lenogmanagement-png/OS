@@ -10,7 +10,7 @@
   "tipsHistory": {
     "artifact-publish-plan": 43,
     "new-user-warmup": 7,
-    "plan-mode-for-complex-tasks": 48,
+    "plan-mode-for-complex-tasks": 53,
     "ultrareview-awareness": 52,
     "default-permission-mode-config": 52,
     "memory-command": 47,
@@ -1392,7 +1392,7 @@
   "tipLifetimeShownCounts": {
     "artifact-publish-plan": 5,
     "new-user-warmup": 3,
-    "plan-mode-for-complex-tasks": 4,
+    "plan-mode-for-complex-tasks": 5,
     "ultrareview-awareness": 7,
     "default-permission-mode-config": 6,
     "memory-command": 4,

@@ -38,6 +38,15 @@ import {
   type InsertHseWeeklyActivity,
   type WeeklyActivityType,
 } from "@/lib/hse-weekly-activities-api";
+import {
+  activityState as computeActivityState,
+  buildCalendarCells,
+  toDateKey,
+  WEEKDAYS,
+  STATE_DOT,
+  STATE_LABELS,
+  type ActivityState,
+} from "@/lib/hse-activity-state";
 
 const formSchema = z.object({
   activityDate: z.string().min(1, "Required"),
@@ -49,21 +58,6 @@ const formSchema = z.object({
   location: z.string().optional().nullable(),
 });
 type FormValues = z.infer<typeof formSchema>;
-
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-function buildCalendarCells(year: number, month: number): (Date | null)[] {
-  const firstDay = new Date(year, month, 1);
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const leadingBlanks = firstDay.getDay();
-  const cells: (Date | null)[] = Array(leadingBlanks).fill(null);
-  for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
-  return cells;
-}
-
-function toDateKey(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
 
 export default function HseWeeklyActivityPage() {
   const queryClient = useQueryClient();
@@ -179,67 +173,16 @@ export default function HseWeeklyActivityPage() {
   }, [activities]);
 
   /**
-   * Did the planned activity actually happen, and is it finished?
-   *
-   * Matched by date against the module's own records rather than by anyone
-   * ticking the schedule off, so the calendar reflects what was really
-   * recorded. Red is only used once the day is over: an activity planned for
-   * today that has not happened yet is pending, not missed.
+   * Did the planned activity actually happen, and is it finished? Shared with
+   * the HSE dashboard's planning calendar — see lib/hse-activity-state.ts.
    */
-  type ActivityState = "done" | "pending" | "missed" | "none";
-
-  function activityState(a: HseWeeklyActivity): ActivityState {
-    const type = a.activityType ?? "other";
-    // "Others" is free text with no module behind it — there is nothing to
-    // detect, so it stays neutral rather than being reported as missed.
-    if (type === "other") return "none";
-
-    const overdue = a.activityDate < todayKey;
-
-    if (type === "toolbox") {
-      const onDay = (toolboxMeetings ?? []).filter(
-        (m) => m.meetingDate === a.activityDate,
-      );
-      // A meeting held but left with attendance open counts the same as no
-      // meeting at all — neither is a finished activity.
-      if (onDay.some((m) => !m.attendanceOpen)) return "done";
-      return overdue ? "missed" : "pending";
-    }
-
-    if (type === "awareness") {
-      // A program counts as done once it is Completed — its own status is the
-      // module's statement that the work finished, the same role attendance
-      // being closed plays for a toolbox meeting.
-      const onDay = (awarenessPrograms ?? []).filter(
-        (p) => p.programDate === a.activityDate,
-      );
-      if (onDay.some((p) => p.programStatus === "Completed")) return "done";
-      return overdue ? "missed" : "pending";
-    }
-
-    const onDay = (inspections ?? []).filter(
-      (i) => i.inspectionDate === a.activityDate,
-    );
-    if (onDay.some((i) => i.caseStatus === "closed" || i.caseClosedAt))
-      return "done";
-    return overdue ? "missed" : "pending";
-  }
-
-  // Colour now says what kind of activity it is, so completion moves to a dot
-  // on the chip. Two independent facts, two independent channels — an
-  // inspection stays purple whether it is done or missed.
-  const STATE_DOT: Record<ActivityState, string> = {
-    done: "bg-emerald-500",
-    missed: "bg-red-500",
-    pending: "bg-amber-500",
-    none: "bg-transparent",
-  };
-  const STATE_LABELS: Record<ActivityState, string> = {
-    done: "done and closed",
-    missed: "not recorded or not closed",
-    pending: "not done yet",
-    none: "",
-  };
+  const activityState = (a: HseWeeklyActivity): ActivityState =>
+    computeActivityState(a, {
+      toolboxMeetings,
+      inspections,
+      awarenessPrograms,
+      todayKey,
+    });
 
   const cells = buildCalendarCells(cursor.year, cursor.month);
   const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleString("default", { month: "long", year: "numeric" });
