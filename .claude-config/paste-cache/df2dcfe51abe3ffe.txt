@@ -1,0 +1,27 @@
+pnpm --filter @workspace/scripts exec tsx src/backfill-uauc-locations.ts --apply
+(node:3197) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+node:fs:2427
+    return binding.writeFileUtf8(
+                   ^
+
+Error: EACCES: permission denied, open '/nix/store/9cyx2v23dip6p9q98384k9v06c96qskb-nodejs-24.13.0/bin/node'
+    at writeFileSync (node:fs:2427:20)
+    at main (/home/runner/workspace/scripts/src/backfill-uauc-locations.ts:50:5)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5) {
+  errno: -13,
+  code: 'EACCES',
+  syscall: 'open',
+  path: '/nix/store/9cyx2v23dip6p9q98384k9v06c96qskb-nodejs-24.13.0/bin/node'
+}
+
+Node.js v24.13.0
+/home/runner/workspace/scripts:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: tsx src/backfill-uauc-locations.ts --apply

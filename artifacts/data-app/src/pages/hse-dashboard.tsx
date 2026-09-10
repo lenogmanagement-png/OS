@@ -260,7 +260,7 @@ function Donut({
           contentStyle={tooltipStyle}
           formatter={(v: number) => (format ? format(v) : v)}
         />
-        <Legend {...legendGrid(data.length, { round: true, shares })} />
+        <Legend {...legendGrid(data.length, { round: true, shares, center: true })} />
       </PieChart>
     </ResponsiveContainer>
   );
@@ -337,6 +337,94 @@ function StackedShareBar({
         ))}
       </BarChart>
     </ResponsiveContainer>
+  );
+}
+
+type LocationSubRow = { name: string; sub: string | null; value: number };
+
+/**
+ * Fold site × sub-location rows into one entry per site, biggest first.
+ *
+ * A record that named only the site is not missing a sub-location, it has
+ * none — so it gets a tile of its own rather than being dropped or folded
+ * into whichever sub-location happens to come first.
+ */
+function groupLocationBoxes(rows: LocationSubRow[] | undefined) {
+  const bySite = new Map<string, { name: string; total: number; children: { name: string; value: number }[] }>();
+  for (const r of rows ?? []) {
+    if ((r.value ?? 0) <= 0) continue;
+    const site = bySite.get(r.name) ?? { name: r.name, total: 0, children: [] };
+    site.total += r.value;
+    site.children.push({ name: r.sub ?? "No sub-location", value: r.value });
+    bySite.set(r.name, site);
+  }
+  const sites = [...bySite.values()].sort((a, b) => b.total - a.total);
+  for (const site of sites) site.children.sort((a, b) => b.value - a.value);
+  return {
+    sites,
+    // One ramp across the whole card, not one per site: a tile of 14 should
+    // look the same wherever it sits.
+    max: Math.max(0, ...sites.flatMap((x) => x.children.map((c) => c.value))),
+  };
+}
+
+/**
+ * A panel per site, its sub-locations as a treemap inside.
+ *
+ * Not one nested Recharts treemap: Recharts reserves no padding inside a
+ * parent node, so a nested layout draws the children straight over the site's
+ * own name. The panel gives the name a strip of its own, and its width is the
+ * site's share of the total — the same thing an outer tile would have said.
+ */
+function LocationTreemap({
+  boxes,
+  soft,
+  strong,
+  unit,
+}: {
+  boxes: ReturnType<typeof groupLocationBoxes>;
+  soft: string;
+  strong: string;
+  /** What one unit is, for the tooltip — "Observations", "Inspections". */
+  unit: string;
+}) {
+  return (
+    <div className="flex h-full gap-1.5">
+      {boxes.sites.map((site) => (
+        <div
+          key={site.name}
+          style={{ flexGrow: site.total, flexBasis: 0 }}
+          className="min-w-0 flex flex-col rounded-md border border-card-border overflow-hidden"
+        >
+          <div className="flex items-baseline justify-between gap-1.5 px-1.5 py-1 bg-muted/40 border-b border-card-border">
+            <span className="truncate text-[10px] font-semibold" title={site.name}>
+              {site.name}
+            </span>
+            <span className="text-[10px] tabular-nums text-muted-foreground shrink-0">
+              {NUM(site.total)}
+            </span>
+          </div>
+          <div className="flex-1 min-h-0">
+            <ResponsiveContainer>
+              <Treemap
+                data={site.children}
+                dataKey="value"
+                // Recharts animates a treemap by growing every tile from the
+                // origin, which on a re-filter reads as the chart breaking
+                // rather than updating.
+                isAnimationActive={false}
+                content={<TreemapTile max={boxes.max} soft={soft} strong={strong} />}
+              >
+                <RTooltip
+                  contentStyle={tooltipStyle}
+                  formatter={(v: number) => [NUM(v), unit]}
+                />
+              </Treemap>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -631,6 +719,30 @@ export default function HseDashboardPage() {
   }, [data]);
 
   /**
+   * The calendar month just gone, and what it recorded.
+   *
+   * Matched on the year/month pair the server already sends rather than on a
+   * formatted label, so it cannot be thrown by a locale or a two-digit year.
+   * The month is named on the tile either way — a dash under "Aug 2026" says
+   * nothing was recorded for that month in the current scope, which is a
+   * different statement from a tile that does not say which month it means.
+   */
+  const lastMonthManhours = useMemo(() => {
+    const cursor = new Date();
+    cursor.setDate(1);
+    cursor.setMonth(cursor.getMonth() - 1);
+    const year = cursor.getFullYear();
+    const month = cursor.getMonth() + 1;
+    const row = (data?.manhours.byMonth ?? []).find(
+      (r) => r.year === year && r.month === month,
+    );
+    return {
+      label: `${MONTH_NAMES[month - 1]} ${year}`,
+      value: row ? Number(row.manhours) : null,
+    };
+  }, [data]);
+
+  /**
    * The same months, one key per site, so the distribution can stack.
    *
    * Sites are ordered by their total across the whole period rather than
@@ -748,12 +860,50 @@ export default function HseDashboardPage() {
    * in the order it is given, so sorting here is what keeps the biggest tile
    * in the top-left corner where it is looked for.
    */
-  const locationBoxes = useMemo(() => {
-    const rows = [...(data?.uauc.byLocation ?? [])]
-      .filter((r) => (r.value ?? 0) > 0)
-      .sort((a, b) => b.value - a.value);
-    return { rows, max: rows[0]?.value ?? 0 };
+  const locationBoxes = useMemo(
+    () => groupLocationBoxes(data?.uauc.byLocationSub),
+    [data],
+  );
+
+  /**
+   * Closed against still open. Derived from the same totals the KPI tiles
+   * above it read, so the bar and the "Open Cases" tile cannot disagree.
+   */
+  const auditCaseStatus = useMemo(
+    () => [
+      { name: "Closed", value: data?.audit.totals?.closed_cases ?? 0 },
+      { name: "Open", value: data?.audit.totals?.open_cases ?? 0 },
+    ],
+    [data],
+  );
+
+  /**
+   * The four closure series on one time axis. Months come from the data, so a
+   * month in which nothing at all happened is absent rather than drawn as a
+   * run of zeroes — but a month present for one series shows 0 for the others,
+   * which is a real reading and not a gap in the line.
+   */
+  const auditClosureFlow = useMemo(() => {
+    const byMonth = new Map<string, any>();
+    for (const r of data?.audit.closureFlow ?? []) {
+      const row = byMonth.get(r.month) ?? {
+        month: r.month,
+        sort: r.sort_key,
+        casesOpened: 0,
+        casesClosed: 0,
+        actionsOpened: 0,
+        actionsClosed: 0,
+      };
+      row[r.series] = r.value;
+      byMonth.set(r.month, row);
+    }
+    return [...byMonth.values()].sort((a, b) => String(a.sort).localeCompare(String(b.sort)));
   }, [data]);
+
+  const auditLocationBoxes = useMemo(
+    () => groupLocationBoxes(data?.audit.byLocationSub),
+    [data],
+  );
 
   /** Pale-to-deep in light mode, dim-to-bright in dark: intensity either way. */
   const locationRamp = isDark
@@ -796,10 +946,20 @@ export default function HseDashboardPage() {
   const leadingMonths = useMemo(() => {
     if (!data) return [];
     const rows = new Map<string, any>();
-    const put = (list: { month: string; value: number }[], key: string) => {
+    const put = (
+      list: { month: string; sort_key?: string; value: number }[],
+      key: string,
+    ) => {
       for (const r of list) {
-        const row = rows.get(r.month) ?? { month: r.month, uauc: 0, toolbox: 0, boc: 0, inspections: 0 };
+        const row = rows.get(r.month) ?? {
+          month: r.month,
+          sort: r.sort_key ?? "",
+          uauc: 0, toolbox: 0, boc: 0, inspections: 0,
+        };
         row[key] = r.value;
+        // A month first seen from a series that carries no key still gets one
+        // from the next series that does.
+        if (!row.sort && r.sort_key) row.sort = r.sort_key;
         rows.set(r.month, row);
       }
     };
@@ -807,7 +967,14 @@ export default function HseDashboardPage() {
     put(data.toolbox.byMonth ?? [], "toolbox");
     put(data.boc.byMonth ?? [], "boc");
     put(data.audit.byMonth, "inspections");
-    return [...rows.values()];
+    // Four series merged by insertion come out in whatever order the first
+    // one happened to establish — a month only BOC recorded lands after
+    // everything UAUC had, however early it is. Each source is sorted on the
+    // server, so the fix is to sort the merge by the month the server sends
+    // rather than by the "Mon YY" label, which no comparison can order.
+    return [...rows.values()].sort((a, b) =>
+      String(a.sort).localeCompare(String(b.sort)),
+    );
   }, [data]);
 
   /** Years present in the data, so the filter never offers an empty year. */
@@ -1367,18 +1534,18 @@ export default function HseDashboardPage() {
 
           <KpiRow cols={4}>
             <KpiTile
-              label="Period Manhours"
-              value={NUM(h.manhours)}
-              sub={`${h.manhourEntries} entries`}
-              accent="teal"
-              icon={<Clock className="w-3.5 h-3.5" />}
-            />
-            <KpiTile
               label="Cumulative Manhours"
               value={NUM(h.cumulativeManhours)}
               sub="All sites, all years"
               accent="green"
               icon={<TrendingUp className="w-3.5 h-3.5" />}
+            />
+            <KpiTile
+              label="Last Month Manhours"
+              value={lastMonthManhours.value === null ? "—" : NUM(lastMonthManhours.value)}
+              sub={lastMonthManhours.label}
+              accent="teal"
+              icon={<Clock className="w-3.5 h-3.5" />}
             />
             <KpiTile
               label="Active Locations"
@@ -1426,7 +1593,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="label" tick={{ ...axisTick, fontSize: 9 }} interval={Math.max(0, Math.floor(manhourMonthsByLocation.rows.length / 12))} />
                     <YAxis tick={axisTick} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
                     <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => `${NUM(v)} hrs`} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend {...legendGrid(manhourMonthsByLocation.sites.length)} />
+                    <Legend {...legendGrid(manhourMonthsByLocation.sites.length, { center: true })} />
                     {manhourMonthsByLocation.sites.map((sName, i) => (
                       <Bar
                         key={sName}
@@ -1518,13 +1685,13 @@ export default function HseDashboardPage() {
                   <BarChart
                     data={manhourLocationsByWorkforce.rows}
                     layout="vertical"
-                    margin={{ top: 4, right: 34, left: 92, bottom: 4 }}
+                    margin={{ top: 4, right: 34, left: 0, bottom: 4 }}
                   >
                     <CartesianGrid {...gridStyle} horizontal={false} />
                     <XAxis type="number" tick={axisTick} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
                     <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 9 }} width={90} />
                     <RTooltip contentStyle={tooltipStyle} formatter={(v: number) => `${NUM(v)} hrs`} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend {...legendGrid(manhourLocationsByWorkforce.types.length)} />
+                    <Legend {...legendGrid(manhourLocationsByWorkforce.types.length, { center: true })} />
                     {manhourLocationsByWorkforce.types.map((t, i) => (
                       <Bar
                         key={t}
@@ -1642,40 +1809,26 @@ export default function HseDashboardPage() {
 
             <ChartCard
               title="Volume by Location"
-              subtitle="Tile size and shade are both the observation count."
+              subtitle="One box per site, its sub-locations inside."
               height={CH}
               table={
                 <DataTable
-                  cols={["Location", "Count"]}
-                  rows={data.uauc.byLocation.map((r) => [r.name, r.value])}
+                  cols={["Location", "Sub location", "Count"]}
+                  rows={locationBoxes.sites.flatMap((site) =>
+                    site.children.map((c) => [site.name, c.name, c.value]),
+                  )}
                 />
               }
             >
-              {data.uauc.byLocation.length === 0 ? (
+              {locationBoxes.sites.length === 0 ? (
                 <EmptyPlot>No UAUC observations recorded yet.</EmptyPlot>
               ) : (
-                <ResponsiveContainer>
-                  <Treemap
-                    data={locationBoxes.rows}
-                    dataKey="value"
-                    // Recharts animates a treemap by growing every tile from
-                    // the origin, which on a re-filter reads as the chart
-                    // breaking rather than updating.
-                    isAnimationActive={false}
-                    content={
-                      <TreemapTile
-                        max={locationBoxes.max}
-                        soft={locationRamp.soft}
-                        strong={locationRamp.strong}
-                      />
-                    }
-                  >
-                    <RTooltip
-                      contentStyle={tooltipStyle}
-                      formatter={(v: number) => [NUM(v), "Observations"]}
-                    />
-                  </Treemap>
-                </ResponsiveContainer>
+                <LocationTreemap
+                  boxes={locationBoxes}
+                  soft={locationRamp.soft}
+                  strong={locationRamp.strong}
+                  unit="Observations"
+                />
               )}
             </ChartCard>
           </div>
@@ -1739,7 +1892,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} />
-                    <Legend {...legendGrid(uaucMonths.classes.length)} />
+                    <Legend {...legendGrid(uaucMonths.classes.length, { center: true })} />
                     {uaucMonths.classes.map((c, i) => (
                       <Area
                         key={c}
@@ -1801,88 +1954,146 @@ export default function HseDashboardPage() {
             />
           </KpiRow>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 mt-3.5">
+          {/*
+            The same shape as the UAUC tab: two compositions stacked in a
+            narrow column, the location breakdown given the width, because a
+            composition bar needs only enough room to read its legend while a
+            treemap is all area.
+          */}
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] gap-3.5 mt-3.5 items-stretch">
+            <div className="grid grid-rows-2 gap-3.5 min-h-0">
+              <ChartCard
+                title="Case Status"
+                height="fill"
+                table={
+                  <DataTable
+                    cols={["Status", "Cases"]}
+                    rows={auditCaseStatus.map((r) => [r.name, r.value])}
+                  />
+                }
+              >
+                {auditCaseStatus.every((r) => r.value === 0) ? (
+                  <EmptyPlot>
+                    No cases raised — a case exists only where an inspection
+                    failed.
+                  </EmptyPlot>
+                ) : (
+                  <StackedShareBar
+                    data={auditCaseStatus}
+                    colors={[accents.green, accents.red]}
+                    showShare
+                  />
+                )}
+              </ChartCard>
+
+              <ChartCard
+                title="Type of Inspection"
+                height="fill"
+                table={
+                  <DataTable
+                    cols={["Inspection type", "Count"]}
+                    rows={(data.audit.byInspectionType ?? []).map((r) => [r.name, r.value])}
+                  />
+                }
+              >
+                {(data.audit.byInspectionType ?? []).length === 0 ? (
+                  <EmptyPlot>No inspections recorded for this selection.</EmptyPlot>
+                ) : (
+                  <StackedShareBar
+                    data={data.audit.byInspectionType}
+                    colors={palette}
+                    showShare
+                  />
+                )}
+              </ChartCard>
+            </div>
+
             <ChartCard
-              title="Inspections by Type"
+              title="Inspections by Location"
+              subtitle="One box per site, its sub-locations inside."
               height={CH}
               table={
                 <DataTable
-                  cols={["Type", "Count"]}
-                  rows={data.audit.byType.map((r) => [prettyLabel(r.name), r.value])}
+                  cols={["Location", "Sub location", "Count"]}
+                  rows={auditLocationBoxes.sites.flatMap((site) =>
+                    site.children.map((c) => [site.name, c.name, c.value]),
+                  )}
                 />
               }
             >
-              {data.audit.byType.length === 0 ? (
+              {auditLocationBoxes.sites.length === 0 ? (
                 <EmptyPlot>No inspections recorded for this selection.</EmptyPlot>
               ) : (
+                <LocationTreemap
+                  boxes={auditLocationBoxes}
+                  soft={locationRamp.soft}
+                  strong={locationRamp.strong}
+                  unit="Inspections"
+                />
+              )}
+            </ChartCard>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+            {/*
+              Raised against settled, over time. Colour says which thing it is
+              — a case or an action item — and the dash says which half of its
+              life it is: opened dashed, closed solid. Two channels rather than
+              four colours, so a pair can be read against each other at a
+              glance and a line pulling away from its partner is the backlog
+              growing.
+            */}
+            <ChartCard
+              title="Closure Progress"
+              subtitle="Raised against settled, by month."
+              height={CH}
+              table={
+                <DataTable
+                  cols={["Month", "Cases opened", "Cases closed", "Actions opened", "Actions closed"]}
+                  rows={auditClosureFlow.map((r) => [
+                    r.month, r.casesOpened, r.casesClosed, r.actionsOpened, r.actionsClosed,
+                  ])}
+                />
+              }
+            >
+              {auditClosureFlow.length === 0 ? (
+                <EmptyPlot>
+                  Nothing raised or closed yet — this fills in from failed
+                  inspections and open action items.
+                </EmptyPlot>
+              ) : (
                 <ResponsiveContainer>
-                  <BarChart data={labelled(data.audit.byType)} layout="vertical" margin={{ top: 4, right: 30, left: 84, bottom: 4 }}>
-                    <CartesianGrid {...gridStyle} horizontal={false} />
-                    <XAxis type="number" tick={axisTick} allowDecimals={false} />
-                    <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 9 }} width={82} />
-                    <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Bar dataKey="value" name="Inspections" radius={[0, 4, 4, 0]} maxBarSize={18}>
-                      {data.audit.byType.map((_, i) => (
-                        <Cell key={i} fill={palette[i % palette.length]} />
-                      ))}
-                      <LabelList dataKey="value" position="right" style={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} />
-                    </Bar>
-                  </BarChart>
+                  <LineChart data={auditClosureFlow} margin={{ top: 14, right: 16, left: -18, bottom: 4 }}>
+                    <CartesianGrid {...gridStyle} vertical={false} />
+                    <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
+                    <YAxis tick={axisTick} allowDecimals={false} />
+                    <RTooltip contentStyle={tooltipStyle} />
+                    <Legend {...legendGrid(4, { center: true })} />
+                    {(
+                      [
+                        ["casesOpened", "Cases opened", palette[0], "4 3"],
+                        ["casesClosed", "Cases closed", palette[0], undefined],
+                        ["actionsOpened", "Actions opened", palette[3], "4 3"],
+                        ["actionsClosed", "Actions closed", palette[3], undefined],
+                      ] as const
+                    ).map(([key, label, color, dash]) => (
+                      <Line
+                        key={key}
+                        type="monotone"
+                        dataKey={key}
+                        name={label}
+                        stroke={color}
+                        strokeDasharray={dash}
+                        strokeWidth={2}
+                        dot={{ r: 2.5 }}
+                        activeDot={{ r: 4 }}
+                      />
+                    ))}
+                  </LineChart>
                 </ResponsiveContainer>
               )}
             </ChartCard>
 
-            <ChartCard
-              title="Case Status"
-              height={CH}
-              table={
-                <DataTable
-                  cols={["Status", "Count"]}
-                  rows={[
-                    ["Open", data.audit.totals?.open_cases ?? 0],
-                    ["Closed", data.audit.totals?.closed_cases ?? 0],
-                  ]}
-                />
-              }
-            >
-              {(data.audit.totals?.open_cases ?? 0) + (data.audit.totals?.closed_cases ?? 0) === 0 ? (
-                <EmptyPlot>
-                  No cases raised — a case exists only where an inspection
-                  failed.
-                </EmptyPlot>
-              ) : (
-                <Donut
-                  data={[
-                    { name: "Open", value: data.audit.totals?.open_cases ?? 0 },
-                    { name: "Closed", value: data.audit.totals?.closed_cases ?? 0 },
-                  ]}
-                  colors={[accents.red, accents.green]}
-                />
-              )}
-            </ChartCard>
-
-            <ReportCard title="Closure Progress">
-              <div className="flex flex-col gap-3 py-1">
-                <MeterRow
-                  label="Cases closed"
-                  done={data.audit.totals?.closed_cases ?? 0}
-                  total={(data.audit.totals?.open_cases ?? 0) + (data.audit.totals?.closed_cases ?? 0)}
-                />
-                <MeterRow
-                  label="Inspections passed"
-                  done={data.audit.totals?.passed ?? 0}
-                  total={data.audit.totals?.total ?? 0}
-                />
-                <MeterRow
-                  label="Action items closed"
-                  done={(data.actions?.total ?? 0) - (data.actions?.open ?? 0)}
-                  total={data.actions?.total ?? 0}
-                />
-              </div>
-            </ReportCard>
-          </div>
-
-          <div className="mt-3.5">
             <ChartCard
               title="Inspections by Month"
               height={CH}
@@ -1897,39 +2108,49 @@ export default function HseDashboardPage() {
                 <EmptyPlot>No inspections recorded for this selection.</EmptyPlot>
               ) : (
                 <ResponsiveContainer>
-                  <BarChart data={data.audit.byMonth} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}>
+                  {/* Same soft-gradient areas as the UAUC observation trend.
+                      Not stacked: Failed is a subset of Inspections, so the
+                      two are laid over each other and the gap between them is
+                      what passed. */}
+                  <AreaChart data={data.audit.byMonth} margin={{ top: 8, right: 10, left: -18, bottom: 4 }}>
+                    <defs>
+                      {(
+                        [
+                          ["value", palette[0]],
+                          ["failed", accents.red],
+                        ] as const
+                      ).map(([key, color]) => (
+                        <linearGradient key={key} id={`au-${key}`} x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor={color} stopOpacity={0.22} />
+                          <stop offset="95%" stopColor={color} stopOpacity={0} />
+                        </linearGradient>
+                      ))}
+                    </defs>
                     <CartesianGrid {...gridStyle} vertical={false} />
                     <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
                     <YAxis tick={axisTick} allowDecimals={false} />
-                    <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend {...legendGrid(2)} />
-                    <Bar dataKey="value" name="Inspections" fill={palette[0]} radius={[4, 4, 0, 0]} maxBarSize={24} />
-                    <Bar dataKey="failed" name="Failed" fill={palette[5]} radius={[4, 4, 0, 0]} maxBarSize={24} />
-                  </BarChart>
+                    <RTooltip contentStyle={tooltipStyle} />
+                    <Legend {...legendGrid(2, { center: true })} />
+                    <Area
+                      type="monotone"
+                      dataKey="value"
+                      name="Inspections"
+                      stroke={palette[0]}
+                      fill="url(#au-value)"
+                      strokeWidth={2}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="failed"
+                      name="Failed"
+                      stroke={accents.red}
+                      fill="url(#au-failed)"
+                      strokeWidth={2}
+                    />
+                  </AreaChart>
                 </ResponsiveContainer>
               )}
             </ChartCard>
-          </div>
-
-          <div className="mt-3.5">
-            <ReportCard
-              title="Audit Report Details"
-              bodyClassName="overflow-auto max-h-[420px] -mx-4 px-4"
-            >
-              <DataTable
-                cols={["Date", "Location", "Type", "Activity", "Result", "Case", "Inspected by"]}
-                rows={data.audit.register.map((r) => [
-                  r.inspection_date,
-                  r.location_label,
-                  r.type,
-                  r.work_activity,
-                  <StatusBadge key="res" status={r.result === "pass" ? "Pass" : "Fail"} />,
-                  r.case_status ? <StatusBadge key="cs" status={r.case_status} /> : "—",
-                  r.inspected_by ?? "—",
-                ])}
-                empty="No inspections recorded for this selection."
-              />
-            </ReportCard>
           </div>
         </TabsContent>
 
@@ -1987,7 +2208,7 @@ export default function HseDashboardPage() {
                   <BarChart
                     data={data.incidents.categories.filter((c) => c.value > 0)}
                     layout="vertical"
-                    margin={{ top: 4, right: 30, left: 96, bottom: 4 }}
+                    margin={{ top: 4, right: 30, left: 0, bottom: 4 }}
                   >
                     <CartesianGrid {...gridStyle} horizontal={false} />
                     <XAxis type="number" tick={axisTick} allowDecimals={false} />
@@ -2172,7 +2393,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend {...legendGrid(4)} />
+                    <Legend {...legendGrid(4, { center: true })} />
                     <Bar dataKey="uauc" name="UAUC" stackId="a" fill={palette[0]} maxBarSize={28} />
                     <Bar dataKey="toolbox" name="Toolbox" stackId="a" fill={palette[2]} maxBarSize={28} />
                     <Bar dataKey="boc" name="BOC" stackId="a" fill={palette[4]} maxBarSize={28} />
@@ -2204,7 +2425,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} />
-                    <Legend {...legendGrid(2)} />
+                    <Legend {...legendGrid(2, { center: true })} />
                     <Bar dataKey="value" name="Incidents" fill={palette[1]} radius={[4, 4, 0, 0]} maxBarSize={28} />
                     <Line
                       type="monotone"
@@ -2233,7 +2454,7 @@ export default function HseDashboardPage() {
               }
             >
               <ResponsiveContainer>
-                <BarChart data={data.kpi.leading} layout="vertical" margin={{ top: 4, right: 30, left: 110, bottom: 4 }}>
+                <BarChart data={data.kpi.leading} layout="vertical" margin={{ top: 4, right: 30, left: 0, bottom: 4 }}>
                   <CartesianGrid {...gridStyle} horizontal={false} />
                   <XAxis type="number" tick={axisTick} allowDecimals={false} />
                   <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 10 }} width={108} />
@@ -2256,7 +2477,7 @@ export default function HseDashboardPage() {
               }
             >
               <ResponsiveContainer>
-                <BarChart data={data.kpi.lagging} layout="vertical" margin={{ top: 4, right: 30, left: 110, bottom: 4 }}>
+                <BarChart data={data.kpi.lagging} layout="vertical" margin={{ top: 4, right: 30, left: 0, bottom: 4 }}>
                   <CartesianGrid {...gridStyle} horizontal={false} />
                   <XAxis type="number" tick={axisTick} allowDecimals={false} />
                   <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 10 }} width={108} />
@@ -2433,7 +2654,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="name" tick={{ ...axisTick, fontSize: 9 }} interval={0} angle={-20} textAnchor="end" height={62} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend {...legendGrid(3)} />
+                    <Legend {...legendGrid(3, { center: true })} />
                     <Bar dataKey="on_hand" name="On hand" radius={[4, 4, 0, 0]} maxBarSize={30}>
                       {data.ppe.stock.map((s, i) => (
                         <Cell
@@ -2488,7 +2709,7 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} />
-                    <Legend {...legendGrid(2)} />
+                    <Legend {...legendGrid(2, { center: true })} />
                     <Area type="monotone" dataKey="received" name="Received" stroke={palette[0]} fill="url(#ppe-rec)" strokeWidth={2} />
                     <Area type="monotone" dataKey="issued" name="Issued" stroke={palette[1]} fill="url(#ppe-iss)" strokeWidth={2} />
                   </AreaChart>

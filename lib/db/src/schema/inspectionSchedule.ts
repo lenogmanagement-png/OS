@@ -44,6 +44,20 @@ export const inspectionScheduleTable = pgTable("inspection_schedule", {
   inspectionType: text("inspection_type"),
   workActivity: text("work_activity").notNull(),
   location: text("location"),
+
+  /**
+   * The spot within the location — a unit, a workshop, a bay. Free text on
+   * purpose, the same choice `uauc_reports.sub_location` makes: the Location
+   * Register names sites, and what sits inside one is neither worth
+   * registering nor stable enough to pick from a list.
+   *
+   * Distinct from `area` above, which is a field on the printed PPE form
+   * (F28) rather than a split of Location.
+   *
+   * Nullable and additive; rows recorded before it existed keep working.
+   */
+  subLocation: text("sub_location"),
+
   inspectedBy: text("inspected_by"),
   /**
    * Asked for by the PPE inspection form, which records when the inspection

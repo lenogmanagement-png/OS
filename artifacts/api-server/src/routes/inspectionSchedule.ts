@@ -47,6 +47,11 @@ router.get("/hse/inspections", async (_req, res): Promise<void> => {
       type: inspectionScheduleTable.type,
       workActivity: inspectionScheduleTable.workActivity,
       location: inspectionScheduleTable.location,
+      // Same trap as the three above: stored correctly by the PATCH, but
+      // absent here it reads back as empty, so the register shows a dash and
+      // the edit form opens blank.
+      subLocation: inspectionScheduleTable.subLocation,
+      locationId: inspectionScheduleTable.locationId,
       inspectedBy: inspectionScheduleTable.inspectedBy,
       finding: inspectionScheduleTable.finding,
       result: inspectionScheduleTable.result,

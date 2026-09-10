@@ -34,7 +34,16 @@ export interface InspectionRecord {
   /** Overridden reference number; null means the derived one is used. */
   refNo: string | null;
   workActivity: string;
+  /** The registered site's name, as chosen from the Location Register. */
   location: string | null;
+  /**
+   * The register row behind `location`, where one was picked. Kept beside the
+   * name rather than instead of it — the name is what every existing row
+   * carries, and reads prefer this where it is set.
+   */
+  locationId?: number | null;
+  /** Free text — the specific spot within the location. */
+  subLocation?: string | null;
   /**
    * Printed above Location on the PPE form. Optional on the type rather than
    * required: the register's own create/edit form does not ask for it, and

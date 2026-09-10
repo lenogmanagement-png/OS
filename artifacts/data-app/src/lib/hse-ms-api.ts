@@ -535,7 +535,10 @@ export interface HseDashboard {
   uauc: {
     byClassification: { name: string; value: number }[];
     byLocation: { name: string; value: number }[];
-    byMonth: { month: string; value: number }[];
+    /** Site × sub-location; `sub` is null where only the site was named. */
+    byLocationSub: { name: string; sub: string | null; value: number }[];
+    /** `sort_key` is the month itself, for merging series that a label cannot order. */
+    byMonth: { month: string; sort_key: string; value: number }[];
     /** One row per quarter × classification; the page pivots it. */
     byQuarter: { quarter: string; name: string; value: number }[];
     /** The same split a month at a time — what the observation trend draws. */
@@ -552,7 +555,19 @@ export interface HseDashboard {
       open_cases: number; closed_cases: number; findings: number;
     };
     byType: { name: string; value: number }[];
-    byMonth: { month: string; value: number; failed: number }[];
+    /** What was inspected — PPE Inspection, Site Inspection, Toolbox Talk. */
+    byInspectionType: { name: string; value: number }[];
+    /** Site × sub-location; `sub` is null where only the site was named. */
+    byLocationSub: { name: string; sub: string | null; value: number }[];
+    /** `sort_key` is the month itself, for merging series that a label cannot order. */
+    byMonth: { month: string; sort_key: string; value: number; failed: number }[];
+    /** Raised vs settled per month, one row per month × series. */
+    closureFlow: {
+      month: string;
+      sort_key: string;
+      series: "casesOpened" | "casesClosed" | "actionsOpened" | "actionsClosed";
+      value: number;
+    }[];
     register: {
       id: number;
       inspection_date: string;
@@ -566,8 +581,15 @@ export interface HseDashboard {
     }[];
   };
   actions: { total: number; open: number; overdue: number };
-  boc: { total: number; undesired: number; byMonth: { month: string; value: number }[] };
-  toolbox: { total: number; byMonth: { month: string; value: number }[] };
+  boc: {
+    total: number;
+    undesired: number;
+    byMonth: { month: string; sort_key: string; value: number }[];
+  };
+  toolbox: {
+    total: number;
+    byMonth: { month: string; sort_key: string; value: number }[];
+  };
   entry: {
     total: number; incomplete: number; expired: number;
     expiring: number; valid: number;

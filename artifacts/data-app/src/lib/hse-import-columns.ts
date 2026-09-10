@@ -290,6 +290,7 @@ export const INSPECTION_IMPORT_COLUMNS: readonly ImportColumn[] = [
   },
   { key: "type", label: "Type (routine/adhoc)", example: "routine" },
   { key: "location", label: "Location", example: "PCMSB Plant 1" },
+  { key: "subLocation", label: "Sub Location", example: "U-500 F-551" },
   { key: "inspectedBy", label: "Inspected By", example: "Ahmad" },
   {
     key: "correctiveActionImmediate",

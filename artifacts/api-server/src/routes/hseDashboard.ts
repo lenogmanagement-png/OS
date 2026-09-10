@@ -472,6 +472,24 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
     `),
   );
 
+  /**
+   * The same observations one level deeper: registered site, then the spot
+   * within it. `sub_location` is free text and usually empty — most reports
+   * name only the site — so a null is a real answer here, not missing data,
+   * and the page shows it as its own share of the site rather than dropping it.
+   */
+  const uaucByLocationSub = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(l.name, NULLIF(TRIM(u.location), ''), 'Unassigned') AS name,
+             NULLIF(TRIM(COALESCE(u.sub_location, '')), '')               AS sub,
+             count(*)::int AS value
+      FROM uauc_reports u
+      LEFT JOIN hse_locations l ON l.id = u.location_id
+      WHERE true ${yr("u", "observation_date")} ${loc("u")}
+      GROUP BY 1, 2 ORDER BY value DESC
+    `),
+  );
+
   const uaucByMonth = rowsOf(
     await db.execute(sql`
       SELECT to_char(date_trunc('month', u.observation_date), 'Mon YY') AS month,
@@ -506,6 +524,39 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
     `),
   );
 
+  /**
+   * Inspections by registered site, then by the spot within it — the same
+   * shape the UAUC location treemap reads, so the two cards can share a
+   * component. `sub_location` is free text and often empty; a null is a real
+   * answer, not missing data.
+   */
+  const inspectionsByLocationSub = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(l.name, NULLIF(TRIM(s.location), ''), 'Unassigned') AS name,
+             NULLIF(TRIM(COALESCE(s.sub_location, '')), '')               AS sub,
+             count(*)::int AS value
+      FROM inspection_schedule s
+      LEFT JOIN hse_locations l ON l.id = s.location_id
+      WHERE true ${yr("s", "inspection_date")} ${loc("s")}
+      GROUP BY 1, 2 ORDER BY value DESC
+    `),
+  );
+
+  /**
+   * What was inspected — PPE Inspection, Site Inspection, Toolbox Talk. A
+   * different axis from `type` above, which says whether the visit was an
+   * audit or a routine round.
+   */
+  const inspectionsByInspectionType = rowsOf(
+    await db.execute(sql`
+      SELECT COALESCE(NULLIF(TRIM(s.inspection_type), ''), 'Unspecified') AS name,
+             count(*)::int AS value
+      FROM inspection_schedule s
+      WHERE true ${yr("s", "inspection_date")} ${loc("s")}
+      GROUP BY 1 ORDER BY value DESC
+    `),
+  );
+
   const inspectionsByMonth = rowsOf(
     await db.execute(sql`
       SELECT to_char(date_trunc('month', s.inspection_date), 'Mon YY') AS month,
@@ -529,6 +580,53 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
                    OR o.preventive_action_due_date < CURRENT_DATE)
              )::int                                                     AS overdue
       FROM open_action_items o
+    `),
+  );
+
+  /**
+   * Raised against settled, month by month, for the two things that carry a
+   * case: a failed inspection and an action item.
+   *
+   * Four series from one query rather than four round trips, tagged by name
+   * and pivoted on the page. Each is dated by its own event — an inspection
+   * case by the inspection, its closure by `case_closed_at` — so a case
+   * raised in July and closed in September appears in both months rather
+   * than only the one, which is the whole point of plotting them together.
+   *
+   * Action items carry no location, so the location filter cannot narrow
+   * them; the same is already true of the action totals beside this.
+   */
+  const auditClosureFlow = rowsOf(
+    await db.execute(sql`
+      WITH flow AS (
+        SELECT date_trunc('month', i.inspection_date) AS m,
+               'casesOpened' AS series, count(*)::int AS value
+        FROM inspection_schedule i
+        WHERE i.case_status IS NOT NULL AND i.inspection_date IS NOT NULL
+          ${yr("i", "inspection_date")} ${loc("i")}
+        GROUP BY 1
+        UNION ALL
+        SELECT date_trunc('month', i.case_closed_at),
+               'casesClosed', count(*)::int
+        FROM inspection_schedule i
+        WHERE i.case_closed_at IS NOT NULL
+          ${yr("i", "case_closed_at")} ${loc("i")}
+        GROUP BY 1
+        UNION ALL
+        SELECT date_trunc('month', o.created_at),
+               'actionsOpened', count(*)::int
+        FROM open_action_items o
+        WHERE o.created_at IS NOT NULL ${yr("o", "created_at")}
+        GROUP BY 1
+        UNION ALL
+        SELECT date_trunc('month', o.closed_at),
+               'actionsClosed', count(*)::int
+        FROM open_action_items o
+        WHERE o.closed_at IS NOT NULL ${yr("o", "closed_at")}
+        GROUP BY 1
+      )
+      SELECT to_char(m, 'Mon YY') AS month, m AS sort_key, series, value
+      FROM flow ORDER BY m
     `),
   );
 
@@ -968,6 +1066,7 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
     uauc: {
       byClassification: uaucByClassification,
       byLocation: uaucByLocation,
+      byLocationSub: uaucByLocationSub,
       byMonth: uaucByMonth,
       byQuarter: uaucByQuarter,
       byMonthClass: uaucByMonthClass,
@@ -978,7 +1077,10 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
     audit: {
       totals: inspectionTotals,
       byType: inspectionsByType,
+      byInspectionType: inspectionsByInspectionType,
+      byLocationSub: inspectionsByLocationSub,
       byMonth: inspectionsByMonth,
+      closureFlow: auditClosureFlow,
       register: inspectionRegister,
     },
     actions: actionTotals,

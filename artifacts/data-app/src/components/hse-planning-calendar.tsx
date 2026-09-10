@@ -6,6 +6,8 @@ import { cn } from "@/lib/utils";
 import {
   listWeeklyActivities,
   weeklyActivityMeta,
+  WEEKLY_ACTIVITY_TYPES,
+  type WeeklyActivityType,
 } from "@/lib/hse-weekly-activities-api";
 import { listToolboxMeetings } from "@/lib/toolbox-api";
 import { listInspections } from "@/lib/inspection-api";
@@ -113,6 +115,17 @@ export function HsePlanningCalendar({
     return map;
   }, [activities, monthPrefix]);
 
+  /**
+   * The distinct activity types on a day, ordered by WEEKLY_ACTIVITY_TYPES
+   * rather than by whichever entry was created first — the same combination
+   * has to paint the same cell every time, or the calendar flickers between
+   * two equally correct layouts as records are added.
+   */
+  const typesOn = (list: typeof monthActivities): WeeklyActivityType[] => {
+    const present = new Set(list.map((a) => a.activityType ?? "other"));
+    return WEEKLY_ACTIVITY_TYPES.filter((t) => present.has(t.key)).map((t) => t.key);
+  };
+
   const stateOf = (a: (typeof monthActivities)[number]) =>
     activityState(a, { toolboxMeetings, inspections, awarenessPrograms, todayKey });
 
@@ -124,6 +137,7 @@ export function HsePlanningCalendar({
     { done: 0, pending: 0, missed: 0, none: 0 } as Record<ActivityState, number>,
   );
 
+  const monthTypes = typesOn(monthActivities);
   const cells = buildCalendarCells(cursor.year, cursor.month);
 
   return (
@@ -189,6 +203,7 @@ export function HsePlanningCalendar({
             const isToday = key === todayKey;
             const shown = dayActivities.slice(0, MAX_DOTS);
             const extra = dayActivities.length - shown.length;
+            const dayTypes = typesOn(dayActivities);
             return (
               <div
                 key={i}
@@ -218,22 +233,42 @@ export function HsePlanningCalendar({
                     : undefined
                 }
                 className={cn(
-                  "rounded-[3px] border px-1 flex items-center justify-between gap-0.5 overflow-hidden",
-                  isToday ? "border-primary bg-primary/[0.06]" : "bg-muted/30",
+                  "relative rounded-[3px] border px-1 flex items-center justify-between gap-0.5 overflow-hidden",
+                  isToday ? "border-primary" : "border-card-border",
+                  dayTypes.length === 0 && (isToday ? "bg-primary/[0.06]" : "bg-muted/30"),
                   dayActivities.length &&
-                    "cursor-pointer transition-colors hover:border-primary/60 hover:bg-primary/[0.04]",
+                    "cursor-pointer transition-colors hover:border-primary/60",
                 )}
               >
+                {/* The day's colour is what is happening on it. Several types
+                    on one day split the cell evenly — `flex-1` each, so two
+                    types are halves and three are thirds — using the same
+                    swatch each type carries everywhere else, rather than a
+                    second palette that could drift from it. */}
+                {dayTypes.length > 0 && (
+                  <span className="absolute inset-0 flex" aria-hidden>
+                    {dayTypes.map((t) => (
+                      <span
+                        key={t}
+                        className={cn("flex-1", weeklyActivityMeta(t).swatch)}
+                      />
+                    ))}
+                  </span>
+                )}
                 <span
                   className={cn(
-                    "text-[9px] tabular-nums leading-none",
-                    isToday ? "font-bold text-primary" : "text-muted-foreground",
+                    "relative text-[9px] tabular-nums leading-none",
+                    isToday
+                      ? "font-bold text-primary"
+                      : dayTypes.length
+                        ? "text-foreground/70"
+                        : "text-muted-foreground",
                   )}
                 >
                   {date.getDate()}
                 </span>
                 {shown.length > 0 && (
-                  <span className="flex items-center gap-[2px] shrink-0">
+                  <span className="relative flex items-center gap-[2px] shrink-0">
                     {shown.map((a) => (
                       <span
                         key={a.id}
@@ -253,10 +288,28 @@ export function HsePlanningCalendar({
           })}
         </div>
 
-        {/* The legend doubles as the month's tally — the same three states,
-            each with how many of them there are, so the dots above and the
-            numbers below can't drift apart. */}
-        <div className="flex items-center gap-x-2.5 flex-wrap mt-1.5 shrink-0">
+        {/* Two legends, because a cell carries two facts: its fill is the
+            kind of activity, its dots are whether each one happened. Only the
+            types actually present this month are listed — a key to colours
+            that are not on screen is just clutter in a card this size. */}
+        {monthTypes.length > 0 && (
+          <div className="flex items-center justify-center gap-x-2.5 gap-y-0.5 flex-wrap mt-1.5 shrink-0">
+            {monthTypes.map((t) => (
+              <span
+                key={t}
+                className="flex items-center gap-1 text-[9.5px] leading-none text-muted-foreground"
+              >
+                <span className={cn("h-1.5 w-2.5 rounded-[1px]", weeklyActivityMeta(t).swatch)} />
+                {weeklyActivityMeta(t).label}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* The status legend doubles as the month's tally — the same three
+            states, each with how many of them there are, so the dots above
+            and the numbers below can't drift apart. */}
+        <div className="flex items-center justify-center gap-x-2.5 flex-wrap mt-1.5 shrink-0">
           {(
             [
               ["done", "Done"],

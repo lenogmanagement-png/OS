@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -48,6 +48,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
+import { SearchableSelect } from "@/components/searchable-select";
+import { listHseLocations } from "@/lib/hse-ms-api";
 import {
   MultiSelectFilter,
   matchesFilter,
@@ -73,6 +75,7 @@ const formSchema = z.object({
   ledBy: z.string().optional().nullable(),
   workActivity: z.string().min(1, "Required"),
   location: z.string().optional().nullable(),
+  subLocation: z.string().optional().nullable(),
   inspectedBy: z.string().optional().nullable(),
   finding: z.string().min(1, "Required"),
   result: z.enum(["pass", "fail"]),
@@ -95,7 +98,7 @@ type FormValues = z.infer<typeof formSchema>;
 
 const EMPTY_FORM: FormValues = {
   inspectionDate: "", inspectionType: "", inspectionTime: "", ledBy: "",
-  workActivity: "", location: "", inspectedBy: "",
+  workActivity: "", location: "", subLocation: "", inspectedBy: "",
   finding: "", result: "pass",
   correctiveActionImmediate: "", correctiveActionDueDate: "", preventiveAction: "", preventiveActionDueDate: "",
 };
@@ -106,7 +109,8 @@ function toFormValues(r: InspectionRecord): FormValues {
     inspectionType: r.inspectionType ?? "",
     inspectionTime: r.inspectionTime ?? "", ledBy: r.ledBy ?? "",
     workActivity: r.workActivity,
-    location: r.location ?? "", inspectedBy: r.inspectedBy ?? "", finding: r.finding, result: r.result,
+    location: r.location ?? "", subLocation: r.subLocation ?? "",
+    inspectedBy: r.inspectedBy ?? "", finding: r.finding, result: r.result,
     correctiveActionImmediate: r.correctiveActionImmediate ?? "", correctiveActionDueDate: r.correctiveActionDueDate ?? "",
     preventiveAction: r.preventiveAction ?? "", preventiveActionDueDate: r.preventiveActionDueDate ?? "",
   };
@@ -138,6 +142,32 @@ export default function InspectionSchedulePage() {
   const [pendingDelete, setPendingDelete] = useState<InspectionRecord | null>(null);
 
   const { data: inspections, isLoading } = useQuery({ queryKey: ["inspections"], queryFn: listInspections });
+
+  /**
+   * The Location Register (HSE Admin → Location Register) is the list of
+   * sites, so it is what the Location field offers — one spelling of each
+   * site rather than however many free text produced.
+   */
+  const { data: locations = [] } = useQuery({
+    queryKey: ["hse-locations"],
+    queryFn: listHseLocations,
+  });
+
+  const locationOptions = useMemo(() => {
+    const opts = locations
+      .filter((l) => l.active !== 0)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+      .map((l) => ({ value: l.name, label: l.name }));
+    // An inspection recorded before its site reached the register keeps its
+    // own value as an option, marked for what it is — without this the field
+    // reads as empty on open and a save meant for something else looks like
+    // it cleared the location.
+    const current = editing?.location?.trim();
+    if (current && !opts.some((o) => o.value === current)) {
+      opts.unshift({ value: current, label: `${current} (not in the register)` });
+    }
+    return opts;
+  }, [locations, editing]);
 
   const { register, control, handleSubmit, watch, reset, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -208,7 +238,16 @@ export default function InspectionSchedulePage() {
     reset(toFormValues(r));
     setDialogOpen(true);
   }
-  function onSubmit(values: FormValues) {
+  function onSubmit(raw: FormValues) {
+    const values = {
+      ...raw,
+      subLocation: raw.subLocation?.trim() || null,
+      // The name is still what is stored and read back; the id is recorded
+      // beside it so the dashboard can group by the register rather than by
+      // spelling. A location typed before the register has no id, which is
+      // the state every historic row starts in.
+      locationId: locations.find((l) => l.name === raw.location)?.id ?? null,
+    };
     if (editing) updateMutation.mutate(values);
     else createMutation.mutate(values);
   }
@@ -240,7 +279,7 @@ export default function InspectionSchedulePage() {
     if (!matchesFilter(caseFilter, r.caseStatus)) return false;
     if (!needle) return true;
     return [
-      r.workActivity, r.finding, r.location, r.inspectedBy,
+      r.workActivity, r.finding, r.location, r.subLocation, r.inspectedBy,
       r.correctiveActionImmediate, r.preventiveAction, refNoOf(r),
     ]
       .filter(Boolean)
@@ -316,7 +355,24 @@ export default function InspectionSchedulePage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="location">Location</Label>
-                  <Input id="location" {...register("location")} />
+                  <Controller control={control} name="location" render={({ field }) => (
+                    <SearchableSelect
+                      value={field.value ?? ""}
+                      onChange={field.onChange}
+                      options={locationOptions}
+                      placeholder="Select a location…"
+                      searchPlaceholder="Search locations…"
+                      emptyText="No location matches. Add it in HSE Admin → Location Register."
+                    />
+                  )} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="subLocation">Sub location</Label>
+                  <Input
+                    id="subLocation"
+                    placeholder="e.g. U-500 F-551, Maintenance Workshop"
+                    {...register("subLocation")}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="inspectedBy">Inspected by</Label>
@@ -521,6 +577,7 @@ export default function InspectionSchedulePage() {
               <TableHead>Inspection type</TableHead>
               <TableHead>Work activity</TableHead>
               <TableHead>Location</TableHead>
+              <TableHead>Sub location</TableHead>
               <TableHead>Inspected by</TableHead>
               <TableHead>Finding</TableHead>
               <TableHead>Result</TableHead>
@@ -531,12 +588,12 @@ export default function InspectionSchedulePage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={13} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
             {!isLoading && all.length === 0 && (
-              <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">No inspections recorded yet.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={13} className="text-center text-muted-foreground py-8">No inspections recorded yet.</TableCell></TableRow>
             )}
             {!isLoading && all.length > 0 && filtered.length === 0 && (
-              <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">No inspections match these filters.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={13} className="text-center text-muted-foreground py-8">No inspections match these filters.</TableCell></TableRow>
             )}
             {filtered.map((r) => (
               <TableRow key={r.id}>
@@ -548,6 +605,7 @@ export default function InspectionSchedulePage() {
                 <TableCell className="whitespace-nowrap">{r.inspectionType || "—"}</TableCell>
                 <TableCell>{r.workActivity}</TableCell>
                 <TableCell>{r.location || "—"}</TableCell>
+                <TableCell>{r.subLocation || "—"}</TableCell>
                 <TableCell className="whitespace-nowrap">{r.inspectedBy || "—"}</TableCell>
                 <TableCell className="max-w-[260px]">
                   <span className="line-clamp-2 text-center" title={r.finding}>{r.finding}</span>

@@ -434,6 +434,15 @@ export default function HseWeeklyActivityPage() {
                       // Person in charge and location share the second line —
                       // both are usually short, and a day cell has room for
                       // one extra line, not two.
+                      // An Inspection entry normally jumps to the Inspections
+                      // module, which is where its record lives. For an HSE
+                      // super admin the click edits the scheduled entry
+                      // instead: they are the only role that can correct a
+                      // wrongly-planned date, and having to leave the calendar
+                      // to reach the module and come back is the long way
+                      // round to a two-field change.
+                      const editsHere =
+                        a.activityType === "inspection" ? canSetStatus : !meta.href;
                       const detail = [a.personInCharge, a.location]
                         .filter(Boolean)
                         .join(" · ");
@@ -444,7 +453,8 @@ export default function HseWeeklyActivityPage() {
                           // entry itself is what was clicked.
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (meta.href) setLocation(meta.href);
+                            if (editsHere) openEdit(a);
+                            else if (meta.href) setLocation(meta.href);
                             else openEdit(a);
                           }}
                           className={`text-[11px] rounded px-1 py-0.5 transition-colors cursor-pointer ${meta.chip}`}
@@ -454,7 +464,11 @@ export default function HseWeeklyActivityPage() {
                               a.activity,
                               detail,
                               STATE_LABELS[state],
-                              meta.href ? `open ${meta.label}` : "",
+                              editsHere
+                                ? "click to edit this entry"
+                                : meta.href
+                                  ? `open ${meta.label}`
+                                  : "",
                             ]
                               .filter(Boolean)
                               .join(" — ")
@@ -524,7 +538,9 @@ export default function HseWeeklyActivityPage() {
             <p className="text-[10px] text-muted-foreground mt-2">
               Click any day to plan an activity on it. Toolbox and Inspection
               entries are checked against those modules&apos; own records and
-              open them when clicked; Meetings and Others open for editing. A
+              open them when clicked; Meetings and Others open for editing.
+              An HSE super admin editing an Inspection entry gets the edit form
+              here rather than the module. A
               meeting has no module behind it — its dot is whatever an HSE
               super admin set on the List tab.
             </p>
