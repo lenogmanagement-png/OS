@@ -48,6 +48,7 @@ import SystemCompanies from "@/pages/system-companies";
 import Performance from "@/pages/performance";
 import ContactDepository from "@/pages/contact-depository";
 import HseManpowerPage from "@/pages/hse-manpower";
+import HseManpowerDatabasePage from "@/pages/hse-manpower-database";
 import UaucPage from "@/pages/uauc";
 import IncidentRegisterPage from "@/pages/incident-register";
 import SafeManhoursPage from "@/pages/hse-safe-manhours";
@@ -350,6 +351,9 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/hse/manpower">
           <OperationRoute component={HseManpowerPage} />
+        </Route>
+        <Route path="/hse/manpower-database">
+          <OperationRoute component={HseManpowerDatabasePage} />
         </Route>
         <Route path="/hse/uauc">
           <OperationRoute component={UaucPage} />

@@ -205,6 +205,11 @@ const HSE_ITEMS: NavItem[] = [
         label: "Manpower Entry Monitoring",
         icon: ShieldAlert,
       },
+      {
+        href: "/hse/manpower-database",
+        label: "Manpower Database",
+        icon: ShieldAlert,
+      },
       { href: "/hse/safe-manhours", label: "Safe Manhours", icon: ShieldAlert },
       {
         href: "/hse/external-projects",

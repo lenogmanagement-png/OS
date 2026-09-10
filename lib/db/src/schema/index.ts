@@ -11,6 +11,7 @@ export * from "./users";
 export * from "./sessions";
 export * from "./srfLineItems";
 export * from "./hseManpower";
+export * from "./hseManpowerDatabase";
 export * from "./uaucReports";
 export * from "./safeManhours";
 export * from "./safeManhoursProjects";

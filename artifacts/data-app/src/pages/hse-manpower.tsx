@@ -56,6 +56,46 @@ import {
   type ExpiryStatus,
 } from "@/lib/hse-api";
 
+/**
+ * What separates one manpower module from another. The page itself — form,
+ * register, dashboard tab, import — is identical for all of them; only the
+ * records behind it differ.
+ *
+ * Manpower Plant Entry Monitoring is the default. Manpower Database
+ * (pages/hse-manpower-database.tsx) passes its own config over its own
+ * table, and is deliberately read by no dashboard.
+ */
+export interface ManpowerModuleConfig {
+  /** Page heading. */
+  title: string;
+  /** react-query cache root — keeps each module's records to itself. */
+  queryKey: string;
+  /** Import template file name. */
+  importFileName: string;
+  api: {
+    list: (archived: boolean) => Promise<HseManpower[]>;
+    create: (input: unknown) => Promise<HseManpower>;
+    update: (id: number, input: unknown) => Promise<HseManpower>;
+    archive: (id: number) => Promise<HseManpower>;
+    unarchive: (id: number) => Promise<HseManpower>;
+    remove: (id: number) => Promise<void>;
+  };
+}
+
+const ENTRY_MONITORING_CONFIG: ManpowerModuleConfig = {
+  title: "Manpower Plant Entry Monitoring",
+  queryKey: "hse-manpower",
+  importFileName: "HSE_Manpower_Import_Template",
+  api: {
+    list: listHseManpower,
+    create: (input) => createHseManpower(input as any),
+    update: (id, input) => updateHseManpower(id, input as any),
+    archive: archiveHseManpower,
+    unarchive: unarchiveHseManpower,
+    remove: deleteHseManpower,
+  },
+};
+
 const SPECIFICATIONS: HseSpecification[] = ["plant_entry", "wah", "confined_space", "all"];
 
 const formSchema = z
@@ -777,7 +817,9 @@ function ManpowerDashboard({ records }: { records: HseManpower[] }) {
   );
 }
 
-export default function HseManpowerPage() {
+export default function HseManpowerPage({
+  config = ENTRY_MONITORING_CONFIG,
+}: { config?: ManpowerModuleConfig } = {}) {
   const queryClient = useQueryClient();
   const contractLabels = useContractLabels();
   const { toast } = useToast();
@@ -796,8 +838,8 @@ export default function HseManpowerPage() {
   const tints = useStatusTints();
 
   const { data: records, isLoading } = useQuery({
-    queryKey: ["hse-manpower", showArchived ? "archived" : "active"],
-    queryFn: () => listHseManpower(showArchived),
+    queryKey: [config.queryKey, showArchived ? "archived" : "active"],
+    queryFn: () => config.api.list(showArchived),
   });
 
   const { register, control, handleSubmit, watch, reset, formState: { errors } } = useForm<FormValues>({
@@ -805,16 +847,16 @@ export default function HseManpowerPage() {
     defaultValues: EMPTY_FORM,
   });
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["hse-manpower"] });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: [config.queryKey] });
 
   const createMutation = useMutation({
-    mutationFn: (values: FormValues) => createHseManpower(values as any),
+    mutationFn: (values: FormValues) => config.api.create(values),
     onSuccess: () => { invalidate(); setDialogOpen(false); toast({ title: "Manpower registered" }); },
     onError: (err: unknown) => toast({ title: "Failed to save", description: String(err), variant: "destructive" }),
   });
 
   const updateMutation = useMutation({
-    mutationFn: (values: FormValues) => updateHseManpower(editing!.id, values as any),
+    mutationFn: (values: FormValues) => config.api.update(editing!.id, values),
     onSuccess: () => { invalidate(); setDialogOpen(false); toast({ title: "Record updated" }); },
     onError: (err: unknown) => toast({ title: "Failed to update", description: String(err), variant: "destructive" }),
   });
@@ -822,13 +864,13 @@ export default function HseManpowerPage() {
   // Archiving is a reversible hide, not a delete: the record keeps its
   // certificate history and comes back untouched from the archived view.
   const archiveMutation = useMutation({
-    mutationFn: (id: number) => archiveHseManpower(id),
+    mutationFn: (id: number) => config.api.archive(id),
     onSuccess: () => { invalidate(); toast({ title: "Manpower archived", description: "Find them under Archived to restore." }); },
     onError: (err: unknown) => toast({ title: "Failed to archive", description: String(err), variant: "destructive" }),
   });
 
   const unarchiveMutation = useMutation({
-    mutationFn: (id: number) => unarchiveHseManpower(id),
+    mutationFn: (id: number) => config.api.unarchive(id),
     onSuccess: () => { invalidate(); toast({ title: "Manpower restored to the roster" }); },
     onError: (err: unknown) => toast({ title: "Failed to restore", description: String(err), variant: "destructive" }),
   });
@@ -837,7 +879,7 @@ export default function HseManpowerPage() {
   // server refuses it for anyone still on the roster and for anyone who is
   // not an HSE super admin, so the button is offered on exactly those terms.
   const deleteMutation = useMutation({
-    mutationFn: (id: number) => deleteHseManpower(id),
+    mutationFn: (id: number) => config.api.remove(id),
     onSuccess: () => { invalidate(); toast({ title: "Record deleted", description: "The person and their certificate history are gone for good." }); },
     onError: (err: unknown) => toast({ title: "Failed to delete", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
   });
@@ -941,7 +983,7 @@ export default function HseManpowerPage() {
       <div className="flex items-center gap-2.5 flex-wrap">
         <ShieldAlert className="w-5 h-5 text-primary" />
         <h1 className="font-display text-[22px] font-bold uppercase tracking-[0.16em] leading-none">
-          Manpower Plant Entry Monitoring
+          {config.title}
         </h1>
         {/* The import button lives outside the Dialog: inside a DialogTrigger
             asChild it would be a second child and blow up React.Children.only. */}
@@ -1234,9 +1276,9 @@ export default function HseManpowerPage() {
         <HseImportDialog
           title="Import Manpower Records"
           description="Download the template, fill in one row per person, then upload it here. Rows are created one by one, so a bad row is skipped and reported rather than failing the file."
-          fileName="HSE_Manpower_Import_Template"
+          fileName={config.importFileName}
           columns={HSE_MANPOWER_IMPORT_COLUMNS}
-          createRow={(v) => createHseManpower(v as any)}
+          createRow={(v) => config.api.create(v)}
           open={importOpen}
           onOpenChange={setImportOpen}
           onImported={invalidate}
