@@ -54,6 +54,11 @@ export const UAUC_IMPORT_COLUMNS: readonly ImportColumn[] = [
     required: true,
   },
   {
+    key: "subLocation",
+    label: "Sub Location",
+    example: "Level 3 walkway",
+  },
+  {
     key: "activityDuringObservation",
     label: "Activity During Observation*",
     example: "Scaffolding erection",

@@ -3,7 +3,11 @@ export type WeeklyActivityType =
   | "toolbox"
   | "inspection"
   | "awareness"
+  | "meeting"
   | "other";
+
+/** What an HSE super admin may set a meeting to. Mirrors the schema. */
+export type WeeklyActivityManualStatus = "done" | "pending" | "missed";
 
 /**
  * What each activity type means on the calendar: how it is labelled, and
@@ -41,6 +45,15 @@ export const WEEKLY_ACTIVITY_TYPES: {
     swatch: "bg-teal-500/40",
   },
   {
+    key: "meeting",
+    label: "Meeting",
+    // No module: a meeting is recorded nowhere but here, so its outcome is
+    // stated on this page rather than read from somewhere else.
+    href: null,
+    chip: "bg-indigo-500/15 text-indigo-700 hover:bg-indigo-500/25",
+    swatch: "bg-indigo-500/40",
+  },
+  {
     key: "other",
     label: "Others",
     href: null,
@@ -66,11 +79,16 @@ export interface HseWeeklyActivity {
   activityTime: string | null;
   personInCharge: string | null;
   location: string | null;
+  /** Set only for meetings, and only by an HSE super admin. */
+  manualStatus: WeeklyActivityManualStatus | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export type InsertHseWeeklyActivity = Omit<HseWeeklyActivity, "id" | "createdAt" | "updatedAt">;
+export type InsertHseWeeklyActivity = Omit<
+  HseWeeklyActivity,
+  "id" | "createdAt" | "updatedAt" | "manualStatus"
+>;
 
 class WeeklyActivityApiError extends Error {
   status: number;
@@ -109,6 +127,20 @@ export function updateWeeklyActivity(id: number, input: Partial<InsertHseWeeklyA
 
 export function deleteWeeklyActivity(id: number) {
   return request<void>(`/api/hse/weekly-activities/${id}`, { method: "DELETE" });
+}
+
+/**
+ * State a meeting's outcome. HSE super admins only, and refused by the server
+ * for any other activity type — those are read from their own modules.
+ */
+export function setWeeklyActivityStatus(
+  id: number,
+  status: WeeklyActivityManualStatus,
+) {
+  return request<HseWeeklyActivity>(`/api/hse/weekly-activities/${id}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
 }
 
 export { WeeklyActivityApiError };

@@ -46,7 +46,9 @@ import {
   Legend,
   ResponsiveContainer,
   Cell,
+  Label,
   LabelList,
+  Treemap,
 } from "recharts";
 import {
   useChartPalette,
@@ -55,8 +57,10 @@ import {
   gridStyle,
   axisTick,
   legendCaps,
+  useIsDark,
   type AccentKey,
 } from "@/lib/chart-palette";
+import { cn } from "@/lib/utils";
 import { MultiSelectFilter } from "@/components/multi-select-filter";
 import { HsePlanningCalendar } from "@/components/hse-planning-calendar";
 import {
@@ -151,6 +155,42 @@ function EmptyPlot({ children }: { children: ReactNode }) {
 }
 
 /**
+ * The figure the ring is a breakdown of, written in the hole.
+ *
+ * A donut's hole is the one place a total can go without competing with the
+ * slices, and without it the ring says only how the parts compare — never
+ * how many there are.
+ */
+function DonutCenter({ viewBox, total, caption }: any) {
+  const { cx, cy } = viewBox ?? {};
+  if (cx == null || cy == null) return null;
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <text
+        x={cx}
+        y={cy - 3}
+        textAnchor="middle"
+        dominantBaseline="central"
+        style={{ fontSize: 17, fontWeight: 700, fill: "hsl(var(--foreground))" }}
+      >
+        {NUM(total)}
+      </text>
+      {caption && (
+        <text
+          x={cx}
+          y={cy + 12}
+          textAnchor="middle"
+          dominantBaseline="central"
+          style={{ fontSize: 8.5, fill: "hsl(var(--muted-foreground))" }}
+        >
+          {caption}
+        </text>
+      )}
+    </g>
+  );
+}
+
+/**
  * Donut, as the source report draws it: a hole wide enough that the ring reads
  * as a proportion rather than a pie, and a legend below — the slices carry
  * colour only, so the legend is what names them.
@@ -159,11 +199,41 @@ function Donut({
   data,
   colors,
   format,
+  showShare,
+  centerCaption,
 }: {
   data: { name: string; value: number }[];
   colors: readonly string[];
   format?: (v: number) => string;
+  /**
+   * Print each slice's share of the whole, and the count behind it, under its
+   * legend entry. The ring shows proportion but never says how much, and a
+   * donut of three similar slices is exactly where that matters — so the
+   * numbers go where the slice is already named rather than crowding the
+   * ring with labels.
+   */
+  showShare?: boolean;
+  /**
+   * Write the total in the hole. Summed from the slices rather than passed
+   * in, so the middle can never disagree with the ring around it.
+   */
+  centerCaption?: string;
 }) {
+  const total = data.reduce((sum, d) => sum + (d.value ?? 0), 0);
+  const shares = showShare && total > 0
+    ? Object.fromEntries(
+        data.map((d) => {
+          const pct = (d.value / total) * 100;
+          // Rounding a sliver to "0%" would read as nothing recorded, which
+          // is a different fact from "recorded, but barely".
+          const share = pct > 0 && pct < 1 ? "<1%" : `${Math.round(pct)}%`;
+          // The share sizes the slice, the count is what it is sized from —
+          // a percentage with no denominator in sight invites reading three
+          // observations as a trend.
+          return [d.name, `${share} · ${NUM(d.value)}`];
+        }),
+      )
+    : undefined;
   return (
     <ResponsiveContainer>
       <PieChart>
@@ -179,14 +249,264 @@ function Donut({
           {data.map((_, i) => (
             <Cell key={i} fill={colors[i % colors.length]} />
           ))}
+          {centerCaption && (
+            <Label
+              position="center"
+              content={<DonutCenter total={total} caption={centerCaption} />}
+            />
+          )}
         </Pie>
         <RTooltip
           contentStyle={tooltipStyle}
           formatter={(v: number) => (format ? format(v) : v)}
         />
-        <Legend {...legendGrid(data.length, { round: true })} />
+        <Legend {...legendGrid(data.length, { round: true, shares })} />
       </PieChart>
     </ResponsiveContainer>
+  );
+}
+
+/**
+ * One horizontal bar cut into its parts — the same composition a donut shows,
+ * read along a line instead of around a ring.
+ *
+ * Takes and gives exactly what `Donut` does, so a card can be switched
+ * between the two without touching anything else. Recharts needs a stacked
+ * bar's series as columns of a single row, which is what `row` below builds.
+ */
+function StackedShareBar({
+  data,
+  colors,
+  format,
+  showShare,
+}: {
+  data: { name: string; value: number }[];
+  colors: readonly string[];
+  format?: (v: number) => string;
+  /** Print each part's share, and the count behind it, under its legend entry. */
+  showShare?: boolean;
+}) {
+  const total = data.reduce((sum, d) => sum + (d.value ?? 0), 0);
+  const shares = showShare && total > 0
+    ? Object.fromEntries(
+        data.map((d) => {
+          const pct = (d.value / total) * 100;
+          const share = pct > 0 && pct < 1 ? "<1%" : `${Math.round(pct)}%`;
+          return [d.name, `${share} · ${NUM(d.value)}`];
+        }),
+      )
+    : undefined;
+  // Every series on one row, keyed by name — a stacked bar with a single
+  // category is how Recharts draws a composition bar.
+  const row = [Object.fromEntries(data.map((d) => [d.name, d.value]))];
+  const last = data.length - 1;
+  return (
+    <ResponsiveContainer>
+      <BarChart
+        data={row}
+        layout="vertical"
+        margin={{ top: 4, right: 2, left: 2, bottom: 0 }}
+      >
+        <XAxis type="number" hide />
+        <YAxis type="category" hide />
+        <RTooltip
+          contentStyle={tooltipStyle}
+          cursor={{ fill: "hsl(var(--muted))", opacity: 0.3 }}
+          formatter={(v: number) => (format ? format(v) : v)}
+        />
+        <Legend {...legendGrid(data.length, { round: true, shares, spread: true })} />
+        {data.map((d, i) => (
+          <Bar
+            key={d.name}
+            dataKey={d.name}
+            stackId="share"
+            fill={colors[i % colors.length]}
+            // Only the outer ends are rounded, so the segments read as one
+            // bar rather than a row of separate pills.
+            radius={
+              data.length === 1
+                ? 5
+                : i === 0
+                  ? [5, 0, 0, 5]
+                  : i === last
+                    ? [0, 5, 5, 0]
+                    : 0
+            }
+            maxBarSize={34}
+          />
+        ))}
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+/**
+ * The share of observations at which a single recurring gap stops being noise
+ * and becomes the thing to fix. One in five is the line the HSE team drew.
+ */
+const RECURRING_ALERT_PCT = 20;
+
+/** Straight sRGB mix of two #rrggbb colours, `t` from 0 (a) to 1 (b). */
+function mixHex(a: string, b: string, t: number): string {
+  const parse = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [ar, ag, ab] = parse(a);
+  const [br, bg, bb] = parse(b);
+  const ch = (x: number, y: number) =>
+    Math.round(x + (y - x) * t).toString(16).padStart(2, "0");
+  return `#${ch(ar, br)}${ch(ag, bg)}${ch(ab, bb)}`;
+}
+
+/** Black or white, whichever is legible on `hex`. */
+function readableOn(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  // Rec. 709 luma is close enough for picking one of two text colours, and
+  // avoids carrying a full contrast implementation for one decision.
+  const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luma > 0.55 ? "#0f172a" : "#f8fafc";
+}
+
+/**
+ * One tile of the location treemap: area is the count, and so is the fill.
+ *
+ * The two channels are deliberately redundant. Area alone is hard to compare
+ * once tiles stop being rectangles of similar shape, and a long thin tile and
+ * a squat one of the same size do not read as equal — the colour ramp gives
+ * the same ranking a second, order-preserving form.
+ *
+ * The label is dropped rather than shrunk when a tile is too small for it:
+ * clipped text in a 20px box is noise, and the tooltip has the full figure.
+ */
+function TreemapTile(props: any) {
+  const { x, y, width, height, name, value, soft, strong, max } = props;
+  if (width <= 0 || height <= 0) return null;
+  const t = max > 0 ? value / max : 0;
+  // Floored so the smallest location is still a tile rather than the
+  // background — a tint that faint reads as an empty cell.
+  const fill = mixHex(soft, strong, 0.18 + 0.82 * t);
+  const text = readableOn(fill);
+  const showName = width > 56 && height > 28;
+  const showValue = showName || (width > 30 && height > 17);
+  // ~5.6px per character at 9.5px in the app's stack; enough to decide
+  // whether a name fits, not to lay it out.
+  const chars = Math.floor((width - 10) / 5.6);
+  const label = String(name ?? "");
+  return (
+    <g>
+      <rect
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+        rx={3}
+        style={{ fill, stroke: "hsl(var(--card))", strokeWidth: 2 }}
+      />
+      {showName && (
+        <text
+          x={x + 6}
+          y={y + 15}
+          fill={text}
+          fontSize={9.5}
+          fontWeight={600}
+          style={{ pointerEvents: "none" }}
+        >
+          {label.length > chars ? `${label.slice(0, Math.max(1, chars - 1))}…` : label}
+        </text>
+      )}
+      {showValue && (
+        <text
+          x={x + 6}
+          y={y + (showName ? 27 : 13)}
+          fill={text}
+          fontSize={showName ? 10 : 9}
+          fontWeight={700}
+          opacity={0.9}
+          style={{ pointerEvents: "none" }}
+        >
+          {NUM(value)}
+        </text>
+      )}
+    </g>
+  );
+}
+
+/**
+ * Ranked bars for "what keeps coming back", scaled as a share of every
+ * observation in scope.
+ *
+ * Colour is the alarm: full red once a single entry accounts for more than
+ * RECURRING_ALERT_PCT of observations, ramping down to a soft red below it,
+ * so the row that needs acting on is found without reading a number. The ramp
+ * runs pale-to-deep in light mode and dim-to-bright in dark, which is the
+ * same message in each theme rather than the same hex.
+ *
+ * The axis runs to whichever is larger, the threshold or the top entry, so
+ * the 20% line is always on the chart — a set of gaps that are all small
+ * should look small, not be stretched to fill the card.
+ */
+function TopShareBars({
+  rows,
+  total,
+  empty,
+}: {
+  rows: { name: string; value: number }[];
+  /** Every observation in scope, including those with nothing recorded. */
+  total: number;
+  empty: string;
+}) {
+  const dark = useIsDark();
+  const soft = dark ? "#7f1d1d" : "#fecaca";
+  const strong = dark ? "#f87171" : "#b91c1c";
+
+  if (rows.length === 0 || total <= 0) {
+    return (
+      <p className="text-xs text-muted-foreground py-10 text-center">{empty}</p>
+    );
+  }
+
+  const pctOf = (v: number) => (v / total) * 100;
+  const axisMax = Math.max(RECURRING_ALERT_PCT, ...rows.map((r) => pctOf(r.value)));
+
+  return (
+    <div className="flex flex-col gap-[7px]">
+      {rows.map((r) => {
+        const pct = pctOf(r.value);
+        const over = pct > RECURRING_ALERT_PCT;
+        const color = mixHex(soft, strong, Math.min(pct / RECURRING_ALERT_PCT, 1));
+        return (
+          <div key={r.name} className="flex items-center gap-2">
+            <span
+              className="text-[10px] w-[168px] shrink-0 truncate"
+              title={r.name}
+            >
+              {r.name}
+            </span>
+            <span className="relative flex-1 h-3 rounded bg-muted overflow-hidden">
+              <span
+                className="block h-full rounded transition-[width] duration-700"
+                style={{ width: `${(pct / axisMax) * 100}%`, background: color }}
+              />
+              {/* The threshold, drawn on the track rather than stated in a
+                  caption — the bars are read against it, so it belongs where
+                  they are. */}
+              <span
+                className="absolute inset-y-0 w-px bg-foreground/25"
+                style={{ left: `${(RECURRING_ALERT_PCT / axisMax) * 100}%` }}
+                aria-hidden
+              />
+            </span>
+            <span
+              className={cn(
+                "text-[10px] tabular-nums shrink-0 text-right min-w-[62px]",
+                over ? "font-semibold" : "text-muted-foreground",
+              )}
+              style={over ? { color: strong } : undefined}
+            >
+              {NUM(r.value)} · {pct < 1 && pct > 0 ? "<1" : Math.round(pct)}%
+            </span>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -243,6 +563,7 @@ function GradientArea({
 export default function HseDashboardPage() {
   const palette = useChartPalette();
   const accents = useAccents();
+  const isDark = useIsDark();
 
   // Each filter holds a list. Empty means "all", which is what the single
   // "all" sentinel used to mean — so an untouched dashboard is unchanged.
@@ -387,7 +708,12 @@ export default function HseDashboardPage() {
    * bottom, not three disconnected points.
    */
   const incidentYearLines = useMemo(() => {
-    if (!data) return { rows: [] as any[], years: [] as string[] };
+    if (!data)
+      return {
+        rows: [] as any[],
+        years: [] as string[],
+        totals: {} as Record<string, number>,
+      };
     const years = [...new Set(data.incidents.byYearMonth.map((r) => r.year))]
       .sort((a, b) => a - b)
       .map(String);
@@ -399,7 +725,12 @@ export default function HseDashboardPage() {
       }
       return row;
     });
-    return { rows, years };
+    // Whether each year recorded anything at all, which is what decides the
+    // colour of its line: red for a year with cases, green for a clean one.
+    const totals = Object.fromEntries(
+      years.map((y) => [y, rows.reduce((sum, r) => sum + (r[y] ?? 0), 0)]),
+    ) as Record<string, number>;
+    return { rows, years, totals };
   }, [data]);
 
   /** Running total across the same months, for the build-up curve. */
@@ -412,16 +743,53 @@ export default function HseDashboardPage() {
   }, [manhourMonths]);
 
   /** UAUC quarters pivoted into one row per quarter, one key per class. */
-  const uaucQuarters = useMemo(() => {
+  /**
+   * The location treemap's tiles, largest first — Recharts lays a treemap out
+   * in the order it is given, so sorting here is what keeps the biggest tile
+   * in the top-left corner where it is looked for.
+   */
+  const locationBoxes = useMemo(() => {
+    const rows = [...(data?.uauc.byLocation ?? [])]
+      .filter((r) => (r.value ?? 0) > 0)
+      .sort((a, b) => b.value - a.value);
+    return { rows, max: rows[0]?.value ?? 0 };
+  }, [data]);
+
+  /** Pale-to-deep in light mode, dim-to-bright in dark: intensity either way. */
+  const locationRamp = isDark
+    ? { soft: "#134e4a", strong: "#2dd4bf" }
+    : { soft: "#99f6e4", strong: "#0f766e" };
+
+  /**
+   * Closed against still open. `open` is derived rather than queried — the
+   * status column is only ever "open" or "closed", so anything not closed is
+   * open, and deriving it means the donut and the Closed KPI tile above it
+   * can never disagree.
+   */
+  const uaucStatus = useMemo(() => {
+    const total = data?.uauc.totals?.total ?? 0;
+    const closed = data?.uauc.totals?.closed ?? 0;
+    return [
+      { name: "Closed", value: closed },
+      { name: "Open", value: Math.max(0, total - closed) },
+    ];
+  }, [data]);
+
+  /**
+   * The observation trend, read monthly. Same shape as `uaucQuarters` — the
+   * server sends one row per month × classification and the page pivots it
+   * into one column per class.
+   */
+  const uaucMonths = useMemo(() => {
     if (!data) return { rows: [] as any[], classes: [] as string[] };
-    const classes = [...new Set(data.uauc.byQuarter.map((r) => prettyLabel(r.name)))];
-    const byQuarter = new Map<string, any>();
-    for (const r of data.uauc.byQuarter) {
-      const row = byQuarter.get(r.quarter) ?? { quarter: r.quarter };
+    const classes = [...new Set(data.uauc.byMonthClass.map((r) => prettyLabel(r.name)))];
+    const byMonth = new Map<string, any>();
+    for (const r of data.uauc.byMonthClass) {
+      const row = byMonth.get(r.month) ?? { month: r.month };
       row[prettyLabel(r.name)] = r.value;
-      byQuarter.set(r.quarter, row);
+      byMonth.set(r.month, row);
     }
-    return { rows: [...byQuarter.values()], classes };
+    return { rows: [...byMonth.values()], classes };
   }, [data]);
 
   /** Leading activity by month, three real series on one stack. */
@@ -657,11 +1025,12 @@ export default function HseDashboardPage() {
             them on the right as a standing reference. Below xl the two stack,
             the reference column last — it is the slower-moving half.
 
-            The incident trend sits below both, outside the grid: one line per
-            year over twelve months needs the full width to be read, and a
-            320px column is where a legend of years goes to die.
+            The two trends sit below both, outside the grid — what was done
+            against what happened, side by side. Neither belongs in a 320px
+            column: twelve months of stacked activity, and a legend of years,
+            both need half the page rather than a quarter of it.
           */}
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-3.5 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-3.5">
             <div>
               <KpiRow cols={4}>
               <KpiTile
@@ -698,7 +1067,11 @@ export default function HseDashboardPage() {
               />
             </KpiRow>
 
-            <div className="flex gap-2.5 flex-wrap mt-4">
+            {/* Centred, not flush left: the row sits under a four-up KPI grid
+                whose tiles set the rhythm above it, and five chips of unequal
+                width hanging off the left edge read as a ragged afterthought
+                rather than a band of their own. */}
+            <div className="flex gap-2.5 flex-wrap justify-center mt-4">
               <Chip label="Open incidents" value={h.openIncidents} accent="orange" />
               <Chip label="Open action items" value={data.actions?.open ?? 0} accent="amber" />
               <Chip label="Overdue actions" value={data.actions?.overdue ?? 0} accent="red" />
@@ -750,7 +1123,12 @@ export default function HseDashboardPage() {
                 {data.uauc.byClassification.length === 0 ? (
                   <EmptyPlot>No UAUC observations recorded yet.</EmptyPlot>
                 ) : (
-                  <Donut data={labelled(data.uauc.byClassification)} colors={palette} />
+                  <Donut
+                    data={labelled(data.uauc.byClassification)}
+                    colors={palette}
+                    showShare
+                    centerCaption="Observations"
+                  />
                 )}
               </ChartCard>
               </div>
@@ -759,28 +1137,70 @@ export default function HseDashboardPage() {
             {/*
               The right-hand column is the standing reference: the slower-moving
               Safety Index, and under it the four closure meters at the same
-              320px width. The closure card is sized by its content — four
-              meters and no more — rather than stretched to match anything.
+              320px width.
+
+              The closure card takes whatever height is left rather than its
+              own content height, so the column ends level with the chart row
+              beside it instead of stopping short of it. Its meters spread
+              into that height rather than bunching at the top, which is what
+              keeps a taller card from reading as a half-empty one.
             */}
-            <div className="flex flex-col gap-3.5">
-              <ReportCard title="HSE Safety Index Indicator">
+            <div className="flex flex-col gap-3.5 min-h-0">
+              <ReportCard title="HSE Safety Index Indicator" className="shrink-0">
                 <HseSafetyIndex
                   index={data.incidents.safetyIndex}
                   scope={indexScope}
                 />
               </ReportCard>
 
-              <ReportCard title="HSE Activity Closure">
-                <div className="flex flex-col gap-2.5">
-                  {activityMeters.map((m) => (
-                    <MeterRow key={m.label} label={m.label} done={m.done} total={m.total} />
-                  ))}
-                </div>
+              <ReportCard
+                title="HSE Activity Closure"
+                className="flex-1 min-h-0 flex flex-col"
+                bodyClassName="flex-1 min-h-0 flex flex-col justify-between gap-2.5 pb-0.5"
+              >
+                {activityMeters.map((m) => (
+                  <MeterRow key={m.label} label={m.label} done={m.done} total={m.total} />
+                ))}
               </ReportCard>
             </div>
           </div>
 
-          <div className="mt-3.5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+            <ChartCard
+              title="Leading KPI Trend"
+              subtitle="What was done to prevent harm, by month."
+              height={CH}
+              table={
+                <DataTable
+                  cols={["Month", "Toolbox", "BOC", "Inspections"]}
+                  rows={leadingMonths.map((r) => [
+                    r.month, r.toolbox ?? 0, r.boc ?? 0, r.inspections ?? 0,
+                  ])}
+                />
+              }
+            >
+              {leadingMonths.length === 0 ? (
+                <EmptyPlot>No dated leading-indicator activity yet.</EmptyPlot>
+              ) : (
+                <ResponsiveContainer>
+                  <BarChart data={leadingMonths} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}>
+                    <CartesianGrid {...gridStyle} vertical={false} />
+                    <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
+                    <YAxis tick={axisTick} allowDecimals={false} />
+                    <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+                    <Legend {...legendGrid(3, { center: true })} />
+                    {/* No UAUC series here. The Overview already gives UAUC a
+                        card of its own, and at this scale it is large enough
+                        to flatten the three activities stacked beside it —
+                        the Leading & Lagging tab keeps the full four. */}
+                    <Bar dataKey="toolbox" name="Toolbox" stackId="a" fill={palette[2]} maxBarSize={28} />
+                    <Bar dataKey="boc" name="BOC" stackId="a" fill={palette[4]} maxBarSize={28} />
+                    <Bar dataKey="inspections" name="Inspections" stackId="a" fill={palette[3]} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </ChartCard>
+
             <ChartCard
               title="Recorded Incidents by Month"
               height={CH}
@@ -809,19 +1229,39 @@ export default function HseDashboardPage() {
                     <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} />
-                    <Legend {...legendGrid(incidentYearLines.years.length)} />
-                    {incidentYearLines.years.map((y, i) => (
-                      <Line
-                        key={y}
-                        type="monotone"
-                        dataKey={y}
-                        name={y}
-                        stroke={palette[i % palette.length]}
-                        strokeWidth={2}
-                        dot={{ r: 2.5 }}
-                        activeDot={{ r: 4 }}
-                      />
-                    ))}
+                    <Legend {...legendGrid(incidentYearLines.years.length, { center: true })} />
+                    {incidentYearLines.years.map((y) => {
+                      // Red the moment a year has a case, green while it has
+                      // none — the same test at two grains: the line for the
+                      // year, each dot for its month.
+                      const clean = (incidentYearLines.totals[y] ?? 0) === 0;
+                      const stroke = clean ? accents.green : accents.red;
+                      return (
+                        <Line
+                          key={y}
+                          type="monotone"
+                          dataKey={y}
+                          name={y}
+                          stroke={stroke}
+                          strokeWidth={2}
+                          dot={(props: any) => (
+                            <circle
+                              key={`${y}-${props.index}`}
+                              cx={props.cx}
+                              cy={props.cy}
+                              r={2.5}
+                              fill={
+                                (props.payload?.[y] ?? 0) > 0
+                                  ? accents.red
+                                  : accents.green
+                              }
+                              stroke="none"
+                            />
+                          )}
+                          activeDot={{ r: 4, stroke }}
+                        />
+                      );
+                    })}
                   </LineChart>
                 </ResponsiveContainer>
               )}
@@ -1143,26 +1583,66 @@ export default function HseDashboardPage() {
             />
           </KpiRow>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 mt-3.5">
-            <ChartCard
-              title="Classification Breakdown"
-              height={CH}
-              table={
-                <DataTable
-                  cols={["Classification", "Count"]}
-                  rows={data.uauc.byClassification.map((r) => [prettyLabel(r.name), r.value])}
-                />
-              }
-            >
-              {data.uauc.byClassification.length === 0 ? (
-                <EmptyPlot>No UAUC observations recorded yet.</EmptyPlot>
-              ) : (
-                <Donut data={labelled(data.uauc.byClassification)} colors={palette} />
-              )}
-            </ChartCard>
+          {/* One quarter to the pair, three to the treemap: a composition bar
+              needs only enough width to read its legend, while a treemap is
+              all area — every pixel it gains goes into telling its smaller
+              tiles apart. */}
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] gap-3.5 mt-3.5 items-stretch">
+            {/*
+              Two readings of the same observations — what they were, and
+              whether they were dealt with. Neither needs a card of its own
+              height: stacked in one column they come to the height of the
+              location chart beside them, half each. `height="fill"` is what
+              splits them evenly — the grid decides, so the pair stays level
+              with its neighbour if CH ever changes.
+            */}
+            <div className="grid grid-rows-2 gap-3.5 min-h-0">
+              <ChartCard
+                title="Classification Breakdown"
+                height="fill"
+                table={
+                  <DataTable
+                    cols={["Classification", "Count"]}
+                    rows={data.uauc.byClassification.map((r) => [prettyLabel(r.name), r.value])}
+                  />
+                }
+              >
+                {data.uauc.byClassification.length === 0 ? (
+                  <EmptyPlot>No UAUC observations recorded yet.</EmptyPlot>
+                ) : (
+                  <StackedShareBar
+                    data={labelled(data.uauc.byClassification)}
+                    colors={palette}
+                    showShare
+                  />
+                )}
+              </ChartCard>
+
+              <ChartCard
+                title="Observation Status"
+                height="fill"
+                table={
+                  <DataTable
+                    cols={["Status", "Observations"]}
+                    rows={uaucStatus.map((r) => [r.name, r.value])}
+                  />
+                }
+              >
+                {(data.uauc.totals?.total ?? 0) === 0 ? (
+                  <EmptyPlot>No UAUC observations recorded yet.</EmptyPlot>
+                ) : (
+                  <StackedShareBar
+                    data={uaucStatus}
+                    colors={[accents.green, accents.amber]}
+                    showShare
+                  />
+                )}
+              </ChartCard>
+            </div>
 
             <ChartCard
               title="Volume by Location"
+              subtitle="Tile size and shade are both the observation count."
               height={CH}
               table={
                 <DataTable
@@ -1175,64 +1655,80 @@ export default function HseDashboardPage() {
                 <EmptyPlot>No UAUC observations recorded yet.</EmptyPlot>
               ) : (
                 <ResponsiveContainer>
-                  <BarChart data={data.uauc.byLocation} layout="vertical" margin={{ top: 4, right: 30, left: 92, bottom: 4 }}>
-                    <CartesianGrid {...gridStyle} horizontal={false} />
-                    <XAxis type="number" tick={axisTick} allowDecimals={false} />
-                    <YAxis type="category" dataKey="name" tick={{ ...axisTick, fontSize: 9 }} width={90} />
-                    <RTooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Bar dataKey="value" name="Observations" fill={palette[2]} radius={[0, 4, 4, 0]} maxBarSize={16}>
-                      <LabelList dataKey="value" position="right" style={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} />
-                    </Bar>
-                  </BarChart>
+                  <Treemap
+                    data={locationBoxes.rows}
+                    dataKey="value"
+                    // Recharts animates a treemap by growing every tile from
+                    // the origin, which on a re-filter reads as the chart
+                    // breaking rather than updating.
+                    isAnimationActive={false}
+                    content={
+                      <TreemapTile
+                        max={locationBoxes.max}
+                        soft={locationRamp.soft}
+                        strong={locationRamp.strong}
+                      />
+                    }
+                  >
+                    <RTooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(v: number) => [NUM(v), "Observations"]}
+                    />
+                  </Treemap>
                 </ResponsiveContainer>
               )}
             </ChartCard>
-
-            <ReportCard title="Top Classifications">
-              <div className="flex flex-col gap-2.5 py-1 max-h-[200px] overflow-y-auto">
-                {data.uauc.byClassification.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-8 text-center">
-                    No UAUC observations recorded yet.
-                  </p>
-                ) : (
-                  labelled(data.uauc.byClassification).slice(0, 10).map((c) => (
-                    <MeterRow
-                      key={c.name}
-                      label={c.name}
-                      done={c.value}
-                      total={data.uauc.byClassification[0]?.value ?? 1}
-                      completeAccent="teal"
-                    />
-                  ))
-                )}
-              </div>
-            </ReportCard>
           </div>
 
-          <div className="mt-3.5">
+          {/*
+            What keeps coming back, and when. The two ranked lists stack on
+            the left, each only as tall as the entries it actually has —
+            nothing pads them out to match a neighbour — and the trend takes
+            the full height of the pair beside them.
+          */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
+            <div className="flex flex-col gap-3.5">
+              <ReportCard title="Top Recurring Gaps">
+                <TopShareBars
+                  rows={data.uauc.topGaps ?? []}
+                  total={data.uauc.totals?.total ?? 0}
+                  empty="No gaps recorded yet — the chart fills in from the Gaps field on each UAUC report."
+                />
+              </ReportCard>
+
+              <ReportCard title="Top Case Specifics">
+                <TopShareBars
+                  rows={data.uauc.topCaseSpecifics ?? []}
+                  total={data.uauc.totals?.total ?? 0}
+                  empty="No case specifics recorded yet — the chart fills in from the Case Specific field on each UAUC report."
+                />
+              </ReportCard>
+            </div>
+
             <ChartCard
-              title="Observation Trend — Quarterly"
-              height={CH}
+              title="Observation Trend — Monthly"
+              height="fill"
+              className="min-h-[276px]"
               table={
                 <DataTable
-                  cols={["Quarter", ...uaucQuarters.classes]}
-                  rows={uaucQuarters.rows.map((r) => [
-                    r.quarter,
-                    ...uaucQuarters.classes.map((c) => r[c] ?? 0),
+                  cols={["Month", ...uaucMonths.classes]}
+                  rows={uaucMonths.rows.map((r) => [
+                    r.month,
+                    ...uaucMonths.classes.map((c) => r[c] ?? 0),
                   ])}
                 />
               }
             >
-              {uaucQuarters.rows.length === 0 ? (
+              {uaucMonths.rows.length === 0 ? (
                 <EmptyPlot>
                   No dated UAUC observations yet — the trend needs an observation
                   date on each record.
                 </EmptyPlot>
               ) : (
                 <ResponsiveContainer>
-                  <AreaChart data={uaucQuarters.rows} margin={{ top: 8, right: 10, left: -18, bottom: 4 }}>
+                  <AreaChart data={uaucMonths.rows} margin={{ top: 8, right: 10, left: -18, bottom: 4 }}>
                     <defs>
-                      {uaucQuarters.classes.map((c, i) => (
+                      {uaucMonths.classes.map((c, i) => (
                         <linearGradient key={c} id={`uq-${i}`} x1="0" y1="0" x2="0" y2="1">
                           <stop offset="5%" stopColor={palette[i % palette.length]} stopOpacity={0.22} />
                           <stop offset="95%" stopColor={palette[i % palette.length]} stopOpacity={0} />
@@ -1240,11 +1736,11 @@ export default function HseDashboardPage() {
                       ))}
                     </defs>
                     <CartesianGrid {...gridStyle} vertical={false} />
-                    <XAxis dataKey="quarter" tick={{ ...axisTick, fontSize: 9 }} />
+                    <XAxis dataKey="month" tick={{ ...axisTick, fontSize: 9 }} />
                     <YAxis tick={axisTick} allowDecimals={false} />
                     <RTooltip contentStyle={tooltipStyle} />
-                    <Legend {...legendGrid(uaucQuarters.classes.length)} />
-                    {uaucQuarters.classes.map((c, i) => (
+                    <Legend {...legendGrid(uaucMonths.classes.length)} />
+                    {uaucMonths.classes.map((c, i) => (
                       <Area
                         key={c}
                         type="monotone"

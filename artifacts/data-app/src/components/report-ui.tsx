@@ -756,8 +756,15 @@ export function ChartCard({
   subtitle?: ReactNode;
   children: ReactNode;
   table?: ReactNode;
-  /** Height of the plot area. Cards in the same row must share it. */
-  height?: number;
+  /**
+   * Height of the card body. Cards in the same row must share it.
+   *
+   * `"fill"` instead takes the height the parent gives the card, for a card
+   * stacked with others inside a row whose height is set by a neighbour —
+   * two half-height cards beside one full-height one, say. The parent has to
+   * resolve to a definite height or the plot inside collapses.
+   */
+  height?: number | "fill";
   className?: string;
   /** Controls for this chart, rendered left of the table toggle. */
   actions?: ReactNode;
@@ -766,8 +773,9 @@ export function ChartCard({
   aside?: ReactNode;
 }) {
   const [showTable, setShowTable] = useState(false);
+  const fill = height === "fill";
   return (
-    <div className={cn(CARD_SURFACE, "p-4 flex flex-col", className)}>
+    <div className={cn(CARD_SURFACE, "p-4 flex flex-col", fill && "h-full min-h-0", className)}>
       <div className="flex items-start justify-between gap-3 min-h-[34px] mb-2.5">
         <div className="min-w-0">
           <CardTitle>{title}</CardTitle>
@@ -809,8 +817,8 @@ export function ChartCard({
         of being that block taller.
       */}
       <div
-        className="flex flex-col min-h-0"
-        style={{ height, width: "100%" }}
+        className={cn("flex flex-col min-h-0", fill && "flex-1")}
+        style={{ height: fill ? undefined : height, width: "100%" }}
       >
         {aside && <div className="shrink-0">{aside}</div>}
         {showTable && table ? (
@@ -849,6 +857,8 @@ export function ChartCard({
  * that names the series may not.
  */
 const LEGEND_ROW_H = 15;
+/** Extra row height when a legend entry carries a share underneath it. */
+const LEGEND_SUB_H = 12;
 const LEGEND_PAD_T = 4;
 /** Past this the legend gains rows rather than ever-narrower columns. */
 const LEGEND_MAX_COLS = 4;
@@ -857,19 +867,51 @@ function LegendGrid({
   payload = [],
   cols,
   round,
+  shares,
+  spread,
+  center,
 }: {
   /** Injected by Recharts when this element is passed as `content`. */
   payload?: { value?: unknown; color?: string }[];
   cols: number;
   /** Circles rather than rounded squares, for pie and donut slices. */
   round?: boolean;
+  /**
+   * Lay the entries out edge to edge instead of on a fixed column grid: the
+   * first hugs the left, the last the right, the rest spaced between. For a
+   * legend that belongs to one full-width mark — a composition bar — where
+   * the legend spanning the same distance is what ties the two together.
+   */
+  spread?: boolean;
+  /**
+   * Centre the entries as a group, each sized by its own content. For a
+   * legend under a plot rather than under a bar: a fixed column grid leaves
+   * a lone series pinned to the far left of the card, and three series with
+   * short names sitting in a wide left-aligned column each.
+   */
+  center?: boolean;
+  /**
+   * Each series' share of the whole, already formatted, keyed by the legend
+   * value. Given, every entry gains a second line under its name — see
+   * `legendGrid`, which is what reserves the height for it.
+   */
+  shares?: Record<string, string>;
 }) {
   return (
     <ul
       style={{
-        display: "grid",
-        gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-        columnGap: 10,
+        ...(spread || center
+          ? {
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: spread ? "space-between" : "center",
+              columnGap: spread ? 10 : 14,
+            }
+          : {
+              display: "grid",
+              gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+              columnGap: 10,
+            }),
         rowGap: 0,
         margin: 0,
         padding: `${LEGEND_PAD_T}px 0 0`,
@@ -880,37 +922,66 @@ function LegendGrid({
     >
       {payload.map((entry, i) => {
         const label = legendCaps(entry.value);
+        const share = shares?.[String(entry.value ?? "")];
         return (
           <li
             key={`${label}-${i}`}
-            title={label}
+            title={share ? `${label} — ${share}` : label}
             style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 5,
               minWidth: 0,
-              height: LEGEND_ROW_H,
+              // Laid-out-by-content items size themselves — a 1fr column
+              // would put them back on a grid, which is what these undo.
+              ...(spread || center ? { flex: "0 1 auto", maxWidth: "100%" } : null),
+              height: LEGEND_ROW_H + (shares ? LEGEND_SUB_H : 0),
             }}
           >
             <span
               style={{
-                width: 8,
-                height: 8,
-                flex: "0 0 auto",
-                borderRadius: round ? "50%" : 2,
-                background: entry.color,
-              }}
-            />
-            <span
-              style={{
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-                color: "hsl(var(--foreground))",
+                display: "flex",
+                alignItems: "center",
+                gap: 5,
+                minWidth: 0,
+                height: LEGEND_ROW_H,
               }}
             >
-              {label}
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  flex: "0 0 auto",
+                  borderRadius: round ? "50%" : 2,
+                  background: entry.color,
+                }}
+              />
+              <span
+                style={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  color: "hsl(var(--foreground))",
+                }}
+              >
+                {label}
+              </span>
             </span>
+            {shares && (
+              /* Indented past the swatch so it hangs under the name rather
+                 than under the dot, and quieter than the name — the label is
+                 what identifies the slice, the share only sizes it. */
+              <span
+                style={{
+                  display: "block",
+                  paddingLeft: 13,
+                  height: LEGEND_SUB_H,
+                  lineHeight: `${LEGEND_SUB_H}px`,
+                  fontSize: 10,
+                  fontVariantNumeric: "tabular-nums",
+                  color: "hsl(var(--muted-foreground))",
+                }}
+              >
+                {share ?? ""}
+              </span>
+            )}
           </li>
         );
       })}
@@ -927,16 +998,33 @@ function LegendGrid({
  */
 export function legendGrid(
   count: number,
-  opts: { cols?: number; round?: boolean } = {},
+  opts: {
+    cols?: number;
+    round?: boolean;
+    shares?: Record<string, string>;
+    /** Lay the entries edge to edge rather than on a column grid. */
+    spread?: boolean;
+    /** Centre the entries as a group rather than on a column grid. */
+    center?: boolean;
+  } = {},
 ) {
   // One row while the legend is short, then as many rows as the column run
   // needs. Both numbers are pure functions of the series count, so the two
   // export passes cannot disagree about them.
   const cols = Math.max(1, Math.min(opts.cols ?? LEGEND_MAX_COLS, count || 1));
   const rows = Math.max(1, Math.ceil((count || 1) / cols));
+  const rowH = LEGEND_ROW_H + (opts.shares ? LEGEND_SUB_H : 0);
   return {
-    height: LEGEND_PAD_T + rows * LEGEND_ROW_H,
-    content: <LegendGrid cols={cols} round={opts.round} />,
+    height: LEGEND_PAD_T + rows * rowH,
+    content: (
+      <LegendGrid
+        cols={cols}
+        round={opts.round}
+        shares={opts.shares}
+        spread={opts.spread}
+        center={opts.center}
+      />
+    ),
   };
 }
 

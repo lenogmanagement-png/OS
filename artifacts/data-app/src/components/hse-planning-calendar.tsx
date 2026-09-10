@@ -137,8 +137,12 @@ export function HsePlanningCalendar({
             {monthLabel}
           </p>
           {/* Two months only, as a segmented pair rather than arrows: there is
-              nowhere else to go from here, and a chevron would imply there is. */}
-          <div className="flex rounded-md border overflow-hidden shrink-0">
+              nowhere else to go from here, and a chevron would imply there is.
+
+              Dropped from the PDF: it is a control nobody can operate on
+              paper, and the month label beside it already says which month
+              was exported. See `.dashboard-export-hide` in index.css. */}
+          <div className="dashboard-export-hide flex rounded-md border overflow-hidden shrink-0">
             {(
               [
                 ["last", "Last"],

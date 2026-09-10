@@ -137,7 +137,16 @@ export interface UaucReport {
   company: string;
   reporter: string;
   activityDuringObservation: string;
+  /** The registered site's name, as chosen from the Location Register. */
   location: string;
+  /**
+   * The register row behind `location`, where one was picked. Kept beside the
+   * name rather than instead of it: the name is what every existing row and
+   * every import carries, and the dashboard prefers this when it is set.
+   */
+  locationId?: number | null;
+  /** Free text — the specific spot within the location. */
+  subLocation?: string | null;
   observation: string;
   classification: string | null; // "unsafe_act" | "unsafe_condition" | "safe_act"
   caseSpecific: string | null;

@@ -538,6 +538,12 @@ export interface HseDashboard {
     byMonth: { month: string; value: number }[];
     /** One row per quarter × classification; the page pivots it. */
     byQuarter: { quarter: string; name: string; value: number }[];
+    /** The same split a month at a time — what the observation trend draws. */
+    byMonthClass: { month: string; name: string; value: number }[];
+    /** The eight most-recorded missing controls, already ranked and capped. */
+    topGaps: { name: string; value: number }[];
+    /** The eight most-recorded work categories, same ranking and cap. */
+    topCaseSpecifics: { name: string; value: number }[];
     totals: { total: number; closed: number; stop_work: number };
   };
   audit: {

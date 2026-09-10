@@ -14,6 +14,13 @@ import { useAuth } from "@/components/auth-provider";
 import { HseImportDialog } from "@/components/hse-import-dialog";
 import { WEEKLY_ACTIVITY_IMPORT_COLUMNS, canImportHse } from "@/lib/hse-import-columns";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
@@ -32,11 +39,13 @@ import {
   createWeeklyActivity,
   updateWeeklyActivity,
   deleteWeeklyActivity,
+  setWeeklyActivityStatus,
   weeklyActivityMeta,
   WEEKLY_ACTIVITY_TYPES,
   type HseWeeklyActivity,
   type InsertHseWeeklyActivity,
   type WeeklyActivityType,
+  type WeeklyActivityManualStatus,
 } from "@/lib/hse-weekly-activities-api";
 import {
   activityState as computeActivityState,
@@ -113,6 +122,29 @@ export default function HseWeeklyActivityPage() {
   // because it drives whether the free-text field is shown at all.
   const [activityType, setActivityType] = useState<WeeklyActivityType>("other");
 
+  /**
+   * Types that carry no module and so name themselves. Toolbox and Inspection
+   * take their label from the module they point at; a meeting has a subject,
+   * which is the only thing that tells one from another on a calendar.
+   */
+  const NAMES_ITSELF: WeeklyActivityType[] = ["other", "meeting"];
+  const needsOwnName = NAMES_ITSELF.includes(activityType);
+
+  // Mirrors requireHseSuperAdmin on PATCH /hse/weekly-activities/:id/status.
+  const canSetStatus = canImportHse(user?.role);
+
+  const statusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: number; status: WeeklyActivityManualStatus }) =>
+      setWeeklyActivityStatus(id, status),
+    onSuccess: () => { invalidate(); toast({ title: "Meeting status updated" }); },
+    onError: (err: unknown) =>
+      toast({
+        title: "Failed to update status",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      }),
+  });
+
   function openCreate(prefillDate?: string) {
     setEditing(null);
     setActivityType("other");
@@ -138,12 +170,16 @@ export default function HseWeeklyActivityPage() {
     setDialogOpen(true);
   }
   function onSubmit(values: FormValues) {
-    // Toolbox and Inspection name themselves; only "Others" is free text.
+    // Toolbox, Inspection and Awareness take their name from the module they
+    // point at; Meeting and Others are free text.
     const meta = weeklyActivityMeta(activityType);
-    if (activityType === "other" && !values.activity.trim()) {
+    if (needsOwnName && !values.activity.trim()) {
       toast({
         title: "Describe the activity",
-        description: "Pick Toolbox Meeting or Inspection, or type what it is.",
+        description:
+          activityType === "meeting"
+            ? "Give the meeting a subject, so it can be told apart on the calendar."
+            : "Pick Toolbox Meeting or Inspection, or type what it is.",
         variant: "destructive",
       });
       return;
@@ -151,8 +187,7 @@ export default function HseWeeklyActivityPage() {
     const payload = {
       ...values,
       activityType,
-      activity:
-        activityType === "other" ? values.activity.trim() : meta.label,
+      activity: needsOwnName ? values.activity.trim() : meta.label,
       // Blank detail reaches the API as null, so the calendar can test for
       // "has a time" rather than for an empty string.
       activityTime: values.activityTime?.trim() || null,
@@ -263,19 +298,32 @@ export default function HseWeeklyActivityPage() {
                     </button>
                   ))}
                 </div>
-                {activityType !== "other" && (
+                {!needsOwnName && (
                   <p className="text-[11px] text-muted-foreground">
                     Shows on the calendar as “{weeklyActivityMeta(activityType).label}”
                     and links through to that module.
                   </p>
                 )}
+                {activityType === "meeting" && (
+                  <p className="text-[11px] text-muted-foreground">
+                    A meeting is recorded nowhere but here, so nothing is
+                    checked against it — an HSE super admin marks it done,
+                    pending or missed from the List tab.
+                  </p>
+                )}
               </div>
-              {activityType === "other" && (
+              {needsOwnName && (
                 <div className="space-y-1.5">
-                  <Label htmlFor="activity">Activity</Label>
+                  <Label htmlFor="activity">
+                    {activityType === "meeting" ? "Meeting subject" : "Activity"}
+                  </Label>
                   <Input
                     id="activity"
-                    placeholder="e.g. Emergency drill, HSE walkabout"
+                    placeholder={
+                      activityType === "meeting"
+                        ? "e.g. Monthly HSE committee, Contractor kick-off"
+                        : "e.g. Emergency drill, HSE walkabout"
+                    }
                     {...register("activity")}
                   />
                   {errors.activity && (
@@ -476,7 +524,9 @@ export default function HseWeeklyActivityPage() {
             <p className="text-[10px] text-muted-foreground mt-2">
               Click any day to plan an activity on it. Toolbox and Inspection
               entries are checked against those modules&apos; own records and
-              open them when clicked; Others opens for editing.
+              open them when clicked; Meetings and Others open for editing. A
+              meeting has no module behind it — its dot is whatever an HSE
+              super admin set on the List tab.
             </p>
           </ReportCard>
         </TabsContent>
@@ -492,13 +542,14 @@ export default function HseWeeklyActivityPage() {
                   <TableHead>Activity</TableHead>
                   <TableHead>Person in charge</TableHead>
                   <TableHead>Location</TableHead>
+                  <TableHead className="w-[168px]">Status</TableHead>
                   <TableHead className="w-20"></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
+                {isLoading && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
                 {!isLoading && activities?.length === 0 && (
-                  <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">No activities scheduled yet.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">No activities scheduled yet.</TableCell></TableRow>
                 )}
                 {activities?.map((a) => (
                   <TableRow key={a.id}>
@@ -509,7 +560,44 @@ export default function HseWeeklyActivityPage() {
                     </TableCell>
                     <TableCell>{a.activity}</TableCell>
                     <TableCell>{a.personInCharge || "—"}</TableCell>
-                    <TableCell>{a.location || "—"}</TableCell>
+                    {/* A meeting's outcome is stated here; everything else
+                        shows what its own module says, read-only, so the two
+                        can never be confused for the same kind of claim. */}
+                    <TableCell>
+                      {a.activityType === "meeting" && canSetStatus ? (
+                        <Select
+                          value={a.manualStatus ?? "unset"}
+                          onValueChange={(v) =>
+                            statusMutation.mutate({
+                              id: a.id,
+                              status: v as WeeklyActivityManualStatus,
+                            })
+                          }
+                        >
+                          <SelectTrigger className="h-8 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {/* Not offered as a choice — it is what a meeting
+                                nobody has ruled on shows until they do. */}
+                            <SelectItem value="unset" disabled>
+                              Not set
+                            </SelectItem>
+                            <SelectItem value="done">Done and closed</SelectItem>
+                            <SelectItem value="pending">Not done yet</SelectItem>
+                            <SelectItem value="missed">Missed or still open</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full shrink-0 ${STATE_DOT[activityState(a)]}`}
+                            aria-hidden
+                          />
+                          {STATE_LABELS[activityState(a)] || "—"}
+                        </span>
+                      )}
+                    </TableCell>
                     <TableCell>
                       <div className="flex gap-1">
                         <Button size="icon" variant="ghost" onClick={() => openEdit(a)}><Pencil className="h-3.5 w-3.5" /></Button>

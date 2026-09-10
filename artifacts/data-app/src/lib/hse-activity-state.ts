@@ -35,6 +35,13 @@ export function activityState(
 
   const overdue = a.activityDate < todayKey;
 
+  // A meeting is recorded nowhere but the schedule, so its state is whatever
+  // an HSE super admin has said it is. Until somebody says, it behaves like
+  // every other type: pending while the day is ahead, missed once it is past.
+  if (type === "meeting") {
+    return a.manualStatus ?? (overdue ? "missed" : "pending");
+  }
+
   if (type === "toolbox") {
     const onDay = (toolboxMeetings ?? []).filter(
       (m) => m.meetingDate === a.activityDate,

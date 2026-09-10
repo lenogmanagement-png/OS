@@ -34,6 +34,16 @@ export const uaucReportsTable = pgTable("uauc_reports", {
   reporter: text("reporter").notNull(),
   activityDuringObservation: text("activity_during_observation").notNull(),
   location: text("location").notNull(),
+
+  /**
+   * The spot within the location — a line, a level, a room. Free text on
+   * purpose: the Location Register names sites, and what sits inside a site
+   * is neither worth registering nor stable enough to pick from a list.
+   *
+   * Nullable and additive; every row recorded before it existed keeps working
+   * with the location alone.
+   */
+  subLocation: text("sub_location"),
   observation: text("observation").notNull(), // description of the unsafe act / unsafe condition itself
 
   classification: text("classification"), // "unsafe_act" | "unsafe_condition" | "safe_act"

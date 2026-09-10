@@ -429,6 +429,49 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
     `),
   );
 
+  /**
+   * The controls found missing most often. `gaps` is the specific control
+   * (TAG, SPILL KIT, WAH TRAINING, …), free text by design — see the column
+   * comment on uauc_reports.
+   *
+   * Capped at eight in SQL rather than on the page: the tail of a free-text
+   * column is long and almost entirely ones, and shipping it across only to
+   * drop it is wasted. The share each one represents is computed against
+   * `uaucTotals.total` — every observation in scope, including those with no
+   * gap recorded — so "covers 20% of observations" means what it says.
+   */
+  const uaucTopGaps = rowsOf(
+    await db.execute(sql`
+      -- Folded to upper case before grouping: the picker's options are all
+      -- upper case, but imported rows are not, and "General"/"GENERAL" are
+      -- one gap counted twice if they are not folded together.
+      SELECT UPPER(TRIM(u.gaps)) AS name, count(*)::int AS value
+      FROM uauc_reports u
+      WHERE NULLIF(TRIM(COALESCE(u.gaps, '')), '') IS NOT NULL
+        ${yr("u", "observation_date")} ${loc("u")}
+      GROUP BY 1
+      ORDER BY value DESC, name ASC
+      LIMIT 8
+    `),
+  );
+
+  /**
+   * The work categories the observations sit in (Scaffolding, Working at
+   * Height, Permit to Work, …), ranked and capped the same way as the gaps
+   * above and read against the same denominator.
+   */
+  const uaucTopCaseSpecifics = rowsOf(
+    await db.execute(sql`
+      SELECT UPPER(TRIM(u.case_specific)) AS name, count(*)::int AS value
+      FROM uauc_reports u
+      WHERE NULLIF(TRIM(COALESCE(u.case_specific, '')), '') IS NOT NULL
+        ${yr("u", "observation_date")} ${loc("u")}
+      GROUP BY 1
+      ORDER BY value DESC, name ASC
+      LIMIT 8
+    `),
+  );
+
   const uaucByMonth = rowsOf(
     await db.execute(sql`
       SELECT to_char(date_trunc('month', u.observation_date), 'Mon YY') AS month,
@@ -627,6 +670,23 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       SELECT to_char(date_trunc('quarter', u.observation_date), 'YYYY "Q"Q') AS quarter,
              date_trunc('quarter', u.observation_date)                       AS sort_key,
              COALESCE(NULLIF(TRIM(u.classification), ''), 'Unclassified')     AS name,
+             count(*)::int AS value
+      FROM uauc_reports u
+      WHERE u.observation_date IS NOT NULL ${yr("u", "observation_date")} ${loc("u")}
+      GROUP BY 1, 2, 3 ORDER BY 2
+    `),
+  );
+
+  /**
+   * The same split as `uaucByQuarter`, a month at a time — the observation
+   * trend is read monthly. Kept as its own query rather than derived from the
+   * quarterly rows, which cannot be un-summed back into months.
+   */
+  const uaucByMonthClass = rowsOf(
+    await db.execute(sql`
+      SELECT to_char(date_trunc('month', u.observation_date), 'Mon YY') AS month,
+             date_trunc('month', u.observation_date)                    AS sort_key,
+             COALESCE(NULLIF(TRIM(u.classification), ''), 'Unclassified') AS name,
              count(*)::int AS value
       FROM uauc_reports u
       WHERE u.observation_date IS NOT NULL ${yr("u", "observation_date")} ${loc("u")}
@@ -910,6 +970,9 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       byLocation: uaucByLocation,
       byMonth: uaucByMonth,
       byQuarter: uaucByQuarter,
+      byMonthClass: uaucByMonthClass,
+      topGaps: uaucTopGaps,
+      topCaseSpecifics: uaucTopCaseSpecifics,
       totals: uaucTotals,
     },
     audit: {

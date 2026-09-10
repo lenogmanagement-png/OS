@@ -48,8 +48,12 @@ export function HseSafetyIndex({
 }) {
   return (
     <div>
+      {/* Export only. On screen the filter bar is a few inches away and
+          restating it under every card is noise; on paper the filters are
+          gone, and without this line a printed "2 LTIs" would not say for
+          which year or which sites. See `.dashboard-export-only`. */}
       {scope && (
-        <p className="text-[10px] text-muted-foreground mb-2.5">
+        <p className="dashboard-export-only text-[10px] text-muted-foreground mb-2.5">
           Covering {scope}.
         </p>
       )}

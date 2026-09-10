@@ -758,6 +758,15 @@
   grid-template-columns: minmax(0, 1fr) 320px !important;
 }
 
+/* The UAUC tab's composition column beside its location treemap. A quarter to
+   the two stacked bars, three quarters to the treemap — unpinned it collapses
+   to one column whenever the preparing window is under `lg`, and the charts
+   then measure themselves at a width the printed sheet does not use. */
+.dashboard-print-prep
+  .lg\:grid-cols-\[minmax\(0\,1fr\)_minmax\(0\,3fr\)\] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) !important;
+}
+
 /* 3. PIN THE SPANS. Same problem as the columns, and it has to be fixed in
       the same breath: pinning `lg:grid-cols-3` to three columns while
       `lg:col-span-2` is still a media query leaves a card that should be
@@ -800,6 +809,26 @@
 @media print {
   .dashboard-export-hide {
     display: none !important;
+  }
+}
+
+/* The mirror of the rule above: content the export needs and the screen does
+ * not.
+ *
+ * There is one case, and it is the reason the pair exists. The filter bar is
+ * dropped from the PDF, so a printed Safety Index would otherwise not say
+ * which year or which sites its figures cover — on screen the filters are
+ * right there and saying it again is noise. Same two passes as the hide rule,
+ * and for the same reason. */
+.dashboard-export-only {
+  display: none;
+}
+.dashboard-print-prep .dashboard-export-only {
+  display: block !important;
+}
+@media print {
+  .dashboard-export-only {
+    display: block !important;
   }
 }
 

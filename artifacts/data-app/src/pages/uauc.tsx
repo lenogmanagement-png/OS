@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -45,6 +45,7 @@ import {
 } from "@/components/multi-select-filter";
 import { KpiRow, KpiTile } from "@/components/report-ui";
 import { SearchableSelect } from "@/components/searchable-select";
+import { listHseLocations } from "@/lib/hse-ms-api";
 import {
   listUaucReports,
   createUaucReport,
@@ -62,6 +63,7 @@ const formSchema = z.object({
   reporter: z.string().min(1, "Required"),
   activityDuringObservation: z.string().min(1, "Required"),
   location: z.string().min(1, "Required"),
+  subLocation: z.string().optional().nullable(),
   observation: z.string().min(1, "Required"),
   classification: z.string().min(1, "Required"),
   caseSpecific: z.string().optional().nullable(),
@@ -80,7 +82,7 @@ type FormValues = z.infer<typeof formSchema>;
 
 const EMPTY_FORM: FormValues = {
   observationDate: "", company: "", reporter: "", activityDuringObservation: "",
-  location: "", observation: "", classification: "", caseSpecific: "", gaps: "",
+  location: "", subLocation: "", observation: "", classification: "", caseSpecific: "", gaps: "",
   stopWork: "no", correctiveActionImmediate: "",
   status: "open", dateReportClosed: "",
 };
@@ -88,7 +90,8 @@ const EMPTY_FORM: FormValues = {
 function toFormValues(r: UaucReport): FormValues {
   return {
     observationDate: r.observationDate, company: r.company, reporter: r.reporter,
-    activityDuringObservation: r.activityDuringObservation, location: r.location, observation: r.observation,
+    activityDuringObservation: r.activityDuringObservation, location: r.location,
+    subLocation: r.subLocation ?? "", observation: r.observation,
     classification: r.classification ?? "", caseSpecific: r.caseSpecific ?? "", gaps: r.gaps ?? "",
     stopWork: r.stopWork ? "yes" : "no", correctiveActionImmediate: r.correctiveActionImmediate ?? "",
     status: r.status, dateReportClosed: r.dateReportClosed ?? "",
@@ -108,6 +111,32 @@ export default function UaucPage() {
   const [pendingDelete, setPendingDelete] = useState<UaucReport | null>(null);
 
   const { data: reports, isLoading } = useQuery({ queryKey: ["uauc-reports"], queryFn: listUaucReports });
+
+  /**
+   * The Location Register (HSE Admin → Location Register) is the list of
+   * sites, so it is what the Location field offers here — one spelling of
+   * each site rather than however many free text produced.
+   */
+  const { data: locations = [] } = useQuery({
+    queryKey: ["hse-locations"],
+    queryFn: listHseLocations,
+  });
+
+  const locationOptions = useMemo(() => {
+    const opts = locations
+      .filter((l) => l.active !== 0)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+      .map((l) => ({ value: l.name, label: l.name }));
+    // A report recorded before its site reached the register keeps its own
+    // value as an option, marked for what it is. Without this the field would
+    // read as empty on open and a save meant for a typo elsewhere would look
+    // like it had cleared the location.
+    const current = editing?.location?.trim();
+    if (current && !opts.some((o) => o.value === current)) {
+      opts.unshift({ value: current, label: `${current} (not in the register)` });
+    }
+    return opts;
+  }, [locations, editing]);
 
   const { register, control, handleSubmit, watch, reset, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -193,6 +222,7 @@ export default function UaucPage() {
       r.reporter,
       r.company,
       r.location,
+      r.subLocation,
       r.observation,
       r.activityDuringObservation,
       r.correctiveActionImmediate,
@@ -230,10 +260,17 @@ export default function UaucPage() {
   function onSubmit(raw: FormValues) {
     // Blank optional selects reach the API as null, not "" — an empty string
     // would read as a recorded-but-empty answer everywhere downstream.
-    const values: FormValues = {
+    const values = {
       ...raw,
       caseSpecific: raw.caseSpecific || null,
       gaps: raw.gaps || null,
+      subLocation: raw.subLocation?.trim() || null,
+      // The name is still what is stored and read back; the id is recorded
+      // beside it so the dashboard can group by the register rather than by
+      // spelling. A location typed before the register existed simply has no
+      // id, which is the state every historic row is already in.
+      locationId:
+        locations.find((l) => l.name === raw.location)?.id ?? null,
     };
     if (editing) updateMutation.mutate(values);
     else createMutation.mutate(values);
@@ -283,8 +320,31 @@ export default function UaucPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="location">Location</Label>
-                  <Input id="location" {...register("location")} />
+                  {/* From the Location Register, so a site is spelled one way
+                      across every HSE module. A record made before the
+                      register — or before its site was added to it — keeps
+                      whatever it holds: `locationOptions` carries the current
+                      value through, so opening an old report to fix a typo
+                      cannot silently blank its location. */}
+                  <Controller control={control} name="location" render={({ field }) => (
+                    <SearchableSelect
+                      value={field.value ?? ""}
+                      onChange={field.onChange}
+                      options={locationOptions}
+                      placeholder="Select a location…"
+                      searchPlaceholder="Search locations…"
+                      emptyText="No location matches. Add it in HSE Admin → Location Register."
+                    />
+                  )} />
                   {errors.location && <p className="text-xs text-destructive">{errors.location.message}</p>}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="subLocation">Sub location</Label>
+                  <Input
+                    id="subLocation"
+                    placeholder="e.g. Level 3 walkway, Pump house B"
+                    {...register("subLocation")}
+                  />
                 </div>
               </div>
 
@@ -512,6 +572,7 @@ export default function UaucPage() {
               <TableHead>Gaps</TableHead>
               <TableHead>Activity Title</TableHead>
               <TableHead>Location</TableHead>
+              <TableHead>Sub Location</TableHead>
               <TableHead>Observation</TableHead>
               <TableHead>Stop Work?</TableHead>
               <TableHead>Corrective Action</TableHead>
@@ -520,12 +581,12 @@ export default function UaucPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Loading...</TableCell></TableRow>}
             {!isLoading && all.length === 0 && (
-              <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">No submissions recorded yet.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">No submissions recorded yet.</TableCell></TableRow>
             )}
             {!isLoading && all.length > 0 && filtered.length === 0 && (
-              <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">No submissions match these filters.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">No submissions match these filters.</TableCell></TableRow>
             )}
             {filtered.map((r) => (
               <TableRow key={r.id}>
@@ -541,6 +602,7 @@ export default function UaucPage() {
                   </span>
                 </TableCell>
                 <TableCell>{r.location}</TableCell>
+                <TableCell>{r.subLocation || "—"}</TableCell>
                 <TableCell className="max-w-[260px]">
                   <span className="line-clamp-2" title={r.observation}>{r.observation}</span>
                 </TableCell>
