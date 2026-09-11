@@ -642,10 +642,17 @@ export function RiskMatrix({
   const at = (l: number, s: number) =>
     cells.find((c) => c.likelihood === l && c.severity === s)?.count ?? 0;
 
+  // The `risk-matrix-*` classes carry no styling of their own — they are the
+  // hooks the PDF export shrinks the grid by, so a matrix and the register
+  // table under it can share one sheet. See `.dashboard-print-prep
+  // .risk-matrix-cell` in index.css.
   return (
-    <div>
+    <div className="risk-matrix">
       <p className="text-[9px] text-muted-foreground text-center mb-1.5">{xLabel}</p>
-      <div className="grid gap-[3px] justify-center" style={{ gridTemplateColumns: "auto repeat(5, 38px)" }}>
+      <div
+        className="risk-matrix-grid grid gap-[3px] justify-center"
+        style={{ gridTemplateColumns: "auto repeat(5, 38px)" }}
+      >
         <div />
         {[1, 2, 3, 4, 5].map((n) => (
           <div key={n} className="text-center text-[9px] text-muted-foreground py-0.5">
@@ -665,7 +672,7 @@ export function RiskMatrix({
                 <div
                   key={l}
                   title={`${xLabel} ${l} × ${yLabel} ${s} = ${score}${count ? ` — ${count} ${unit}${count > 1 ? "s" : ""}` : ""}`}
-                  className="w-[38px] h-[38px] rounded-md grid place-items-center text-[10px] font-bold tabular-nums border transition-colors"
+                  className="risk-matrix-cell w-[38px] h-[38px] rounded-md grid place-items-center text-[10px] font-bold tabular-nums border transition-colors"
                   style={
                     count
                       ? { background: `${color}1f`, color, borderColor: `${color}59` }
@@ -684,7 +691,7 @@ export function RiskMatrix({
         ))}
       </div>
       <p className="text-[9px] text-muted-foreground text-center mt-1">{yLabel}</p>
-      <div className="flex flex-col gap-1 mt-2.5">
+      <div className="risk-matrix-legend flex flex-col gap-1 mt-2.5">
         {(
           [
             [accents.red, "15 and above — High"],

@@ -105,6 +105,22 @@ const MONTH_NAMES = [
  */
 const INCIDENT_TIMELINE_FLOOR_YEAR = 2026;
 
+/**
+ * How many register rows the Incidents tab prints.
+ *
+ * The tab is built to come out as one A4 landscape sheet — KPI row, the three
+ * incident cards 3-up, and the register under them. Everything above the
+ * register has a height the composition fixes; the register is the one part
+ * that grows with the data, so it is what has to be bounded for the page to
+ * hold. Twelve rows is what is left of the sheet once the rest has been laid
+ * out, at the tightened print rhythm (`.dashboard-export-tight-rows`).
+ *
+ * Nothing is lost by the cap: the rows are most-recent-first, and the full
+ * register prints on the Overview sheet as "Recorded Cases", which is
+ * uncapped and runs to as many pages as it needs.
+ */
+const PRINT_REGISTER_ROWS = 12;
+
 /** Icons for the indicator grid, keyed to the server's category keys. */
 const CATEGORY_ICON: Record<string, ReactNode> = {
   fac: <Heart className="w-4 h-4" />,
@@ -548,7 +564,9 @@ function TopShareBars({
   const axisMax = Math.max(RECURRING_ALERT_PCT, ...rows.map((r) => pctOf(r.value)));
 
   return (
-    <div className="flex flex-col gap-[7px]">
+    // `share-bars` is the hook the PDF export tightens the row rhythm by; it
+    // carries no styling of its own. See index.css.
+    <div className="share-bars flex flex-col gap-[7px]">
       {rows.map((r) => {
         const pct = pctOf(r.value);
         const over = pct > RECURRING_ALERT_PCT;
@@ -854,6 +872,22 @@ export default function HseDashboardPage() {
       .sort((a, b) => b.value - a.value);
     return { rows, total: rows.reduce((sum, r) => sum + r.value, 0) };
   }, [data]);
+
+  /**
+   * The register as the Incidents tab renders it: everything on screen, the
+   * most recent PRINT_REGISTER_ROWS while the tab is being exported.
+   *
+   * Keyed off the export pass rather than a print stylesheet because the cap
+   * has to be stated as well as applied — a table that silently stopped at
+   * twelve would read as "these are all the cases", which on a safety report
+   * is the one thing it must not say.
+   */
+  const printRegister =
+    pdfPreparing && (data?.incidents.register.length ?? 0) > PRINT_REGISTER_ROWS
+      ? data!.incidents.register.slice(0, PRINT_REGISTER_ROWS)
+      : (data?.incidents.register ?? []);
+  const registerTrimmed =
+    printRegister.length < (data?.incidents.register.length ?? 0);
 
   /**
    * The incident timeline: one line per location over a continuous month axis
@@ -1619,7 +1653,10 @@ export default function HseDashboardPage() {
           <div className="mt-5">
             <ReportCard
               title={`Recorded Cases${years.length > 0 ? ` — ${years.join(", ")}` : ""}`}
-              bodyClassName="overflow-auto max-h-[460px] -mx-4 px-4"
+              // The full register on paper — this is the copy the Incidents
+              // tab's twelve-row cap points at, so its scroll box has to come
+              // off for the export. See `.dashboard-export-expand`.
+              bodyClassName="overflow-auto max-h-[460px] -mx-4 px-4 dashboard-export-expand dashboard-export-tight-rows"
             >
               <DataTable
                 cols={[
@@ -2315,8 +2352,11 @@ export default function HseDashboardPage() {
             a bar chart of their own here — they are lines on the timeline now,
             which answers "where" and "when" in one read instead of two.
           */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5">
-            <div className="flex flex-col gap-3.5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-3.5 dashboard-export-3up">
+            {/* `dashboard-export-unwrap` dissolves this stack into the row
+                above it when the tab is printed, so all three cards sit side
+                by side and the register keeps the height the stack cost. */}
+            <div className="flex flex-col gap-3.5 dashboard-export-unwrap">
               <ReportCard title="Incident Type Breakdown">
                 <TopShareBars
                   rows={incidentCategoryShares.rows}
@@ -2359,7 +2399,11 @@ export default function HseDashboardPage() {
             <ChartCard
               title="Incident Timeline — Monthly"
               height="fill"
-              className="min-h-[320px]"
+              // The export shortens the matrix beside this, and the timeline
+              // takes its height from that column — but not below its floor,
+              // so the floor has to come down with it to leave the Incident
+              // Register room on the sheet. See `.dashboard-export-short`.
+              className="min-h-[320px] dashboard-export-short"
               table={
                 <DataTable
                   cols={["Month", ...incidentLocationMonths.locations]}
@@ -2409,7 +2453,10 @@ export default function HseDashboardPage() {
           <div className="mt-3.5">
             <ReportCard
               title="Incident Register"
-              bodyClassName="overflow-auto max-h-[420px] -mx-4 px-4"
+              // Capped and scrolling on screen; uncapped on paper, where a
+              // scroll box prints only what it shows and drops every row past
+              // it. See `.dashboard-export-expand` in index.css.
+              bodyClassName="overflow-auto max-h-[420px] -mx-4 px-4 dashboard-export-expand dashboard-export-tight-rows"
             >
               <DataTable
                 cols={[
@@ -2417,7 +2464,7 @@ export default function HseDashboardPage() {
                   "Severity", "Occurrence", "Risk",
                   "Status", "Investigator",
                 ]}
-                rows={data.incidents.register.map((r) => [
+                rows={printRegister.map((r) => [
                   r.reference_no ?? `#${r.id}`,
                   r.incident_date,
                   r.location_label,
@@ -2434,6 +2481,13 @@ export default function HseDashboardPage() {
                 ])}
                 empty="No incidents recorded for this selection."
               />
+              {registerTrimmed && (
+                <p className="text-[10px] text-muted-foreground mt-2">
+                  Showing the {PRINT_REGISTER_ROWS} most recent of{" "}
+                  {data.incidents.register.length} cases, so this tab prints as
+                  one sheet — the full register is on the Recorded Cases sheet.
+                </p>
+              )}
             </ReportCard>
           </div>
 

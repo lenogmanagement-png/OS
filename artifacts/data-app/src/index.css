@@ -286,6 +286,20 @@
   body.printing-payroll-summary .payroll-summary-print-area, body.printing-payroll-summary .payroll-summary-print-area * { visibility: visible !important; }
   body.printing-offer-letter .offer-letter-print-area, body.printing-offer-letter .offer-letter-print-area * { visibility: visible !important; }
   body.printing-capa-report .capa-report-print-area, body.printing-capa-report .capa-report-print-area * { visibility: visible !important; }
+
+  /* Recharts keeps one tooltip wrapper per chart mounted at all times and
+     hides it with an inline `visibility: hidden`, moving it into view only
+     while the pointer is over the plot. The blanket
+     `.<kind>-print-area * { visibility: visible }` rule above overrides that
+     inline style, so every chart on a printed dashboard came out with a small
+     floating data label — the last tooltip, or an empty box — pinned over the
+     plot. Tooltips are a hover affordance and never belong on paper, so they
+     are removed from the flow outright rather than merely re-hidden. */
+  .recharts-tooltip-wrapper,
+  .recharts-tooltip-cursor {
+    display: none !important;
+    visibility: hidden !important;
+  }
   /* The CWC is a fixed-layout, single-sheet form, so it prints as an exact
      A4 page rather than relying on the browser's shrink-to-fit.
 
@@ -787,6 +801,132 @@
 }
 .dashboard-print-prep .lg\:col-span-8 {
   grid-column: span 8 / span 8 !important;
+}
+
+/* ── Fitting the Incidents page onto one sheet ─────────────────────────
+ * The incidents tab is the one composition that does not fit an A4 sheet on
+ * its own: a KPI row, the risk-matrix / timeline row, and then the Incident
+ * Register table under both. The register is what loses — it starts so far
+ * down the page that barely a row of it lands before the break.
+ *
+ * The two elements with slack are the matrix and the timeline beside it. The
+ * matrix is a fixed 5x5 of 38px cells with its bands listed one per line, and
+ * neither the cell size nor the stacked legend earns that height on paper;
+ * 26px cells and a single wrapped legend row give back roughly 100px without
+ * costing a cell its count. The timeline is `height="fill"` and takes the
+ * height of the column beside it, so it follows the matrix down on its own —
+ * only its floor has to come with it.
+ *
+ * Export-only, in both passes and in a plain Ctrl+P: on screen there is no
+ * page to fit and the full-size matrix is the better read. Because these
+ * apply during the on-screen preparation pass too, Recharts measures the
+ * timeline at the height it will be printed at. */
+.dashboard-print-prep .risk-matrix-grid {
+  grid-template-columns: auto repeat(5, 26px) !important;
+}
+.dashboard-print-prep .risk-matrix-cell {
+  width: 26px !important;
+  height: 26px !important;
+}
+.dashboard-print-prep .risk-matrix-legend {
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+.dashboard-print-prep .dashboard-export-short {
+  min-height: 230px !important;
+}
+
+/* The composition change that actually buys the page.
+ *
+ * On screen the three incident cards are a 2-up: the breakdown and the matrix
+ * stacked in the left column, the timeline full-height beside them. Stacked,
+ * those two cost the row the sum of their heights — around 530px of a 945px
+ * canvas page, before the register has had a line.
+ *
+ * On paper they go 3-up, so the row costs the height of the tallest card
+ * rather than the sum of two, and the register gets roughly 230px back. The
+ * stack is dissolved with `display: contents`, which lifts its two cards into
+ * the outer grid as items of their own — no wrapper to fight, and no second
+ * grid to keep in step with this one.
+ *
+ * This is the one place the export re-flows rather than scales, and it is
+ * deliberate: the alternative is a register that is cut off mid-table or a
+ * second sheet carrying four rows. */
+.dashboard-print-prep .dashboard-export-3up {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+.dashboard-print-prep .dashboard-export-3up > .dashboard-export-unwrap {
+  display: contents !important;
+}
+
+/* Ranked share bars, tightened. 14 incident types at the on-screen rhythm are
+   taller than the matrix beside them, and in a 3-up row the tallest card sets
+   the height of all three. */
+.dashboard-print-prep .share-bars {
+  gap: 3px !important;
+}
+
+/* Register rows at print rhythm. ~40px rows are sized for a pointer and a
+   scrollbar; on paper they are the difference between twelve cases on the
+   sheet and seven. */
+.dashboard-print-prep .dashboard-export-tight-rows th,
+.dashboard-print-prep .dashboard-export-tight-rows td {
+  padding-top: 0.3rem !important;
+  padding-bottom: 0.3rem !important;
+}
+
+@media print {
+  .dashboard-export-3up {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+  .dashboard-export-3up > .dashboard-export-unwrap {
+    display: contents !important;
+  }
+  .share-bars {
+    gap: 3px !important;
+  }
+  .dashboard-export-tight-rows th,
+  .dashboard-export-tight-rows td {
+    padding-top: 0.3rem !important;
+    padding-bottom: 0.3rem !important;
+  }
+}
+
+@media print {
+  .risk-matrix-grid {
+    grid-template-columns: auto repeat(5, 26px) !important;
+  }
+  .risk-matrix-cell {
+    width: 26px !important;
+    height: 26px !important;
+  }
+  .risk-matrix-legend {
+    flex-direction: row !important;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+  }
+  .dashboard-export-short {
+    min-height: 230px !important;
+  }
+}
+
+/* A card body that scrolls on screen has to stop scrolling on paper.
+ *
+ * The registers are capped boxes with their own scrollbar — a sensible card on
+ * a dashboard, and a silent truncation in a PDF: a print keeps only what the
+ * box shows, so every row past the cap is simply not in the file. Uncapped,
+ * the table runs as far as it needs and the browser breaks it across sheets,
+ * which is what a register is for. */
+.dashboard-print-prep .dashboard-export-expand {
+  max-height: none !important;
+  overflow: visible !important;
+}
+@media print {
+  .dashboard-export-expand {
+    max-height: none !important;
+    overflow: visible !important;
+  }
 }
 
 /* Anything the export should leave behind.
