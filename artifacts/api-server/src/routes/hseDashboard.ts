@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { requireOperationOrSuperAdmin } from "../middlewares/auth";
+import { buildIncidentRiskScorer } from "../lib/incidentRisk";
 
 const router: IRouter = Router();
 
@@ -324,9 +325,11 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
   // ── Incidents ────────────────────────────────────────────────────────
   const incidentRows = rowsOf(
     await db.execute(sql`
-      SELECT i.id, i.incident_type, i.severity, i.status, i.incident_date,
+      SELECT i.id, i.incident_type, i.severity, i.severity_score, i.status,
+             i.incident_date, i.location_id,
              COALESCE(l.name, i.location, 'Unassigned') AS location_label,
-             EXTRACT(YEAR FROM i.incident_date)::int    AS year
+             EXTRACT(YEAR FROM i.incident_date)::int    AS year,
+             EXTRACT(MONTH FROM i.incident_date)::int   AS month
       FROM incident_register i
       LEFT JOIN hse_locations l ON l.id = i.location_id
       WHERE true ${yr("i", "incident_date")} ${loc("i")}
@@ -374,13 +377,35 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
     }, {}),
   ).map(([name, value]) => ({ name, value }));
 
-  const incidentsBySeverity = Object.entries(
-    incidentRows.reduce((acc: Record<string, number>, r: any) => {
-      const k = (r.severity ?? "Unspecified") as string;
-      acc[k] = (acc[k] ?? 0) + 1;
-      return acc;
-    }, {}),
-  ).map(([name, value]) => ({ name, value }));
+  /**
+   * The same counts split by calendar month as well as by location — one line
+   * per site on the incident timeline.
+   *
+   * Derived from `incidentRows` rather than from its own query: those rows are
+   * already in scope and already carry the resolved location label, so the
+   * timeline and the location totals above can never disagree about which site
+   * an incident belongs to. Undated rows are dropped, since there is no month
+   * to place them in.
+   */
+  const incidentMonthLocationCells = new Map<
+    string,
+    { year: number; month: number; location: string; value: number }
+  >();
+  for (const r of incidentRows as any[]) {
+    if (r.year == null || r.month == null) continue;
+    const key = `${r.year}-${r.month}-${r.location_label}`;
+    const cell = incidentMonthLocationCells.get(key) ?? {
+      year: Number(r.year),
+      month: Number(r.month),
+      location: r.location_label as string,
+      value: 0,
+    };
+    cell.value++;
+    incidentMonthLocationCells.set(key, cell);
+  }
+  const incidentsByMonthLocation = [...incidentMonthLocationCells.values()].sort(
+    (a, b) => a.year - b.year || a.month - b.month,
+  );
 
   const incidentsByYear = rowsOf(
     await db.execute(sql`
@@ -834,8 +859,9 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
    */
   const incidentRegister = rowsOf(
     await db.execute(sql`
-      SELECT i.id, i.reference_no, i.incident_type, i.severity, i.status,
-             i.incident_date, i.description, i.investigator,
+      SELECT i.id, i.reference_no, i.incident_type, i.severity, i.severity_score,
+             i.status, i.incident_date, i.description, i.investigator,
+             i.location_id,
              COALESCE(l.name, i.location, 'Unassigned') AS location_label
       FROM incident_register i
       LEFT JOIN hse_locations l ON l.id = i.location_id
@@ -844,6 +870,56 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       LIMIT 100
     `),
   );
+
+  /**
+   * The incident risk matrix: severity as entered (1-5) against occurrence
+   * banded from exposure (1-5), counted per cell.
+   *
+   * `likelihood` is the occurrence score — the name the shared RiskMatrix
+   * component and the HIRARC register use for the same axis, so one component
+   * can draw both. Cases whose month has no manhours recorded cannot be placed
+   * on the occurrence axis at all; they are counted in `riskUnscored` rather
+   * than dropped quietly or parked in a corner cell they did not earn.
+   */
+  const scoreIncident = await buildIncidentRiskScorer();
+  const asScorable = (r: any) => ({
+    incidentDate: r.incident_date,
+    locationId: r.location_id ?? null,
+    severityScore: r.severity_score ?? null,
+    severity: r.severity,
+  });
+
+  const matrixCells = new Map<
+    string,
+    { likelihood: number; severity: number; count: number }
+  >();
+  let incidentRiskUnscored = 0;
+  for (const row of incidentRows) {
+    const scored = scoreIncident(asScorable(row));
+    if (scored.occurrenceScore == null) {
+      incidentRiskUnscored++;
+      continue;
+    }
+    const k = `${scored.occurrenceScore}-${scored.severityScore}`;
+    const cell =
+      matrixCells.get(k) ??
+      { likelihood: scored.occurrenceScore, severity: scored.severityScore, count: 0 };
+    cell.count++;
+    matrixCells.set(k, cell);
+  }
+  const incidentRiskMatrix = [...matrixCells.values()];
+
+  /** The register rows with the same three derived numbers the matrix is built on. */
+  const incidentRegisterScored = incidentRegister.map((r: any) => {
+    const scored = scoreIncident(asScorable(r));
+    return {
+      ...r,
+      severity_score: scored.severityScore,
+      occurrence_score: scored.occurrenceScore,
+      occurrence_rate: scored.occurrenceRate,
+      risk_score: scored.riskScore,
+    };
+  });
 
   const inspectionRegister = rowsOf(
     await db.execute(sql`
@@ -1051,7 +1127,10 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
         { key: "other", label: "Uncategorised", value: byCategory.other, recordable: false },
       ]),
       byLocation: incidentsByLocation,
-      bySeverity: incidentsBySeverity,
+      byMonthLocation: incidentsByMonthLocation,
+      /** Severity × occurrence cells, and the cases exposure cannot place. */
+      riskMatrix: incidentRiskMatrix,
+      riskUnscored: incidentRiskUnscored,
       /**
        * The summary page's Safety Index box: exposure and the three
        * frequency rates, together so they can't disagree with each other.
@@ -1061,7 +1140,7 @@ router.get("/hse/dashboard", async (req, res): Promise<void> => {
       byYear: incidentsByYear,
       byMonth: incidentsByMonth,
       byYearMonth: incidentsByYearMonth,
-      register: incidentRegister,
+      register: incidentRegisterScored,
     },
     uauc: {
       byClassification: uaucByClassification,

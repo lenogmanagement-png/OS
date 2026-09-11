@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -53,12 +53,19 @@ import {
   MultiSelectFilter,
   matchesFilter,
 } from "@/components/multi-select-filter";
+import { SearchableSelect } from "@/components/searchable-select";
+import { listHseLocations, listHseProjects } from "@/lib/hse-ms-api";
 import {
   listIncidents,
   createIncident,
   updateIncident,
   INCIDENT_TYPES,
   INCIDENT_TYPE_LABELS,
+  INCIDENT_SEVERITY_SCORES,
+  INCIDENT_SEVERITY_LABELS,
+  INCIDENT_SEVERITY_HELP,
+  OCCURRENCE_BAND_LABELS,
+  riskBandOf,
   type IncidentRegister,
 } from "@/lib/incident-register-api";
 
@@ -67,7 +74,18 @@ const formSchema = z.object({
   incidentDate: z.string().min(1, "Required"),
   incidentType: z.enum(INCIDENT_TYPES),
   location: z.string().min(1, "Required"),
-  severity: z.enum(["low", "medium", "high"]),
+  /**
+   * The registered site behind `location`, set by the same dropdown. It is what
+   * the dashboard filters and the occurrence rate join on, so a record keyed
+   * from the register carries both the name and the link; null means the site
+   * was typed before the Location Register existed.
+   */
+  locationId: z.number().int().nullable(),
+  /**
+   * Severity 1-5. The three-tier word is no longer asked for — the server
+   * derives it from this score, so the form sends one field, not two.
+   */
+  severityScore: z.coerce.number().int().min(1).max(5),
   description: z.string().min(1, "Required"),
   investigator: z.string().optional().nullable(),
   correctiveAction: z.string().optional().nullable(),
@@ -89,7 +107,8 @@ const EMPTY_FORM: FormValues = {
   incidentDate: "",
   incidentType: "near_miss",
   location: "",
-  severity: "low",
+  locationId: null,
+  severityScore: 3,
   description: "",
   investigator: "",
   correctiveAction: "",
@@ -110,7 +129,11 @@ function toFormValues(r: IncidentRegister): FormValues {
     incidentDate: r.incidentDate,
     incidentType: r.incidentType,
     location: r.location,
-    severity: r.severity,
+    locationId: r.locationId ?? null,
+    // A record filed before the 1-5 scale has no score; open it on the
+    // midpoint of the band it was filed under rather than on a silent default,
+    // so saving it cannot quietly downgrade a case that was marked high.
+    severityScore: r.severityScore ?? SEVERITY_FROM_BAND[r.severity] ?? 2,
     description: r.description,
     investigator: r.investigator ?? "",
     correctiveAction: r.correctiveAction ?? "",
@@ -146,12 +169,49 @@ function Clamped({ text }: { text: string | null }) {
   );
 }
 
-const SEVERITY_BADGE: Record<string, "secondary" | "default" | "destructive"> =
-  {
-    low: "secondary",
-    medium: "default",
-    high: "destructive",
-  };
+/** Where a pre-scale record opens in the form, and how its row is ranked. */
+const SEVERITY_FROM_BAND: Record<string, number> = { low: 2, medium: 3, high: 4 };
+
+/** The score a row is read at, scored or not — mirrors severityScoreOf on the server. */
+const scoreOf = (r: IncidentRegister): number =>
+  r.severityScore ?? SEVERITY_FROM_BAND[r.severity] ?? 2;
+
+const SEVERITY_BADGE: Record<number, "secondary" | "default" | "destructive"> = {
+  1: "secondary",
+  2: "secondary",
+  3: "default",
+  4: "destructive",
+  5: "destructive",
+};
+
+/**
+ * Severity × occurrence, banded on the same 15/8 cut as the HIRARC matrix.
+ * Unscorable cases — no manhours recorded for the incident's month — show a
+ * dash, not a zero: there is no denominator, which is not the same as no risk.
+ */
+function RiskCell({ row }: { row: IncidentRegister }) {
+  if (row.riskScore == null || row.occurrenceScore == null) {
+    return (
+      <span
+        className="text-muted-foreground"
+        title="No safe manhours recorded for this incident's month, so occurrence cannot be rated."
+      >
+        —
+      </span>
+    );
+  }
+  const band = riskBandOf(row.riskScore);
+  return (
+    <Badge
+      variant={
+        band === "high" ? "destructive" : band === "medium" ? "default" : "secondary"
+      }
+      title={`Severity ${scoreOf(row)} × Occurrence ${row.occurrenceScore} = ${row.riskScore}`}
+    >
+      {row.riskScore}
+    </Badge>
+  );
+}
 
 export default function IncidentRegisterPage() {
   const queryClient = useQueryClient();
@@ -171,11 +231,62 @@ export default function IncidentRegisterPage() {
     control,
     handleSubmit,
     reset,
+    setValue,
+    watch,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: EMPTY_FORM,
   });
+
+  /**
+   * Location and project both come from the registers rather than free text.
+   *
+   * The Location Register (HSE Admin → Location Register) is the list of sites,
+   * and the projects under it are the work those sites carry — the same source
+   * the dashboard filters by. Typing them here is what produced four spellings
+   * of one plant, and a typed site has no id to join the occurrence rate or the
+   * dashboard filters on.
+   */
+  const { data: locations = [] } = useQuery({
+    queryKey: ["hse-locations"],
+    queryFn: listHseLocations,
+  });
+
+  const watchedLocationId = watch("locationId");
+
+  const { data: siteProjects = [] } = useQuery({
+    queryKey: ["hse-projects", watchedLocationId],
+    queryFn: () => listHseProjects(Number(watchedLocationId)),
+    enabled: watchedLocationId != null,
+  });
+
+  const locationOptions = useMemo(() => {
+    const opts = locations
+      .filter((l) => l.active !== 0)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+      .map((l) => ({ value: l.name, label: l.name }));
+    // A record filed before its site reached the register keeps its own value as
+    // an option, marked for what it is. Without this the field reads as empty on
+    // open, and a save meant for a typo elsewhere would look like it had cleared
+    // the location.
+    const current = editing?.location?.trim();
+    if (current && !opts.some((o) => o.value === current)) {
+      opts.unshift({ value: current, label: `${current} (not in the register)` });
+    }
+    return opts;
+  }, [locations, editing]);
+
+  const projectOptions = useMemo(() => {
+    const opts = siteProjects
+      .filter((p) => p.active !== 0)
+      .map((p) => ({ value: p.name, label: p.name }));
+    const current = editing?.projectName?.trim();
+    if (current && !opts.some((o) => o.value === current)) {
+      opts.unshift({ value: current, label: `${current} (not in the register)` });
+    }
+    return opts;
+  }, [siteProjects, editing]);
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: ["incident-register"] });
@@ -259,8 +370,7 @@ export default function IncidentRegisterPage() {
     if (!matchesFilter(monthFilter, r.incidentDate.slice(0, 7)))
       return false;
     if (!matchesFilter(typeFilter, r.incidentType)) return false;
-    if (!matchesFilter(severityFilter, r.severity))
-      return false;
+    if (!matchesFilter(severityFilter, String(scoreOf(r)))) return false;
     if (!matchesFilter(statusFilter, r.status)) return false;
     if (!needle) return true;
     return [
@@ -297,7 +407,7 @@ export default function IncidentRegisterPage() {
     total: filtered.length,
     open: filtered.filter((r) => r.status === "open").length,
     closed: filtered.filter((r) => r.status === "closed").length,
-    high: filtered.filter((r) => r.severity === "high").length,
+    high: filtered.filter((r) => scoreOf(r) >= 4).length,
     injuries: filtered.filter((r) => (r.injuries ?? "").trim() !== "").length,
     nearMiss: filtered.filter((r) => r.incidentType === "near_miss").length,
   };
@@ -369,12 +479,31 @@ export default function IncidentRegisterPage() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <Label htmlFor="projectName">Project name</Label>
-                  <Input
-                    id="projectName"
-                    placeholder="e.g. PCMSB Turnaround 2026"
-                    {...register("projectName")}
+                  <Label>Project</Label>
+                  <Controller
+                    control={control}
+                    name="projectName"
+                    render={({ field }) => (
+                      <SearchableSelect
+                        value={field.value ?? ""}
+                        onChange={field.onChange}
+                        options={projectOptions}
+                        disabled={watchedLocationId == null}
+                        placeholder={
+                          watchedLocationId == null
+                            ? "Choose a location first"
+                            : "Select a project…"
+                        }
+                        searchPlaceholder="Search projects…"
+                        emptyText="No project matches. Add it in HSE Admin → Location Register."
+                      />
+                    )}
                   />
+                  {watchedLocationId != null && projectOptions.length === 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      No active projects registered for this site yet.
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="incidentTime">Time</Label>
@@ -412,33 +541,64 @@ export default function IncidentRegisterPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Severity</Label>
+                  <Label>Severity (1-5)</Label>
                   <Controller
                     control={control}
-                    name="severity"
+                    name="severityScore"
                     render={({ field }) => (
                       <Select
-                        value={field.value}
-                        onValueChange={field.onChange}
+                        value={String(field.value)}
+                        onValueChange={(v) => field.onChange(Number(v))}
                       >
                         <SelectTrigger>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="low">Low</SelectItem>
-                          <SelectItem value="medium">Medium</SelectItem>
-                          <SelectItem value="high">High</SelectItem>
+                          {INCIDENT_SEVERITY_SCORES.map((n) => (
+                            <SelectItem key={n} value={String(n)}>
+                              {n} — {INCIDENT_SEVERITY_LABELS[n]} ({INCIDENT_SEVERITY_HELP[n]})
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     )}
                   />
+                  <p className="text-xs text-muted-foreground">
+                    Occurrence is not entered — it is rated from the safe
+                    manhours recorded for this incident's month.
+                  </p>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <Label htmlFor="location">Location</Label>
-                  <Input id="location" {...register("location")} />
+                  <Label>Location</Label>
+                  <Controller
+                    control={control}
+                    name="location"
+                    render={({ field }) => (
+                      <SearchableSelect
+                        value={field.value ?? ""}
+                        onChange={(name) => {
+                          field.onChange(name);
+                          // The name is what the register prints; the id is what
+                          // the dashboard filters and the occurrence rate joins
+                          // on. Both are set from one choice so they cannot
+                          // disagree, and a value carried over from free text
+                          // clears the id rather than keeping a stale link.
+                          setValue(
+                            "locationId",
+                            locations.find((l) => l.name === name)?.id ?? null,
+                            { shouldDirty: true },
+                          );
+                        }}
+                        options={locationOptions}
+                        placeholder="Select a location…"
+                        searchPlaceholder="Search locations…"
+                        emptyText="No location matches. Add it in HSE Admin → Location Register."
+                      />
+                    )}
+                  />
                   {errors.location && (
                     <p className="text-xs text-destructive">
                       {errors.location.message}
@@ -605,11 +765,10 @@ export default function IncidentRegisterPage() {
           className="h-9"
           selected={severityFilter}
           onChange={setSeverityFilter}
-          options={[
-            { value: "low", label: "Low" },
-            { value: "medium", label: "Medium" },
-            { value: "high", label: "High" },
-          ]}
+          options={INCIDENT_SEVERITY_SCORES.map((n) => ({
+            value: String(n),
+            label: `${n} — ${INCIDENT_SEVERITY_LABELS[n]}`,
+          }))}
         />
         <MultiSelectFilter
           label="Status"
@@ -687,6 +846,8 @@ export default function IncidentRegisterPage() {
               <TableHead>Type</TableHead>
               <TableHead>Location</TableHead>
               <TableHead>Severity</TableHead>
+              <TableHead>Occurrence</TableHead>
+              <TableHead>Risk</TableHead>
               <TableHead>Personnel Involved</TableHead>
               <TableHead>Activity / Task</TableHead>
               <TableHead>Description</TableHead>
@@ -704,7 +865,7 @@ export default function IncidentRegisterPage() {
             {isLoading && (
               <TableRow>
                 <TableCell
-                  colSpan={18}
+                  colSpan={20}
                   className="text-center text-muted-foreground py-8"
                 >
                   Loading...
@@ -714,7 +875,7 @@ export default function IncidentRegisterPage() {
             {!isLoading && all.length === 0 && (
               <TableRow>
                 <TableCell
-                  colSpan={18}
+                  colSpan={20}
                   className="text-center text-muted-foreground py-8"
                 >
                   No incidents recorded yet.
@@ -724,7 +885,7 @@ export default function IncidentRegisterPage() {
             {!isLoading && all.length > 0 && filtered.length === 0 && (
               <TableRow>
                 <TableCell
-                  colSpan={18}
+                  colSpan={20}
                   className="text-center text-muted-foreground py-8"
                 >
                   No incidents match these filters.
@@ -741,11 +902,34 @@ export default function IncidentRegisterPage() {
                 <TableCell>{r.location}</TableCell>
                 <TableCell>
                   <Badge
-                    variant={SEVERITY_BADGE[r.severity]}
-                    className="capitalize"
+                    variant={SEVERITY_BADGE[scoreOf(r)]}
+                    title={INCIDENT_SEVERITY_HELP[scoreOf(r)]}
                   >
-                    {r.severity}
+                    {scoreOf(r)} — {INCIDENT_SEVERITY_LABELS[scoreOf(r)]}
                   </Badge>
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
+                  {r.occurrenceScore == null ? (
+                    <span
+                      className="text-muted-foreground"
+                      title="No safe manhours recorded for this incident's month."
+                    >
+                      —
+                    </span>
+                  ) : (
+                    <span
+                      className="tabular-nums"
+                      title={`${OCCURRENCE_BAND_LABELS[r.occurrenceScore]} — ${r.occurrenceCases} case(s) against ${Number(r.occurrenceManhours).toLocaleString()} manhours that month`}
+                    >
+                      {r.occurrenceScore}{" "}
+                      <span className="text-muted-foreground">
+                        ({r.occurrenceRate}/100k)
+                      </span>
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <RiskCell row={r} />
                 </TableCell>
                 <TableCell className="max-w-[160px]">
                   <Clamped text={r.personnelInvolved} />

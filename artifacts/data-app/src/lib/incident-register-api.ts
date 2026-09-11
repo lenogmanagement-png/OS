@@ -1,6 +1,48 @@
 export type IncidentSeverity = "low" | "medium" | "high";
 export type IncidentStatus = "open" | "closed";
 
+/**
+ * Severity on the 1-5 scale the form asks for. The legacy three-tier
+ * `severity` word is derived from it server-side (routes/incidentRegister.ts),
+ * so nothing sends both.
+ */
+export const INCIDENT_SEVERITY_SCORES = [1, 2, 3, 4, 5] as const;
+
+export const INCIDENT_SEVERITY_LABELS: Record<number, string> = {
+  1: "Negligible",
+  2: "Minor",
+  3: "Moderate",
+  4: "Major",
+  5: "Catastrophic",
+};
+
+/** The longer form, for the dropdown — a bare number says nothing about the line between 3 and 4. */
+export const INCIDENT_SEVERITY_HELP: Record<number, string> = {
+  1: "No treatment needed",
+  2: "First aid only",
+  3: "Medical treatment, no lost time",
+  4: "Lost time or disabling injury",
+  5: "Fatality or permanent disability",
+};
+
+/**
+ * Occurrence bands, mirroring OCCURRENCE_BANDS in the server's
+ * lib/incidentRisk.ts — cases per 100,000 manhours in the incident's month.
+ * Display only; the score itself always comes from the server.
+ */
+export const OCCURRENCE_BAND_LABELS: Record<number, string> = {
+  1: "Rare (under 1 per 100k manhours)",
+  2: "Unlikely (1 to 3)",
+  3: "Possible (3 to 6)",
+  4: "Likely (6 to 10)",
+  5: "Almost certain (10 and above)",
+};
+
+/** Risk score bands, the same 15/8 cut the HIRARC matrix uses. */
+export function riskBandOf(score: number): "low" | "medium" | "high" {
+  return score >= 15 ? "high" : score >= 8 ? "medium" : "low";
+}
+
 export const INCIDENT_TYPES = [
   "first_aid_case",
   "medical_treatment_case",
@@ -40,7 +82,17 @@ export interface IncidentRegister {
   incidentDate: string;
   incidentType: IncidentType;
   location: string;
+  /**
+   * The registered site behind `location`, where the record was keyed from the
+   * Location Register. Null on rows whose site was typed as free text; the
+   * dashboard and the occurrence rate fall back to the month's company-wide
+   * figures for those.
+   */
+  locationId: number | null;
+  /** Derived band of severityScore, kept for the older readers of this field. */
   severity: IncidentSeverity;
+  /** 1-5 as entered. Null only on records filed before the scale existed. */
+  severityScore: number | null;
   description: string;
   investigator: string | null;
   correctiveAction: string | null;
@@ -60,11 +112,33 @@ export interface IncidentRegister {
   closedAt: string | null;
   createdAt: string;
   updatedAt: string;
+
+  /**
+   * Computed on every read, never stored — cases in this incident's month per
+   * 100,000 manhours recorded for the same month, that rate banded 1-5, and
+   * severity × occurrence. All null together when the month has no manhours to
+   * divide by: unknown exposure is not the same as a low rate.
+   */
+  occurrenceRate: number | null;
+  occurrenceScore: number | null;
+  occurrenceManhours: number | null;
+  occurrenceCases: number | null;
+  riskScore: number | null;
 }
 
 export type InsertIncidentRegister = Omit<
   IncidentRegister,
-  "id" | "status" | "closedAt" | "createdAt" | "updatedAt"
+  | "id"
+  | "status"
+  | "closedAt"
+  | "createdAt"
+  | "updatedAt"
+  | "severity"
+  | "occurrenceRate"
+  | "occurrenceScore"
+  | "occurrenceManhours"
+  | "occurrenceCases"
+  | "riskScore"
 >;
 
 class IncidentRegisterApiError extends Error {

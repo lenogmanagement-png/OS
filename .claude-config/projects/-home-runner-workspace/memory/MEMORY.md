@@ -1,2 +1,3 @@
 - [db:sync silently applies nothing](db-sync-blocked-hook-probe.md) — drizzle-kit push stalls on an interactive prompt and exits 0; verify tables exist, never trust the output
 - [Payroll is all Malaysian citizens](payroll-all-malaysian-citizens.md) — EPF always Third Schedule Part A/E; the citizen default is a stated fact, not a stub
+- [HSE dashboard card idiom](hse-dashboard-uauc-card-idiom.md) — "same style as the UAUC tab" means share bars with counts, not donuts

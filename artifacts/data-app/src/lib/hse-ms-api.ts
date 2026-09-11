@@ -499,7 +499,16 @@ export interface HseDashboard {
   incidents: {
     categories: { key: string; label: string; value: number; recordable: boolean }[];
     byLocation: { name: string; value: number }[];
-    bySeverity: { name: string; value: number }[];
+    /** The same counts split by month and location — one line per site on the timeline. */
+    byMonthLocation: { year: number; month: number; location: string; value: number }[];
+    /**
+     * Incident risk matrix cells: `likelihood` is the occurrence score (1-5,
+     * banded from cases per 100,000 manhours in the incident's month) and
+     * `severity` the 1-5 score on the record. `riskUnscored` counts the cases
+     * whose month has no manhours to divide by, which cannot be placed.
+     */
+    riskMatrix: { likelihood: number; severity: number; count: number }[];
+    riskUnscored: number;
     byYear: { year: number; value: number }[];
     byMonth: { month: string; value: number }[];
     /** The same counts split into year and calendar month, for one line per year. */
@@ -525,6 +534,12 @@ export interface HseDashboard {
       reference_no: string | null;
       incident_type: string;
       severity: string;
+      /** 1-5 as entered, or the midpoint of the legacy band for older records. */
+      severity_score: number;
+      /** Null where the incident's month has no manhours to divide by. */
+      occurrence_score: number | null;
+      occurrence_rate: number | null;
+      risk_score: number | null;
       status: string;
       incident_date: string;
       description: string;

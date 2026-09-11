@@ -4,8 +4,28 @@ import {
   db,
   incidentRegisterTable,
   insertIncidentRegisterSchema,
+  severityBandOf,
 } from "@workspace/db";
 import { requireOperationOrSuperAdmin } from "../middlewares/auth";
+import { buildIncidentRiskScorer } from "../lib/incidentRisk";
+
+/**
+ * The three-tier `severity` text column is a derived band of the 1-5 score the
+ * form now sends: everything still reading the word — search, the HSE General
+ * Indicator — keeps working without a retype of a live column. A payload that
+ * carries only the word (the CSV import) is left exactly as it was.
+ */
+function withSeverityBand<T extends { severityScore?: number | null; severity?: unknown }>(
+  values: T,
+): T & { severity: string } {
+  const severity =
+    values.severityScore != null
+      ? severityBandOf(values.severityScore)
+      : typeof values.severity === "string" && values.severity
+        ? values.severity
+        : "low";
+  return { ...values, severity };
+}
 
 const router: IRouter = Router();
 
@@ -16,7 +36,9 @@ router.get("/hse/incidents", async (_req, res): Promise<void> => {
     .select()
     .from(incidentRegisterTable)
     .orderBy(desc(incidentRegisterTable.incidentDate));
-  res.json(rows);
+  // Occurrence and risk are computed per read, never stored — see lib/incidentRisk.
+  const score = await buildIncidentRiskScorer();
+  res.json(rows.map(score));
 });
 
 router.post("/hse/incidents", async (req, res): Promise<void> => {
@@ -27,9 +49,10 @@ router.post("/hse/incidents", async (req, res): Promise<void> => {
   }
   const [created] = await db
     .insert(incidentRegisterTable)
-    .values(parsed.data)
+    .values(withSeverityBand(parsed.data))
     .returning();
-  res.status(201).json(created);
+  const score = await buildIncidentRiskScorer();
+  res.status(201).json(score(created));
 });
 
 router.patch("/hse/incidents/:id", async (req, res): Promise<void> => {
@@ -72,11 +95,12 @@ router.patch("/hse/incidents/:id", async (req, res): Promise<void> => {
 
   const [updated] = await db
     .update(incidentRegisterTable)
-    .set({ ...parsed.data, status, closedAt })
+    .set({ ...withSeverityBand(parsed.data), status, closedAt })
     .where(eq(incidentRegisterTable.id, id))
     .returning();
 
-  res.json(updated);
+  const score = await buildIncidentRiskScorer();
+  res.json(score(updated));
 });
 
 // No DELETE — this is a compliance case log, not disposable planning

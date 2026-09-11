@@ -13,8 +13,9 @@ import { hseLocationsTable } from "./hseReference";
 // (fatality, fire/explosion) — the count itself, not a status, is what's
 // tracked; a record only exists here when something happened.
 //
-// severity: "low" | "medium" | "high" — same three-tier scale used
-// elsewhere in this HSE module (see Risk Register) for consistency.
+// severity: "low" | "medium" | "high" — the original three-tier scale, now a
+// derived band of severityScore (1-5) rather than something the form asks for
+// directly. See the severityScore comment below.
 //
 // referenceNo is free text, not auto-numbered — the existing screenshots
 // show formats like "NM-2023-001", but the exact numbering convention
@@ -28,6 +29,21 @@ export const incidentRegisterTable = pgTable("incident_register", {
   incidentType: text("incident_type").notNull(),
   location: text("location").notNull(),
   severity: text("severity").notNull().default("low"),
+
+  /**
+   * Severity on the 1-5 HIRARC scale, which is what the form now asks for and
+   * what the incident risk matrix plots.
+   *
+   * Additive rather than a retype of `severity` above: that column holds
+   * "low"/"medium"/"high" on live records, and turning it into an integer is a
+   * drop-and-recreate to drizzle-kit — a production data event for a field that
+   * can be expressed alongside instead. `severity` is kept in sync as the
+   * three-tier band of this score (see `severityBandOf`) so everything still
+   * reading the text column — search, the HSE General Indicator — keeps
+   * working. Nullable because records made before the scale existed have no
+   * score; reads fall back to the band mapping in `severityScoreOf`.
+   */
+  severityScore: integer("severity_score"),
 
   description: text("description").notNull(),
   investigator: text("investigator"),
@@ -103,6 +119,55 @@ export const INCIDENT_TYPES = [
   "near_miss",
 ] as const;
 
+/**
+ * The 1-5 severity scale, worst last, as printed on the incident report form.
+ * The labels are the scale — a bare number in a dropdown tells an investigator
+ * nothing about where the line between 3 and 4 is.
+ */
+export const INCIDENT_SEVERITY_SCORES = [1, 2, 3, 4, 5] as const;
+
+export const INCIDENT_SEVERITY_LABELS: Record<number, string> = {
+  1: "1 — Negligible (no treatment needed)",
+  2: "2 — Minor (first aid only)",
+  3: "3 — Moderate (medical treatment, no lost time)",
+  4: "4 — Major (lost time or disabling injury)",
+  5: "5 — Catastrophic (fatality or permanent disability)",
+};
+
+/**
+ * The legacy three-tier band a 1-5 score falls in, which is what the `severity`
+ * text column keeps holding.
+ */
+export function severityBandOf(score: number): "low" | "medium" | "high" {
+  if (score >= 4) return "high";
+  if (score === 3) return "medium";
+  return "low";
+}
+
+/**
+ * The score to read for a record, scored or not.
+ *
+ * A record made before the 1-5 scale existed is placed at the middle of the
+ * band it was filed under rather than dropped from the matrix: "high" is a
+ * statement about severity, and a matrix that silently omits the high-severity
+ * cases is worse than one that places them approximately. Anything scored
+ * since wins over the band.
+ */
+export function severityScoreOf(row: {
+  severityScore?: number | null;
+  severity?: string | null;
+}): number {
+  if (row.severityScore != null) return row.severityScore;
+  switch ((row.severity ?? "").toLowerCase()) {
+    case "high":
+      return 4;
+    case "medium":
+      return 3;
+    default:
+      return 2;
+  }
+}
+
 export const insertIncidentRegisterSchema = createInsertSchema(
   incidentRegisterTable,
 )
@@ -115,7 +180,24 @@ export const insertIncidentRegisterSchema = createInsertSchema(
   })
   .extend({
     incidentType: z.enum(INCIDENT_TYPES),
-    severity: z.enum(["low", "medium", "high"]),
+    /**
+     * Optional on the way in: the form sends `severityScore`, and the server
+     * derives this band from it (routes/incidentRegister.ts). Still accepted
+     * directly so the CSV import, which carries the three-tier word, keeps
+     * working untouched.
+     */
+    severity: z.enum(["low", "medium", "high"]).optional(),
+    /**
+     * Nullable rather than required: editing a record filed before the scale
+     * existed merges the stored row, and that row has no score to merge.
+     */
+    severityScore: z
+      .number()
+      .int()
+      .min(1)
+      .max(5)
+      .nullable()
+      .optional(),
   });
 
 export type InsertIncidentRegister = z.infer<

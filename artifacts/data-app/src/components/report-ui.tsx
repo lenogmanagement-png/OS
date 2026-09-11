@@ -619,8 +619,22 @@ export function TargetTile({
  */
 export function RiskMatrix({
   cells,
+  xLabel = "Likelihood",
+  yLabel = "Severity",
+  unit = "hazard",
+  footnote,
 }: {
   cells: { likelihood: number; severity: number; count: number }[];
+  /** The horizontal axis. Incidents rate occurrence on it, HIRARC likelihood. */
+  xLabel?: string;
+  yLabel?: string;
+  /** What a count counts, singular — "hazard", "incident". */
+  unit?: string;
+  /**
+   * Replaces the default note under the bands. `null` drops the note entirely,
+   * for a card whose title and axes already say what the cells are.
+   */
+  footnote?: ReactNode | null;
 }) {
   const accents = useAccents();
   const bandColor = (score: number) =>
@@ -630,7 +644,7 @@ export function RiskMatrix({
 
   return (
     <div>
-      <p className="text-[9px] text-muted-foreground text-center mb-1.5">Likelihood</p>
+      <p className="text-[9px] text-muted-foreground text-center mb-1.5">{xLabel}</p>
       <div className="grid gap-[3px] justify-center" style={{ gridTemplateColumns: "auto repeat(5, 38px)" }}>
         <div />
         {[1, 2, 3, 4, 5].map((n) => (
@@ -650,7 +664,7 @@ export function RiskMatrix({
               return (
                 <div
                   key={l}
-                  title={`Likelihood ${l} × Severity ${s} = ${score}${count ? ` — ${count} hazard${count > 1 ? "s" : ""}` : ""}`}
+                  title={`${xLabel} ${l} × ${yLabel} ${s} = ${score}${count ? ` — ${count} ${unit}${count > 1 ? "s" : ""}` : ""}`}
                   className="w-[38px] h-[38px] rounded-md grid place-items-center text-[10px] font-bold tabular-nums border transition-colors"
                   style={
                     count
@@ -669,7 +683,7 @@ export function RiskMatrix({
           </Fragment>
         ))}
       </div>
-      <p className="text-[9px] text-muted-foreground text-center mt-1">Severity</p>
+      <p className="text-[9px] text-muted-foreground text-center mt-1">{yLabel}</p>
       <div className="flex flex-col gap-1 mt-2.5">
         {(
           [
@@ -684,10 +698,16 @@ export function RiskMatrix({
           </div>
         ))}
       </div>
-      <p className="text-[9px] text-muted-foreground mt-2">
-        Filled cells show the number of registered hazards; empty cells show the
-        band score.
-      </p>
+      {footnote !== null && (
+        <p className="text-[9px] text-muted-foreground mt-2">
+          {footnote ?? (
+            <>
+              Filled cells show the number of registered {unit}s; empty cells
+              show the band score.
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
 }
