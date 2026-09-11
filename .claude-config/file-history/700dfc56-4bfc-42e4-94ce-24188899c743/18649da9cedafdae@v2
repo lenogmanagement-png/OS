@@ -1,0 +1,782 @@
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { useQuery } from "@tanstack/react-query";
+import { FileText, Printer, Loader2 } from "lucide-react";
+import {
+  PieChart,
+  Pie,
+  Cell,
+  BarChart,
+  Bar,
+  ComposedChart,
+  Area,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  LabelList,
+} from "recharts";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { printArea } from "@/lib/print-utils";
+import { orderJobTypes } from "@/lib/chart-palette";
+import logoUrl from "@assets/Lenog Company Header (Labuan)_page-0001 - Copy111.jpg";
+
+/**
+ * The commercial dashboard as one dark landscape sheet.
+ *
+ * A second export rather than a mode of the first, because it is a different
+ * document: the first prints the page as it stands, scaled; this is a fixed
+ * one-page composition — every panel placed, nothing re-flowing — in the dark
+ * presentation styling. Both read the same endpoint, so the two can differ in
+ * form but never in figures.
+ *
+ * Laid out at exactly the printable area of an A4 landscape sheet at 96dpi
+ * (297mm − 2×5mm ≈ 1096px, 210mm − 2×5mm ≈ 756px), so it prints at 1:1 with
+ * no zoom and no risk of a second page: a canvas that has to be scaled is a
+ * canvas whose charts measure themselves against the wrong width.
+ */
+const CANVAS_W = 1096;
+const CANVAS_H = 756;
+
+/* ── The deck's palette. Fixed hexes, not tokens: this sheet is dark whatever
+      theme the app is in, and prints that way. ────────────────────────────── */
+const PAGE = "#0A0E0F";
+const PANEL = "#131A1B";
+const LINE = "#22302F";
+/** The mark's green, lifted for a black ground. */
+const TEAL = "#19C7A5";
+/** The pale end of the logo ramp — the minority slice of every donut. */
+const MINT = "#CDEFE4";
+const INK = "#FFFFFF";
+const MUTED = "#8FA3A2";
+
+/** Job-type hues, brand green first and the rest spaced around it. */
+const JOB_HUES = [
+  "#19C7A5",
+  "#4C9AE8",
+  "#E8B33C",
+  "#7BE0C4",
+  "#B08CE8",
+  "#EF7A6B",
+  "#2F8F79",
+  "#F2A25C",
+];
+
+type Summary = {
+  kpis: {
+    srfReceived: number;
+    poReceived: number;
+    onGoingJob: number;
+    completedJob: number;
+    pendingToSc: number;
+    pendingPayment: number;
+    sentForPayment: number;
+    paid: number;
+    totalPoAmount: number;
+    totalInvoiceAmount: number;
+    pendingToScAmount: number;
+    pendingPaymentAmount: number;
+    paidAmount: number;
+  };
+  srfStatusDonut: { name: string; value: number }[];
+  cwcStatusDonut: { name: string; value: number }[];
+  scStatusDonut: { name: string; value: number }[];
+  jobTypeMonthly: Record<string, number | string>[];
+  poVsClaimMonthly: { month: string; poCount: number; submissionCount: number }[];
+  netTransactionMonthly: {
+    month: string;
+    poValue: number;
+    invoiceAmount: number;
+    claimAmount: number;
+  }[];
+};
+
+const MYR = (n: number | null | undefined) => {
+  if (n == null) return "—";
+  if (Math.abs(n) >= 1_000_000) return `RM${(n / 1_000_000).toFixed(2)}M`;
+  if (Math.abs(n) >= 1_000) return `RM${(n / 1_000).toFixed(2)}K`;
+  return `RM${Math.round(n)}`;
+};
+
+function monthLabel(ym: string) {
+  const [y, m] = String(ym).split("-");
+  const d = new Date(Number(y), Number(m) - 1, 1);
+  return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+}
+
+/* ── Pieces ───────────────────────────────────────────────────────────────── */
+
+function Panel({
+  children,
+  style,
+}: {
+  children: React.ReactNode;
+  style?: React.CSSProperties;
+}) {
+  return (
+    <div
+      style={{
+        background: PANEL,
+        border: `1px solid ${LINE}`,
+        borderRadius: 8,
+        padding: 8,
+        overflow: "hidden",
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function PanelTitle({ children }: { children: React.ReactNode }) {
+  return (
+    <p
+      style={{
+        fontSize: 11,
+        fontWeight: 700,
+        color: INK,
+        textAlign: "center",
+        margin: "0 0 2px",
+      }}
+    >
+      {children}
+    </p>
+  );
+}
+
+/**
+ * A status split as a ring with its legend under it.
+ *
+ * Two slices, drawn from a 90° start so the majority sweeps clockwise from
+ * the top — the reference deck's own reading order. The figures sit in the
+ * legend rather than on leader lines: a leader line that has to dodge a
+ * neighbouring panel is worse than a number under the ring.
+ */
+function Donut({
+  title,
+  data,
+  size = 150,
+}: {
+  title: string;
+  data: { name: string; value: number }[];
+  size?: number;
+}) {
+  const total = data.reduce((s, d) => s + d.value, 0);
+  const shown = data.filter((d) => d.value > 0);
+  return (
+    <Panel style={{ display: "flex", flexDirection: "column" }}>
+      <PanelTitle>{title}</PanelTitle>
+      {total === 0 ? (
+        <p style={{ fontSize: 10, color: MUTED, textAlign: "center", padding: "28px 0" }}>
+          No data
+        </p>
+      ) : (
+        <>
+          <div style={{ display: "flex", justifyContent: "center" }}>
+            <PieChart width={size} height={size}>
+              <Pie
+                data={shown}
+                dataKey="value"
+                nameKey="name"
+                cx="50%"
+                cy="50%"
+                innerRadius={size * 0.27}
+                outerRadius={size * 0.46}
+                startAngle={90}
+                endAngle={-270}
+                stroke="none"
+                isAnimationActive={false}
+              >
+                {shown.map((d, i) => (
+                  <Cell key={d.name} fill={i === 0 ? TEAL : MINT} />
+                ))}
+              </Pie>
+            </PieChart>
+          </div>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "center",
+              columnGap: 10,
+              rowGap: 2,
+              marginTop: 2,
+            }}
+          >
+            {data.map((d, i) => (
+              <span
+                key={d.name}
+                style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+              >
+                <span
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 999,
+                    background: i === 0 ? TEAL : MINT,
+                    display: "inline-block",
+                  }}
+                />
+                <span style={{ fontSize: 8.5, color: MUTED }}>
+                  {d.name}{" "}
+                  <span style={{ color: INK, fontWeight: 700 }}>
+                    {d.value} ({total > 0 ? ((d.value / total) * 100).toFixed(2) : 0}%)
+                  </span>
+                </span>
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/** One of the eight counts across the middle of the sheet. */
+function Kpi({ label, value }: { label: string; value: number }) {
+  return (
+    <div
+      style={{
+        background: PANEL,
+        border: `1px solid ${LINE}`,
+        borderRadius: 8,
+        padding: "6px 4px",
+        textAlign: "center",
+      }}
+    >
+      <p style={{ fontSize: 9.5, color: TEAL, fontWeight: 600, margin: 0 }}>
+        {label}
+      </p>
+      <p
+        style={{
+          fontSize: 22,
+          fontWeight: 800,
+          color: INK,
+          margin: "1px 0 0",
+          lineHeight: 1,
+        }}
+      >
+        {value.toLocaleString("en-MY")}
+      </p>
+    </div>
+  );
+}
+
+/** A money total on the rail, in the deck's filled-teal treatment. */
+function MoneyCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div
+      style={{
+        background: TEAL,
+        borderRadius: 8,
+        padding: "7px 9px",
+        textAlign: "center",
+      }}
+    >
+      <p
+        style={{
+          fontSize: 17,
+          fontWeight: 800,
+          color: "#062B23",
+          margin: 0,
+          lineHeight: 1.1,
+        }}
+      >
+        {value}
+      </p>
+      <p style={{ fontSize: 8.5, color: "#0B3B31", margin: "1px 0 0" }}>{label}</p>
+    </div>
+  );
+}
+
+/* ── The sheet ────────────────────────────────────────────────────────────── */
+
+export function CommercialDarkReport({
+  filters,
+  title,
+  open,
+  onOpenChange,
+}: {
+  /** The dashboard's live filters, passed straight to the same endpoint. */
+  filters?: {
+    contractId?: string;
+    sectionName?: string;
+    fromDate?: string;
+    toDate?: string;
+  };
+  /** The contract this is scoped to, when there is a single one to name. */
+  title?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [generated, setGenerated] = useState(false);
+
+  const qs = (() => {
+    const p = new URLSearchParams();
+    Object.entries(filters ?? {}).forEach(([k, v]) => {
+      if (v) p.set(k, v);
+    });
+    return p.toString();
+  })();
+
+  const summary = useQuery<Summary>({
+    queryKey: ["dashboard", "commercial-summary", "dark-report", qs],
+    queryFn: async () => {
+      const res = await fetch(`/api/dashboard/commercial-summary?${qs}`);
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      return res.json();
+    },
+    enabled: open,
+  });
+  const d = summary.data;
+
+  const jobTypes = orderJobTypes(
+    Array.from(
+      new Set(
+        (d?.jobTypeMonthly ?? []).flatMap((row) =>
+          Object.keys(row).filter((k) => k !== "month"),
+        ),
+      ),
+    ),
+  );
+  // Newest last, and only as many months as the rail-height bar can hold
+  // without the labels colliding.
+  const jobRows = (d?.jobTypeMonthly ?? []).slice(-9).map((row) => ({
+    ...row,
+    label: monthLabel(String(row.month)),
+  }));
+  const poVsClaim = (d?.poVsClaimMonthly ?? []).slice(-18).map((m) => ({
+    ...m,
+    label: monthLabel(m.month),
+  }));
+  const net = (d?.netTransactionMonthly ?? []).map((m) => ({
+    ...m,
+    label: monthLabel(m.month),
+  }));
+
+  const today = new Date().toLocaleDateString("en-GB");
+
+  const axis = { fontSize: 8.5, fill: MUTED } as const;
+
+  const sheet = d ? (
+    <div
+      style={{
+        width: CANVAS_W,
+        height: CANVAS_H,
+        background: PAGE,
+        color: INK,
+        fontFamily:
+          "Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif",
+        padding: 8,
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+      }}
+    >
+      {/* Masthead */}
+      <div
+        style={{
+          background: PANEL,
+          border: `1px solid ${LINE}`,
+          borderRadius: 8,
+          padding: "8px 12px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+        }}
+      >
+        <span style={{ fontSize: 10, color: MUTED, width: 180 }}>{today}</span>
+        <h1
+          style={{
+            fontSize: 21,
+            fontWeight: 800,
+            letterSpacing: 0.5,
+            margin: 0,
+            textAlign: "center",
+            flex: 1,
+          }}
+        >
+          COMMERCIAL SUMMARY DASHBOARD
+        </h1>
+        <img
+          src={logoUrl}
+          alt="Lenog"
+          style={{ height: 28, width: 180, objectFit: "contain", objectPosition: "right" }}
+        />
+      </div>
+
+      {/* What the sheet covers */}
+      <div
+        style={{
+          background: PANEL,
+          border: `1px solid ${LINE}`,
+          borderRadius: 8,
+          padding: "5px 12px",
+          fontSize: 11.5,
+          fontWeight: 700,
+          color: TEAL,
+        }}
+      >
+        {(title ?? "ALL CONTRACTS").toUpperCase()} — DOCUMENT STATUS
+      </div>
+
+      <div style={{ display: "flex", gap: 6, flex: 1, minHeight: 0 }}>
+        {/* The rail. The reference carries its filter controls here; on paper
+            a dropdown is furniture, so the money totals take the column
+            instead — the one thing in that rail that is data. */}
+        <div
+          style={{
+            width: 172,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          <MoneyCard label="Total PO Amount (RM)" value={MYR(d.kpis.totalPoAmount)} />
+          <MoneyCard
+            label="Total Invoice Amount (RM)"
+            value={MYR(d.kpis.totalInvoiceAmount)}
+          />
+          <MoneyCard label="Pending to SC (RM)" value={MYR(d.kpis.pendingToScAmount)} />
+          <MoneyCard
+            label="Pending Payment (RM)"
+            value={MYR(d.kpis.pendingPaymentAmount)}
+          />
+          <MoneyCard label="Total Paid (RM)" value={MYR(d.kpis.paidAmount)} />
+          <Panel style={{ flex: 1 }}>
+            <p style={{ fontSize: 9, color: MUTED, margin: 0, lineHeight: 1.5 }}>
+              Figures cover every SRF in scope at the filters this sheet was
+              exported under. Counts and amounts are the same ones the live
+              dashboard reads.
+            </p>
+          </Panel>
+        </div>
+
+        {/* Everything else */}
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr 1fr 1.5fr",
+              gap: 6,
+              height: 232,
+            }}
+          >
+            <Donut title="SRF Status" data={d.srfStatusDonut} />
+            <Donut title="CWC Submission Status" data={d.cwcStatusDonut} />
+            <Donut title="SC Submission Status" data={d.scStatusDonut} />
+            <Panel>
+              <PanelTitle>SRF Based on Job Type</PanelTitle>
+              <BarChart
+                width={348}
+                height={186}
+                data={jobRows}
+                layout="vertical"
+                margin={{ top: 2, right: 10, left: 2, bottom: 0 }}
+              >
+                <CartesianGrid strokeDasharray="2 3" stroke={LINE} horizontal={false} />
+                <XAxis type="number" tick={axis} tickLine={false} axisLine={false} />
+                <YAxis
+                  type="category"
+                  dataKey="label"
+                  tick={axis}
+                  tickLine={false}
+                  axisLine={false}
+                  width={44}
+                />
+                {jobTypes.map((t, i) => (
+                  <Bar
+                    key={t}
+                    dataKey={t}
+                    stackId="jt"
+                    fill={JOB_HUES[i % JOB_HUES.length]}
+                    isAnimationActive={false}
+                  />
+                ))}
+              </BarChart>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "0 8px",
+                  justifyContent: "center",
+                }}
+              >
+                {jobTypes.map((t, i) => (
+                  <span
+                    key={t}
+                    style={{ display: "inline-flex", alignItems: "center", gap: 3 }}
+                  >
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 999,
+                        background: JOB_HUES[i % JOB_HUES.length],
+                        display: "inline-block",
+                      }}
+                    />
+                    <span style={{ fontSize: 8, color: MUTED }}>{t}</span>
+                  </span>
+                ))}
+              </div>
+            </Panel>
+          </div>
+
+          {/* The eight counts, as the deck runs them */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(8, 1fr)",
+              gap: 6,
+            }}
+          >
+            <Kpi label="SRF Received" value={d.kpis.srfReceived} />
+            <Kpi label="PO Received" value={d.kpis.poReceived} />
+            <Kpi label="On-Going Job" value={d.kpis.onGoingJob} />
+            <Kpi label="Completed Job" value={d.kpis.completedJob} />
+            <Kpi label="Pending To SC" value={d.kpis.pendingToSc} />
+            <Kpi label="Processing Payment" value={d.kpis.pendingPayment} />
+            <Kpi label="Sent for Payment" value={d.kpis.sentForPayment} />
+            <Kpi label="Paid" value={d.kpis.paid} />
+          </div>
+
+          <div style={{ display: "flex", gap: 6, flex: 1, minHeight: 0 }}>
+            <Panel style={{ flex: 1, minWidth: 0 }}>
+              <PanelTitle>PO Received vs Claim Submission</PanelTitle>
+              <BarChart
+                width={440}
+                height={196}
+                data={poVsClaim}
+                margin={{ top: 12, right: 6, left: -14, bottom: 0 }}
+              >
+                <CartesianGrid strokeDasharray="2 3" stroke={LINE} vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ ...axis, fontSize: 7.5 }}
+                  tickLine={false}
+                  axisLine={false}
+                  interval={0}
+                  angle={-90}
+                  textAnchor="end"
+                  height={34}
+                />
+                <YAxis tick={axis} tickLine={false} axisLine={false} />
+                <Bar dataKey="poCount" name="PO Count" fill={INK} isAnimationActive={false}>
+                  <LabelList dataKey="poCount" position="top" fontSize={7} fill={MUTED} />
+                </Bar>
+                <Bar
+                  dataKey="submissionCount"
+                  name="Invoice Count"
+                  fill={TEAL}
+                  isAnimationActive={false}
+                >
+                  <LabelList
+                    dataKey="submissionCount"
+                    position="top"
+                    fontSize={7}
+                    fill={MUTED}
+                  />
+                </Bar>
+              </BarChart>
+            </Panel>
+
+            <Panel style={{ flex: 1, minWidth: 0 }}>
+              <PanelTitle>Contract Net Transaction</PanelTitle>
+              <ComposedChart
+                width={440}
+                height={196}
+                data={net}
+                margin={{ top: 12, right: 8, left: 4, bottom: 0 }}
+              >
+                <defs>
+                  <linearGradient id="darkNet" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={TEAL} stopOpacity={0.35} />
+                    <stop offset="100%" stopColor={TEAL} stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="2 3" stroke={LINE} vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ ...axis, fontSize: 7.5 }}
+                  tickLine={false}
+                  axisLine={false}
+                  minTickGap={14}
+                />
+                <YAxis
+                  tick={axis}
+                  tickLine={false}
+                  axisLine={false}
+                  width={46}
+                  tickFormatter={(v: number) => MYR(v)}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="invoiceAmount"
+                  name="Invoice Amount"
+                  stroke={TEAL}
+                  strokeWidth={1.6}
+                  fill="url(#darkNet)"
+                  isAnimationActive={false}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="poValue"
+                  name="PO Value"
+                  stroke={INK}
+                  strokeWidth={1.4}
+                  dot={false}
+                  isAnimationActive={false}
+                />
+              </ComposedChart>
+              <div
+                style={{
+                  display: "flex",
+                  gap: 10,
+                  justifyContent: "center",
+                  marginTop: 2,
+                }}
+              >
+                {[
+                  ["PO Value", INK],
+                  ["Invoice Amount", TEAL],
+                ].map(([label, colour]) => (
+                  <span
+                    key={label}
+                    style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                  >
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: 999,
+                        background: colour,
+                        display: "inline-block",
+                      }}
+                    />
+                    <span style={{ fontSize: 8.5, color: MUTED }}>{label}</span>
+                  </span>
+                ))}
+              </div>
+            </Panel>
+          </div>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        onOpenChange(v);
+        if (!v) setGenerated(false);
+      }}
+    >
+      <DialogContent className="max-w-5xl max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Presentation Export</DialogTitle>
+          <DialogDescription>
+            The dashboard as a single dark landscape sheet. Use "Save as PDF" in
+            the print dialog.
+          </DialogDescription>
+        </DialogHeader>
+
+        {summary.isError ? (
+          <div className="py-10 text-center space-y-2">
+            <p className="text-sm font-semibold text-destructive">
+              Couldn't load the dashboard data
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {summary.error instanceof Error
+                ? summary.error.message
+                : "Unknown error"}
+            </p>
+            <Button variant="outline" size="sm" onClick={() => summary.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : !generated ? (
+          <div className="flex flex-col items-center justify-center py-10 gap-3">
+            <FileText className="w-10 h-10 text-muted-foreground/40" />
+            <p className="text-sm text-muted-foreground text-center max-w-md">
+              One landscape sheet, dark: status rings, the eight counts, job
+              type by month, PO against claims and the net transaction curve.
+            </p>
+            <Button
+              onClick={() => setGenerated(true)}
+              disabled={summary.isLoading || !d}
+              className="gap-2"
+            >
+              {summary.isLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileText className="w-4 h-4" />
+              )}
+              Build sheet
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div className="flex justify-end">
+              <Button
+                onClick={() => printArea("commercial-dark")}
+                className="gap-2"
+              >
+                <Printer className="w-4 h-4" /> Print / Save as PDF
+              </Button>
+            </div>
+            <div className="border border-border rounded-lg overflow-auto bg-black p-3">
+              <div
+                style={{
+                  transform: "scale(0.78)",
+                  transformOrigin: "top left",
+                  width: CANVAS_W,
+                  height: CANVAS_H * 0.78,
+                }}
+              >
+                {sheet}
+              </div>
+            </div>
+            {/* Mounted off-screen at full size; the print stylesheet is what
+                reveals it, exactly as every other printable document here. */}
+            {createPortal(
+              <div
+                className="commercial-dark-print-area"
+                style={{
+                  position: "fixed",
+                  top: 0,
+                  left: 0,
+                  opacity: 0,
+                  pointerEvents: "none",
+                  zIndex: -1,
+                }}
+              >
+                {sheet}
+              </div>,
+              document.body,
+            )}
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

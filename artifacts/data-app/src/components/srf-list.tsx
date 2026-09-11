@@ -143,6 +143,15 @@ export type ChildRecord = {
   type: string | null;
   jobType: string | null;
   section: string | null;
+  /**
+   * The free-text Section, which is NOT the Sub-CTR.
+   *
+   * `section` is the Sub-CTR registry pick and is labelled as such; this is
+   * the descriptive Section the business keys by hand, and nothing is derived
+   * from it. Two different fields that both once answered to "Section" — see
+   * the schema note on `sectionFreeText`.
+   */
+  sectionFreeText: string | null;
   description: string | null;
   requester: string | null;
   dateStart: string | null;
@@ -322,6 +331,7 @@ const VALUE_FILTERS: Record<
   poValue: { label: "PO Value", get: (r) => money(r.poValue) },
   type: { label: "Type", get: (r) => txt(r.type) },
   jobType: { label: "Job Type", get: (r) => txt(r.jobType) },
+  sectionFreeText: { label: "Section", get: (r) => txt(r.sectionFreeText) },
   section: { label: "Sub-CTR", get: (r) => txt(r.section) },
   requester: { label: "Requester", get: (r) => txt(r.requester) },
   jobCompleted: { label: "Job Completed", get: (r) => txt(r.jobCompleted) },
@@ -1194,6 +1204,9 @@ function buildColumns(
     { key: "poDate", label: "PO Date", type: "date" },
     { key: "type", label: "Type", type: "select", options: TYPES },
     { key: "jobType", label: "Job Type", type: "select", options: JOB_TYPES },
+    // Free text, not a select: unlike the Sub-CTR it is constrained to no
+    // registry, which is the whole reason it exists as its own field.
+    { key: "sectionFreeText", label: "Section", type: "text" },
     {
       key: "section",
       label: "Sub-CTR",
@@ -1303,7 +1316,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
     keys: ["quotationNo", "quotationValue", "quotationDate"],
   },
   { title: "PO", keys: ["poNo", "poValue", "poDate"] },
-  { title: "Type", keys: ["type", "jobType"] },
+  { title: "Type", keys: ["type", "jobType", "sectionFreeText"] },
   { title: "Sub-CTR", keys: ["section", "requester"] },
   {
     title: "Schedule",
@@ -2161,6 +2174,7 @@ export default function SrfList({
           r.invoiceNo,
           r.requester,
           r.section,
+          r.sectionFreeText,
           r.type,
           r.jobType,
           r.remark,
@@ -3096,6 +3110,14 @@ export default function SrfList({
                         </div>
                       </th>
                     )}
+                    {!hiddenColumns.has("sectionFreeText") && (
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Section</span>
+                          <ValueListFilter {...valueFilter("sectionFreeText")} />
+                        </div>
+                      </th>
+                    )}
                     {!hiddenColumns.has("section") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
                         <div className="flex items-center justify-center gap-1">
@@ -3436,6 +3458,12 @@ export default function SrfList({
                               Job Type
                             </span>
                             <ValueListFilter {...valueFilter("jobType")} />
+                          </div>
+                          <div className="flex items-center justify-center gap-1">
+                            <span className="text-[9px] text-muted-foreground/70">
+                              Section
+                            </span>
+                            <ValueListFilter {...valueFilter("sectionFreeText")} />
                           </div>
                         </div>
                       </th>

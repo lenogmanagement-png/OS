@@ -80,7 +80,6 @@ import { AccrualTable } from "@/components/accrual-table";
 import { ManpowerUtilisationTable } from "@/components/manpower-utilisation-table";
 import { CommercialDashboard } from "@/pages/dashboard";
 import { ContractDashboardReport } from "@/components/contract-dashboard-report";
-import ContractAnalysis from "@/components/contract-analysis";
 import ContractInternalAnalysis from "@/components/contract-internal-analysis";
 import ContractForm from "@/pages/contract-form";
 import SrfList, {
@@ -114,6 +113,12 @@ const PARENT_TABS = [
   { id: "sor", label: "Schedule of Rate", icon: ListChecks },
   { id: "accrual", label: "Accrual", icon: Receipt },
   { id: "utilisation", label: "Manpower Utilisation", icon: Gauge },
+  // Cost, profit and margin end to end. A tab of the workspace rather than a
+  // sub-tab of Analysis: it is a different audience from the commercial
+  // dashboard, not a second view of it — and the one tab presentation mode
+  // hides outright, which reads better as a tab that is absent than as one
+  // that opens on nothing.
+  { id: "internal", label: "Internal Analysis", icon: BarChart3 },
 ] as const;
 type TabId = (typeof PARENT_TABS)[number]["id"];
 
@@ -534,7 +539,7 @@ export default function ContractWorkspace() {
         }}
       >
         <TabsList className="h-9 flex-wrap gap-y-1">
-          {PARENT_TABS.map((t) => {
+          {PARENT_TABS.filter((t) => t.id !== "internal" || !presenting).map((t) => {
             const Icon = t.icon;
             return (
               <TabsTrigger
@@ -652,84 +657,30 @@ export default function ContractWorkspace() {
           </div>
         </TabsContent>
 
-        <TabsContent value="analysis" className="mt-4">
-          {children.isLoading ? (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-72 w-full" />
-              ))}
-            </div>
-          ) : (
-            <Tabs defaultValue="dashboard" className="w-full">
-              <TabsList>
-                <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
-                <TabsTrigger value="detailed">Detailed Analysis</TabsTrigger>
-                {/* Cost, profit and margin end to end — the one tab that is
-                    entirely what presentation mode hides, so the tab itself
-                    goes rather than opening onto a blank panel. */}
-                {!presenting && (
-                  <TabsTrigger value="internal">Internal Analysis</TabsTrigger>
-                )}
-              </TabsList>
-              {/* The same commercial dashboard as the main one, pinned to
-                  this contract — its server filter already scopes to the
-                  parent row plus every SRF underneath it. It fetches its
-                  own aggregates, so it doesn't wait on `children`. */}
-              <TabsContent value="dashboard" className="mt-3 space-y-3">
-                <div className="flex justify-end">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="gap-1.5"
-                    onClick={() => setDashboardReportOpen(true)}
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    Generate Report
-                  </Button>
-                </div>
-                <CommercialDashboard lockedContractId={id as number} embedded />
-                <ContractDashboardReport
-                  contractId={id as number}
-                  contract={c}
-                  open={dashboardReportOpen}
-                  onOpenChange={setDashboardReportOpen}
-                />
-              </TabsContent>
-              <TabsContent value="detailed" className="mt-3">
-                {!children.data || children.data.length === 0 ? (
-                  <div className="bg-card border rounded-lg p-10 text-center text-muted-foreground text-sm">
-                    <BarChart3 className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-                    <p>No SRF records to analyze yet.</p>
-                  </div>
-                ) : (
-                  <ContractAnalysis
-                    records={children.data as any[]}
-                    contractId={id as number}
-                    acv={c.acv}
-                    acvTopups={c.acvTopups}
-                  />
-                )}
-              </TabsContent>
-              {/* The inward-facing counterpart to Detailed Analysis: what the
-                  work cost us rather than what the client was billed. Same
-                  SRF children, so the three tabs always describe the same
-                  set of records. */}
-              <TabsContent value="internal" className="mt-3">
-                {presenting ? null : !children.data ||
-                  children.data.length === 0 ? (
-                  <div className="bg-card border rounded-lg p-10 text-center text-muted-foreground text-sm">
-                    <BarChart3 className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-                    <p>No SRF records to analyze yet.</p>
-                  </div>
-                ) : (
-                  <ContractInternalAnalysis
-                    records={children.data as any[]}
-                    contractId={id as number}
-                  />
-                )}
-              </TabsContent>
-            </Tabs>
-          )}
+        {/* The same commercial dashboard as the main one, pinned to this
+            contract — its server filter already scopes to the parent row plus
+            every SRF underneath it. It fetches its own aggregates, so it does
+            not wait on `children`, and with Internal Analysis promoted to a
+            tab of its own there is nothing left here to tab between. */}
+        <TabsContent value="analysis" className="mt-4 space-y-3">
+          <div className="flex justify-end">
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={() => setDashboardReportOpen(true)}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Generate Report
+            </Button>
+          </div>
+          <CommercialDashboard lockedContractId={id as number} embedded />
+          <ContractDashboardReport
+            contractId={id as number}
+            contract={c}
+            open={dashboardReportOpen}
+            onOpenChange={setDashboardReportOpen}
+          />
         </TabsContent>
 
         <TabsContent value="contract-records" className="mt-4">
@@ -1012,6 +963,31 @@ export default function ContractWorkspace() {
 
         <TabsContent value="utilisation" className="mt-4">
           <ManpowerUtilisationTable contractId={id as number} />
+        </TabsContent>
+
+        {/* The inward-facing counterpart to Analysis: what the work cost us
+            rather than what the client was billed. Same SRF children, so the
+            two always describe the same set of records. Guarded as well as
+            hidden — the tab strip drops it while presenting, and this makes
+            sure a hash link straight to it cannot get round that. */}
+        <TabsContent value="internal" className="mt-4">
+          {presenting ? null : children.isLoading ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-72 w-full" />
+              ))}
+            </div>
+          ) : !children.data || children.data.length === 0 ? (
+            <div className="bg-card border rounded-lg p-10 text-center text-muted-foreground text-sm">
+              <BarChart3 className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
+              <p>No SRF records to analyze yet.</p>
+            </div>
+          ) : (
+            <ContractInternalAnalysis
+              records={children.data as any[]}
+              contractId={id as number}
+            />
+          )}
         </TabsContent>
       </Tabs>
 

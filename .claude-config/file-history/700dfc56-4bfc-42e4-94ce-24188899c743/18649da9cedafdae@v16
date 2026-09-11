@@ -1,0 +1,1220 @@
+import { useId, useState } from "react";
+import { createPortal } from "react-dom";
+import { useQuery } from "@tanstack/react-query";
+import {
+  FileText,
+  Printer,
+  Loader2,
+  DollarSign,
+  Receipt,
+  Hourglass,
+  CreditCard,
+  Wallet,
+  Briefcase,
+  Activity,
+  CheckCircle2,
+  Send,
+  type LucideIcon,
+} from "lucide-react";
+import {
+  PieChart,
+  Pie,
+  Cell,
+  Label,
+  BarChart,
+  Bar,
+  ComposedChart,
+  Area,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  LabelList,
+} from "recharts";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { printArea } from "@/lib/print-utils";
+import { orderJobTypes } from "@/lib/chart-palette";
+/**
+ * The mark with its white ground removed.
+ *
+ * Derived from the company header asset rather than being a second brand file:
+ * that one is a JPG, and a JPG has no transparency — dropped on this sheet it
+ * is a white block in the corner of a black page. The green it leaves behind
+ * is the logo's own, which is dark by design and nearly invisible at this
+ * size on black, so it is lifted at display time with a filter rather than by
+ * recolouring the asset.
+ */
+import logoUrl from "@/assets/lenog-header-transparent.png";
+
+/**
+ * The commercial dashboard as one dark landscape sheet.
+ *
+ * A second export rather than a mode of the first, because it is a different
+ * document: the first prints the page as it stands, scaled; this is a fixed
+ * one-page composition — every panel placed, nothing re-flowing — in the dark
+ * presentation styling. Both read the same endpoint, so the two can differ in
+ * form but never in figures.
+ *
+ * Laid out at exactly the printable area of an A4 landscape sheet at 96dpi
+ * (297mm − 2×5mm ≈ 1096px, 210mm − 2×5mm ≈ 756px), so it prints at 1:1 with
+ * no zoom and no risk of a second page: a canvas that has to be scaled is a
+ * canvas whose charts measure themselves against the wrong width.
+ */
+const CANVAS_W = 1096;
+const CANVAS_H = 756;
+
+/**
+ * What the bottom row has left after everything above it.
+ *
+ * The charts are fixed-size — there is no ResponsiveContainer on a sheet that
+ * must print identically every time — so the remainder is arithmetic rather
+ * than a flex measurement: 756 canvas, less 16 of page padding, less the
+ * masthead (46), the scope line (26), the money row (62), the ring row (252),
+ * the count strip (52) and five 6px gaps, leaves 272 for the row; the shared
+ * panel's own padding and titles take 32 of it, and the legend under the
+ * right-hand chart another 14.
+ *
+ * Still shorter than the 264 it started at — the rings kept most of what the
+ * row gave up — but no longer leaving a band of black under the charts now
+ * that the ring row is sized to its own content.
+ */
+const BOTTOM_CHART_H = 226;
+
+
+/* ── The deck's palette. Fixed hexes, not tokens: this sheet is dark whatever
+      theme the app is in, and prints that way. ────────────────────────────── */
+const PAGE = "#0A0E0F";
+const PANEL = "#131A1B";
+const LINE = "#22302F";
+/** The mark's green, lifted for a black ground. */
+const TEAL = "#19C7A5";
+/** Straight sRGB mix of two #rrggbb colours, `t` from 0 (a) to 1 (b). */
+function mixHex(a: string, b: string, t: number): string {
+  const parse = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [ar, ag, ab] = parse(a);
+  const [br, bg, bb] = parse(b);
+  const ch = (x: number, y: number) =>
+    Math.round(x + (y - x) * t)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${ch(ar, br)}${ch(ag, bg)}${ch(ab, bb)}`;
+}
+
+/**
+ * A ring's slices: the brand green stepping to white.
+ *
+ * The steps stop short of both ends — a slice at pure white would dissolve
+ * into the legend dots and one at the darkest green would disappear into the
+ * panel — and they are spread across the run rather than bunched, so two
+ * slices are a deep green and a pale mint rather than two greens a reader has
+ * to hold side by side to tell apart.
+ */
+const RING_DEEP = "#0B6B55";
+const RING_PALE = "#F2FBF8";
+function greenRamp(n: number): string[] {
+  if (n <= 1) return [TEAL];
+  return Array.from({ length: n }, (_, i) =>
+    mixHex(RING_DEEP, RING_PALE, (i / (n - 1)) * 0.92),
+  );
+}
+const INK = "#FFFFFF";
+const MUTED = "#8FA3A2";
+
+type Summary = {
+  kpis: {
+    srfReceived: number;
+    poReceived: number;
+    onGoingJob: number;
+    completedJob: number;
+    pendingToSc: number;
+    pendingPayment: number;
+    sentForPayment: number;
+    paid: number;
+    totalPoAmount: number;
+    totalInvoiceAmount: number;
+    pendingToScAmount: number;
+    pendingPaymentAmount: number;
+    paidAmount: number;
+  };
+  srfStatusDonut: { name: string; value: number }[];
+  cwcStatusDonut: { name: string; value: number }[];
+  scStatusDonut: { name: string; value: number }[];
+  jobTypeMonthly: Record<string, number | string>[];
+  poVsClaimMonthly: { month: string; poCount: number; submissionCount: number }[];
+  netTransactionMonthly: {
+    month: string;
+    poValue: number;
+    invoiceAmount: number;
+    claimAmount: number;
+  }[];
+  /** PO value per Section — the free-text field, biggest first. */
+  sectionPoAmounts: { section: string; po: number }[];
+};
+
+const MYR = (n: number | null | undefined) => {
+  if (n == null) return "—";
+  if (Math.abs(n) >= 1_000_000) return `RM${(n / 1_000_000).toFixed(2)}M`;
+  if (Math.abs(n) >= 1_000) return `RM${(n / 1_000).toFixed(2)}K`;
+  return `RM${Math.round(n)}`;
+};
+
+function monthLabel(ym: string) {
+  const [y, m] = String(ym).split("-");
+  const d = new Date(Number(y), Number(m) - 1, 1);
+  return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+}
+
+/* ── Pieces ───────────────────────────────────────────────────────────────── */
+
+function Panel({
+  children,
+  style,
+}: {
+  children: React.ReactNode;
+  style?: React.CSSProperties;
+}) {
+  return (
+    <div
+      style={{
+        background: PANEL,
+        border: `1px solid ${LINE}`,
+        borderRadius: 8,
+        padding: 8,
+        overflow: "hidden",
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function PanelTitle({ children }: { children: React.ReactNode }) {
+  return (
+    <p
+      style={{
+        fontSize: 11,
+        fontWeight: 700,
+        color: INK,
+        textAlign: "center",
+        margin: "0 0 2px",
+      }}
+    >
+      {children}
+    </p>
+  );
+}
+
+/**
+ * A status split as a ring: the population in the hole, each slice's figure on
+ * a leader line out to it, and a legend that only says which colour is which.
+ *
+ * The figures moved out of the legend and onto the slices because that is
+ * where they are read — the eye lands on a segment and asks "how many is
+ * that", and a legend answers it a centimetre away in a different order. What
+ * is left in the legend is the one thing the ring cannot show: the name of the
+ * colour. The leaders are drawn by the label renderer rather than by Recharts,
+ * so the figure always sits at the end of its own line — see `sliceLabel`.
+ *
+ * Drawn from a 90° start so the majority sweeps clockwise from the top, which
+ * is the reference deck's reading order.
+ */
+function Donut({
+  title,
+  data,
+  width = 259,
+  height = 200,
+}: {
+  title: string;
+  data: { name: string; value: number }[];
+  width?: number;
+  height?: number;
+}) {
+  const total = data.reduce((s, d) => s + d.value, 0);
+  const shown = data.filter((d) => d.value > 0);
+  const ramp = greenRamp(data.length);
+  const hueOf = (name: string) => ramp[data.findIndex((x) => x.name === name)] ?? TEAL;
+  // As large as the labels allow, which is what "almost touching" means here:
+  // the ring grows until the figures set outside its arc would leave the box.
+  //
+  // Both caps earn their place. A two-slice ring drawn from the top puts both
+  // mid-angles near the vertical, so its labels sit above and below and the
+  // HEIGHT is what binds; a three- or four-slice one throws labels out to the
+  // sides, where the cell's WIDTH does. Whichever is tighter wins, and the
+  // ~28px left over is the label's own line.
+  const outer = Math.min(height * 0.42, width * 0.26);
+  // A thicker band than the usual two-thirds hole — this ring is read at a
+  // metre, where a thin arc is a line rather than a quantity.
+  const inner = outer * 0.52;
+
+  const RAD = Math.PI / 180;
+  /**
+   * The leader and its figure, drawn together.
+   *
+   * Recharts will draw its own label line, but it ends it at an offset of its
+   * own choosing while a custom label sits wherever the renderer puts it — so
+   * the line and the text were never quite meeting, the line over-running the
+   * figure on some slices and stopping short on others. Drawing both here is
+   * the only way the text is guaranteed to be at the end of the arrow: the
+   * elbow and the figure are computed from the same point.
+   *
+   * Two segments, as the reference deck draws them: out along the slice's own
+   * mid-angle, then a short horizontal run into the label, so the text sits on
+   * a level baseline instead of hanging off a diagonal.
+   */
+  const sliceLabel = (p: any) => {
+    const { cx, cy, midAngle, outerRadius, value, percent } = p;
+    const cos = Math.cos(-midAngle * RAD);
+    const sin = Math.sin(-midAngle * RAD);
+    const right = cos >= 0;
+    // Start just off the arc, so the line does not bite into the segment.
+    const x0 = cx + (outerRadius + 1) * cos;
+    const y0 = cy + (outerRadius + 1) * sin;
+    // The elbow, and the level run out to the figure.
+    const x1 = cx + (outerRadius + 11) * cos;
+    const y1 = cy + (outerRadius + 11) * sin;
+    const x2 = x1 + (right ? 7 : -7);
+    return (
+      <g>
+        <polyline
+          points={`${x0},${y0} ${x1},${y1} ${x2},${y1}`}
+          fill="none"
+          stroke={MUTED}
+          strokeWidth={1}
+        />
+        <text
+          x={x2 + (right ? 3 : -3)}
+          y={y1}
+          fill={INK}
+          fontSize={8.5}
+          fontWeight={700}
+          textAnchor={right ? "start" : "end"}
+          dominantBaseline="central"
+        >
+          {value} ({(percent * 100).toFixed(1)}%)
+        </text>
+      </g>
+    );
+  };
+
+  return (
+    // No panel around a ring: three boxed rings in a row put two borders
+    // between neighbours and spend 16px of each cell on padding the ring
+    // could have used. The title and the legend carry the grouping instead.
+    <div style={{ display: "flex", flexDirection: "column" }}>
+      <PanelTitle>{title}</PanelTitle>
+      {total === 0 ? (
+        <p style={{ fontSize: 10, color: MUTED, textAlign: "center", padding: "28px 0" }}>
+          No data
+        </p>
+      ) : (
+        <>
+          <div style={{ display: "flex", justifyContent: "center" }}>
+            <PieChart width={width} height={height}>
+              <Pie
+                data={shown}
+                dataKey="value"
+                nameKey="name"
+                cx="50%"
+                cy="50%"
+                innerRadius={inner}
+                outerRadius={outer}
+                startAngle={90}
+                endAngle={-270}
+                stroke="none"
+                isAnimationActive={false}
+                label={sliceLabel}
+                // The label renders its own leader — see sliceLabel.
+                labelLine={false}
+              >
+                {shown.map((d) => (
+                  <Cell key={d.name} fill={hueOf(d.name)} />
+                ))}
+                {/* The population the slices divide, in the hole. */}
+                <Label
+                  position="center"
+                  content={(props: any) => {
+                    const { cx, cy } = props.viewBox ?? {};
+                    return (
+                      <>
+                        <text
+                          x={cx}
+                          y={cy - 3}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fill={INK}
+                          fontSize={21}
+                          fontWeight={800}
+                        >
+                          {total}
+                        </text>
+                        <text
+                          x={cx}
+                          y={cy + 10}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fill={MUTED}
+                          fontSize={7.5}
+                        >
+                          SRFs
+                        </text>
+                      </>
+                    );
+                  }}
+                />
+              </Pie>
+            </PieChart>
+          </div>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "center",
+              columnGap: 10,
+              rowGap: 2,
+              marginTop: 2,
+            }}
+          >
+            {data.map((d) => (
+              <span
+                key={d.name}
+                style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+              >
+                <span
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 999,
+                    background: hueOf(d.name),
+                    display: "inline-block",
+                  }}
+                />
+                <span style={{ fontSize: 8.5, color: MUTED }}>{d.name}</span>
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One of the eight counts across the middle of the sheet.
+ *
+ * Black, outlined in white: the money row above it is white-filled, and eight
+ * more filled cards under five would have flattened the sheet into one block.
+ * The outline is doing what the glow did before it — separating the row from
+ * the ground — but as ink rather than as a halo, which is the safer bet on
+ * paper: a white hairline prints the same on every device, while a soft shadow
+ * is the first thing a printer's own ink-saving drops.
+ */
+function Kpi({
+  label,
+  value,
+  icon: Icon,
+}: {
+  label: string;
+  value: number;
+  icon: LucideIcon;
+}) {
+  return (
+    <div
+      style={{
+        background: "#05090A",
+        border: `1px solid ${INK}`,
+        borderRadius: 10,
+        padding: "5px 4px",
+        textAlign: "center",
+      }}
+    >
+      {/* The glyph rides on the label's line rather than taking one of its
+          own: these cards are 52px tall and the figure is what they are for.
+          Teal, not white — on black the icon is the quiet half of the pair. */}
+      <p
+        style={{
+          fontSize: 9,
+          color: TEAL,
+          fontWeight: 600,
+          margin: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 4,
+        }}
+      >
+        <Icon size={11} strokeWidth={2.4} style={{ flexShrink: 0 }} aria-hidden />
+        {label}
+      </p>
+      <p
+        style={{
+          fontSize: 21,
+          fontWeight: 800,
+          color: INK,
+          margin: "1px 0 0",
+          lineHeight: 1,
+        }}
+      >
+        {value.toLocaleString("en-MY")}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * A money total, across the top of the sheet.
+ *
+ * White on a black page, which is what makes the row the first thing read —
+ * the green border ties it to the mark, and the shadow lifts it off the ground
+ * rather than letting it sit flush like the panels below. Figure over label,
+ * so five of them scan as one line of numbers.
+ */
+function MoneyCard({
+  label,
+  value,
+  icon: Icon,
+}: {
+  label: string;
+  value: string;
+  /** What the figure is about, in a tinted disc at the card's left. */
+  icon: LucideIcon;
+}) {
+  return (
+    <div
+      style={{
+        background: "#FFFFFF",
+        border: `2px solid ${TEAL}`,
+        borderRadius: 10,
+        padding: "7px 9px",
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        boxShadow: "0 3px 10px rgba(0,0,0,0.45)",
+      }}
+    >
+      {/* The deep end of the brand green, not the bright one: this disc sits
+          on white, where the light teal the rest of the sheet uses would be
+          a smudge. */}
+      <span
+        style={{
+          width: 26,
+          height: 26,
+          borderRadius: 999,
+          background: "#19C7A524",
+          color: RING_DEEP,
+          display: "grid",
+          placeItems: "center",
+          flexShrink: 0,
+        }}
+        aria-hidden
+      >
+        <Icon size={15} strokeWidth={2.2} />
+      </span>
+      <div style={{ minWidth: 0, flex: 1, textAlign: "center" }}>
+        <p
+          style={{
+            fontSize: 18,
+            fontWeight: 800,
+            color: "#0B3B31",
+            margin: 0,
+            lineHeight: 1.1,
+          }}
+        >
+          {value}
+        </p>
+        <p
+          style={{
+            fontSize: 8.5,
+            color: "#4B6B63",
+            margin: "2px 0 0",
+            fontWeight: 600,
+          }}
+        >
+          {label}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ── The sheet ────────────────────────────────────────────────────────────── */
+
+export function CommercialDarkReport({
+  filters,
+  title,
+  open,
+  onOpenChange,
+}: {
+  /** The dashboard's live filters, passed straight to the same endpoint. */
+  filters?: {
+    contractId?: string;
+    sectionName?: string;
+    fromDate?: string;
+    toDate?: string;
+  };
+  /** The contract this is scoped to, when there is a single one to name. */
+  title?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [generated, setGenerated] = useState(false);
+  /**
+   * A gradient id of this instance's own.
+   *
+   * The sheet is rendered twice — once in the preview and once in the
+   * off-screen copy the print stylesheet reveals — so a hard-coded id put two
+   * `<linearGradient id="darkNet">` in one document. `url(#darkNet)` resolves
+   * to the first match, which is the preview's, and the preview is hidden
+   * while printing: the area under the net transaction curve came out with no
+   * fill on paper while looking correct on screen. `useId` gives each copy its
+   * own.
+   */
+  const gradientId = `darkNet-${useId().replace(/:/g, "")}`;
+
+  const qs = (() => {
+    const p = new URLSearchParams();
+    Object.entries(filters ?? {}).forEach(([k, v]) => {
+      if (v) p.set(k, v);
+    });
+    return p.toString();
+  })();
+
+  const summary = useQuery<Summary>({
+    queryKey: ["dashboard", "commercial-summary", "dark-report", qs],
+    queryFn: async () => {
+      const res = await fetch(`/api/dashboard/commercial-summary?${qs}`);
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      return res.json();
+    },
+    enabled: open,
+  });
+  const d = summary.data;
+
+  const jobTypes = orderJobTypes(
+    Array.from(
+      new Set(
+        (d?.jobTypeMonthly ?? []).flatMap((row) =>
+          Object.keys(row).filter((k) => k !== "month"),
+        ),
+      ),
+    ),
+  );
+  // Newest last, and only as many months as the rail-height bar can hold
+  // without the labels colliding.
+  const jobRows = (d?.jobTypeMonthly ?? []).slice(-9).map((row) => ({
+    ...row,
+    label: monthLabel(String(row.month)),
+  }));
+  const poVsClaim = (d?.poVsClaimMonthly ?? []).slice(-18).map((m) => ({
+    ...m,
+    label: monthLabel(m.month),
+  }));
+  const net = (d?.netTransactionMonthly ?? []).map((m) => ({
+    ...m,
+    label: monthLabel(m.month),
+  }));
+
+  /**
+   * PO booked per Section, biggest first.
+   *
+   * The Section field, not the Sub-CTR — they are different columns and this
+   * chart follows the one the SRF list now shows. Capped at the eight the
+   * panel can label; a ninth column would cost every other one its name.
+   */
+  const sectionPo = (d?.sectionPoAmounts ?? [])
+    .filter((r) => r.po > 0)
+    .slice(0, 8)
+    .map((r) => ({ name: r.section, value: r.po }));
+
+  // The stack runs the rings' own green-to-white ramp rather than six
+  // unrelated hues: every mark on this sheet is then one family, and a segment
+  // of the stack is read against its neighbours the same way a slice is.
+  const jobRamp = greenRamp(jobTypes.length);
+
+  const today = new Date().toLocaleDateString("en-GB");
+
+  /**
+   * Print it landscape, at the size it was laid out, without the operator
+   * touching the print dialog.
+   *
+   * A named `@page` rule and the `page` property set the orientation only in
+   * browsers that implement named pages, and fall back to the document's
+   * default — portrait — in the ones that do not, which is how a sheet built
+   * for a landscape page comes out cropped down its right-hand side. An
+   * unnamed `@page` injected for the duration of this one print is unambiguous
+   * everywhere, and goes again the moment the dialog closes so it cannot
+   * affect the next document printed from the app.
+   *
+   * The margin matches the canvas: 297x210mm less 5mm all round is the
+   * 1096x756 the sheet is laid out at, so it prints 1:1 with nothing to scale.
+   */
+  const printSheet = () => {
+    const style = document.createElement("style");
+    style.dataset.darkReportPage = "1";
+    style.textContent =
+      "@page { size: A4 landscape; margin: 5mm; }\n" +
+      // Belt and braces for the engines that read the named rule instead.
+      "@page commercial-dark-a4 { size: A4 landscape; margin: 5mm; }";
+    document.head.appendChild(style);
+    const drop = () => {
+      style.remove();
+      window.removeEventListener("afterprint", drop);
+    };
+    window.addEventListener("afterprint", drop);
+    // The same safety net printArea keeps, for browsers that do not fire
+    // afterprint: a page rule left behind would turn every later print
+    // landscape.
+    window.setTimeout(drop, 10_000);
+
+    printArea("commercial-dark", {
+      isolate: true,
+      fileName: `${title ?? "Commercial Summary"} ${new Date()
+        .toISOString()
+        .slice(0, 10)}`,
+    });
+  };
+
+  const axis = { fontSize: 8.5, fill: MUTED } as const;
+
+  const sheet = d ? (
+    <div
+      style={{
+        width: CANVAS_W,
+        height: CANVAS_H,
+        background: PAGE,
+        color: INK,
+        fontFamily:
+          "Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif",
+        padding: 8,
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+      }}
+    >
+      {/* Masthead */}
+      <div
+        style={{
+          background: PANEL,
+          border: `1px solid ${LINE}`,
+          borderRadius: 8,
+          padding: "8px 12px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+        }}
+      >
+        <img
+          src={logoUrl}
+          alt="Lenog"
+          style={{
+            height: 30,
+            width: 180,
+            objectFit: "contain",
+            objectPosition: "left",
+            // Lifts the logo's own dark green to the teal the rest of the
+            // sheet is drawn in. Cheaper and more honest than keeping a second,
+            // recoloured copy of the mark in the repo.
+            filter: "brightness(2.05) saturate(1.15)",
+          }}
+        />
+        <h1
+          style={{
+            fontSize: 21,
+            fontWeight: 800,
+            letterSpacing: 0.5,
+            margin: 0,
+            textAlign: "center",
+            flex: 1,
+          }}
+        >
+          COMMERCIAL SUMMARY DASHBOARD
+        </h1>
+        {/* The date, boxed, so the right end of the masthead has the same
+            weight as the mark on the left and the title stays centred between
+            them. */}
+        <div
+          style={{
+            width: 180,
+            display: "flex",
+            justifyContent: "flex-end",
+          }}
+        >
+          <span
+            style={{
+              border: `1.5px solid ${TEAL}`,
+              borderRadius: 8,
+              padding: "5px 12px",
+              fontSize: 12,
+              fontWeight: 700,
+              color: INK,
+            }}
+          >
+            {today}
+          </span>
+        </div>
+      </div>
+
+      {/* What the sheet covers */}
+      <div
+        style={{
+          background: PANEL,
+          border: `1px solid ${LINE}`,
+          borderRadius: 8,
+          padding: "5px 12px",
+          fontSize: 11.5,
+          fontWeight: 700,
+          color: TEAL,
+        }}
+      >
+        {(title ?? "ALL CONTRACTS").toUpperCase()} — DOCUMENT STATUS
+      </div>
+
+      {/* The money, across the top.
+      
+          It stood in a left rail, which cost the charts a sixth of the sheet's
+          width for five figures that need a line. Across the top it is the
+          first thing read and the charts below get the full page. */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(5, 1fr)",
+          gap: 8,
+        }}
+      >
+        <MoneyCard
+          label="Total PO Amount (RM)"
+          value={MYR(d.kpis.totalPoAmount)}
+          icon={DollarSign}
+        />
+        <MoneyCard
+          label="Total Invoice Amount (RM)"
+          value={MYR(d.kpis.totalInvoiceAmount)}
+          icon={Receipt}
+        />
+        <MoneyCard
+          label="Pending to SC (RM)"
+          value={MYR(d.kpis.pendingToScAmount)}
+          icon={Hourglass}
+        />
+        <MoneyCard
+          label="Pending Payment (RM)"
+          value={MYR(d.kpis.pendingPaymentAmount)}
+          icon={CreditCard}
+        />
+        <MoneyCard
+          label="Total Paid (RM)"
+          value={MYR(d.kpis.paidAmount)}
+          icon={Wallet}
+        />
+      </div>
+
+      <div style={{ display: "flex", gap: 6, flex: 1, minHeight: 0 }}>
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          {/* Three rings and the job-type stack, across the full width now
+              that the rail is gone. */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr 1fr 1.1fr",
+              gap: 6,
+              // Sized to what the row actually holds, legend included.
+              //
+              // A grid row does not grow for its content: at 232 — title 16,
+              // chart 200, legend 16 — there was room for a legend of one
+              // line, and SRF Status has four entries that wrap to two in a
+              // cell this wide. The second line had nowhere to go and landed
+              // on the count strip. 252 budgets for the wrap.
+              height: 252,
+            }}
+          >
+            <Donut title="SRF Status" data={d.srfStatusDonut} />
+            <Donut title="CWC Submission Status" data={d.cwcStatusDonut} />
+            <Donut title="SC Submission Status" data={d.scStatusDonut} />
+
+
+            {/* Boxless, like the three rings it shares the row with — a
+                single bordered panel among them would read as the odd one. */}
+            <div>
+              <PanelTitle>SRF Based on Job Type</PanelTitle>
+              <BarChart
+                width={267}
+                height={206}
+                data={jobRows}
+                layout="vertical"
+                margin={{ top: 2, right: 10, left: 2, bottom: 0 }}
+              >
+                <CartesianGrid strokeDasharray="2 3" stroke={LINE} horizontal={false} />
+                <XAxis type="number" tick={axis} tickLine={false} axisLine={false} />
+                <YAxis
+                  type="category"
+                  dataKey="label"
+                  tick={axis}
+                  tickLine={false}
+                  axisLine={false}
+                  width={44}
+                />
+                {jobTypes.map((t, i) => (
+                  <Bar
+                    key={t}
+                    dataKey={t}
+                    stackId="jt"
+                    fill={jobRamp[i]}
+                    isAnimationActive={false}
+                  />
+                ))}
+              </BarChart>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "0 8px",
+                  justifyContent: "center",
+                }}
+              >
+                {jobTypes.map((t, i) => (
+                  <span
+                    key={t}
+                    style={{ display: "inline-flex", alignItems: "center", gap: 3 }}
+                  >
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 999,
+                        background: jobRamp[i],
+                        display: "inline-block",
+                      }}
+                    />
+                    <span style={{ fontSize: 8, color: MUTED }}>{t}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Seven counts. Processing Payment is gone: it is the same
+              population as the Pending Payment money card above it, and a row
+              that states a figure the row above already carries is one card
+              of width the other seven could use. */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(7, 1fr)",
+              gap: 6,
+            }}
+          >
+            <Kpi label="SRF Received" value={d.kpis.srfReceived} icon={FileText} />
+            <Kpi label="PO Received" value={d.kpis.poReceived} icon={Briefcase} />
+            <Kpi label="On-Going Job" value={d.kpis.onGoingJob} icon={Activity} />
+            <Kpi label="Completed Job" value={d.kpis.completedJob} icon={CheckCircle2} />
+            <Kpi label="Pending To SC" value={d.kpis.pendingToSc} icon={Hourglass} />
+            <Kpi label="Sent for Payment" value={d.kpis.sentForPayment} icon={Send} />
+            <Kpi label="Paid" value={d.kpis.paid} icon={Wallet} />
+          </div>
+
+          {/* One box around both month series.
+          
+              They are the same question asked twice — what came in, month by
+              month, in counts and then in ringgit — and a border between them
+              said they were separate readings. Sharing the panel also gives
+              each chart the 16px the second border and its padding were
+              taking. */}
+          <Panel
+            style={{
+              flex: 1,
+              minHeight: 0,
+              display: "flex",
+              gap: 10,
+            }}
+          >
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <PanelTitle>PO Received vs Claim Submission</PanelTitle>
+              <BarChart
+                width={385}
+                height={BOTTOM_CHART_H}
+                data={poVsClaim}
+                margin={{ top: 12, right: 6, left: -14, bottom: 0 }}
+              >
+                <CartesianGrid strokeDasharray="2 3" stroke={LINE} vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ ...axis, fontSize: 7.5 }}
+                  tickLine={false}
+                  axisLine={false}
+                  interval={0}
+                  angle={-90}
+                  textAnchor="end"
+                  height={34}
+                />
+                <YAxis tick={axis} tickLine={false} axisLine={false} />
+                <Bar dataKey="poCount" name="PO Count" fill={INK} isAnimationActive={false}>
+                  <LabelList dataKey="poCount" position="top" fontSize={7} fill={MUTED} />
+                </Bar>
+                <Bar
+                  dataKey="submissionCount"
+                  name="Invoice Count"
+                  fill={TEAL}
+                  isAnimationActive={false}
+                >
+                  <LabelList
+                    dataKey="submissionCount"
+                    position="top"
+                    fontSize={7}
+                    fill={MUTED}
+                  />
+                </Bar>
+              </BarChart>
+            </div>
+
+            {/* A hairline rather than a second box: the charts still read as
+                one panel, with a line saying where each ends. */}
+            <div style={{ width: 1, background: LINE }} />
+
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <PanelTitle>Contract Net Transaction</PanelTitle>
+              <ComposedChart
+                width={385}
+                height={BOTTOM_CHART_H}
+                data={net}
+                margin={{ top: 12, right: 8, left: 4, bottom: 0 }}
+              >
+                <defs>
+                  <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={TEAL} stopOpacity={0.35} />
+                    <stop offset="100%" stopColor={TEAL} stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="2 3" stroke={LINE} vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ ...axis, fontSize: 7.5 }}
+                  tickLine={false}
+                  axisLine={false}
+                  minTickGap={14}
+                />
+                <YAxis
+                  tick={axis}
+                  tickLine={false}
+                  axisLine={false}
+                  width={46}
+                  tickFormatter={(v: number) => MYR(v)}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="invoiceAmount"
+                  name="Invoice Amount"
+                  stroke={TEAL}
+                  strokeWidth={1.6}
+                  fill={`url(#${gradientId})`}
+                  isAnimationActive={false}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="poValue"
+                  name="PO Value"
+                  stroke={INK}
+                  strokeWidth={1.4}
+                  dot={false}
+                  isAnimationActive={false}
+                />
+              </ComposedChart>
+              <div
+                style={{
+                  display: "flex",
+                  gap: 10,
+                  justifyContent: "center",
+                  marginTop: 2,
+                }}
+              >
+                {[
+                  ["PO Value", INK],
+                  ["Invoice Amount", TEAL],
+                ].map(([label, colour]) => (
+                  <span
+                    key={label}
+                    style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                  >
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: 999,
+                        background: colour,
+                        display: "inline-block",
+                      }}
+                    />
+                    <span style={{ fontSize: 8.5, color: MUTED }}>{label}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ width: 1, background: LINE }} />
+
+            {/* PO booked per Section — the free-text field the SRF list now
+                shows, not the Sub-CTR. Vertical bars: the sections are a
+                ranking, and columns on a shared baseline are compared more
+                directly than rows. */}
+            <div style={{ width: 262, flexShrink: 0 }}>
+              <PanelTitle>PO Amount by Section</PanelTitle>
+              {sectionPo.length === 0 ? (
+                <p
+                  style={{
+                    fontSize: 10,
+                    color: MUTED,
+                    textAlign: "center",
+                    padding: "40px 0",
+                  }}
+                >
+                  No data
+                </p>
+              ) : (
+                <BarChart
+                  width={262}
+                  height={BOTTOM_CHART_H}
+                  data={sectionPo}
+                  margin={{ top: 12, right: 4, left: -6, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="2 3" stroke={LINE} vertical={false} />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ ...axis, fontSize: 7 }}
+                    tickLine={false}
+                    axisLine={false}
+                    interval={0}
+                    angle={-90}
+                    textAnchor="end"
+                    height={46}
+                  />
+                  <YAxis
+                    tick={axis}
+                    tickLine={false}
+                    axisLine={false}
+                    width={44}
+                    tickFormatter={(v: number) => MYR(v)}
+                  />
+                  <Bar dataKey="value" isAnimationActive={false}>
+                    {sectionPo.map((r, i) => (
+                      <Cell key={r.name} fill={greenRamp(sectionPo.length)[i]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              )}
+            </div>
+          </Panel>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        onOpenChange(v);
+        if (!v) setGenerated(false);
+      }}
+    >
+      <DialogContent className="max-w-5xl max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Presentation Export</DialogTitle>
+          <DialogDescription>
+            The dashboard as a single dark landscape sheet. Use "Save as PDF" in
+            the print dialog.
+          </DialogDescription>
+        </DialogHeader>
+
+        {summary.isError ? (
+          <div className="py-10 text-center space-y-2">
+            <p className="text-sm font-semibold text-destructive">
+              Couldn't load the dashboard data
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {summary.error instanceof Error
+                ? summary.error.message
+                : "Unknown error"}
+            </p>
+            <Button variant="outline" size="sm" onClick={() => summary.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : !generated ? (
+          <div className="flex flex-col items-center justify-center py-10 gap-3">
+            <FileText className="w-10 h-10 text-muted-foreground/40" />
+            <p className="text-sm text-muted-foreground text-center max-w-md">
+              One landscape sheet, dark: status rings, the eight counts, job
+              type by month, PO against claims and the net transaction curve.
+            </p>
+            <Button
+              onClick={() => setGenerated(true)}
+              disabled={summary.isLoading || !d}
+              className="gap-2"
+            >
+              {summary.isLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileText className="w-4 h-4" />
+              )}
+              Build sheet
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div className="flex justify-end">
+              <Button onClick={printSheet} className="gap-2">
+                <Printer className="w-4 h-4" /> Print / Save as PDF
+              </Button>
+            </div>
+            <div className="border border-border rounded-lg overflow-auto bg-black p-3">
+              <div
+                style={{
+                  transform: "scale(0.78)",
+                  transformOrigin: "top left",
+                  width: CANVAS_W,
+                  height: CANVAS_H * 0.78,
+                }}
+              >
+                {sheet}
+              </div>
+            </div>
+            {/* Mounted off-screen at full size; the print stylesheet is what
+                reveals it, exactly as every other printable document here. */}
+            {createPortal(
+              <div
+                className="commercial-dark-print-area"
+                style={{
+                  position: "fixed",
+                  top: 0,
+                  left: 0,
+                  opacity: 0,
+                  pointerEvents: "none",
+                  zIndex: -1,
+                }}
+              >
+                {sheet}
+              </div>,
+              document.body,
+            )}
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

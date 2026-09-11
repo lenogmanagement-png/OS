@@ -266,7 +266,22 @@ export function buildHoltSeries(
     const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 
     if (isHistorical) cumActual += rawValues[i];
-    if (predictions[i] != null) cumHolt = (cumHolt ?? 0) + predictions[i]!;
+    if (predictions[i] != null) {
+      // The estimate starts ON the actual, not from zero.
+      //
+      // Holt has no prediction for the first months — it needs two real
+      // points to seed a level and a trend — so accumulating its output from
+      // zero opened the curve below the actual by exactly the value of those
+      // unpredicted months, and carried that gap to the right-hand edge. It
+      // read as a forecast that had been under the actual all along, when it
+      // was only ever missing a starting balance.
+      //
+      // Anchoring on the running actual at the first predicted month makes
+      // the two curves meet there and diverge only by what the method
+      // actually got wrong from that point on. Every later month still adds
+      // the untouched output of holtForecast.
+      cumHolt = cumHolt == null ? cumActual : cumHolt + predictions[i]!;
+    }
 
     rows.push({
       month,

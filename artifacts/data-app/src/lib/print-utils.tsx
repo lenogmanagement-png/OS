@@ -16,6 +16,12 @@ export type PrintAreaKind =
   | "transmittal"
   | "contract-report"
   | "contract-dashboard"
+  // The live commercial dashboard, exported as it stands. Distinct from
+  // "contract-dashboard", which is the designed document behind Generate
+  // Report — the two print the same numbers in deliberately different forms.
+  | "commercial-dashboard"
+  // The same dashboard as one dark landscape sheet — the presentation export.
+  | "commercial-dark"
   | "hse-dashboard"
   | "hrms-dashboard"
   | "initial-quotation"

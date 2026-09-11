@@ -11,6 +11,9 @@ import {
   BarChart,
   Bar,
   ComposedChart,
+  PieChart,
+  Pie,
+  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -296,92 +299,119 @@ function Stat({
  * the answer is one number. The track states the same thing in a tenth of the
  * space and can be read at a glance down a column.
  */
-function Meter({
-  label,
-  done,
-  total,
-  doneLabel,
-  restLabel,
-  accent,
+/**
+ * A status hue, keyed to what the segment MEANS rather than to where it lands
+ * in the array — the same rule, and the same three hues, as the donuts on the
+ * Analysis dashboard (`STATUS_COLORS` in pages/dashboard.tsx). Colouring by
+ * index instead is what let the report and the screen disagree about which
+ * colour "Pending Submission" was, on two charts of the same numbers.
+ */
+const STATUS_HUE: Record<string, string> = {
+  submitted: TEAL,
+  completed: TEAL,
+  yes: TEAL,
+  // Outstanding — see OUTSTANDING_RED in pages/dashboard.tsx. The same hue
+  // here so the printed pies and the screen's donuts read alike.
+  "pending submission": "#ef4444",
+  pending: "#ef4444",
+  no: "#ef4444",
+  "ongoing job": ORANGE,
+  ongoing: ORANGE,
+  "not started": MUTED,
+};
+const statusHue = (name: string, i: number) =>
+  STATUS_HUE[name.trim().toLowerCase()] ??
+  CHART_PALETTE_LIGHT[i % CHART_PALETTE_LIGHT.length];
+
+/**
+ * Part-to-whole as a donut, with the population it divides sitting in the
+ * hole.
+ *
+ * These three were a share bar and two meters, on the reasoning that a
+ * two-slice pie is a number pretending to be a chart. That reasoning still
+ * holds in the abstract and is overruled here on purpose: the report is read
+ * beside the dashboard, and the same three questions answered in two different
+ * forms cost the reader more than an honest two-slice donut does.
+ *
+ * The centre is the total the slices divide, which is also what makes the
+ * two-slice case worth drawing — the ring gives the split, the middle gives
+ * the size of what was split, and a meter could only ever show one of those.
+ * Note it is each chart's OWN total: the SC donut is drawn over completed
+ * SRFs alone, so its middle is smaller than the SRF Status one beside it, and
+ * that difference is the point rather than an inconsistency.
+ */
+function StatusPie({
+  data,
+  size = 128,
 }: {
-  label: string;
-  done: number;
-  total: number;
-  doneLabel: string;
-  restLabel: string;
-  accent: string;
+  data: { name: string; value: number }[];
+  size?: number;
 }) {
-  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  const total = data.reduce((s2, x) => s2 + x.value, 0);
+  if (total === 0) return <p style={{ fontSize: 10, color: MUTED }}>No data</p>;
+  // Recharts draws a zero-value slice as a hairline at the 12 o'clock seam;
+  // the legend below still lists it, so nothing is hidden by leaving it out.
+  const shown = data.filter((x) => x.value > 0);
   return (
     <div style={{ breakInside: "avoid" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-        <p style={{ fontSize: 10, fontWeight: 700, color: INK }}>{label}</p>
-        <p style={{ fontSize: 15, fontWeight: 700, color: INK }}>
-          {pct}
-          <span style={{ fontSize: 10, color: SOFT, fontWeight: 400 }}>%</span>
-        </p>
+      <div
+        style={{
+          position: "relative",
+          width: size,
+          height: size,
+          margin: "0 auto",
+        }}
+      >
+        <PieChart width={size} height={size}>
+          <Pie
+            data={shown}
+            dataKey="value"
+            nameKey="name"
+            cx="50%"
+            cy="50%"
+            innerRadius={size * 0.3}
+            outerRadius={size * 0.5}
+            paddingAngle={2}
+            stroke="none"
+            isAnimationActive={false}
+          >
+            {shown.map((x, i) => (
+              <Cell key={x.name} fill={statusHue(x.name, data.indexOf(x))} />
+            ))}
+          </Pie>
+        </PieChart>
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <span style={{ fontSize: 19, fontWeight: 700, color: INK, lineHeight: 1 }}>
+            {total}
+          </span>
+          <span style={{ fontSize: 8.5, color: MUTED, marginTop: 2 }}>SRFs</span>
+        </div>
       </div>
       <div
         style={{
-          height: 8,
-          borderRadius: 999,
-          background: TRACK,
-          marginTop: 6,
-          overflow: "hidden",
+          display: "flex",
+          flexDirection: "column",
+          gap: 4,
+          marginTop: 10,
         }}
       >
-        <div style={{ width: `${pct}%`, height: "100%", background: accent, borderRadius: 999 }} />
-      </div>
-      <p style={{ fontSize: 9, color: SOFT, marginTop: 5 }}>
-        {done} {doneLabel} · {Math.max(0, total - done)} {restLabel}
-      </p>
-    </div>
-  );
-}
-
-/**
- * Part-to-whole as one horizontal bar, with the segments separated by a 2px gap
- * in the surface colour rather than by strokes — the gap is what makes
- * neighbouring hues read as distinct without adding ink that is not data.
- */
-function ShareBar({
-  data,
-  colors,
-}: {
-  data: { name: string; value: number }[];
-  colors: string[];
-}) {
-  const total = data.reduce((s, x) => s + x.value, 0);
-  if (total === 0) return <p style={{ fontSize: 10, color: MUTED }}>No data</p>;
-  const shown = data.filter((x) => x.value > 0);
-  return (
-    <div>
-      <div style={{ display: "flex", height: 10, gap: 2 }}>
-        {shown.map((x, i) => (
-          <div
-            key={x.name}
-            style={{
-              width: `${(x.value / total) * 100}%`,
-              background: colors[data.indexOf(x) % colors.length],
-              borderRadius:
-                i === 0
-                  ? "999px 0 0 999px"
-                  : i === shown.length - 1
-                    ? "0 999px 999px 0"
-                    : 0,
-            }}
-          />
-        ))}
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 9 }}>
         {data.map((x, i) => (
           <div key={x.name} style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span
               style={{
                 width: 8,
                 height: 8,
-                borderRadius: 2,
-                background: colors[i % colors.length],
+                borderRadius: 999,
+                background: statusHue(x.name, i),
                 flexShrink: 0,
               }}
             />
@@ -543,8 +573,6 @@ export function ContractDashboardReport({
   const orderedPlantJobTypes = orderJobTypes(plantJobTypes);
 
   const srfTotal = (d?.srfStatusDonut ?? []).reduce((s2, x) => s2 + x.value, 0);
-  const cwcTotal = (d?.cwcStatusDonut ?? []).reduce((s2, x) => s2 + x.value, 0);
-  const scTotal = (d?.scStatusDonut ?? []).reduce((s2, x) => s2 + x.value, 0);
   const billed =
     d && d.kpis.totalPoAmount > 0
       ? Math.round((d.kpis.totalInvoiceAmount / d.kpis.totalPoAmount) * 100)
@@ -720,45 +748,33 @@ export function ContractDashboardReport({
         </Card>
       </div>
 
-      {/* Status. One three-way split as a share bar; the two yes/no splits as
-          meters, because a two-slice pie is a number pretending to be a chart. */}
+      {/* Status. The same three donuts the Analysis dashboard shows, in the
+          same hues and each carrying its own total in the middle — the report
+          is read beside the screen, and one form for one question is worth
+          more here than the stricter chart choice this row used to make. */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "1.2fr 1fr 1fr",
+          gridTemplateColumns: "repeat(3, 1fr)",
           gap: 12,
           marginTop: 12,
         }}
       >
         <Card title="SRF Status">
-          <ShareBar data={d.srfStatusDonut} colors={[TEAL, ORANGE, BLUE]} />
+          <StatusPie data={d.srfStatusDonut} />
         </Card>
         <Card title="CWC Submission">
-          <Meter
-            label="Submitted"
-            done={d.cwcStatusDonut[0]?.value ?? 0}
-            total={cwcTotal}
-            doneLabel={d.cwcStatusDonut[0]?.name ?? "submitted"}
-            restLabel={d.cwcStatusDonut[1]?.name ?? "outstanding"}
-            accent={TEAL}
-          />
+          <StatusPie data={d.cwcStatusDonut} />
         </Card>
         <Card title="SC Submission">
-          <Meter
-            label="Submitted"
-            done={d.scStatusDonut[0]?.value ?? 0}
-            total={scTotal}
-            doneLabel={d.scStatusDonut[0]?.name ?? "submitted"}
-            restLabel={d.scStatusDonut[1]?.name ?? "outstanding"}
-            accent={BLUE}
-          />
+          <StatusPie data={d.scStatusDonut} />
         </Card>
       </div>
 
       <div style={{ marginTop: 12 }}>
         <Card
           title="Contract Net Transaction"
-          caption="PO value raised against invoice amount claimed, by month."
+          caption="PO value raised against invoice amount and the value actually claimed, by month."
         >
           {net.length === 0 ? (
             <p style={{ fontSize: 10, color: MUTED }}>No data</p>
@@ -798,6 +814,18 @@ export function ContractDashboardReport({
                 dot={{ r: 2.5, strokeWidth: 2, stroke: CARD }}
                 isAnimationActive={false}
               />
+              {/* The invoiced value that has actually been submitted as a
+                  claim — a subset of the line above, so the gap between the
+                  two is what has been raised but not yet claimed. */}
+              <Line
+                type="monotone"
+                dataKey="claimAmount"
+                name="Claimed Value"
+                stroke={PURPLE}
+                strokeWidth={2}
+                dot={{ r: 2.5, strokeWidth: 2, stroke: CARD }}
+                isAnimationActive={false}
+              />
             </AreaChart>
           )}
         </Card>
@@ -806,7 +834,7 @@ export function ContractDashboardReport({
       <div style={{ marginTop: 12 }}>
         <Card
           title="Forecast vs Actual"
-          caption={`Cumulative actual PO value against a one-step-ahead Holt's linear estimate, projected to the latest contract end date. The estimate is plotted ${HOLT_SHIFT_MONTHS} months earlier than it is calculated, to line the curves up for reading; the values themselves are unchanged.`}
+          caption={`Cumulative actual PO value against the projected amount — a one-step-ahead Holt's linear estimate, carried to the latest contract end date. The projection is plotted ${HOLT_SHIFT_MONTHS} months earlier than it is calculated, to line the curves up for reading; the values themselves are unchanged.`}
         >
           {forecast.length === 0 ? (
             <p style={{ fontSize: 10, color: MUTED }}>
@@ -838,7 +866,7 @@ export function ContractDashboardReport({
               <Line
                 type="monotone"
                 dataKey="holt"
-                name="Holt's Linear Estimate"
+                name="Projected Amount"
                 stroke={TEAL}
                 strokeWidth={2}
                 dot={false}

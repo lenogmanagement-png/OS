@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { usePresentationMode } from "@/components/presentation-mode";
 import {
-  PieChart,
-  Pie,
+  Treemap,
   Cell,
+  Customized,
   Tooltip,
   ResponsiveContainer,
   BarChart,
@@ -12,10 +12,10 @@ import {
   YAxis,
   CartesianGrid,
   Legend,
-  AreaChart,
-  Area,
   Line,
   LineChart,
+  AreaChart,
+  Area,
   ComposedChart,
 } from "recharts";
 import { useState, useMemo } from "react";
@@ -25,6 +25,8 @@ import {
   X,
   Calendar,
   FileText,
+  FileDown,
+  Activity,
   Briefcase,
   CheckCircle2,
   Hourglass,
@@ -44,19 +46,44 @@ import {
   DropdownMenuContent,
 } from "@/components/ui/dropdown-menu";
 import { ContractDashboardReport } from "@/components/contract-dashboard-report";
+import { DashboardPdfButton } from "@/components/dashboard-pdf-button";
+import { CommercialDarkReport } from "@/components/commercial-dark-report";
+// The composition the printed sheet is built from, shared with it so the two
+// media cannot drift. The palette is the sheet's own in dark, restated for ink
+// in light — see the notes in the kit.
+import {
+  useSheetPalette,
+  SheetPanel,
+  SheetPanelTitle,
+  SheetMoneyCard,
+  SheetKpi,
+  SheetDonut,
+  SheetStageLabels,
+  sheetStages,
+  greenRamp,
+  sheetMoney,
+  sheetMonth,
+} from "@/components/commercial-sheet-kit";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+// The card surface and the card shell the HSE and HRMS dashboards are built
+// from. Imported rather than restyled locally so this page cannot drift from
+// them again — it carried its own rounded-xl panel and its own stat tile, and
+// three dashboards in one product read as three products.
+import { ReportCard, CardTitle, CARD_SURFACE } from "@/components/report-ui";
 import {
   buildHoltSeries,
   buildCostRevenueProjection,
-  HOLT_SHIFT_MONTHS,
 } from "@/lib/forecast";
 import {
-  CHART_PALETTE_LIGHT,
   STATUS_COLORS as STATUS_TOKENS,
   jobTypeColorFrom,
   orderJobTypes,
   legendCaps,
+  useIsDark,
+  type AccentKey,
 } from "@/lib/chart-palette";
-import logoUrl from "@assets/logo_lenog_1783142058982.jpeg";
+// The company header mark — logo and tagline, 607x204.
+import logoUrl from "@assets/Lenog Company Header (Labuan)_page-0001 - Copy111.jpg";
 
 // ─── Theme-aware structural colors — these follow the app's own light/dark
 // toggle via CSS variables. Accent/chart colors stay fixed across themes,
@@ -68,25 +95,131 @@ const BORDER = "hsl(var(--border))";
 const TEXT = "hsl(var(--foreground))";
 const MUTED = "hsl(var(--muted-foreground))";
 /**
- * The series hues come from `lib/chart-palette.ts` — the same validated run the
- * HRMS and HSE dashboards draw on, and now the one this dashboard's printable
- * report uses too. They were previously a private copy here, which is how the
- * report and this page came to disagree about both the colours and the job-type
- * vocabulary. The slot ORDER is load-bearing (see that module) — do not resort.
+ * The commercial dashboard's own run, drawn from the company mark.
+ *
+ * The logo is four steps of one green — #0D6C54, #269076, #57B39E, #A2D5CA —
+ * and this page is the document the company presents with, so it leads with
+ * them rather than with the shared chart palette. The HSE and HRMS dashboards
+ * keep that shared run: they are operational screens, not a commercial deck,
+ * and one of them turning green while the others did not would read as a bug.
+ *
+ * Brand green alone cannot carry six series, so the supporting hues are chosen
+ * around it rather than sampled from it: a steel blue, an ochre, a plum and a
+ * brick, each spaced far enough in hue to survive being adjacent in a stack.
+ * Slots 1 and 4 are both green and are told apart by lightness, which is why
+ * they sit three apart in the order.
+ *
+ * Every light step clears 4.5:1 on a white card and every dark step clears it
+ * on a dark one — these hues are text as often as they are fill (a KPI figure,
+ * a legend name), so a merely decorative palette would fail the page.
+ *
+ * The names are POSITIONS, kept from the shared palette's own convention so
+ * the call sites did not have to be rewritten: TEAL is slot 0, ORANGE slot 1,
+ * and so on, whatever hue happens to fill them.
  */
+const BRAND_SERIES_LIGHT = [
+  "#0D6C54", // brand green, the darkest logo step
+  "#1B5E8C", // steel blue
+  "#B97309", // ochre
+  "#2F9E7A", // brand green, lighter — the logo's mid step, deepened for text
+  "#6B4C9A", // plum
+  "#B23A3A", // brick
+] as const;
+const BRAND_SERIES_DARK = [
+  "#2FAE8C",
+  "#6BB7E8",
+  "#E9B949",
+  "#57B39E", // the logo's own light step, which is already a dark-mode colour
+  "#B79CE8",
+  "#F08A84",
+] as const;
+const [TEAL, ORANGE, BLUE, GOLD, PURPLE, RED] = BRAND_SERIES_LIGHT;
+const DONUT_FALLBACK = BRAND_SERIES_LIGHT;
+
 /**
- * Slot aliases for the shared categorical run. These are POSITIONS, not colour
- * names — the palette was re-stepped to clear the all-pairs separation check
- * and slot 1 is no longer orange — so they are named after what each slot is
- * used for here rather than after the hue that happens to fill it.
+ * The run resolved for the theme in force, by slot name.
+ *
+ * Brand green is dark by design — it is the logo's own step — and a dark step
+ * on a dark card is a line nobody can follow. So every chart asks for its
+ * hues through this rather than reading the light run directly, and dark mode
+ * gets the bright end of the same hues. The export always prints light, which
+ * is the run the names are written against.
  */
-const [TEAL, ORANGE, BLUE, GOLD, PURPLE, RED] = CHART_PALETTE_LIGHT;
-const YELLOW = "#e0c34f";
-/** Dim grounds behind a KPI figure. Panel backgrounds, not data. */
-const TEAL_DIM = "#0f6b5a";
-const BLUE_DIM = "#123f63";
-const ORANGE_DIM = "#6b3d14";
-const DONUT_FALLBACK = CHART_PALETTE_LIGHT;
+function useBrandHues() {
+  const run = useIsDark() ? BRAND_SERIES_DARK : BRAND_SERIES_LIGHT;
+  return {
+    teal: run[0],
+    orange: run[1],
+    blue: run[2],
+    gold: run[3],
+    purple: run[4],
+    red: run[5],
+    run,
+  };
+}
+
+/**
+ * A status segment's colour for the theme in force — the same name-keyed map
+ * as `statusColor`, resolved against the brand run rather than the light one.
+ */
+function useStatusColor() {
+  const { run } = useBrandHues();
+  const dark = useIsDark();
+  return (name: string, fallbackIndex: number) => {
+    const key = name.trim().toLowerCase();
+    const themed: Record<string, string> = {
+      submitted: run[0],
+      completed: run[0],
+      yes: run[0],
+      "received payment": run[0],
+      "ongoing job": run[1],
+      ongoing: run[1],
+      "sent for payment": run[1],
+      "not started": MUTED,
+      // Outstanding keeps one red in both themes: it already clears the card
+      // either way, and a slice that changed hue with the theme would be the
+      // one thing on the page a reader could not carry between screens.
+      "pending submission": OUTSTANDING_RED,
+      pending: OUTSTANDING_RED,
+      no: OUTSTANDING_RED,
+    };
+    return themed[key] ?? (dark ? BRAND_SERIES_DARK : BRAND_SERIES_LIGHT)[
+      fallbackIndex % run.length
+    ];
+  };
+}
+
+/**
+ * Card accents, keyed the way `ACCENTS` is so the call sites read the same.
+ *
+ * A local map rather than the shared accents for the same reason the series
+ * run is local: these are the figures on the cards a client sees, and they
+ * should be the company's greens. Both steps of each pair clear 4.5:1 against
+ * the card they sit on.
+ */
+const BRAND_ACCENTS: Record<string, { light: string; dark: string }> = {
+  teal: { light: "#0D6C54", dark: "#2FAE8C" },
+  green: { light: "#1E7A50", dark: "#5FD3A8" },
+  blue: { light: "#1B5E8C", dark: "#6BB7E8" },
+  amber: { light: "#B97309", dark: "#E9B949" },
+  orange: { light: "#C05621", dark: "#F2A25C" },
+  purple: { light: "#6B4C9A", dark: "#B79CE8" },
+  red: { light: "#B23A3A", dark: "#F08A84" },
+};
+function useBrandAccent(key: string): string {
+  const dark = useIsDark();
+  const pair = BRAND_ACCENTS[key] ?? BRAND_ACCENTS.teal;
+  return dark ? pair.dark : pair.light;
+}
+/**
+ * Outstanding, on a donut.
+ *
+ * A true red rather than the darker alarm step the critical status token
+ * carries: every donut on the page has an outstanding slice, so this is the
+ * ordinary state of work in progress rather than a fault, but it is the thing
+ * the eye should land on first.
+ */
+const OUTSTANDING_RED = "#ef4444";
 
 // ─── Status names are matched case-insensitively so a segment's color is
 // tied to what it means, not to where it lands in the array. This is
@@ -96,18 +229,30 @@ const DONUT_FALLBACK = CHART_PALETTE_LIGHT;
 // real data. Naming the color instead of positioning it prevents that
 // failure mode from recurring if category order or count ever changes. ──
 const STATUS_COLORS: Record<string, string> = {
+  // Done is brand green, at the logo's own darkest step.
   submitted: TEAL,
   completed: TEAL,
   yes: TEAL,
-  "pending submission": BLUE,
-  pending: BLUE,
-  no: BLUE,
+  "pending submission": OUTSTANDING_RED,
+  pending: OUTSTANDING_RED,
+  no: OUTSTANDING_RED,
   "ongoing job": ORANGE,
   ongoing: ORANGE,
+  // Payment Status. Money in is the same "done" green-teal every other donut
+  // uses for a finished stage; money on its way is the in-progress hue. Left
+  // to the index fallback these two took whichever colours their positions
+  // happened to hold, which is how "Received Payment" came out the same as a
+  // pending slice on the donut beside it.
+  "received payment": TEAL,
+  "sent for payment": ORANGE,
   // Booked but not begun — deliberately muted, so it does not compete with
   // the categories that describe work actually in progress.
   "not started": MUTED,
 };
+/**
+ * The light-mode answer, for anything drawn outside a component. Inside one,
+ * `useStatusColor` gives the same names resolved for the theme in force.
+ */
 function statusColor(name: string, fallbackIndex: number) {
   return (
     STATUS_COLORS[name.trim().toLowerCase()] ??
@@ -115,9 +260,15 @@ function statusColor(name: string, fallbackIndex: number) {
   );
 }
 
-/** A job type's colour, from the shared map rather than a local one. */
+/**
+ * A job type's colour, off this page's own run.
+ *
+ * Still through `jobTypeColorFrom`, so a named type keeps one slot wherever it
+ * appears rather than taking whatever position it happens to land in — only
+ * the run it indexes into is the brand one.
+ */
 const jobTypeColor = (name: string, unknownIndex = 0) =>
-  jobTypeColorFrom(CHART_PALETTE_LIGHT, name, unknownIndex);
+  jobTypeColorFrom(BRAND_SERIES_LIGHT, name, unknownIndex);
 
 const MYR = (n: number | null | undefined, compact = true) => {
   if (n == null) return "—";
@@ -165,11 +316,18 @@ type CommercialSummary = {
     totalInvoiceAmount: number;
     pendingToScAmount: number;
     pendingPaymentAmount: number;
+    paidAmount: number;
   };
   srfStatusDonut: { name: string; value: number }[];
   cwcStatusDonut: { name: string; value: number }[];
   scStatusDonut: { name: string; value: number }[];
+  paymentStatusDonut: { name: string; value: number }[];
   jobTypeMonthly: Record<string, number | string>[];
+  /** The same months split by job classification, plus that stack's order. */
+  srfTypeMonthly: Record<string, number | string>[];
+  srfTypes: string[];
+  /** PO value per Section — the free-text field, biggest first. */
+  sectionPoAmounts: { section: string; po: number }[];
   /**
    * Both counts sit on the SRF's start month — see the note on the server.
    * The submission count is "of the POs against jobs starting this month,
@@ -209,21 +367,59 @@ type CommercialSummary = {
   }[];
 };
 
+/**
+ * A card on this page is the same card the HSE dashboard's Overview is made
+ * of: shared surface, uppercase small-caps title, one fixed header band so
+ * two cards side by side start their content on the same line.
+ *
+ * Kept as a local name rather than calling ReportCard at ~15 sites — the
+ * wrapper is where the page's own defaults would go if it ever needs one, and
+ * the rename would be noise in the diff.
+ */
 function Panel({
   title,
   children,
+  tight = false,
+  fill = false,
 }: {
-  title: string;
+  title: React.ReactNode;
   children: React.ReactNode;
+  /**
+   * Drops the shared card's fixed 34px header band and most of its padding.
+   *
+   * That band exists so cards standing side by side start their content on the
+   * same line, and it is worth its height on a card holding a 220px plot. On
+   * the four status bars — a 28px mark and two lines of legend — it was a
+   * third of the card, and they are a block of their own that lines up with
+   * itself. Everything else on the page keeps the shared band.
+   */
+  tight?: boolean;
+  /**
+   * Takes the height its grid cell is given instead of its content's.
+   *
+   * For a card standing beside a column of several: the row is already as tall
+   * as that column, and without this the card sizes to its own plot and stops
+   * short of the bottom. The body becomes a flex child with a definite height,
+   * which is also what lets a chart inside it ask for `height="100%"` and get
+   * a real number — see the note on the treemap.
+   */
+  fill?: boolean;
 }) {
+  if (fill)
+    return (
+      <div className={`${CARD_SURFACE} p-4 h-full flex flex-col`}>
+        <div className="min-h-[34px] mb-2.5">
+          <CardTitle>{title}</CardTitle>
+        </div>
+        <div className="flex-1 min-h-0">{children}</div>
+      </div>
+    );
+  if (!tight) return <ReportCard title={title}>{children}</ReportCard>;
   return (
-    <div
-      className="rounded-xl border p-4"
-      style={{ backgroundColor: PANEL, borderColor: BORDER }}
-    >
-      <h3 className="text-[13px] font-semibold mb-3" style={{ color: TEXT }}>
-        {title}
-      </h3>
+    <div className={`${CARD_SURFACE} px-3 pt-2.5 pb-1`}>
+      <div className="mb-0.5">
+        <CardTitle>{title}</CardTitle>
+      </div>
       {children}
     </div>
   );
@@ -246,6 +442,7 @@ function NetTransactionForecastPanel({
   }[];
   latestContractEndDate: string | null;
 }) {
+  const hue = useBrandHues();
   const chartData = useMemo(
     () => buildHoltSeries(data, latestContractEndDate),
     [data, latestContractEndDate],
@@ -255,11 +452,6 @@ function NetTransactionForecastPanel({
 
   return (
     <Panel title="Contract Forecast vs Actual">
-      <p className="text-[10px] mb-1" style={{ color: MUTED }}>
-        Holt's estimate is plotted {HOLT_SHIFT_MONTHS} months earlier than it
-        is calculated, to line the curves up for reading. The values themselves
-        are unchanged.
-      </p>
       {chartData.length === 0 ? (
         <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
           No data
@@ -316,8 +508,8 @@ function NetTransactionForecastPanel({
             <Line
               type="monotone"
               dataKey="holt"
-              name="Holt's Linear Estimate"
-              stroke={TEAL}
+              name="Projected Amount"
+              stroke={hue.teal}
               strokeWidth={2}
               dot={false}
             />
@@ -361,7 +553,19 @@ type SCurveData = {
  * four do not sit stacked on the axis for however long the earliest record
  * predates them.
  */
-function SCurvePanel({ data }: { data: SCurveData | undefined }) {
+function SCurvePanel({
+  data,
+  compact = false,
+}: {
+  data: SCurveData | undefined;
+  /**
+   * The chart alone, shorter, for a card standing beside another rather than
+   * spanning the page: no per-stage totals under it, and a plot sized to a
+   * half-width cell.
+   */
+  compact?: boolean;
+}) {
+  const hue = useBrandHues();
   const series = data?.series ?? [];
   const empty =
     series.length === 0 ||
@@ -376,55 +580,75 @@ function SCurvePanel({ data }: { data: SCurveData | undefined }) {
     {
       key: "po",
       name: "PO Received",
-      color: BLUE,
+      color: hue.blue,
       note: "SRF start date · PO value, or the invoice once raised",
     },
     {
       key: "srf",
       name: "SRF Submitted",
-      color: TEAL,
+      color: hue.teal,
       note: "Closure date · same amount",
     },
     {
       key: "sc",
       name: "SC Submitted",
-      color: GOLD,
+      color: hue.gold,
       note: "SC submission date · invoice amount",
     },
     {
       key: "payment",
       name: "Payment Received",
-      color: PURPLE,
+      color: hue.purple,
       note: "Expected payment date · invoice amount, received only",
     },
   ] as const;
 
   return (
-    <Panel title="S-Curve — Cumulative Value by Stage">
-      <p className="text-[10px] mb-2" style={{ color: MUTED }}>
-        Cumulative RM against time. The vertical gap between two curves is
-        value that has cleared the earlier stage but not the later one; the
-        horizontal gap is how long that is taking.
-        {data && data.implausibleDates > 0 && (
-          <>
-            {" "}
-            {data.implausibleDates} date
-            {data.implausibleDates === 1 ? " was" : "s were"} outside a
-            plausible year and left off the axis.
-          </>
-        )}
-      </p>
+    <Panel title="Cumulative Value by Stage">
+      {/* The reading note this used to open with is gone; what stays is the
+          one thing the chart cannot show on its own — the rows it had to
+          leave off the axis. Rendered only when there are some, so a clean
+          data set gets no empty line. */}
+      {data && data.implausibleDates > 0 && (
+        <p className="text-[10px] mb-2" style={{ color: MUTED }}>
+          {data.implausibleDates} date
+          {data.implausibleDates === 1 ? " was" : "s were"} outside a plausible
+          year and left off the axis.
+        </p>
+      )}
       {empty ? (
         <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
           No data
         </p>
       ) : (
         <>
-          <ResponsiveContainer width="100%" height={440}>
-            <LineChart
+          <ResponsiveContainer width="100%" height={compact ? 260 : 440}>
+            <AreaChart
               data={series}
               margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
             >
+              {/* One gradient per stage, fading to nothing at the baseline —
+                  the HSE dashboard's trend idiom. The curves overlay rather
+                  than stack: each is a cumulative total in its own right, and
+                  stacking them would draw a figure the contract does not have.
+                  The fills are light enough that four overlapping stages stay
+                  readable, and each keeps its stroke at full strength so the
+                  line, not the wash, is what is read. */}
+              <defs>
+                {LINES.map((l) => (
+                  <linearGradient
+                    key={l.key}
+                    id={`sc-${l.key}`}
+                    x1="0"
+                    y1="0"
+                    x2="0"
+                    y2="1"
+                  >
+                    <stop offset="5%" stopColor={l.color} stopOpacity={0.22} />
+                    <stop offset="95%" stopColor={l.color} stopOpacity={0} />
+                  </linearGradient>
+                ))}
+              </defs>
               <CartesianGrid
                 strokeDasharray="3 3"
                 vertical={false}
@@ -458,12 +682,13 @@ function SCurvePanel({ data }: { data: SCurveData | undefined }) {
                 wrapperStyle={{ fontSize: 10, color: MUTED }}
               />
               {LINES.map((l) => (
-                <Line
+                <Area
                   key={l.key}
                   type="monotone"
                   dataKey={l.key}
                   name={l.name}
                   stroke={l.color}
+                  fill={`url(#sc-${l.key})`}
                   strokeWidth={2}
                   dot={false}
                   // A curve is null until its first value; joining across that
@@ -471,12 +696,15 @@ function SCurvePanel({ data }: { data: SCurveData | undefined }) {
                   connectNulls={false}
                 />
               ))}
-            </LineChart>
+            </AreaChart>
           </ResponsiveContainer>
 
           {/* What each curve ended at, and how many SRFs built it — a curve
               that stops early is usually a stage nothing has reached yet
-              rather than a gap in the chart. */}
+              rather than a gap in the chart. Dropped in the compact form,
+              where there is no width for four tiles and the tab of its own
+              carries them. */}
+          {!compact && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 mt-3">
             {LINES.map((l) => (
               <div
@@ -508,6 +736,7 @@ function SCurvePanel({ data }: { data: SCurveData | undefined }) {
               </div>
             ))}
           </div>
+          )}
         </>
       )}
     </Panel>
@@ -542,6 +771,7 @@ function CostMarginPanel({
   /** Given a month, where clicking its bar leads. Omitted = inert. */
   onSlice?: (month: string) => void;
 }) {
+  const hue = useBrandHues();
   const [cumulative, setCumulative] = useState(false);
 
   // A year ahead, regardless of contract end dates — this panel is a company
@@ -692,7 +922,7 @@ function CostMarginPanel({
               yAxisId="money"
               dataKey="cost"
               name="Total Cost"
-              fill={ORANGE}
+              fill={hue.orange}
               maxBarSize={26}
               className={onSlice ? "cursor-pointer" : undefined}
               onClick={(e: any) => {
@@ -704,7 +934,7 @@ function CostMarginPanel({
               yAxisId="money"
               dataKey="revenue"
               name="Revenue"
-              fill={BLUE}
+              fill={hue.blue}
               maxBarSize={26}
               className={onSlice ? "cursor-pointer" : undefined}
               onClick={(e: any) => {
@@ -717,7 +947,7 @@ function CostMarginPanel({
               type="monotone"
               dataKey="margin"
               name="Margin"
-              stroke={TEAL}
+              stroke={hue.teal}
               strokeWidth={2}
               dot={{ r: 2 }}
             />
@@ -730,7 +960,7 @@ function CostMarginPanel({
               type="monotone"
               dataKey="costProjection"
               name="Total Cost (Projected)"
-              stroke={ORANGE}
+              stroke={hue.orange}
               strokeWidth={2}
               strokeDasharray="5 3"
               dot={false}
@@ -741,7 +971,7 @@ function CostMarginPanel({
               type="monotone"
               dataKey="revenueProjection"
               name="Revenue (Projected)"
-              stroke={BLUE}
+              stroke={hue.blue}
               strokeWidth={2}
               strokeDasharray="5 3"
               dot={false}
@@ -754,285 +984,6 @@ function CostMarginPanel({
   );
 }
 
-function KpiTile({
-  label,
-  value,
-  icon: Icon,
-  color,
-  accentValue = false,
-  href,
-}: {
-  label: string;
-  value: string;
-  icon: LucideIcon;
-  color: string;
-  // Only a couple of cards (Pending to SC in the reference design) get a
-  // colored number — the rest stay neutral so the icon carries the color
-  // signal and the row doesn't turn into a wall of mixed hues.
-  accentValue?: boolean;
-  /**
-   * Drill-down target. Given one, the tile becomes a link to the table of
-   * the SRFs it counted; the amount cards below have no equivalent list, so
-   * they stay plain and this is optional rather than required.
-   */
-  href?: string;
-}) {
-  const body = (
-    <>
-      <div
-        className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-        style={{ backgroundColor: color + "26" }}
-      >
-        <Icon className="w-4 h-4" style={{ color }} />
-      </div>
-      <div className="flex flex-col gap-0.5 min-w-0 text-left">
-        <span
-          className="text-[9px] font-semibold uppercase tracking-wider truncate"
-          style={{ color: MUTED }}
-        >
-          {label}
-        </span>
-        <span
-          className="text-xl font-bold tabular-nums truncate"
-          style={{ color: accentValue ? color : TEXT }}
-        >
-          {value}
-        </span>
-      </div>
-    </>
-  );
-
-  const shell =
-    "rounded-xl border px-3 py-3 flex items-center gap-2.5 min-w-0";
-  if (!href) {
-    return (
-      <div
-        className={shell}
-        style={{ backgroundColor: PANEL, borderColor: BORDER }}
-      >
-        {body}
-      </div>
-    );
-  }
-  return (
-    <Link
-      href={href}
-      className={`${shell} w-full transition-colors hover:border-primary/60 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50`}
-      style={{ backgroundColor: PANEL, borderColor: BORDER }}
-      title={`Show the ${label.toLowerCase()} records`}
-    >
-      {body}
-    </Link>
-  );
-}
-
-function AmountCard({
-  label,
-  value,
-  icon: Icon,
-  variant,
-  href,
-}: {
-  label: string;
-  value: string;
-  icon: LucideIcon;
-  variant: "teal" | "blue" | "orange";
-  /**
-   * Drill-down target, same as KpiTile's. The two pending amounts are each
-   * the sum over one KPI bucket, so they open that bucket's SRFs and the
-   * money on the card is the money in the table. The two totals beside them
-   * span every SRF and have no such list, so href stays optional.
-   */
-  href?: string;
-}) {
-  const bg = { teal: TEAL_DIM, blue: BLUE_DIM, orange: ORANGE_DIM }[variant];
-  const labelColor = {
-    teal: "#a8e6da",
-    blue: "#a9cdec",
-    orange: "#f3caa0",
-  }[variant];
-  const body = (
-    <>
-      <div className="flex flex-col gap-1 min-w-0 text-left">
-        <span
-          className="text-[9px] font-semibold uppercase tracking-wider truncate"
-          style={{ color: labelColor }}
-        >
-          {label}
-        </span>
-        <span className="text-lg font-bold text-white truncate">{value}</span>
-      </div>
-      <Icon
-        className="w-5 h-5 shrink-0 opacity-70"
-        style={{ color: labelColor }}
-      />
-    </>
-  );
-  const shell =
-    "rounded-xl px-4 py-3 flex items-center justify-between gap-3";
-  if (!href) {
-    return (
-      <div className={shell} style={{ backgroundColor: bg }}>
-        {body}
-      </div>
-    );
-  }
-  return (
-    <Link
-      href={href}
-      className={`${shell} w-full transition-[filter,box-shadow] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50`}
-      style={{ backgroundColor: bg }}
-      title={`Show the ${label.replace(/\s*\(RM\)$/, "").toLowerCase()} records`}
-    >
-      {body}
-    </Link>
-  );
-}
-
-function StatusDonut({
-  data,
-  size = 160,
-  onSlice,
-}: {
-  data: { name: string; value: number }[];
-  size?: number;
-  /** Given a segment's name, where clicking it should go. Omitted = inert. */
-  onSlice?: (name: string) => void;
-}) {
-  const total = data.reduce((s, dd) => s + dd.value, 0);
-  if (total === 0)
-    return (
-      <p className="text-xs py-8 text-center" style={{ color: MUTED }}>
-        No data
-      </p>
-    );
-  return (
-    <div className="flex items-center gap-3">
-      <ResponsiveContainer width={size} height={size}>
-        <PieChart>
-          <Pie
-            data={data}
-            dataKey="value"
-            nameKey="name"
-            cx="50%"
-            cy="50%"
-            innerRadius={size * 0.28}
-            outerRadius={size * 0.5}
-            paddingAngle={2}
-            stroke="none"
-            className={onSlice ? "cursor-pointer" : undefined}
-            onClick={(entry: any) => {
-              const name = entry?.name ?? entry?.payload?.name;
-              if (onSlice && name) onSlice(String(name));
-            }}
-          >
-            {data.map((dd, i) => (
-              <Cell key={i} fill={statusColor(dd.name, i)} />
-            ))}
-          </Pie>
-          <Tooltip
-            contentStyle={{
-              backgroundColor: PANEL,
-              border: `1px solid ${BORDER}`,
-              borderRadius: 8,
-              fontSize: 11,
-              color: TEXT,
-            }}
-          />
-        </PieChart>
-      </ResponsiveContainer>
-      <div className="flex flex-col gap-1.5 text-[11px] min-w-0 flex-1">
-        {data.map((dd, i) => (
-          <div
-            key={dd.name}
-            className={`flex items-center gap-1.5 ${onSlice ? "cursor-pointer rounded px-1 -mx-1 hover:bg-white/5" : ""}`}
-            onClick={onSlice ? () => onSlice(dd.name) : undefined}
-            role={onSlice ? "button" : undefined}
-            tabIndex={onSlice ? 0 : undefined}
-            onKeyDown={
-              onSlice
-                ? (e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onSlice(dd.name);
-                    }
-                  }
-                : undefined
-            }
-          >
-            <span
-              className="w-2 h-2 rounded-full shrink-0"
-              style={{ backgroundColor: statusColor(dd.name, i) }}
-            />
-            <span className="truncate flex-1" style={{ color: MUTED }}>
-              {dd.name}
-            </span>
-            <span className="font-bold tabular-nums" style={{ color: TEXT }}>
-              {dd.value}{" "}
-              <span style={{ color: MUTED }}>
-                ({total > 0 ? Math.round((dd.value / total) * 100) : 0}%)
-              </span>
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function GroupedTaskList<T extends { id: number; contractTitle: string }>({
-  items,
-  onRowClick,
-  renderRow,
-}: {
-  items: T[];
-  onRowClick: (item: T) => void;
-  renderRow: (item: T) => React.ReactNode;
-}) {
-  const groups = new Map<string, T[]>();
-  for (const item of items) {
-    const key = item.contractTitle || "Unassigned";
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(item);
-  }
-  return (
-    <div className="space-y-4 max-h-[420px] overflow-y-auto pr-1">
-      {Array.from(groups.entries()).map(([title, groupItems]) => (
-        <div key={title}>
-          <p
-            className="text-[10px] font-semibold uppercase tracking-wide mb-1.5 truncate"
-            style={{ color: MUTED }}
-          >
-            {title} <span className="opacity-70">({groupItems.length})</span>
-          </p>
-          <div className="space-y-1.5">
-            {groupItems.map((item) => (
-              <div
-                key={item.id}
-                onClick={() => onRowClick(item)}
-                className="flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer transition-colors text-[11px] hover:opacity-80"
-                style={{ backgroundColor: "hsl(var(--muted))" }}
-              >
-                {renderRow(item)}
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/**
- * Checkbox dropdown, for the filters that take more than one value.
- *
- * Radix's Select is single-value by design, so Contract and Sub Contract use
- * this instead. The trigger keeps the Select's dimensions and colours so the
- * filter bar still reads as one row of controls rather than two kinds.
- *
- * Empty selection means "all" — the same thing the old `__all__` sentinel
- * meant, without needing a sentinel inside the list.
- */
 function MultiSelectFilter({
   label,
   placeholder,
@@ -1235,7 +1186,13 @@ export function CommercialDashboard({
     [chartHref, navigate],
   );
 
+  const hue = useBrandHues();
+  const sheet = useSheetPalette();
+  const stages = sheetStages(sheet);
   const { presenting } = usePresentationMode();
+  // True only while the PDF export needs the page laid out for paper.
+  const [pdfPreparing, setPdfPreparing] = useState(false);
+  const [darkReportOpen, setDarkReportOpen] = useState(false);
 
   const summary = useQuery<CommercialSummary>({
     queryKey: ["dashboard", "commercial-summary", filters],
@@ -1260,37 +1217,21 @@ export function CommercialDashboard({
     queryFn: async () => (await fetch(`/api/dashboard/s-curve?${qs}`)).json(),
   });
 
-  const pendingClaims = useQuery<
-    {
-      id: number;
-      srfReference: string | null;
-      description: string | null;
-      daysOverdue: number;
-      urgency: string;
-      invoiceAmount: number;
-      contractTitle: string;
-    }[]
-  >({
-    queryKey: ["dashboard", "pending-claims", filters],
-    queryFn: async () =>
-      (await fetch(`/api/dashboard/pending-claims?${qs}`)).json(),
-  });
-
-  const agingInvoices = useQuery<
+  const pendingSc = useQuery<
     {
       id: number;
       srfReference: string | null;
       invoiceNo: string | null;
       description: string | null;
-      daysAging: number;
-      bucket: "30" | "60" | "90" | "100+";
+      invoiceDate: string | null;
+      daysWaiting: number | null;
       invoiceAmount: number;
       contractTitle: string;
     }[]
   >({
-    queryKey: ["dashboard", "aging-invoices", filters],
+    queryKey: ["dashboard", "pending-sc", filters],
     queryFn: async () =>
-      (await fetch(`/api/dashboard/aging-invoices?${qs}`)).json(),
+      (await fetch(`/api/dashboard/pending-sc?${qs}`)).json(),
   });
 
   // A pinned contract isn't a "filter" the user applied, so it neither
@@ -1341,20 +1282,92 @@ export function CommercialDashboard({
   const d = summary.data;
   const today = new Date().toLocaleDateString("en-GB");
 
-  const jobTypeKeys = useMemo(() => {
-    if (!d?.jobTypeMonthly) return [];
-    const keys = new Set<string>();
-    d.jobTypeMonthly.forEach((row) =>
-      Object.keys(row).forEach((k) => {
-        if (k !== "month") keys.add(k);
-      }),
+  /**
+   * Completed work whose SRF has not been submitted — the "Pending Submission"
+   * slice of the SRF Status donut.
+   *
+   * Taken from that series rather than counted again here: it has no KPI
+   * bucket on the payload, and a second rule for it on this page is how the
+   * chip and the segment would come to disagree. Matched by name because the
+   * server names its own segments.
+   */
+  const srfPendingSubmission =
+    d?.srfStatusDonut.find((x) => x.name === "Pending Submission")?.value ?? 0;
+
+  /**
+   * PO booked per Section — the free-text field, not the Sub-CTR — biggest
+   * first, capped at the eight the panel can label.
+   */
+  const sectionPo = (d?.sectionPoAmounts ?? [])
+    .filter((r) => r.po > 0)
+    .slice(0, 8)
+    .map((r) => ({ name: r.section, value: r.po }));
+
+  /**
+   * The projection, carried a year past the last month with data — the same
+   * Holt estimate the printed sheet draws, through the same helper.
+   */
+  const projection = (() => {
+    const monthly = d?.netTransactionMonthly ?? [];
+    if (monthly.length === 0) return [];
+    const last = monthly[monthly.length - 1].month;
+    const [y, m] = last.split("-").map(Number);
+    const end = new Date(y, m - 1 + 12, 1);
+    return buildHoltSeries(
+      monthly,
+      `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-01`,
     );
-    return Array.from(keys);
+  })();
+
+  /**
+   * The stage curves and the projection on one axis, merged by month: the
+   * projection runs past the last stage month, and a month either series is
+   * missing has to exist as a row of nulls or Recharts drops the x position.
+   */
+  const stageRows = (() => {
+    const byMonth = new Map<string, any>();
+    for (const r of sCurve.data?.series ?? []) byMonth.set(r.month, { ...r });
+    for (const r of projection) {
+      const row = byMonth.get(r.month) ?? {
+        month: r.month,
+        po: null,
+        srf: null,
+        sc: null,
+        payment: null,
+      };
+      row.projected = r.holt;
+      byMonth.set(r.month, row);
+    }
+    return [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month));
+  })();
+
+  /**
+   * The monthly stack: one row per month, one key per job type, the count of
+   * SRFs in the cells.
+   *
+   * The keys are the union across every month rather than the first month's —
+   * a job type that only appears in March would otherwise never get a bar —
+   * and `orderJobTypes` then puts them in the product's own order, so a type
+   * keeps its colour and its place in the stack as the months pass.
+   */
+  const jobTypeMonths = useMemo(() => {
+    const rows = d?.jobTypeMonthly ?? [];
+    const keys = new Set<string>();
+    for (const row of rows)
+      for (const k of Object.keys(row)) if (k !== "month") keys.add(k);
+    return { rows, keys: orderJobTypes(Array.from(keys)) };
   }, [d]);
+
 
   return (
     <div
-      className={embedded ? undefined : "min-h-full dot-grid-bg"}
+      // The export prints this subtree and nothing else, at a fixed canvas
+      // width zoomed onto the sheet — see DashboardPdfButton. `print-prep` is
+      // set only while one is running, and pins the responsive grids so the
+      // paper gets the desktop composition rather than a re-flowed one.
+      className={`${embedded ? "" : "min-h-full dot-grid-bg"} commercial-dashboard-print-area${
+        pdfPreparing ? " dashboard-print-prep" : ""
+      }`}
       style={embedded ? undefined : { backgroundColor: BG }}
     >
       <div
@@ -1362,23 +1375,37 @@ export function CommercialDashboard({
           embedded ? "space-y-4" : "max-w-[1900px] mx-auto p-5 space-y-4"
         }
       >
-        {/* Header bar — the embedding page supplies its own. */}
-        {!embedded && (
-          <div
-            className="rounded-xl border flex items-center justify-between px-5 py-3 gap-4 flex-wrap"
-            style={{ backgroundColor: PANEL, borderColor: BORDER }}
+        {/* The title box, embedded or not.
+        
+            It used to be dropped inside a contract's workspace, on the
+            reasoning that the page around it already names the contract. But
+            this is also the masthead of the exported PDF, and a sheet that
+            does not say which contract it covers is a sheet nobody can file —
+            so it is always here, and always says both: the contract, then
+            what the document is.
+        
+            Scoped to several contracts at once there is no single description
+            to name, so the title stands on its own rather than picking one of
+            them arbitrarily. */}
+        <div
+          className="rounded-xl border flex items-center justify-between px-5 py-3 gap-4 flex-wrap"
+          style={{ backgroundColor: PANEL, borderColor: BORDER }}
+        >
+          <h1
+            className="text-lg font-bold tracking-wide"
+            style={{ color: TEXT }}
           >
-            <h1
-              className="text-lg font-bold tracking-wide"
-              style={{ color: TEXT }}
-            >
-              {activeContract
-                ? activeContract.description || activeContract.ctrNumber || ""
-                : "COMMERCIAL SUMMARY DASHBOARD"}
-            </h1>
-            <img src={logoUrl} alt="Lenog" className="h-6 object-contain" />
-          </div>
-        )}
+            {[
+              activeContract?.description || activeContract?.ctrNumber,
+              "Commercial Summary Dashboard",
+            ]
+              .filter(Boolean)
+              .join(" — ")}
+          </h1>
+          {/* h-8 rather than h-6: this mark carries the tagline under the
+              wordmark, and at 24px that line stops being readable. */}
+          <img src={logoUrl} alt="Lenog" className="h-8 object-contain" />
+        </div>
 
         {/* Filters */}
         <div className="flex items-center gap-2 flex-wrap justify-between">
@@ -1406,7 +1433,12 @@ export function CommercialDashboard({
                 ? "This contract and every SRF under it"
                 : "All contracts"}
           </p>
-          <div className="flex items-end gap-2 flex-wrap">
+          {/* The controls leave the sheet; the line above them does not. A
+              dropdown is how the reader narrows the dashboard on screen and on
+              paper it is a control nobody can operate — but a printed summary
+              that does not say which contracts it covers is worse than one
+              with no filters at all. See `.dashboard-export-hide`. */}
+          <div className="dashboard-export-hide flex items-end gap-2 flex-wrap">
             {!contractPinned && (
               <MultiSelectFilter
                 label="Contract"
@@ -1515,6 +1547,29 @@ export function CommercialDashboard({
                 <FileText className="w-3 h-3" /> Generate Report
               </button>
             )}
+            {/* Two different documents, deliberately. Generate Report opens
+                the designed commercial summary; this prints the dashboard as
+                it stands, four sheets of it. */}
+            <DashboardPdfButton
+              kind="commercial-dashboard"
+              fileName={`Commercial Dashboard ${new Date().toISOString().slice(0, 10)}`}
+              onPrepare={setPdfPreparing}
+            />
+            {/* The presentation sheet: the same figures as the export beside
+                it, composed as one dark landscape page rather than as this
+                page scaled. */}
+            <button
+              onClick={() => setDarkReportOpen(true)}
+              className="flex items-center gap-1.5 text-[10px] border rounded-md px-2.5 py-1.5 transition-colors print:hidden"
+              style={{
+                borderColor: BORDER,
+                color: TEXT,
+                backgroundColor: PANEL,
+              }}
+              title="One dark landscape sheet, in the presentation styling"
+            >
+              <FileDown className="w-3 h-3" /> 2nd Export
+            </button>
             <div
               className="flex items-center gap-1.5 text-[11px] border rounded-md px-2.5 py-1.5"
               style={{
@@ -1544,7 +1599,7 @@ export function CommercialDashboard({
             <button
               onClick={() => summary.refetch()}
               className="text-xs underline mt-2"
-              style={{ color: TEAL }}
+              style={{ color: hue.teal }}
             >
               Try again
             </button>
@@ -1555,611 +1610,632 @@ export function CommercialDashboard({
           </div>
         ) : (
           <>
-            {/* KPI row */}
-            {/* Eight tiles over two rows, 5 + 3. Flex rather than grid: a
-                grid would leave the short second row hanging off to the
-                left, while wrapped flex items can be centred. The basis
-                figures are one row's width minus the gaps it contains. */}
-            <div className="flex flex-wrap justify-center gap-2.5 [&>*]:basis-[calc(50%-5px)] sm:[&>*]:basis-[calc(33.333%-7px)] lg:[&>*]:basis-[calc(20%-8px)]">
-              <KpiTile
-                href={drilldownHref("srfReceived")}
-                label="SRF Received"
-                value={String(d.kpis.srfReceived)}
-                icon={FileText}
-                color={TEAL}
-              />
-              <KpiTile
-                href={drilldownHref("poReceived")}
-                label="PO Received"
-                value={String(d.kpis.poReceived)}
-                icon={Briefcase}
-                color={BLUE}
-              />
-              <KpiTile
-                href={drilldownHref("onGoingJob")}
-                label="On-Going Job"
-                value={String(d.kpis.onGoingJob)}
-                icon={Briefcase}
-                color={PURPLE}
-              />
-              <KpiTile
-                href={drilldownHref("completedJob")}
-                label="Completed Job"
-                value={String(d.kpis.completedJob)}
-                icon={CheckCircle2}
-                color={TEAL}
-              />
-              <KpiTile
-                href={drilldownHref("pendingToSc")}
-                label="Pending to SC"
-                value={String(d.kpis.pendingToSc)}
-                icon={Hourglass}
-                color={ORANGE}
-                accentValue
-              />
-              <KpiTile
-                href={drilldownHref("pendingPayment")}
-                label="Pending Payment"
-                value={String(d.kpis.pendingPayment)}
-                icon={Hourglass}
-                color={GOLD}
-                accentValue
-              />
-              <KpiTile
-                href={drilldownHref("sentForPayment")}
-                label="Sent for Payment"
-                value={String(d.kpis.sentForPayment)}
-                icon={Send}
-                color={BLUE}
-              />
-              <KpiTile
-                href={drilldownHref("paid")}
-                label="Paid"
-                value={String(d.kpis.paid)}
-                icon={Wallet}
-                color={TEAL}
-              />
-            </div>
+          <Tabs defaultValue="overview" className="w-full">
+            {/* One tab per sheet of the export.
+            
+                The tabs are the page breaks: the export force-mounts every
+                panel and gives each its own sheet, so what is a click on
+                screen is a page on paper and the two can never disagree about
+                where one section ends. */}
+            <TabsList className="h-9">
+              <TabsTrigger value="overview" className="text-xs px-3">
+                Overview
+              </TabsTrigger>
+              <TabsTrigger value="stages" className="text-xs px-3">
+                Cumulative Value
+              </TabsTrigger>
+              <TabsTrigger value="forecast" className="text-xs px-3">
+                Forecast vs Actual
+              </TabsTrigger>
+              <TabsTrigger value="pending-sc" className="text-xs px-3">
+                Pending SC
+              </TabsTrigger>
+            </TabsList>
 
-            {/* Amount cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              <AmountCard
-                label="Total PO Amount (RM)"
-                value={MYR(d.kpis.totalPoAmount, false)}
-                icon={DollarSign}
-                variant="teal"
-              />
-              <AmountCard
-                label="Total Invoice Amount (RM)"
-                value={MYR(d.kpis.totalInvoiceAmount, false)}
-                icon={Receipt}
-                variant="blue"
-              />
-              {/* The same two buckets as the cards above them, so each opens
-                  the identical list of SRFs — the count there is the one on
-                  the KPI tile, and its invoiced amounts sum to this card. */}
-              <AmountCard
-                label="Pending to SC (RM)"
-                value={MYR(d.kpis.pendingToScAmount, false)}
-                icon={Hourglass}
-                variant="orange"
-                href={drilldownHref("pendingToSc")}
-              />
-              <AmountCard
-                label="Pending Payment (RM)"
-                value={MYR(d.kpis.pendingPaymentAmount, false)}
-                icon={CreditCard}
-                variant="blue"
-                href={drilldownHref("pendingPayment")}
-              />
-            </div>
+            {/* Page one of the export, live.
+            
+                The printed sheet and this tab are one composition in two
+                media: the same money row, rings, counts and month series, in
+                the same order and the same treatments, through the same
+                components in commercial-sheet-kit. What differs is what has
+                to — the charts measure themselves here instead of being fixed
+                to a canvas, and every card and segment is a link to the SRFs
+                behind it, which a sheet of paper cannot be. */}
+            <TabsContent
+              value="overview"
+              forceMount={pdfPreparing || undefined}
+              className="mt-3 space-y-3"
+            >
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5">
+                <SheetMoneyCard
+                  p={sheet}
+                  label="Total PO Amount (RM)"
+                  value={sheetMoney(d.kpis.totalPoAmount)}
+                  icon={DollarSign}
+                />
+                <SheetMoneyCard
+                  p={sheet}
+                  label="Total Invoice Amount (RM)"
+                  value={sheetMoney(d.kpis.totalInvoiceAmount)}
+                  icon={Receipt}
+                />
+                <SheetMoneyCard
+                  p={sheet}
+                  label="Pending to SC (RM)"
+                  value={sheetMoney(d.kpis.pendingToScAmount)}
+                  icon={Hourglass}
+                  href={drilldownHref("pendingToSc")}
+                />
+                <SheetMoneyCard
+                  p={sheet}
+                  label="Pending Payment (RM)"
+                  value={sheetMoney(d.kpis.pendingPaymentAmount)}
+                  icon={CreditCard}
+                  href={drilldownHref("pendingPayment")}
+                />
+                <SheetMoneyCard
+                  p={sheet}
+                  label="Total Paid (RM)"
+                  value={sheetMoney(d.kpis.paidAmount)}
+                  icon={Wallet}
+                  href={drilldownHref("paid")}
+                />
+              </div>
 
-            {/* Status donuts */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <Panel title="SRF Status">
-                {/* Segment names come from the server; mapped to the slice
-                    keys rather than sent as free text so a renamed label
-                    cannot silently stop filtering. */}
-                <StatusDonut
-                  data={d.srfStatusDonut}
-                  onSlice={(name) =>
-                    goToSlice({
-                      srfStatus:
-                        name === "Submitted"
-                          ? "submitted"
-                          : name === "Ongoing Job"
-                            ? "ongoing"
-                            : name === "Not Started"
-                              ? "notStarted"
-                              : "pendingSubmission",
-                    })
-                  }
-                />
-              </Panel>
-              <Panel title="CWC Submission Status">
-                <StatusDonut
-                  data={d.cwcStatusDonut}
-                  onSlice={(name) =>
-                    goToSlice({ cwc: name === "Yes" ? "yes" : "pending" })
-                  }
-                />
-              </Panel>
-              <Panel title="SC Submission Status">
-                <StatusDonut
-                  data={d.scStatusDonut}
-                  onSlice={(name) =>
-                    goToSlice({
-                      sc: name === "Completed" ? "completed" : "pending",
-                    })
-                  }
-                />
-              </Panel>
-            </div>
-
-            {/* Job type by month + PO vs Claim */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              <Panel title="SRF Based on Job Type">
-                {d.jobTypeMonthly.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={220}>
-                    <BarChart
-                      data={d.jobTypeMonthly}
-                      margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
-                    >
-                      <CartesianGrid
-                        strokeDasharray="3 3"
-                        vertical={false}
-                        stroke={BORDER}
-                      />
-                      <XAxis
-                        dataKey="month"
-                        tickFormatter={monthLabel}
-                        tick={{ fontSize: 10, fill: MUTED }}
-                        tickLine={false}
-                        axisLine={false}
-                      />
-                      <YAxis
-                        allowDecimals={false}
-                        tick={{ fontSize: 10, fill: MUTED }}
-                        tickLine={false}
-                        axisLine={false}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: PANEL,
-                          border: `1px solid ${BORDER}`,
-                          borderRadius: 8,
-                          fontSize: 11,
-                        }}
-                        labelFormatter={monthLabel}
-                      />
-                      <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: MUTED }} />
-                      {jobTypeKeys.map((k, i) => (
-                        <Bar
-                          key={k}
-                          dataKey={k}
-                          stackId="a"
-                          fill={jobTypeColor(k, i)}
-                          radius={
-                            i === jobTypeKeys.length - 1
-                              ? [3, 3, 0, 0]
-                              : undefined
-                          }
-                          className="cursor-pointer"
-                          onClick={(e: any) =>
-                            goToSlice({
-                              month: e?.payload?.month,
-                              monthBy: "start",
-                              jobType: k,
-                            })
-                          }
+              {/* Three rings and the job-type stack, as the sheet runs them. */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_1.1fr] gap-3">
+                <SheetPanel p={sheet}>
+                  <SheetDonut
+                    p={sheet}
+                    title="SRF Status"
+                    data={d.srfStatusDonut}
+                    height={196}
+                    onSlice={(name) =>
+                      goToSlice({
+                        srfStatus:
+                          name === "Submitted"
+                            ? "submitted"
+                            : name === "Ongoing Job"
+                              ? "ongoing"
+                              : name === "Not Started"
+                                ? "notStarted"
+                                : "pendingSubmission",
+                      })
+                    }
+                  />
+                </SheetPanel>
+                <SheetPanel p={sheet}>
+                  <SheetDonut
+                    p={sheet}
+                    title="CWC Submission Status"
+                    data={d.cwcStatusDonut}
+                    height={196}
+                    onSlice={(name) =>
+                      goToSlice({ cwc: name === "Yes" ? "yes" : "pending" })
+                    }
+                  />
+                </SheetPanel>
+                <SheetPanel p={sheet}>
+                  <SheetDonut
+                    p={sheet}
+                    title="SC Submission Status"
+                    data={d.scStatusDonut}
+                    height={196}
+                    onSlice={(name) =>
+                      goToSlice({
+                        sc: name === "Completed" ? "completed" : "pending",
+                      })
+                    }
+                  />
+                </SheetPanel>
+                <SheetPanel p={sheet}>
+                  <SheetPanelTitle p={sheet}>SRF Based on Job Type</SheetPanelTitle>
+                  {jobTypeMonths.rows.length > 0 ? (
+                    <ResponsiveContainer width="100%" height={206}>
+                      <BarChart
+                        data={jobTypeMonths.rows}
+                        layout="vertical"
+                        margin={{ top: 2, right: 10, left: 2, bottom: 0 }}
+                      >
+                        <CartesianGrid strokeDasharray="2 3" stroke={sheet.line} horizontal={false} />
+                        <XAxis
+                          type="number"
+                          allowDecimals={false}
+                          tick={{ fontSize: 8.5, fill: sheet.muted }}
+                          tickLine={false}
+                          axisLine={false}
                         />
-                      ))}
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <p
-                    className="text-xs py-16 text-center"
-                    style={{ color: MUTED }}
-                  >
-                    No data
-                  </p>
-                )}
-              </Panel>
-
-              <Panel title="PO Received vs Claim Submission">
-                {d.poVsClaimMonthly.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={220}>
-                    <BarChart
-                      data={d.poVsClaimMonthly}
-                      margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
-                    >
-                      <CartesianGrid
-                        strokeDasharray="3 3"
-                        vertical={false}
-                        stroke={BORDER}
-                      />
-                      <XAxis
-                        dataKey="month"
-                        tickFormatter={monthLabel}
-                        tick={{ fontSize: 10, fill: MUTED }}
-                        tickLine={false}
-                        axisLine={false}
-                      />
-                      <YAxis
-                        tick={{ fontSize: 10, fill: MUTED }}
-                        tickLine={false}
-                        axisLine={false}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: PANEL,
-                          border: `1px solid ${BORDER}`,
-                          borderRadius: 8,
-                          fontSize: 11,
-                        }}
-                        labelFormatter={monthLabel}
-                      />
-                      <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: MUTED }} />
-                      <Bar
-                        dataKey="poCount"
-                        name="PO Count"
-                        fill={TEAL}
-                        radius={[3, 3, 0, 0]}
-                        className="cursor-pointer"
-                        onClick={(e: any) =>
-                          // The bar counts POs on the SRF's start month, so
-                          // the drill-down needs both halves of that rule:
-                          // the "poReceived" bucket for PO number + value,
-                          // and the start month for the bar itself.
-                          goToSlice(
-                            { month: e?.payload?.month, monthBy: "start" },
-                            "poReceived",
-                          )
-                        }
-                      />
-                      <Bar
-                        dataKey="submissionCount"
-                        name="Submission Count"
-                        fill={BLUE}
-                        radius={[3, 3, 0, 0]}
-                        className="cursor-pointer"
-                        onClick={(e: any) =>
-                          goToSlice(
-                            {
-                              month: e?.payload?.month,
-                              monthBy: "start",
-                              submitted: true,
-                            },
-                            "poReceived",
-                          )
-                        }
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <p
-                    className="text-xs py-16 text-center"
-                    style={{ color: MUTED }}
-                  >
-                    No data
-                  </p>
-                )}
-              </Panel>
-            </div>
-
-            {/* Net transaction */}
-            <Panel title="Contract Net Transaction">
-              {d.netTransactionMonthly.length > 0 ? (
-                <ResponsiveContainer width="100%" height={220}>
-                  <AreaChart
-                    data={d.netTransactionMonthly}
-                    margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
-                    className="cursor-pointer"
-                    onClick={(e: any) => {
-                      const month = e?.activePayload?.[0]?.payload?.month;
-                      if (month) goToSlice({ month, monthBy: "start" });
-                    }}
-                  >
-                    <defs>
-                      <linearGradient id="poGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor={TEAL} stopOpacity={0.35} />
-                        <stop offset="100%" stopColor={TEAL} stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      vertical={false}
-                      stroke={BORDER}
-                    />
-                    <XAxis
-                      dataKey="month"
-                      tickFormatter={monthLabel}
-                      tick={{ fontSize: 10, fill: MUTED }}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <YAxis
-                      tickFormatter={(v) => MYR(v)}
-                      tick={{ fontSize: 10, fill: MUTED }}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: PANEL,
-                        border: `1px solid ${BORDER}`,
-                        borderRadius: 8,
-                        fontSize: 11,
-                      }}
-                      labelFormatter={monthLabel}
-                      formatter={(v: number) => MYR(v, false)}
-                    />
-                    <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: MUTED }} />
-                    <Area
-                      type="monotone"
-                      dataKey="poValue"
-                      name="PO Value"
-                      stroke={TEAL}
-                      fill="url(#poGrad)"
-                      strokeWidth={2}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="invoiceAmount"
-                      name="Invoice Amount"
-                      stroke={TEXT}
-                      strokeWidth={2}
-                      dot={{ r: 2 }}
-                    />
-                    {/* What has actually been claimed back, against the PO
-                        value above it — the gap between these two is the
-                        variance. Dashed so it reads as a subset of the
-                        Invoice Amount line rather than a rival total. */}
-                    <Line
-                      type="monotone"
-                      dataKey="claimAmount"
-                      name="Claim Amount (Submitted)"
-                      stroke={BLUE}
-                      strokeWidth={2}
-                      strokeDasharray="5 3"
-                      dot={{ r: 2 }}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              ) : (
-                <p
-                  className="text-xs py-16 text-center"
-                  style={{ color: MUTED }}
-                >
-                  No data
-                </p>
-              )}
-            </Panel>
-
-            <NetTransactionForecastPanel
-              data={d.netTransactionMonthly}
-              latestContractEndDate={d.latestContractEndDate}
-            />
-
-            <SCurvePanel data={sCurve.data} />
-
-            {/* Company-wide only. Pinned to a single contract this panel is
-                answering the question Internal Analysis already answers for
-                that contract, and answering it from the commercial side —
-                two "Cost vs Revenue vs Margin" charts on the same contract
-                that are built differently is worse than one. Inside a CTR the
-                inward-facing view is the Internal Analysis tab. */}
-            {/* …and never while presenting to a client: this panel is cost,
-                profit and margin, which is the whole of what that mode
-                hides. */}
-            {!contractPinned && !presenting && (
-              <CostMarginPanel
-                data={d.costMarginMonthly ?? []}
-                onSlice={(month) => goToSlice({ month, monthBy: "start" })}
-              />
-            )}
-
-            {/* Job type by plant */}
-            {d.plants.length > 0 && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {d.plants.map((p) => (
-                  <Panel
-                    key={p.plant}
-                    title={`${p.plant} — Job Type Analysis (${p.poReceived} PO received)`}
-                  >
-                    <div className="grid grid-cols-2 gap-3">
-                      <ResponsiveContainer width="100%" height={160}>
-                        <PieChart>
-                          <Pie
-                            data={p.jobTypeAmount}
-                            dataKey="amount"
-                            nameKey="jobType"
-                            cx="50%"
-                            cy="50%"
-                            innerRadius={40}
-                            outerRadius={60}
-                            paddingAngle={2}
-                            stroke="none"
+                        <YAxis
+                          type="category"
+                          dataKey="month"
+                          tickFormatter={sheetMonth}
+                          tick={{ fontSize: 8.5, fill: sheet.muted }}
+                          tickLine={false}
+                          axisLine={false}
+                          width={44}
+                        />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: sheet.panel,
+                            border: `1px solid ${sheet.line}`,
+                            borderRadius: 8,
+                            fontSize: 11,
+                            color: sheet.ink,
+                          }}
+                          labelFormatter={sheetMonth}
+                          cursor={{ fill: sheet.muted, opacity: 0.15 }}
+                        />
+                        {jobTypeMonths.keys.map((k, i) => (
+                          <Bar
+                            key={k}
+                            dataKey={k}
+                            stackId="jt"
+                            fill={greenRamp(jobTypeMonths.keys.length, sheet)[i]}
                             className="cursor-pointer"
-                            onClick={(entry: any) => {
-                              const jobType =
-                                entry?.jobType ?? entry?.payload?.jobType;
-                              if (jobType)
-                                goToSlice({ plant: p.plant, jobType });
-                            }}
-                          >
-                            {p.jobTypeAmount.map((row, i) => (
-                              <Cell
-                                key={i}
-                                fill={jobTypeColor(row.jobType, i)}
-                              />
-                            ))}
-                          </Pie>
-                          <Tooltip
-                            contentStyle={{
-                              backgroundColor: PANEL,
-                              border: `1px solid ${BORDER}`,
-                              borderRadius: 8,
-                              fontSize: 11,
-                            }}
-                            formatter={(v: number) => MYR(v, false)}
-                          />
-                        </PieChart>
-                      </ResponsiveContainer>
-                      <div className="flex flex-col justify-center gap-1 text-[10px]">
-                        {p.jobTypeAmount.map((row) => (
-                          <div
-                            key={row.jobType}
-                            className="flex items-center gap-1.5 cursor-pointer rounded px-1 -mx-1 hover:bg-white/5"
-                            role="button"
-                            tabIndex={0}
-                            onClick={() =>
+                            onClick={(e: any) =>
                               goToSlice({
-                                plant: p.plant,
-                                jobType: row.jobType,
+                                month: e?.payload?.month,
+                                monthBy: "start",
+                                jobType: k,
                               })
                             }
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                goToSlice({
-                                  plant: p.plant,
-                                  jobType: row.jobType,
-                                });
-                              }
+                          />
+                        ))}
+                      </BarChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <p className="text-xs py-16 text-center" style={{ color: sheet.muted }}>
+                      No data
+                    </p>
+                  )}
+                  <div className="flex flex-wrap justify-center gap-x-2 gap-y-0.5 mt-1">
+                    {jobTypeMonths.keys.map((k, i) => (
+                      <span key={k} className="inline-flex items-center gap-1">
+                        <span
+                          className="inline-block w-1.5 h-1.5 rounded-full"
+                          style={{ background: greenRamp(jobTypeMonths.keys.length, sheet)[i] }}
+                        />
+                        <span className="text-[8px]" style={{ color: sheet.muted }}>
+                          {k}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                </SheetPanel>
+              </div>
+
+              {/* The seven counts. */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5">
+                <SheetKpi p={sheet} label="SRF Received" value={d.kpis.srfReceived} icon={FileText} href={drilldownHref("srfReceived")} />
+                <SheetKpi p={sheet} label="PO Received" value={d.kpis.poReceived} icon={Briefcase} href={drilldownHref("poReceived")} />
+                <SheetKpi p={sheet} label="On-Going Job" value={d.kpis.onGoingJob} icon={Activity} href={drilldownHref("onGoingJob")} />
+                <SheetKpi p={sheet} label="Completed Job" value={d.kpis.completedJob} icon={CheckCircle2} href={drilldownHref("completedJob")} />
+                <SheetKpi p={sheet} label="Pending To SC" value={d.kpis.pendingToSc} icon={Hourglass} href={drilldownHref("pendingToSc")} />
+                <SheetKpi p={sheet} label="Sent for Payment" value={d.kpis.sentForPayment} icon={Send} href={drilldownHref("sentForPayment")} />
+                <SheetKpi p={sheet} label="Paid" value={d.kpis.paid} icon={Wallet} href={drilldownHref("paid")} />
+              </div>
+
+              {/* The three month series, one panel, as on the sheet. */}
+              <SheetPanel p={sheet}>
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 divide-y lg:divide-y-0 lg:divide-x" style={{ borderColor: sheet.line }}>
+                  <div className="min-w-0 lg:pr-3">
+                    <SheetPanelTitle p={sheet}>PO Received vs Claim Submission</SheetPanelTitle>
+                    {d.poVsClaimMonthly.length > 0 ? (
+                      <ResponsiveContainer width="100%" height={226}>
+                        <BarChart data={d.poVsClaimMonthly} margin={{ top: 12, right: 6, left: -14, bottom: 0 }}>
+                          <CartesianGrid strokeDasharray="2 3" stroke={sheet.line} vertical={false} />
+                          <XAxis
+                            dataKey="month"
+                            tickFormatter={sheetMonth}
+                            tick={{ fontSize: 8, fill: sheet.muted }}
+                            tickLine={false}
+                            axisLine={false}
+                            minTickGap={8}
+                          />
+                          <YAxis tick={{ fontSize: 9, fill: sheet.muted }} tickLine={false} axisLine={false} />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: sheet.panel,
+                              border: `1px solid ${sheet.line}`,
+                              borderRadius: 8,
+                              fontSize: 11,
+                              color: sheet.ink,
                             }}
+                            labelFormatter={sheetMonth}
+                            cursor={{ fill: sheet.muted, opacity: 0.15 }}
+                          />
+                          <Bar dataKey="poCount" name="PO Count" fill={sheet.dark ? sheet.ink : sheet.muted} />
+                          <Bar dataKey="submissionCount" name="Invoice Count" fill={sheet.teal} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <p className="text-xs py-16 text-center" style={{ color: sheet.muted }}>
+                        No data
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 lg:px-3 pt-3 lg:pt-0">
+                    <SheetPanelTitle p={sheet}>Contract Net Transaction</SheetPanelTitle>
+                    {d.netTransactionMonthly.length > 0 ? (
+                      <ResponsiveContainer width="100%" height={226}>
+                        <ComposedChart data={d.netTransactionMonthly} margin={{ top: 12, right: 8, left: 4, bottom: 0 }}>
+                          <defs>
+                            <linearGradient id="sheetNet" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor={sheet.teal} stopOpacity={0.35} />
+                              <stop offset="100%" stopColor={sheet.teal} stopOpacity={0} />
+                            </linearGradient>
+                          </defs>
+                          <CartesianGrid strokeDasharray="2 3" stroke={sheet.line} vertical={false} />
+                          <XAxis
+                            dataKey="month"
+                            tickFormatter={sheetMonth}
+                            tick={{ fontSize: 8, fill: sheet.muted }}
+                            tickLine={false}
+                            axisLine={false}
+                            minTickGap={14}
+                          />
+                          <YAxis
+                            tick={{ fontSize: 9, fill: sheet.muted }}
+                            tickLine={false}
+                            axisLine={false}
+                            width={52}
+                            tickFormatter={(v: number) => sheetMoney(v)}
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: sheet.panel,
+                              border: `1px solid ${sheet.line}`,
+                              borderRadius: 8,
+                              fontSize: 11,
+                              color: sheet.ink,
+                            }}
+                            labelFormatter={sheetMonth}
+                            formatter={(v: number) => sheetMoney(v)}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="invoiceAmount"
+                            name="Invoice Amount"
+                            stroke={sheet.teal}
+                            strokeWidth={1.8}
+                            fill="url(#sheetNet)"
+                          />
+                          <Line
+                            type="monotone"
+                            dataKey="poValue"
+                            name="PO Value"
+                            stroke={sheet.dark ? sheet.ink : sheet.muted}
+                            strokeWidth={1.6}
+                            dot={false}
+                          />
+                        </ComposedChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <p className="text-xs py-16 text-center" style={{ color: sheet.muted }}>
+                        No data
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 lg:pl-3 pt-3 lg:pt-0">
+                    <SheetPanelTitle p={sheet}>PO Amount by Section</SheetPanelTitle>
+                    {sectionPo.length > 0 ? (
+                      <ResponsiveContainer width="100%" height={226}>
+                        <BarChart data={sectionPo} margin={{ top: 12, right: 4, left: -6, bottom: 0 }}>
+                          <CartesianGrid strokeDasharray="2 3" stroke={sheet.line} vertical={false} />
+                          <XAxis
+                            dataKey="name"
+                            tick={{ fontSize: 7.5, fill: sheet.muted }}
+                            tickLine={false}
+                            axisLine={false}
+                            interval={0}
+                            angle={-90}
+                            textAnchor="end"
+                            height={46}
+                          />
+                          <YAxis
+                            tick={{ fontSize: 9, fill: sheet.muted }}
+                            tickLine={false}
+                            axisLine={false}
+                            width={48}
+                            tickFormatter={(v: number) => sheetMoney(v)}
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: sheet.panel,
+                              border: `1px solid ${sheet.line}`,
+                              borderRadius: 8,
+                              fontSize: 11,
+                              color: sheet.ink,
+                            }}
+                            formatter={(v: number) => sheetMoney(v)}
+                            cursor={{ fill: sheet.muted, opacity: 0.15 }}
+                          />
+                          <Bar dataKey="value">
+                            {sectionPo.map((r, i) => (
+                              <Cell key={r.name} fill={greenRamp(sectionPo.length, sheet)[i]} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <p className="text-xs py-16 text-center" style={{ color: sheet.muted }}>
+                        No data
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </SheetPanel>
+            </TabsContent>
+
+            {/* Page two of the export, live: the stage curves with every
+                month's figure on them, the projection, and the four stage
+                cards. */}
+            <TabsContent
+              value="stages"
+              forceMount={pdfPreparing || undefined}
+              className="mt-3 space-y-3"
+            >
+              <SheetPanel p={sheet}>
+                <SheetPanelTitle p={sheet}>Cumulative Value by Stage</SheetPanelTitle>
+                {stageRows.length === 0 ? (
+                  <p className="text-xs py-16 text-center" style={{ color: sheet.muted }}>
+                    No data
+                  </p>
+                ) : (
+                  <>
+                    <ResponsiveContainer width="100%" height={440}>
+                      <ComposedChart data={stageRows} margin={{ top: 8, right: 16, left: 8, bottom: 0 }}>
+                        <defs>
+                          {stages.map((st) => (
+                            <linearGradient key={st.key} id={`sheetStage-${st.key}`} x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor={st.colour} stopOpacity={0.3} />
+                              <stop offset="100%" stopColor={st.colour} stopOpacity={0} />
+                            </linearGradient>
+                          ))}
+                        </defs>
+                        <CartesianGrid strokeDasharray="2 3" stroke={sheet.line} vertical={false} />
+                        <XAxis
+                          dataKey="month"
+                          tickFormatter={sheetMonth}
+                          tick={{ fontSize: 9, fill: sheet.muted }}
+                          tickLine={false}
+                          axisLine={false}
+                          minTickGap={18}
+                        />
+                        <YAxis
+                          tick={{ fontSize: 9, fill: sheet.muted }}
+                          tickLine={false}
+                          axisLine={false}
+                          width={58}
+                          tickFormatter={(v: number) => sheetMoney(v)}
+                        />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: sheet.panel,
+                            border: `1px solid ${sheet.line}`,
+                            borderRadius: 8,
+                            fontSize: 11,
+                            color: sheet.ink,
+                          }}
+                          labelFormatter={sheetMonth}
+                          formatter={(v: number) => sheetMoney(v)}
+                        />
+                        {stages.map((st) => (
+                          <Area
+                            key={st.key}
+                            type="monotone"
+                            dataKey={st.key}
+                            name={st.name}
+                            stroke={st.colour}
+                            fill={`url(#sheetStage-${st.key})`}
+                            strokeWidth={2}
+                            dot={{ r: 1.6, fill: st.colour, strokeWidth: 0 }}
+                            connectNulls={false}
+                          />
+                        ))}
+                        <Line
+                          type="monotone"
+                          dataKey="projected"
+                          name="Projected Amount"
+                          stroke={sheet.projection}
+                          strokeWidth={1.6}
+                          strokeDasharray="5 3"
+                          dot={false}
+                          connectNulls
+                        />
+                        <Customized
+                          component={(cp: any) => (
+                            <SheetStageLabels
+                              {...cp}
+                              rows={stageRows}
+                              p={sheet}
+                              stages={stages}
+                              projectionLabel
+                            />
+                          )}
+                        />
+                      </ComposedChart>
+                    </ResponsiveContainer>
+
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mt-2">
+                      {stages.map((st) => (
+                        <div
+                          key={st.key}
+                          style={{
+                            background: sheet.countFill,
+                            border: `1px solid ${sheet.countBorder}`,
+                            borderRadius: 10,
+                            padding: "8px 10px",
+                          }}
+                        >
+                          <p
+                            className="flex items-center gap-1.5 m-0 text-[9.5px] font-bold"
+                            style={{ color: st.colour }}
                           >
                             <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{
-                                backgroundColor: jobTypeColor(row.jobType),
-                              }}
+                              className="inline-block w-2 h-2 rounded-full"
+                              style={{ background: st.colour }}
                             />
-                            <span
-                              className="truncate flex-1"
-                              style={{ color: MUTED }}
-                            >
-                              {row.jobType}
-                            </span>
-                            <span
-                              className="font-bold tabular-nums"
-                              style={{ color: TEXT }}
-                            >
-                              {MYR(row.amount)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
+                            {st.name}
+                          </p>
+                          <p
+                            className="text-[19px] font-extrabold leading-tight mt-0.5"
+                            style={{ color: sheet.ink }}
+                          >
+                            {sheetMoney(sCurve.data?.totals[st.key])}
+                          </p>
+                          <p className="text-[8.5px] mt-0.5" style={{ color: sheet.muted }}>
+                            {sCurve.data?.counts[st.key] ?? 0} SRFs · {st.note}
+                          </p>
+                        </div>
+                      ))}
                     </div>
-                  </Panel>
-                ))}
-              </div>
-            )}
+                  </>
+                )}
+              </SheetPanel>
+            </TabsContent>
 
-            {/* Pending claims — grouped by contract, contract description as the group title */}
-            <Panel
-              title={`Pending Claims (${pendingClaims.data?.length ?? 0})`}
+            <TabsContent
+              value="forecast"
+              forceMount={pdfPreparing || undefined}
+              className="mt-3 space-y-4"
             >
-              {pendingClaims.data && pendingClaims.data.length > 0 ? (
-                <GroupedTaskList
-                  items={pendingClaims.data}
-                  onRowClick={(item) => navigate(`/contracts/${item.id}`)}
-                  renderRow={(item) => (
-                    <>
-                      <span
-                        className="font-mono font-semibold"
-                        style={{ color: TEAL }}
-                      >
-                        {item.srfReference ?? "—"}
-                      </span>
-                      <span
-                        className="truncate flex-1 mx-3"
-                        style={{ color: MUTED }}
-                      >
-                        {item.description ?? "—"}
-                      </span>
-                      <span
-                        className="font-bold"
-                        style={{
-                          color:
-                            item.urgency === "critical"
-                              ? STATUS_TOKENS.critical.light
-                              : STATUS_TOKENS.warning.light,
-                        }}
-                      >
-                        {item.daysOverdue}d overdue
-                      </span>
-                    </>
-                  )}
+              {/* The projection, and the cost read under it. */}
+              <NetTransactionForecastPanel
+                data={d.netTransactionMonthly}
+                latestContractEndDate={d.latestContractEndDate}
+              />
+
+              {/* Company-wide only. Pinned to a single contract this panel is
+                  answering the question Internal Analysis already answers for
+                  that contract, and answering it from the commercial side —
+                  two "Cost vs Revenue vs Margin" charts on the same contract
+                  that are built differently is worse than one. Inside a CTR
+                  the inward-facing view is the Internal Analysis tab. */}
+              {/* …and never while presenting to a client: this panel is cost,
+                  profit and margin, which is the whole of what that mode
+                  hides. */}
+              {!contractPinned && !presenting && (
+                <CostMarginPanel
+                  data={d.costMarginMonthly ?? []}
+                  onSlice={(month) => goToSlice({ month, monthBy: "start" })}
                 />
+              )}
+            </TabsContent>
+
+            <TabsContent
+              value="pending-sc"
+              forceMount={pdfPreparing || undefined}
+              className="mt-3 space-y-4"
+            >
+              {/* Pending Service Confirmation — the SRFs behind the Pending to
+                SC tile, each with what it is worth and when the invoice it is
+                owed against went out.
+
+                A table in the SRF list's own format rather than the grouped
+                rows this used to be: the same 11px monospace-figure grid, the
+                same tinted sticky header, the same hover. It is not SrfList
+                itself — that is fifty editable columns over full SRF records,
+                and this endpoint returns seven read-only fields — so the
+                contract each row belongs to is a column here, exactly as it is
+                in the drill-down's own list. */}
+            <Panel
+              title={`Pending Service Confirmation (${pendingSc.data?.length ?? 0})`}
+            >
+              {pendingSc.data && pendingSc.data.length > 0 ? (
+                <div className="max-h-[420px] overflow-auto rounded-lg border" style={{ borderColor: BORDER }}>
+                  <table className="w-full text-[11px] whitespace-nowrap border-collapse [&_th]:border-r [&_th]:border-border/60 [&_td]:border-r [&_td]:border-border/60">
+                    <thead className="sticky top-0 z-10 bg-muted shadow-[0_1px_0_0_hsl(var(--border))]">
+                      <tr className="border-b border-border bg-muted">
+                        <th className="text-left px-2 py-2 font-semibold text-muted-foreground">
+                          Contract
+                        </th>
+                        <th className="text-left px-2 py-2 font-semibold text-muted-foreground">
+                          SRF Ref
+                        </th>
+                        <th className="text-left px-2 py-2 font-semibold text-muted-foreground min-w-[220px]">
+                          Description
+                        </th>
+                        <th className="text-left px-2 py-2 font-semibold text-muted-foreground">
+                          Invoice No
+                        </th>
+                        <th className="text-center px-2 py-2 font-semibold text-muted-foreground">
+                          Invoice Date
+                        </th>
+                        <th className="text-center px-2 py-2 font-semibold text-muted-foreground">
+                          Waiting
+                        </th>
+                        <th className="text-right px-2 py-2 font-semibold text-muted-foreground">
+                          Invoice Amount
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pendingSc.data.map((item) => (
+                        <tr
+                          key={item.id}
+                          onClick={() => navigate(`/contracts/${item.id}`)}
+                          className="border-b border-border/60 hover:bg-muted/20 cursor-pointer"
+                          title="Open this SRF's contract"
+                        >
+                          <td className="px-2 py-1.5 max-w-[220px] truncate" style={{ color: MUTED }}>
+                            {item.contractTitle}
+                          </td>
+                          <td className="px-2 py-1.5 font-mono font-semibold" style={{ color: hue.teal }}>
+                            {item.srfReference ?? "—"}
+                          </td>
+                          <td className="px-2 py-1.5 max-w-[320px] truncate" style={{ color: TEXT }}>
+                            {item.description ?? "—"}
+                          </td>
+                          <td className="px-2 py-1.5" style={{ color: MUTED }}>
+                            {item.invoiceNo ?? "—"}
+                          </td>
+                          <td className="px-2 py-1.5 text-center tabular-nums" style={{ color: MUTED }}>
+                            {item.invoiceDate
+                              ? new Date(item.invoiceDate).toLocaleDateString("en-GB")
+                              : "—"}
+                          </td>
+                          {/* How long it has been waiting — the figure that
+                              says which confirmation to chase first, and what
+                              the rows are already sorted by. */}
+                          <td className="px-2 py-1.5 text-center tabular-nums" style={{ color: MUTED }}>
+                            {item.daysWaiting != null ? `${item.daysWaiting}d` : "—"}
+                          </td>
+                          <td className="px-2 py-1.5 text-right font-semibold tabular-nums" style={{ color: TEXT }}>
+                            {MYR(item.invoiceAmount, false)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               ) : (
                 <p
                   className="text-xs py-6 text-center"
                   style={{ color: MUTED }}
                 >
-                  No pending claims right now.
+                  No SRF is waiting on a Service Confirmation right now.
                 </p>
               )}
             </Panel>
-
-            {/* Aging invoices without Service Confirmation — grouped by contract */}
-            <Panel
-              title={`Aging Invoices Without SC (${agingInvoices.data?.length ?? 0})`}
-            >
-              {agingInvoices.data && agingInvoices.data.length > 0 ? (
-                <GroupedTaskList
-                  items={agingInvoices.data}
-                  onRowClick={(item) => navigate(`/contracts/${item.id}`)}
-                  renderRow={(item) => (
-                    <>
-                      <span
-                        className="font-mono font-semibold"
-                        style={{ color: TEAL }}
-                      >
-                        {item.invoiceNo || item.srfReference || "—"}
-                      </span>
-                      <span
-                        className="truncate flex-1 mx-3"
-                        style={{ color: MUTED }}
-                      >
-                        {item.description ?? "—"}
-                      </span>
-                      <span
-                        className="font-bold px-2 py-0.5 rounded-full text-[10px] shrink-0"
-                        style={{
-                          color: "#fff",
-                          // Ageing is ordered severity, so it runs down the
-                          // reserved status ramp rather than borrowing series
-                          // hues that mean identity elsewhere on this page.
-                          backgroundColor:
-                            item.bucket === "100+"
-                              ? STATUS_TOKENS.critical.light
-                              : item.bucket === "90"
-                                ? "#e0703a"
-                                : item.bucket === "60"
-                                  ? STATUS_TOKENS.warning.light
-                                  : YELLOW,
-                        }}
-                      >
-                        {item.bucket === "100+"
-                          ? "100+ days"
-                          : `${item.bucket}+ days`}
-                      </span>
-                    </>
-                  )}
-                />
-              ) : (
-                <p
-                  className="text-xs py-6 text-center"
-                  style={{ color: MUTED }}
-                >
-                  No aging invoices without a Service Confirmation right now.
-                </p>
-              )}
-            </Panel>
+            </TabsContent>
+          </Tabs>
           </>
         )}
       </div>
+
+      <CommercialDarkReport
+        filters={filters}
+        title={
+          activeContract
+            ? activeContract.description || activeContract.ctrNumber || undefined
+            : undefined
+        }
+        open={darkReportOpen}
+        onOpenChange={setDarkReportOpen}
+      />
 
       {/* The printable commercial summary, reported against exactly the
           filters the page is showing — same component and same endpoint the

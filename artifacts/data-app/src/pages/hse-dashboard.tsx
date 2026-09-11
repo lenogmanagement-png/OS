@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import lenogLogo from "@/assets/lenog-logo.png";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import {
   HardHat,
@@ -104,6 +105,29 @@ const MONTH_NAMES = [
  * `incidentLocationMonths`.
  */
 const INCIDENT_TIMELINE_FLOOR_YEAR = 2026;
+
+/**
+ * The company mark, top right of every printed sheet.
+ *
+ * Print-only — on screen the app is already unmistakably ours and the space
+ * belongs to the data. `dashboard-export-only` is what makes that true in both
+ * export passes and in a plain Ctrl+P.
+ *
+ * One per sheet, and no more: page 1 carries it in the dashboard header, and
+ * every tab after it in its own section header, which is the first line of the
+ * page each tab starts. A tab long enough to run onto a second sheet leaves
+ * that sheet unmarked — repeating it per page would take a fixed-position
+ * element, which browsers print inconsistently.
+ */
+function SheetLogo() {
+  return (
+    <img
+      src={lenogLogo}
+      alt="Lenog"
+      className="dashboard-export-only sheet-logo"
+    />
+  );
+}
 
 /**
  * How many register rows the Incidents tab prints.
@@ -1196,6 +1220,9 @@ export default function HseDashboardPage() {
               year: "numeric",
             })}
           </span>
+          {/* Page 1's corner. Every later sheet is a tab, and carries its own
+              in the section header that opens it. */}
+          <SheetLogo />
           <DashboardPdfButton
             kind="hse-dashboard"
             fileName={`HSE MS Dashboard ${new Date().toISOString().slice(0, 10)}`}
@@ -1584,7 +1611,7 @@ export default function HseDashboardPage() {
         {/* ── HSE General Indicator ───────────────────────────────────── */}
         <TabsContent value="indicators"
           forceMount={pdfPreparing || undefined} className="mt-5">
-          <SectionHeader>HSE General Indicator</SectionHeader>
+          <SectionHeader right={<SheetLogo />}>HSE General Indicator</SectionHeader>
 
           <p className="font-display text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground mb-2.5">
             Safety and Incident Cases
@@ -1688,7 +1715,7 @@ export default function HseDashboardPage() {
         {/* ── Safe Manhour ────────────────────────────────────────────── */}
         <TabsContent value="manhour"
           forceMount={pdfPreparing || undefined} className="mt-5">
-          <SectionHeader>Safe Manhour</SectionHeader>
+          <SectionHeader right={<SheetLogo />}>Safe Manhour</SectionHeader>
 
           <KpiRow cols={4}>
             <KpiTile
@@ -1871,7 +1898,7 @@ export default function HseDashboardPage() {
         {/* ── UAUC ────────────────────────────────────────────────────── */}
         <TabsContent value="uauc"
           forceMount={pdfPreparing || undefined} className="mt-5">
-          <SectionHeader>UAUC Summary</SectionHeader>
+          <SectionHeader right={<SheetLogo />}>UAUC Summary</SectionHeader>
 
           <KpiRow cols={4}>
             <KpiTile
@@ -2071,7 +2098,7 @@ export default function HseDashboardPage() {
         {/* ── Audit ───────────────────────────────────────────────────── */}
         <TabsContent value="audit"
           forceMount={pdfPreparing || undefined} className="mt-5">
-          <SectionHeader>Audit and Inspection</SectionHeader>
+          <SectionHeader right={<SheetLogo />}>Audit and Inspection</SectionHeader>
 
           <KpiRow cols={5}>
             <KpiTile
@@ -2312,7 +2339,7 @@ export default function HseDashboardPage() {
         {/* ── Incidents ───────────────────────────────────────────────── */}
         <TabsContent value="incidents"
           forceMount={pdfPreparing || undefined} className="mt-5">
-          <SectionHeader>Incident Reporting</SectionHeader>
+          <SectionHeader right={<SheetLogo />}>Incident Reporting</SectionHeader>
 
           <KpiRow cols={4}>
             <KpiTile

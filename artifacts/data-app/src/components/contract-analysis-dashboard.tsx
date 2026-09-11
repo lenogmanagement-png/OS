@@ -303,7 +303,7 @@ export function ContractNetTransactionForecast({
               <Line
                 type="monotone"
                 dataKey="holt"
-                name="Holt's Linear Estimate"
+                name="Projected Amount"
                 stroke="#2dd4bf"
                 strokeWidth={2}
                 dot={false}

@@ -43,6 +43,57 @@ const paymentStatusOf = (r: typeof contractsTable.$inferSelect) =>
 const isPaid = (r: typeof contractsTable.$inferSelect) =>
   PAID_STATUSES.has(paymentStatusOf(r).toLowerCase());
 
+/**
+ * An SRF's job classification, as the dashboard reports it.
+ *
+ * `type` is free text with nine spellings in the live column, and the chart
+ * asks for three of them. The rest land in "Other" rather than being dropped:
+ * "Manpower Supply" alone is 291 records, and a chart that quietly showed 85%
+ * of the SRFs while looking like all of them is worse than one with a bucket
+ * the reader can ask about.
+ *
+ * The services category is "Project/Other Services" — the value the business
+ * actually uses. The bare "Service" and "Services" spellings (32 records
+ * between them) are the same category keyed loosely before that wording
+ * settled, so they fold in rather than standing as a fourth bar of their own.
+ */
+const srfTypeOf = (r: typeof contractsTable.$inferSelect): string => {
+  const t = (r.type || "").trim().toLowerCase();
+  if (t === "monthly manpower") return "Monthly Manpower";
+  if (t === "daily manpower") return "Daily Manpower";
+  if (t === "project/other services" || t === "service" || t === "services")
+    return "Project/Other Services";
+  return "Other";
+};
+
+/** The stack's order, so a type keeps its colour and place as months pass. */
+const SRF_TYPES = [
+  "Monthly Manpower",
+  "Daily Manpower",
+  "Project/Other Services",
+  "Other",
+] as const;
+
+/**
+ * Where one SRF stands with payment, as three states that cannot overlap.
+ *
+ * `paymentStatus` is documented as holding exactly two values. It does not:
+ * the live column also carries the legacy imports "Paid" (which PAID_STATUSES
+ * already reads as received) and "Payment", which says nothing anyone can act
+ * on. "Payment" therefore falls to "pending" — the same side of the line every
+ * other counter on this page already puts it, since it is not in
+ * PAID_STATUSES — rather than being given a slice of its own that would ask
+ * the reader to interpret an import artefact.
+ */
+const paymentStateOf = (
+  r: typeof contractsTable.$inferSelect,
+): "received" | "sent" | "pending" =>
+  isPaid(r)
+    ? "received"
+    : paymentStatusOf(r) === "Sent for Payment"
+      ? "sent"
+      : "pending";
+
 function completedRequiredStages(
   row: typeof contractsTable.$inferSelect,
 ): number {
@@ -815,6 +866,74 @@ router.get("/dashboard/aging-invoices", async (req, res): Promise<void> => {
   res.json(aging);
 });
 
+/**
+ * The SRFs waiting on a Service Confirmation — the list behind the
+ * "Pending to SC" tile.
+ *
+ * Membership is `SRF_BUCKETS.pendingToSc` itself rather than a rule written
+ * again here, so the list and the tile can never disagree about what is
+ * outstanding: a complete submission with no SC date. The extra
+ * `parentContractId` test is the one thing added — this is a list of SRFs,
+ * and a master contract row has no Service Confirmation of its own.
+ *
+ * Ordered oldest invoice first: the question this list is opened with is
+ * which confirmation has been outstanding longest.
+ */
+router.get("/dashboard/pending-sc", async (req, res): Promise<void> => {
+  const allRows = await db.select().from(contractsTable);
+  const { contractId, sectionName, fromDate, toDate } = req.query as Record<
+    string,
+    string
+  >;
+  const rows = filterRows(allRows, contractId, sectionName, fromDate, toDate);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const parentById = new Map(
+    allRows.filter((r) => !r.parentContractId).map((r) => [r.id, r]),
+  );
+  const contractTitleFor = (r: (typeof allRows)[number]) => {
+    if (!r.parentContractId)
+      return r.description || r.ctrNumber || "Unassigned";
+    const parent = parentById.get(r.parentContractId);
+    return (
+      parent?.description ||
+      parent?.ctrNumber ||
+      r.ctrNumber ||
+      "Unknown Contract"
+    );
+  };
+
+  const pending = rows
+    .filter((r) => !!r.parentContractId && SRF_BUCKETS.pendingToSc.matches(r))
+    .map((r) => {
+      const { invoiceAmount } = computeProfit(r);
+      const inv = r.invoiceDate ? new Date(r.invoiceDate) : null;
+      const daysWaiting =
+        inv && !isNaN(inv.getTime())
+          ? Math.floor((today.getTime() - inv.getTime()) / (1000 * 60 * 60 * 24))
+          : null;
+      return {
+        id: r.id,
+        srfReference: r.srfReference,
+        invoiceNo: r.invoiceNo,
+        description: r.description,
+        // The submission date this list reports is the invoice's: the SC date
+        // is null by definition here, and the invoice is the document the
+        // confirmation is owed against.
+        invoiceDate: r.invoiceDate,
+        daysWaiting,
+        invoiceAmount,
+        contractTitle: contractTitleFor(r),
+      };
+    })
+    // Undated invoices last — they cannot be ranked by how long they have
+    // waited, and they are not the ones the list is opened to chase.
+    .sort((a, b) => (b.daysWaiting ?? -1) - (a.daysWaiting ?? -1));
+
+  res.json(pending);
+});
+
 // MTCE vs Non-MTCE section grouping for the department breakdown chart.
 // Best-guess categorization based on the SECTIONS list used in Stage 1 —
 // adjust here if the actual department split differs from this.
@@ -944,6 +1063,10 @@ export type ChartSlice = {
   cwc?: "yes" | "pending";
   /** SC Submission donut. */
   sc?: "completed" | "pending";
+  /** Payment Status donut. */
+  payment?: "received" | "sent" | "pending";
+  /** SRF Based on Type — one of SRF_TYPES, "Other" included. */
+  srfType?: string;
   /** The Submission Count series — claims actually submitted. */
   submitted?: boolean;
 };
@@ -1001,6 +1124,14 @@ export function matchesSlice(
     const sc = str(r.scSubmissionDate) ? "completed" : "pending";
     if (sc !== slice.sc) return false;
   }
+  if (slice.srfType && srfTypeOf(r) !== slice.srfType) return false;
+  if (slice.payment) {
+    // Same population as the donut: SRFs whose Service Confirmation is in.
+    // Nothing is owed on work the client has not confirmed, so counting those
+    // rows as "payment pending" would report a backlog nobody can chase.
+    if (r.srfSubmission !== "Complete" || !str(r.scSubmissionDate)) return false;
+    if (paymentStateOf(r) !== slice.payment) return false;
+  }
   if (slice.submitted) {
     if (!(str(r.invoiceDate) && r.srfSubmission !== "Cancelled")) return false;
   }
@@ -1024,6 +1155,12 @@ function sliceFromQuery(q: Record<string, string>): ChartSlice {
     ]),
     cwc: one(q["cwc"], ["yes", "pending"]),
     sc: one(q["sc"], ["completed", "pending"]),
+    payment: one(q["payment"], ["received", "sent", "pending"]),
+    // Checked against SRF_TYPES rather than passed through: an unknown value
+    // here would match nothing and open an empty table with no explanation.
+    srfType: (SRF_TYPES as readonly string[]).includes(q["srfType"] ?? "")
+      ? q["srfType"]
+      : undefined,
     submitted: q["submitted"] === "true" ? true : undefined,
   };
 }
@@ -1063,6 +1200,15 @@ function sliceLabel(slice: ChartSlice): string[] {
         ? "Complete · SC submitted"
         : "Complete · SC not yet submitted",
     );
+  if (slice.payment)
+    parts.push(
+      {
+        received: "SC in · payment received",
+        sent: "SC in · sent for payment",
+        pending: "SC in · payment pending",
+      }[slice.payment],
+    );
+  if (slice.srfType) parts.push(slice.srfType);
   if (slice.submitted) parts.push("Claim submitted");
   return parts;
 }
@@ -1172,7 +1318,8 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
   let totalPoAmount = 0,
     totalInvoiceAmount = 0,
     pendingToScAmount = 0,
-    pendingPaymentAmount = 0;
+    pendingPaymentAmount = 0,
+    paidAmount = 0;
   // ── Donuts ──
   let srfSubmitted = 0,
     srfPendingSubmission = 0,
@@ -1182,8 +1329,23 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     cwcPending = 0;
   let scCompleted = 0,
     scPending = 0;
+  let payReceived = 0,
+    paySent = 0,
+    payPending = 0;
   // ── Monthly series ──
+  /**
+   * PO value per Section — the free-text one, not the Sub-CTR.
+   *
+   * `deptAmounts` below keys off `section`, which is the Sub-CTR registry
+   * pick; this keys off `sectionFreeText`, the descriptive Section the
+   * business types in. They are two fields and two questions, so they get two
+   * aggregates rather than one that quietly answers whichever the reader
+   * assumed. Blanks are left out: an SRF with no Section is not a Section.
+   */
+  const sectionPo: Record<string, number> = {};
   const jobTypeMonthly: Record<string, Record<string, number>> = {};
+  /** The same months, split by job classification instead of by job type. */
+  const srfTypeMonthly: Record<string, Record<string, number>> = {};
   /**
    * PO Received vs Claim Submission, both counted on the SRF's START month —
    * `dateStart`, falling back to `createdAt`, the same key every other
@@ -1295,7 +1457,13 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     }
 
     if (SRF_BUCKETS.sentForPayment.matches(r)) sentForPayment++;
-    if (SRF_BUCKETS.paid.matches(r)) paid++;
+    if (SRF_BUCKETS.paid.matches(r)) {
+      paid++;
+      // Invoiced amount, not PO value: what was actually billed and settled.
+      // The same figure the three amounts above it are built from, so the row
+      // of cards adds up rather than mixing two measures of the same SRF.
+      paidAmount += invoiceAmount;
+    }
 
     // SRF Status donut: Submitted / Pending Submission / Ongoing Job
     // Same rule as the SRF Closure chart on each contract's Analysis tab —
@@ -1331,6 +1499,19 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     if (r.srfSubmission === "Complete") {
       if (hasSc) scCompleted++;
       else scPending++;
+
+      // Payment Status donut — the SC donut's "Completed" slice, one stage
+      // further on: of the work whose Service Confirmation is in, how much has
+      // been paid. An SRF still waiting on its SC is not owed anything yet, so
+      // it belongs to the donut beside this one, not to this one's Pending.
+      // Through paymentStateOf, so the three slices and the drill-down that
+      // opens each of them are one rule rather than two.
+      if (hasSc) {
+        const pay = paymentStateOf(r);
+        if (pay === "received") payReceived++;
+        else if (pay === "sent") paySent++;
+        else payPending++;
+      }
     }
 
     // Monthly job-type stacked series, keyed off dateStart (falls back to createdAt)
@@ -1343,6 +1524,10 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
       const jt = r.jobType?.trim() || "Unspecified";
       if (!jobTypeMonthly[monthKey]) jobTypeMonthly[monthKey] = {};
       jobTypeMonthly[monthKey][jt] = (jobTypeMonthly[monthKey][jt] || 0) + 1;
+
+      const st = srfTypeOf(r);
+      if (!srfTypeMonthly[monthKey]) srfTypeMonthly[monthKey] = {};
+      srfTypeMonthly[monthKey][st] = (srfTypeMonthly[monthKey][st] || 0) + 1;
 
       if (!netTransactionMonthly[monthKey])
         netTransactionMonthly[monthKey] = {
@@ -1378,6 +1563,9 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     deptAmounts[section].claimed += invoiceAmount;
     deptAmounts[section].planned += poValue;
 
+    const sectionName = r.sectionFreeText?.trim();
+    if (sectionName) sectionPo[sectionName] = (sectionPo[sectionName] || 0) + poValue;
+
     // Plant breakdown
     const plant = r.plant?.trim() || "Unspecified";
     plantCounts[plant] = (plantCounts[plant] || 0) + 1;
@@ -1412,6 +1600,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
       totalInvoiceAmount: +totalInvoiceAmount.toFixed(2),
       pendingToScAmount: +pendingToScAmount.toFixed(2),
       pendingPaymentAmount: +pendingPaymentAmount.toFixed(2),
+      paidAmount: +paidAmount.toFixed(2),
     },
     srfStatusDonut: [
       { name: "Submitted", value: srfSubmitted },
@@ -1427,9 +1616,19 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
       { name: "Completed", value: scCompleted },
       { name: "Pending", value: scPending },
     ],
+    paymentStatusDonut: [
+      { name: "Received Payment", value: payReceived },
+      { name: "Sent for Payment", value: paySent },
+      { name: "Pending", value: payPending },
+    ],
     jobTypeMonthly: Object.entries(jobTypeMonthly)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([month, byType]) => ({ month, ...byType })),
+    srfTypeMonthly: Object.entries(srfTypeMonthly)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, byType]) => ({ month, ...byType })),
+    /** The stack order for the series above, so the client need not repeat it. */
+    srfTypes: [...SRF_TYPES],
     poVsClaimMonthly: Object.entries(poVsClaimMonthly)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([month, d]) => ({
@@ -1457,6 +1656,9 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
         margin: d.revenue > 0 ? +((d.profit / d.revenue) * 100).toFixed(1) : 0,
       })),
     latestContractEndDate,
+    sectionPoAmounts: Object.entries(sectionPo)
+      .map(([section, po]) => ({ section, po: +po.toFixed(2) }))
+      .sort((a, b) => b.po - a.po),
     departmentAmounts: {
       mtce: Object.entries(deptAmounts)
         .filter(([section]) => MTCE_SECTIONS.has(section))
