@@ -7,8 +7,6 @@ import {
   hseManpowerTable,
   contractsTable,
   manpowerTable,
-  manpowerLeaveApplicationsTable,
-  manpowerOvertimeRequestsTable,
   hrmsTrainingRecordsTable,
   insertProcessOwnerSchema,
 } from "@workspace/db";
@@ -480,45 +478,9 @@ const PROBES: Partial<Record<ModuleKey, () => Promise<ProbeItem[]>>> = {
     return items;
   },
 
-  hr_administration: async () => {
-    const items: ProbeItem[] = [];
-
-    const [leave] = await db
-      .select({ n: count() })
-      .from(manpowerLeaveApplicationsTable)
-      .where(eq(manpowerLeaveApplicationsTable.status, "cancellation_requested"));
-    if ((leave?.n ?? 0) > 0)
-      items.push({
-        id: "hr-leave-cancellations",
-        moduleKey: "hr_administration",
-        moduleLabel: MODULE_LABELS.hr_administration,
-        severity: "warning",
-        title: `${leave.n} leave cancellation${leave.n === 1 ? "" : "s"} to action`,
-        detail: "The leave stays booked until the cancellation is approved.",
-        href: "/admin/leave-cancellations",
-        count: leave.n,
-        superAdminOnly: true,
-      });
-
-    const [ot] = await db
-      .select({ n: count() })
-      .from(manpowerOvertimeRequestsTable)
-      .where(eq(manpowerOvertimeRequestsTable.status, "cancellation_requested"));
-    if ((ot?.n ?? 0) > 0)
-      items.push({
-        id: "hr-ot-cancellations",
-        moduleKey: "hr_administration",
-        moduleLabel: MODULE_LABELS.hr_administration,
-        severity: "warning",
-        title: `${ot.n} overtime cancellation${ot.n === 1 ? "" : "s"} to action`,
-        detail: "The overtime stays on record until the cancellation is approved.",
-        href: "/admin/overtime-cancellations",
-        count: ot.n,
-        superAdminOnly: true,
-      });
-
-    return items;
-  },
+  // No hr_administration probe: its only items were leave and overtime
+  // cancellations raised from the manpower self-service portal, which is gone
+  // along with the pages those items linked to.
 
   hrms: async () => {
     const items: ProbeItem[] = [];

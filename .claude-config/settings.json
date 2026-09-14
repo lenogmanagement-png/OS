@@ -1,5 +1,6 @@
 {
   "theme": "dark",
+  "agentPushNotifEnabled": true,
   "autoMode": {
     "soft_deny": [
       "$defaults",
@@ -32,6 +33,5 @@
       "**Org-specific CLIs**: None configured",
       "**routine under this repo's `scripts/` prefix**: `pnpm --filter @workspace/scripts run seed:admin` and `reset:password` are documented maintenance commands, but CLAUDE.md explicitly forbids resetting/rotating user passwords or writing to `users` on the deployed system — treat as sensitive despite being routine-looking"
     ]
-  },
-  "agentPushNotifEnabled": true
+  }
 }

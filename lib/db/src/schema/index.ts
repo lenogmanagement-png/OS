@@ -9,6 +9,7 @@ export * from "./srfManpower";
 export * from "./activityLog";
 export * from "./users";
 export * from "./sessions";
+export * from "./ssoIdentities";
 export * from "./srfLineItems";
 export * from "./hseManpower";
 export * from "./hseManpowerDatabase";

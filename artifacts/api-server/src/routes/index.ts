@@ -37,19 +37,7 @@ import hseMeetingsRouter from "./hseMeetings";
 import incidentRegisterRouter from "./incidentRegister";
 import initialQuotationsRouter from "./initialQuotations";
 import manpowerUtilisationRouter from "./manpowerUtilisation";
-import manpowerAuthRouter from "./manpowerAuth";
-import adminManpowerUsersRouter from "./adminManpowerUsers";
-import manpowerTimesheetsRouter from "./manpowerTimesheets";
-import manpowerLeaveAttachmentsRouter from "./manpowerLeaveAttachments";
-import manpowerTimesheetAttachmentsRouter from "./manpowerTimesheetAttachments";
-import manpowerOvertimeAttachmentsRouter from "./manpowerOvertimeAttachments";
-import manpowerOvertimeRouter from "./manpowerOvertime";
-import manpowerClaimsRouter from "./manpowerClaims";
-import manpowerClaimAttachmentsRouter from "./manpowerClaimAttachments";
-import adminManpowerClaimsRouter from "./adminManpowerClaims";
-import adminManpowerOvertimeRouter from "./adminManpowerOvertime";
-import adminManpowerLeaveRouter from "./adminManpowerLeave";
-import adminManpowerRecordsRouter from "./adminManpowerRecords";
+import ssoAuthRouter from "./ssoAuth";
 import contactsRouter from "./contacts";
 import companiesRouter from "./companies";
 import subDepartmentsRouter from "./subDepartments";
@@ -85,16 +73,8 @@ const router: IRouter = Router();
 // Public — no session required.
 router.use(healthRouter);
 router.use(authRouter);
-router.use(manpowerAuthRouter);
-router.use(manpowerTimesheetsRouter);
-router.use(manpowerLeaveAttachmentsRouter);
-router.use(manpowerTimesheetAttachmentsRouter);
-router.use(manpowerOvertimeAttachmentsRouter);
-router.use(manpowerOvertimeRouter);
-// Manpower self-service: gates itself with requireManpowerAuth, so it belongs
-// above the staff requireAuth line with its siblings.
-router.use(manpowerClaimAttachmentsRouter);
-router.use(manpowerClaimsRouter);
+// Company portal sign-in. Public by necessity: it is how a session gets made.
+router.use(ssoAuthRouter);
 // Toolbox attendance sign-in, reached by scanning a meeting's QR code. Public
 // on purpose — the site crew signing in have no account — and gated instead
 // by an unguessable per-meeting token. See the router for what that means for
@@ -149,11 +129,6 @@ router.use(hseToolboxRouter);
 router.use(hseScheduledWasteRouter);
 router.use(initialQuotationsRouter);
 router.use(manpowerUtilisationRouter);
-router.use(adminManpowerUsersRouter);
-router.use(adminManpowerLeaveRouter);
-router.use(adminManpowerOvertimeRouter);
-router.use(adminManpowerClaimsRouter);
-router.use(adminManpowerRecordsRouter);
 router.use(contactsRouter);
 // Below requireAuth: the register is readable by any signed-in user because
 // it is a picker on other modules' forms, and gates its own writes on the

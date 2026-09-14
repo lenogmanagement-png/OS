@@ -67,12 +67,13 @@ Contract/SRF mutations write an `activity_log` row via the local `logActivity()`
 
 ### Auth and authorization
 
-Two independent account systems share the server:
+One account system: **staff** (`users`, `sessions`). Self-registration creates `status = "pending"` with no session; only `approved` users get a session cookie. Sessions are opaque random tokens in the `sessions` table (not JWT), httpOnly cookie, 7-day expiry.
 
-- **Staff** (`users`, `sessions`) — self-registration creates `status = "pending"` with no session; only `approved` users get a session cookie. Sessions are opaque random tokens in the `sessions` table (not JWT), httpOnly cookie, 7-day expiry.
-- **Manpower** (`manpower_users`, `manpower_sessions`, `middlewares/manpowerAuth.ts`) — a separate self-service portal for timesheets/leave/overtime with its own login, cookie, and admin approval routes.
+There are two ways to get that session, and both end in the same `createSession` + `setSessionCookie`: password login (`routes/auth.ts`) and **company portal SSO** (`routes/ssoAuth.ts`, OpenID Connect client; the portal is a separate app and the identity provider — contract in `docs/sso-portal-integration.md`). SSO links accounts through `sso_identities` and only on a portal-asserted `email_verified: true`; a portal user with no account here gets a `pending` account as an access request. It is off until the `SSO_*` env vars are set.
 
-`routes/index.ts` is the single authorization boundary: routers registered **above** `router.use(requireAuth)` are public (health, both auth routers, and the manpower self-service routers, which gate themselves), everything below requires an approved staff session. Add new routers on the correct side of that line rather than sprinkling `requireAuth` per-route. Finer-grained gates from `middlewares/auth.ts`: `requireSuperAdmin`, `requireModule(key)` over `MODULE_KEYS`, and `requireOperationOrSuperAdmin` for HSE. Note `hasModuleAccess`: `moduleAccess === null` means "never managed by a super admin" and grants **everything** — that null-means-full-access default is deliberate (rollout was non-destructive), so don't "fix" it to deny-by-default.
+The manpower self-service portal is retired, server side included. The `manpower_*` tables remain as worker data read by timesheets and HRMS linking — `manpower_users` is not a login.
+
+`routes/index.ts` is the single authorization boundary: routers registered **above** `router.use(requireAuth)` are public (health, the password and SSO auth routers, toolbox attendance), everything below requires an approved staff session. Add new routers on the correct side of that line rather than sprinkling `requireAuth` per-route. Finer-grained gates from `middlewares/auth.ts`: `requireSuperAdmin`, `requireModule(key)` over `MODULE_KEYS`, and `requireOperationOrSuperAdmin` for HSE. Note `hasModuleAccess`: `moduleAccess === null` means "never managed by a super admin" and grants **everything** — that null-means-full-access default is deliberate (rollout was non-destructive), so don't "fix" it to deny-by-default.
 
 Frontend guards (`SuperAdminRoute`, `OperationRoute` in `App.tsx`) mirror the server checks; both sides must be updated together.
 

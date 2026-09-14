@@ -43,7 +43,9 @@ router.get("/auth/sub-departments", async (req, res): Promise<void> => {
 const isProduction = process.env.NODE_ENV === "production";
 const COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // matches SESSION_TTL_MS in session.ts
 
-function setSessionCookie(
+// Exported for ssoAuth, which ends a portal sign-in by issuing this same
+// cookie — one definition, so the two ways in can't drift apart.
+export function setSessionCookie(
   res: import("express").Response,
   token: string,
 ): void {

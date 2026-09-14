@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useLocation, Link } from "wouter";
+import { useLocation, useSearch, Link } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import {
   Card,
   CardHeader,
@@ -12,12 +13,34 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/components/auth-provider";
-import { AuthApiError } from "@/lib/auth-api";
+import { AuthApiError, fetchSsoConfig, ssoStartUrl } from "@/lib/auth-api";
 import logoUrl from "@assets/logo_lenog_1783142058982.jpeg";
+
+// Why a portal sign-in bounced back here — the `sso_error` values the server's
+// /auth/sso/callback redirects with.
+const SSO_ERRORS: Record<string, string> = {
+  expired: "Sign-in took too long to complete. Try again.",
+  failed:
+    "Sign-in through the company portal didn't complete. Try again, or use your password below.",
+  unavailable:
+    "The company portal can't be reached right now. Use your password below, or try again shortly.",
+  unverified:
+    "The company portal didn't confirm your email address, so this system can't match you to an account. Contact your admin.",
+  conflict:
+    "This account is already linked to a different company portal login. Contact a super admin.",
+};
 
 export default function Login() {
   const { login } = useAuth();
   const [, setLocation] = useLocation();
+  const search = useSearch();
+  const ssoErrorKey = new URLSearchParams(search).get("sso_error");
+  const ssoError = ssoErrorKey ? (SSO_ERRORS[ssoErrorKey] ?? SSO_ERRORS.failed) : null;
+  const { data: sso } = useQuery({
+    queryKey: ["sso-config"],
+    queryFn: fetchSsoConfig,
+    staleTime: Infinity,
+  });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -55,8 +78,25 @@ export default function Login() {
           <CardTitle>Sign in</CardTitle>
           <CardDescription>Lenog Operation Department System</CardDescription>
         </CardHeader>
+        {sso?.enabled && (
+          <CardContent className="space-y-3 pb-0">
+            <Button
+              type="button"
+              className="w-full"
+              onClick={() => window.location.assign(ssoStartUrl())}
+            >
+              Sign in with company portal
+            </Button>
+            {ssoError && <p className="text-sm text-destructive">{ssoError}</p>}
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <div className="h-px flex-1 bg-border" />
+              or use your password
+              <div className="h-px flex-1 bg-border" />
+            </div>
+          </CardContent>
+        )}
         <form onSubmit={handleSubmit}>
-          <CardContent className="space-y-4">
+          <CardContent className={sso?.enabled ? "space-y-4 pt-3" : "space-y-4"}>
             <div className="space-y-2">
               <Label htmlFor="email">Work email</Label>
               <Input
@@ -82,7 +122,12 @@ export default function Login() {
             {error && <p className="text-sm text-destructive">{error}</p>}
           </CardContent>
           <CardFooter className="flex flex-col gap-3">
-            <Button type="submit" className="w-full" disabled={submitting}>
+            <Button
+              type="submit"
+              variant={sso?.enabled ? "outline" : "default"}
+              className="w-full"
+              disabled={submitting}
+            >
               {submitting ? "Signing in..." : "Sign in"}
             </Button>
             <Button

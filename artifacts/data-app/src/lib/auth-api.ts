@@ -156,6 +156,23 @@ export function fetchCurrentUser() {
   return request<{ user: PublicUser }>("/api/auth/me");
 }
 
+// ─── Company portal single sign-on (public) ────────────────────────────
+// `enabled` is false until the server has the SSO_* secrets; `portalUrl` is
+// where the Home button goes and may be set on its own.
+export interface SsoConfig {
+  enabled: boolean;
+  portalUrl: string | null;
+}
+
+export function fetchSsoConfig() {
+  return request<SsoConfig>("/api/auth/sso/config");
+}
+
+/** A full-page navigation target, not a fetch — the portal round trip is redirects. */
+export function ssoStartUrl(returnTo = "/") {
+  return `/api/auth/sso/start?returnTo=${encodeURIComponent(returnTo)}`;
+}
+
 export function adminListUsers(status?: UserStatus | "all") {
   const qs =
     status && status !== "all" ? `?status=${encodeURIComponent(status)}` : "";

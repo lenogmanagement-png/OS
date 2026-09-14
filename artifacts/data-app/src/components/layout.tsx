@@ -49,8 +49,10 @@ import {
   FolderKanban,
   MapPin,
   CalendarRange,
+  Home,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { fetchSsoConfig } from "@/lib/auth-api";
 import { useToast } from "@/hooks/use-toast";
 import {
   Sidebar,
@@ -736,6 +738,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const { theme, toggleTheme } = useTheme();
   const { user, logout } = useAuth();
+  // Where the Home button goes: the company portal's system selection.
+  // Absent until SSO_PORTAL_URL is set, and then the button isn't drawn.
+  const { data: ssoConfig } = useQuery({
+    queryKey: ["sso-config"],
+    queryFn: fetchSsoConfig,
+    staleTime: Infinity,
+  });
   const isActive = (href: string) =>
     href === "/" ? location === "/" : location.startsWith(href);
 
@@ -984,6 +993,18 @@ export function AppLayout({ children }: { children: ReactNode }) {
             {/* Search sits in the middle of the bar: the two side groups are
                 equal-basis flex children, so the centre stays centred
                 regardless of how wide the right-hand controls get. */}
+            {/* Back to the company portal to pick another system. A plain
+                link, not a sign-out: the session here stays alive. */}
+            {ssoConfig?.portalUrl && (
+              <a
+                href={ssoConfig.portalUrl}
+                className="shrink-0 flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors text-xs"
+                title="Back to the company portal"
+              >
+                <Home className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Home</span>
+              </a>
+            )}
             <div className="flex-1 basis-0 min-w-0" />
             <div className="w-full max-w-xl shrink">
               <GlobalSearch />
