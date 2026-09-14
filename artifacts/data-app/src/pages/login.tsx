@@ -28,6 +28,8 @@ const SSO_ERRORS: Record<string, string> = {
     "The company portal didn't confirm your email address, so this system can't match you to an account. Contact your admin.",
   conflict:
     "This account is already linked to a different company portal login. Contact a super admin.",
+  no_access:
+    "Your Lenog account hasn't been given access to this system. Ask a Lenog superadmin to grant it.",
 };
 
 export default function Login() {

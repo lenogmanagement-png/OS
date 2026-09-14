@@ -39,10 +39,18 @@ import { logger } from "../lib/logger";
    portal would be linked to whichever account here owns it, super admins
    included.
 
-   No account here: a `pending` user is created — the SSO equivalent of the
-   registration form — which puts it in front of super admins on the Users
-   page and in the notification bell. Its password hash is a sentinel that
-   `verifyPassword` always rejects.
+   Lenog only issues a code to people its superadmin has given access to
+   this system, so that grant is the approval (Lenog's integration guide):
+   someone with no account here gets an approved `user` account, and a
+   pending account is approved on sign-in. Both get `moduleAccess = []`
+   when it is still null — null means every module (see hasModuleAccess),
+   and a Lenog grant says "may enter", not "may see everything". A super
+   admin grants modules afterwards. Rejected accounts stay blocked. The
+   password hash of a created account is a sentinel `verifyPassword` always
+   rejects.
+
+   Sessions started here last at most 1 day, so removing someone's access in
+   Lenog takes effect within a day.
 
    Enabled only when SSO_ISSUER, SSO_CLIENT_ID, SSO_CLIENT_SECRET and
    SSO_REDIRECT_URI are all set. SSO_PORTAL_URL (optional) is where the Home
@@ -56,6 +64,7 @@ const isProduction = process.env.NODE_ENV === "production";
 const FLOW_COOKIE = "sso_flow";
 const FLOW_COOKIE_PATH = "/api/auth/sso";
 const FLOW_TTL_MS = 10 * 60 * 1000;
+const SSO_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 // Never matches the "scrypt:<salt>:<hash>" format, so password login is
 // impossible until the person sets one through the reset flow.
@@ -172,7 +181,7 @@ function claimString(value: unknown): string | undefined {
 }
 
 type Resolution =
-  | { kind: "user"; user: User; requested: boolean }
+  | { kind: "user"; user: User }
   | { kind: "unverified" }
   | { kind: "conflict" };
 
@@ -192,7 +201,7 @@ async function resolveUser(
         eq(ssoIdentitiesTable.subject, subject),
       ),
     );
-  if (linked) return { kind: "user", user: linked.user, requested: false };
+  if (linked) return { kind: "user", user: linked.user };
 
   const email = claimString(claims.email)?.toLowerCase();
   if (!email || claims.email_verified !== true) return { kind: "unverified" };
@@ -209,7 +218,7 @@ async function resolveUser(
       .onConflictDoNothing()
       .returning();
     if (inserted)
-      return { kind: "user", user: existing, requested: false };
+      return { kind: "user", user: existing };
     // Either a concurrent callback for the same person linked it a moment
     // ago (fine), or this account is already tied to a different portal
     // identity (not fine — a super admin has to untangle it).
@@ -218,7 +227,7 @@ async function resolveUser(
       .from(ssoIdentitiesTable)
       .where(eq(ssoIdentitiesTable.userId, existing.id));
     if (identity?.issuer === issuer && identity.subject === subject)
-      return { kind: "user", user: existing, requested: false };
+      return { kind: "user", user: existing };
     return { kind: "conflict" };
   }
 
@@ -252,7 +261,9 @@ async function resolveUser(
         phone: claimString(claims.phone_number) ?? "",
         passwordHash: SSO_ONLY_PASSWORD_HASH,
         role: "user",
-        status: "pending",
+        status: "approved",
+        approvedAt: new Date(),
+        moduleAccess: [],
       })
       .onConflictDoNothing({ target: usersTable.email })
       .returning();
@@ -267,9 +278,32 @@ async function resolveUser(
 
   logger.info(
     { userId: created.id },
-    "SSO sign-in with no account here — access request created",
+    "SSO sign-in with no account here — account created with no modules",
   );
-  return { kind: "user", user: created, requested: true };
+  return { kind: "user", user: created };
+}
+
+// Approves a pending account on the strength of Lenog's access grant. Guarded
+// on status so a super admin rejecting it at the same moment wins.
+async function approvePending(user: User): Promise<User> {
+  const [approved] = await db
+    .update(usersTable)
+    .set({
+      status: "approved",
+      approvedAt: new Date(),
+      moduleAccess: user.moduleAccess ?? [],
+    })
+    .where(and(eq(usersTable.id, user.id), eq(usersTable.status, "pending")))
+    .returning();
+  if (approved) {
+    logger.info({ userId: user.id }, "Pending account approved by Lenog access grant");
+    return approved;
+  }
+  const [current] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.id, user.id));
+  return current ?? user;
 }
 
 router.get("/auth/sso/config", (_req, res): void => {
@@ -358,7 +392,11 @@ router.get("/auth/sso/callback", async (req, res): Promise<void> => {
     claims = tokens.claims();
   } catch (err) {
     logger.warn({ err }, "SSO callback rejected");
-    fail("failed");
+    // Lenog answers error=access_denied for someone it hasn't given access to
+    // this system; openid-client surfaces that as the error's `error` field.
+    fail(
+      (err as { error?: unknown }).error === "access_denied" ? "no_access" : "failed",
+    );
     return;
   }
   if (!claims) {
@@ -372,22 +410,23 @@ router.get("/auth/sso/callback", async (req, res): Promise<void> => {
     fail(resolution.kind);
     return;
   }
-  const { user, requested } = resolution;
+  const user =
+    resolution.user.status === "pending"
+      ? await approvePending(resolution.user)
+      : resolution.user;
 
   // The portal just vouched for this person, so whoever held a session in
   // this browser before is no longer who is at the keyboard — end it, or a
-  // pending account would be shown the previous person's data.
+  // rejected account would be shown the previous person's data.
   await endExistingSession(req, res);
 
   if (user.status !== "approved") {
-    const status =
-      user.status === "rejected" ? "rejected" : requested ? "requested" : "pending";
-    res.redirect(appUrl(settings, `/account-status?status=${status}`));
+    res.redirect(appUrl(settings, "/account-status?status=rejected"));
     return;
   }
 
-  const { token } = await createSession(user.id);
-  setSessionCookie(res, token);
+  const { token } = await createSession(user.id, { ttlMs: SSO_SESSION_TTL_MS });
+  setSessionCookie(res, token, SSO_SESSION_TTL_MS);
   await db
     .update(ssoIdentitiesTable)
     .set({ lastLoginAt: new Date() })

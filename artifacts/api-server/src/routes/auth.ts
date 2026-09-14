@@ -48,12 +48,13 @@ const COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // matches SESSION_TTL_MS in 
 export function setSessionCookie(
   res: import("express").Response,
   token: string,
+  maxAgeMs: number = COOKIE_MAX_AGE_MS,
 ): void {
   res.cookie(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     secure: isProduction,
     sameSite: "lax",
-    maxAge: COOKIE_MAX_AGE_MS,
+    maxAge: maxAgeMs,
     path: "/",
   });
 }

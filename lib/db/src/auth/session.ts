@@ -7,11 +7,18 @@ import { usersTable, type User } from "../schema/users";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days — absolute cap
 const INACTIVITY_TIMEOUT_MS = 12 * 60 * 60 * 1000; // 12 hours — auto-logout if idle
 
+/**
+ * `ttlMs` shortens the absolute cap for this one session (it can never
+ * lengthen it) — Lenog sign-ins use 1 day so that removing someone's access
+ * in Lenog takes effect here within a day.
+ */
 export async function createSession(
   userId: number,
+  options: { ttlMs?: number } = {},
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = randomBytes(32).toString("hex");
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  const ttlMs = Math.min(options.ttlMs ?? SESSION_TTL_MS, SESSION_TTL_MS);
+  const expiresAt = new Date(Date.now() + ttlMs);
 
   await db.insert(sessionsTable).values({ token, userId, expiresAt });
 

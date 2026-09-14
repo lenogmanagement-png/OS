@@ -47,7 +47,7 @@
     "push-notif": 37,
     "git-worktrees": 51
   },
-  "promptQueueUseCount": 265,
+  "promptQueueUseCount": 267,
   "cachedGrowthBookFeatures": {
     "tengu_moss_anchor": false,
     "tengu_salt_marsh": false,
@@ -1284,8 +1284,8 @@
       "lastUsedAt": 1788852616506
     },
     "update-config": {
-      "usageCount": 1,
-      "lastUsedAt": 1787274714816
+      "usageCount": 2,
+      "lastUsedAt": 1789369861353
     }
   },
   "autoModeEnvSetup": {

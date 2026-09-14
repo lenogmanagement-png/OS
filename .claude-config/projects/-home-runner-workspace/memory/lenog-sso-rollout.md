@@ -5,10 +5,14 @@ metadata:
   node_type: memory
   type: project
   originSessionId: b562260e-df0f-46ee-8d77-869170a5985a
-  modified: 2026-09-14T07:28:24.418Z
+  modified: 2026-09-14T09:54:20.538Z
 ---
 
 Lenog is the staff login system and OIDC provider for this app (routes/ssoAuth.ts). It lives in a separate Repl; I can't edit it — coordinate via SendMessage to the "Lenog" session. The user must approve any publish or production-data change on either side.
+
+LAUNCHED 2026-09-14: published sign-in via published Lenog verified (user 2 linked to the published issuer). Workspace SSO_* Secrets now hold the PUBLISHED values, so the dev copy's Lenog button no longer works (dev Lenog is private, and its callback isn't registered on published Lenog).
+
+Follow-up 2026-09-14 (per Lenog's revised guide, user's choice): Lenog grant = approval — unknown users get an approved `user` account and pending accounts are approved on sign-in, both with moduleAccess [] (never null = all modules); SSO sessions capped at 1 day; access_denied → sso_error=no_access. Coded + typechecked; needs publish.
 
 State on 2026-09-14:
 - Dev end-to-end sign-in verified (faiq@lenog.com.my, user 2, linked by email).

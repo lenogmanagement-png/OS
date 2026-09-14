@@ -68,12 +68,18 @@ the person a click.
 
 1. Already linked (`sso_identities` has this `issuer` + `sub`) → signed in.
 2. Not linked, but an account with the verified email exists → linked, then signed in.
-3. No account → a **pending** account is created and appears for the super admin
-   on the Users page and in the notification bell. The person sees "Access
-   requested". Once approved, they open the system from the portal again.
-4. Account pending or rejected → the matching status page; no session.
+3. No account → an **approved** `user` account is created and signed in. The
+   portal only issues a code to people it has given access to this system, so
+   that grant is the approval. The account starts with **no modules**; a super
+   admin grants them on the Users page.
+4. Account pending → approved on sign-in (also with no modules unless a super
+   admin already set some), then signed in.
+5. Account rejected → the "Request rejected" status page; no session.
+6. The portal refuses (`error=access_denied`) → the login page says the person
+   hasn't been given access.
 
-Signing in replaces any session this browser already held here.
+Signing in replaces any session this browser already held here. Sessions
+started through the portal last at most 1 day (password logins: 7 days).
 
 The **Home** button only navigates to the portal. It does not sign out of
 this system, and signing out here does not sign out of the portal.
@@ -98,6 +104,6 @@ be copied as-is so nobody has to reset:
 - This system's failed-login IP blocking does not apply to SSO sign-ins, so
   the portal needs its own brute-force protection.
 - Disabling someone on the portal stops new sign-ins, but a session they
-  already hold in a system lasts until it expires (12 hours idle, 7 days at
-  most). For immediate removal, also reject or delete the account in that
-  system.
+  already hold in a system lasts until it expires (12 hours idle, 1 day at
+  most for portal sign-ins). For immediate removal, also reject or delete the
+  account in that system.
