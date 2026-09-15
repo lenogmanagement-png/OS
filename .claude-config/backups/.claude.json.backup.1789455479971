@@ -35,7 +35,7 @@
     "no-flicker": 59,
     "dynamic-workflows": 61,
     "workflow-size-prompting-ambient": 52,
-    "guest-passes": 59,
+    "guest-passes": 62,
     "agents-view-multiclauding": 8,
     "color-when-multi-clauding": 59,
     "artifact-duplicate": 48,
@@ -47,7 +47,7 @@
     "push-notif": 37,
     "git-worktrees": 61
   },
-  "promptQueueUseCount": 269,
+  "promptQueueUseCount": 278,
   "cachedGrowthBookFeatures": {
     "tengu_amber_heron": true,
     "tengu_mcp_retry_failed_remote": false,
@@ -1255,7 +1255,7 @@
     "no-flicker": 6,
     "dynamic-workflows": 17,
     "workflow-size-prompting-ambient": 5,
-    "guest-passes": 16,
+    "guest-passes": 17,
     "agents-view-multiclauding": 5,
     "color-when-multi-clauding": 6,
     "artifact-duplicate": 5,
@@ -1274,7 +1274,7 @@
   "hasSeenAutoModeEntryWarning": true,
   "remoteControlUpsellSeenCount": 3,
   "feedbackSurveyState": {
-    "lastShownTime": 1789364798678
+    "lastShownTime": 1789445594440
   },
   "hasSeenAutoDefaultNotice": true,
   "skillUsage": {

@@ -47,7 +47,7 @@
     "push-notif": 37,
     "git-worktrees": 61
   },
-  "promptQueueUseCount": 271,
+  "promptQueueUseCount": 279,
   "cachedGrowthBookFeatures": {
     "tengu_amber_heron": true,
     "tengu_mcp_retry_failed_remote": false,
@@ -1274,7 +1274,7 @@
   "hasSeenAutoModeEntryWarning": true,
   "remoteControlUpsellSeenCount": 3,
   "feedbackSurveyState": {
-    "lastShownTime": 1789364798678
+    "lastShownTime": 1789445594440
   },
   "hasSeenAutoDefaultNotice": true,
   "skillUsage": {
