@@ -72,8 +72,11 @@ import { requireAuth, enforceViewOnly } from "../middlewares/auth";
 const router: IRouter = Router();
 // Public — no session required.
 router.use(healthRouter);
+// Sign-out, "who am I", and Login Monitoring (which gates itself). There is
+// no password login — sessions are only made by the Lenog router below.
 router.use(authRouter);
-// Company portal sign-in. Public by necessity: it is how a session gets made.
+// Lenog sign-in, the only way in. Public by necessity: it is how a session
+// gets made.
 router.use(ssoAuthRouter);
 // Toolbox attendance sign-in, reached by scanning a meeting's QR code. Public
 // on purpose — the site crew signing in have no account — and gated instead

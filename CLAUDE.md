@@ -14,7 +14,7 @@ pnpm --filter @workspace/data-app run dev             # Vite dev server (needs P
 pnpm --filter @workspace/db run push                  # push Drizzle schema to the DB (dev; no migration files)
 pnpm --filter @workspace/api-spec run codegen         # regenerate react-query hooks + Zod from openapi.yaml
 pnpm --filter @workspace/scripts run seed:admin       # bootstrap the first super admin
-pnpm --filter @workspace/scripts run reset:password   # reset a user's password
+pnpm --filter @workspace/scripts run reset:password   # reset a user's password (vestigial — there is no password login)
 ```
 
 **There are no tests and no linter in this repo.** `pnpm run typecheck` is the only automated gate — run it before considering a change done.
@@ -67,13 +67,13 @@ Contract/SRF mutations write an `activity_log` row via the local `logActivity()`
 
 ### Auth and authorization
 
-One account system: **staff** (`users`, `sessions`). Self-registration creates `status = "pending"` with no session; only `approved` users get a session cookie. Sessions are opaque random tokens in the `sessions` table (not JWT), httpOnly cookie, 7-day expiry.
+One account system: **staff** (`users`, `sessions`). Only `approved` users get a session cookie. Sessions are opaque random tokens in the `sessions` table (not JWT), httpOnly cookie.
 
-There are two ways to get that session, and both end in the same `createSession` + `setSessionCookie`: password login (`routes/auth.ts`) and **company portal SSO** (`routes/ssoAuth.ts`, OpenID Connect client; the portal is a separate app and the identity provider — contract in `docs/sso-portal-integration.md`). SSO links accounts through `sso_identities` and only on a portal-asserted `email_verified: true`; the portal is **Lenog**, and its access grant counts as approval: a Lenog user with no account here gets an approved `user` account, a pending account is approved on sign-in, and both get `moduleAccess = []` (never null, which would mean every module). Rejected accounts stay blocked. SSO sessions are capped at 1 day. It is off until the `SSO_*` env vars are set.
+There is **one** way to get that session: **Lenog SSO** (`routes/ssoAuth.ts`, OpenID Connect client; the portal is a separate app and the identity provider — contract in `docs/sso-portal-integration.md`). Password login, self-registration, self-service and admin password reset, and failed-login IP blocking were all removed; `routes/auth.ts` now only holds logout, `/auth/me`, the shared `setSessionCookie`, and Login Monitoring. The `/login` page is a "Sign in with Lenog" button, deliberately not an auto-redirect (Lenog would silently sign a just-signed-out user back in). The password/reset/blocked-IP columns and tables were left in the schema untouched — dropping them would be a destructive push. SSO links accounts through `sso_identities` and only on a portal-asserted `email_verified: true`; the portal is **Lenog**, and its access grant counts as approval: a Lenog user with no account here gets an approved `user` account, a pending account is approved on sign-in, and both get `moduleAccess = []` (never null, which would mean every module). Rejected accounts stay blocked. SSO sessions are capped at 1 day. It is off until the `SSO_*` env vars are set.
 
 The manpower self-service portal is retired, server side included. The `manpower_*` tables remain as worker data read by timesheets and HRMS linking — `manpower_users` is not a login.
 
-`routes/index.ts` is the single authorization boundary: routers registered **above** `router.use(requireAuth)` are public (health, the password and SSO auth routers, toolbox attendance), everything below requires an approved staff session. Add new routers on the correct side of that line rather than sprinkling `requireAuth` per-route. Finer-grained gates from `middlewares/auth.ts`: `requireSuperAdmin`, `requireModule(key)` over `MODULE_KEYS`, and `requireOperationOrSuperAdmin` for HSE. Note `hasModuleAccess`: `moduleAccess === null` means "never managed by a super admin" and grants **everything** — that null-means-full-access default is deliberate (rollout was non-destructive), so don't "fix" it to deny-by-default.
+`routes/index.ts` is the single authorization boundary: routers registered **above** `router.use(requireAuth)` are public (health, the auth and SSO routers, toolbox attendance), everything below requires an approved staff session. Add new routers on the correct side of that line rather than sprinkling `requireAuth` per-route. Finer-grained gates from `middlewares/auth.ts`: `requireSuperAdmin`, `requireModule(key)` over `MODULE_KEYS`, and `requireOperationOrSuperAdmin` for HSE. Note `hasModuleAccess`: `moduleAccess === null` means "never managed by a super admin" and grants **everything** — that null-means-full-access default is deliberate (rollout was non-destructive), so don't "fix" it to deny-by-default.
 
 Frontend guards (`SuperAdminRoute`, `OperationRoute` in `App.tsx`) mirror the server checks; both sides must be updated together.
 

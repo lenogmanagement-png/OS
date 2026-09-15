@@ -18,9 +18,7 @@ import HseToolbox from "@/pages/hse-toolbox";
 import HseScheduledWaste from "@/pages/hse-scheduled-waste";
 import ToolboxAttendancePage from "@/pages/toolbox-attendance";
 import Login from "@/pages/login";
-import Register from "@/pages/register";
 import AccountStatus from "@/pages/account-status";
-import ResetPassword from "@/pages/reset-password";
 import AdminUsers from "@/pages/admin-users";
 import AdminAccountProfiles from "@/pages/admin-account-profiles";
 import AdminProcessOwnership from "@/pages/admin-process-ownership";
@@ -88,14 +86,12 @@ const queryClient = new QueryClient({
 function PublicRouter() {
   return (
     <Switch>
-      {/* There is only one kind of account now, so /login is the staff sign
-          in itself. /login/staff stays as an alias — it is what the old
-          chooser linked to and what people have bookmarked. */}
+      {/* /login is only a "Sign in with Lenog" button — there is no password
+          login, registration or reset. /login/staff stays as an alias for old
+          bookmarks. */}
       <Route path="/login" component={Login} />
       <Route path="/login/staff" component={Login} />
-      <Route path="/register" component={Register} />
       <Route path="/account-status" component={AccountStatus} />
-      <Route path="/reset-password" component={ResetPassword} />
       <Route>
         <Redirect to="/login" />
       </Route>
@@ -394,17 +390,11 @@ function AuthenticatedRouter() {
         <Route path="/hse/open-action-items">
           <OperationRoute component={OpenActionItemsPage} />
         </Route>
-        {/* Signed-in users hitting /login, /register etc. just land on the dashboard. */}
+        {/* Signed-in users hitting /login etc. just land on the dashboard. */}
         <Route path="/login">
           <Redirect to="/" />
         </Route>
-        <Route path="/register">
-          <Redirect to="/" />
-        </Route>
         <Route path="/account-status">
-          <Redirect to="/" />
-        </Route>
-        <Route path="/reset-password">
           <Redirect to="/" />
         </Route>
         <Route component={NotFound} />

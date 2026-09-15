@@ -81,23 +81,6 @@ export interface PublicUser {
   createdBy: number | null;
   updatedAt: string;
   updatedBy: number | null;
-  // Self-service password reset state. requestedAt is set when the person
-  // asks from the login page; allowedAt is set when a super admin permits
-  // it. Both clear once the reset is completed.
-  passwordResetRequestedAt?: string | null;
-  passwordResetAllowedAt?: string | null;
-}
-
-export interface RegisterInput {
-  firstName: string;
-  lastName: string;
-  companyType: CompanyType;
-  department?: Department;
-  subDepartment?: string;
-  companyName?: string;
-  email: string;
-  phone: string;
-  password: string;
 }
 
 class AuthApiError extends Error {
@@ -125,27 +108,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     );
   }
   return body as T;
-}
-
-export function registerUser(input: RegisterInput) {
-  return request<{ status: "pending"; user: PublicUser }>(
-    "/api/auth/register",
-    {
-      method: "POST",
-      body: JSON.stringify(input),
-    },
-  );
-}
-
-export function loginUser(email: string, password: string) {
-  return request<
-    | { status: "pending" }
-    | { status: "rejected" }
-    | { status: "approved"; user: PublicUser }
-  >("/api/auth/login", {
-    method: "POST",
-    body: JSON.stringify({ email, password }),
-  });
 }
 
 export function logoutUser() {
@@ -200,56 +162,6 @@ export function adminDeleteUser(id: number) {
   });
 }
 
-export interface BlockedIp {
-  id: number;
-  ipAddress: string;
-  failedAttemptCount: number;
-  lastEmailAttempted: string | null;
-  blockedAt: string;
-}
-
-export function adminListBlockedIps() {
-  return request<BlockedIp[]>("/api/admin/blocked-ips");
-}
-
-export function adminUnblockIp(id: number) {
-  return request<void>(`/api/admin/blocked-ips/${id}`, {
-    method: "DELETE",
-  });
-}
-
-export function adminResetPassword(id: number, password: string) {
-  return request<PublicUser>(`/api/admin/users/${id}/reset-password`, {
-    method: "PATCH",
-    body: JSON.stringify({ password }),
-  });
-}
-
-
-// ─── Self-service password reset (public — no session exists yet) ──────
-// "pending" means the request was recorded and a super admin still has to
-// allow it; "allowed" comes with the one-shot token for completing it.
-export function startPasswordReset(email: string) {
-  return request<{ status: "pending" } | { status: "allowed"; token: string }>(
-    "/api/auth/password-reset/start",
-    { method: "POST", body: JSON.stringify({ email }) },
-  );
-}
-
-export function completePasswordReset(token: string, password: string) {
-  return request<{ ok: true }>("/api/auth/password-reset/complete", {
-    method: "POST",
-    body: JSON.stringify({ token, password }),
-  });
-}
-
-export function adminSetPasswordResetAllowance(id: number, allowed: boolean) {
-  return request<PublicUser>(
-    `/api/admin/users/${id}/password-reset-allowance`,
-    { method: "PATCH", body: JSON.stringify({ allowed }) },
-  );
-}
-
 export function adminSetModuleAccess(
   id: number,
   moduleAccess: ModuleKey[],
@@ -274,12 +186,6 @@ export function adminSetPosition(id: number, position: string) {
     method: "PATCH",
     body: JSON.stringify({ position }),
   });
-}
-
-// Public — used by the registration page, no session required.
-export function listSubDepartments(department?: string) {
-  const qs = department ? `?department=${encodeURIComponent(department)}` : "";
-  return request<SubDepartment[]>(`/api/auth/sub-departments${qs}`);
 }
 
 export function adminListSubDepartments() {

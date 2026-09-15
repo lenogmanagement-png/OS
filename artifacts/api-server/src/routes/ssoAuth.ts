@@ -29,9 +29,11 @@ import { logger } from "../lib/logger";
                                    a `users` row, and issue this system's own
                                    ordinary session cookie.
 
-   Because step 3 ends in `createSession` + the same cookie password login
-   sets, everything downstream (attachUser, Login Monitoring, realtime locks,
-   module gates) is unaware SSO exists.
+   This is the ONLY way to sign in — password login, self-registration and
+   password reset were removed. Step 3 ends in an ordinary `createSession` +
+   cookie, so everything downstream (attachUser, Login Monitoring, realtime
+   locks, module gates) works off the `users` row the email matched: that
+   row's role and module access are what the person gets.
 
    Matching: (issuer, sub) in `sso_identities` once linked; before that, the
    portal's email — but only when the portal asserts `email_verified: true`.
@@ -53,8 +55,9 @@ import { logger } from "../lib/logger";
    Lenog takes effect within a day.
 
    Enabled only when SSO_ISSUER, SSO_CLIENT_ID, SSO_CLIENT_SECRET and
-   SSO_REDIRECT_URI are all set. SSO_PORTAL_URL (optional) is where the Home
-   button sends people. Password login is untouched either way.
+   SSO_REDIRECT_URI are all set — and since there is no other way in, nobody
+   can sign in until they are. SSO_PORTAL_URL (optional) is where the Home
+   button sends people.
 */
 
 const router: IRouter = Router();
@@ -66,8 +69,9 @@ const FLOW_COOKIE_PATH = "/api/auth/sso";
 const FLOW_TTL_MS = 10 * 60 * 1000;
 const SSO_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
-// Never matches the "scrypt:<salt>:<hash>" format, so password login is
-// impossible until the person sets one through the reset flow.
+// `users.password_hash` is NOT NULL, so accounts created here get a
+// placeholder. Never matches the "scrypt:<salt>:<hash>" format; unused now
+// that there is no password login.
 const SSO_ONLY_PASSWORD_HASH = "sso-only";
 
 const DEPARTMENTS = [

@@ -19,9 +19,9 @@ const COPY = {
       "You don't have an account in this system yet, so an access request has been sent to its super admin. Once it's approved, open this system from the company portal again.",
   },
   rejected: {
-    title: "Request rejected",
+    title: "Access blocked",
     description:
-      "Your registration request was not approved. If you believe this is a mistake, contact your super admin directly.",
+      "Your account in this system has been rejected, so signing in through Lenog can't open it. If you believe this is a mistake, contact your super admin directly.",
   },
 } as const;
 

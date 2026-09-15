@@ -1,0 +1,31 @@
+I want to stop using the external Neon database and use Replit's built-in PostgreSQL database instead. All production data is currently in Neon. Do this
+  carefully and do not lose any data.
+
+  Background:
+  - The app reads APP_DATABASE_URL first, falling back to DATABASE_URL (lib/db/src/env.ts, lib/db/drizzle.config.ts).
+  - APP_DATABASE_URL points to Neon (endpoint ep-wispy-bonus-ao50f73k, Singapore, user neondb_owner). Neon currently rejects it: "password authentication failed
+  for user 'neondb_owner'".
+  - DATABASE_URL points to Replit's built-in database (host "helium"). It connects fine.
+
+  Steps, in order. Stop and ask me before any step that deletes or overwrites data.
+
+  1. READ-ONLY CHECK: in the Replit built-in database, count rows in users, contracts, hse_manpower, employees and sso_identities. Tell me the counts. If they
+  look like real production data, Replit may have already migrated it; tell me and skip to step 4.
+
+  2. If the built-in database is empty, I need to regain access to Neon. Check whether this Neon database was created through Replit (Database tool /
+  integrations) and whether you can get a working connection string. If you can't, stop and tell me. Do NOT reset the Neon password without asking me.
+
+  3. With working Neon access:
+     a. Take a full pg_dump of the Neon database (schema + data) and keep the dump file as a backup.
+     b. Restore it into the Replit built-in database. Do NOT run drizzle-kit push or db:sync before the restore. That would create empty tables that conflict
+  with it.
+     c. Compare row counts for every table between Neon and the built-in database. They must match. Show me the comparison.
+
+  4. Switch the app over: delete the APP_DATABASE_URL secret, both in this workspace and in the published app's secrets, so the app uses DATABASE_URL. Confirm
+  which database the published app actually connects to. If Replit gives the published app a separate production database, the data must be restored there too.
+
+  5. Restart the API server. Confirm GET /api/healthz works and /api/auth/me returns 401, not a database error. Then republish.
+
+  6. Update CLAUDE.md and lib/db/src/env.ts comments so they no longer describe Neon as the production database.
+
+  7. Do NOT delete the Neon database or project. I will remove it myself later, after the live app has run correctly on the new database for a while.

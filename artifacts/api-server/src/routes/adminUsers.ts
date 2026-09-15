@@ -1,12 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, desc } from "drizzle-orm";
-import {
-  db,
-  usersTable,
-  hashPassword,
-  blockedIpsTable,
-  loginFailedAttemptsTable,
-} from "@workspace/db";
+import { db, usersTable } from "@workspace/db";
 import {
   requireAuth,
   requireSuperAdmin,
@@ -27,7 +21,6 @@ function toPublicUser<
 
 // Every route below requires an approved, authenticated super admin.
 router.use("/admin/users", requireAuth, requireSuperAdmin);
-router.use("/admin/blocked-ips", requireAuth, requireSuperAdmin);
 
 router.get("/admin/users", async (req, res): Promise<void> => {
   const statusFilter =
@@ -107,93 +100,6 @@ router.patch("/admin/users/:id/reject", async (req, res): Promise<void> => {
 
   res.json(toPublicUser(updated));
 });
-
-// Reset a user's password (super admin only).
-router.patch(
-  "/admin/users/:id/reset-password",
-  async (req, res): Promise<void> => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
-      res.status(400).json({ error: "Invalid user id" });
-      return;
-    }
-
-    const newPassword =
-      typeof req.body?.password === "string" ? req.body.password.trim() : "";
-    if (newPassword.length < 8) {
-      res.status(400).json({ error: "Password must be at least 8 characters" });
-      return;
-    }
-
-    const [existing] = await db
-      .select()
-      .from(usersTable)
-      .where(eq(usersTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "User not found" });
-      return;
-    }
-
-    const passwordHash = await hashPassword(newPassword);
-
-    const [updated] = await db
-      .update(usersTable)
-      .set({ passwordHash })
-      .where(eq(usersTable.id, id))
-      .returning();
-
-    res.json(toPublicUser(updated));
-  },
-);
-
-
-// Allow (or revoke) a self-service password reset for this user. The staff
-// login page's "Forgot password" flow records a request; nothing can
-// actually change until a super admin turns this on.
-router.patch(
-  "/admin/users/:id/password-reset-allowance",
-  async (req, res): Promise<void> => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
-      res.status(400).json({ error: "Invalid user id" });
-      return;
-    }
-    const allowed = req.body?.allowed === true;
-
-    const [existing] = await db
-      .select()
-      .from(usersTable)
-      .where(eq(usersTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "User not found" });
-      return;
-    }
-
-    const [updated] = await db
-      .update(usersTable)
-      .set(
-        allowed
-          ? {
-              passwordResetAllowedAt: new Date(),
-              passwordResetAllowedBy: req.user?.id ?? null,
-              updatedBy: req.user?.id ?? null,
-            }
-          : {
-              // Revoking also kills any token already handed out.
-              passwordResetAllowedAt: null,
-              passwordResetAllowedBy: null,
-              passwordResetToken: null,
-              passwordResetTokenExpiresAt: null,
-              passwordResetRequestedAt: null,
-              updatedBy: req.user?.id ?? null,
-            },
-      )
-      .where(eq(usersTable.id, id))
-      .returning();
-
-    res.json(toPublicUser(updated));
-  },
-);
 
 // Set which modules a user can access. Passing an empty array explicitly
 // restricts them to none of the three grantable modules; this is also the
@@ -387,40 +293,6 @@ router.delete("/admin/users/:id", async (req, res): Promise<void> => {
   }
 
   await db.delete(usersTable).where(eq(usersTable.id, id));
-  res.status(204).end();
-});
-
-// ── Blocked IPs ─────────────────────────────────────────────────────
-router.get("/admin/blocked-ips", async (_req, res): Promise<void> => {
-  const rows = await db
-    .select()
-    .from(blockedIpsTable)
-    .orderBy(desc(blockedIpsTable.blockedAt));
-  res.json(rows);
-});
-
-// Unblocking deletes the block row AND clears that IP's failed-attempt
-// history — otherwise the very next failed attempt (if any) would
-// instantly re-trip the 5-attempt threshold using leftover history from
-// before the unblock.
-router.delete("/admin/blocked-ips/:id", async (req, res): Promise<void> => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id)) {
-    res.status(400).json({ error: "Invalid id" });
-    return;
-  }
-  const [existing] = await db
-    .select()
-    .from(blockedIpsTable)
-    .where(eq(blockedIpsTable.id, id));
-  if (!existing) {
-    res.status(404).json({ error: "Not found" });
-    return;
-  }
-  await db
-    .delete(loginFailedAttemptsTable)
-    .where(eq(loginFailedAttemptsTable.ipAddress, existing.ipAddress));
-  await db.delete(blockedIpsTable).where(eq(blockedIpsTable.id, id));
   res.status(204).end();
 });
 

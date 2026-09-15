@@ -8,7 +8,6 @@ import {
   Mail,
   Phone,
   Building2,
-  KeyRound,
   Shield,
   ShieldAlert,
   Plus,
@@ -47,11 +46,6 @@ import {
   adminApproveUser,
   adminRejectUser,
   adminDeleteUser,
-  adminListBlockedIps,
-  adminUnblockIp,
-  type BlockedIp,
-  adminResetPassword,
-  adminSetPasswordResetAllowance,
   adminSetModuleAccess,
   adminSetRole,
   adminSetPosition,
@@ -121,14 +115,11 @@ function initialsOf(user: PublicUser): string {
   return `${user.firstName?.[0] ?? ""}${user.lastName?.[0] ?? ""}`.toUpperCase();
 }
 
-// ─── Shared management panel content — role, module access, position,
-// reset password. Used both inside UserCard's inline expand (Pending/
-// Rejected/All tabs) and inside the directory Dialog (Approved tab), so
-// the same actions and logic exist in exactly one place.
+// ─── Shared management panel content — role, module access, position.
+// Used both inside UserCard's inline expand (Pending/Rejected/All tabs) and
+// inside the directory Dialog (Approved tab), so the same actions and logic
+// exist in exactly one place. No password tools: sign-in is only via Lenog.
 function ManagementPanel({ user }: { user: PublicUser }) {
-  const [showResetDialog, setShowResetDialog] = useState(false);
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [positionDraft, setPositionDraft] = useState(user.position ?? "");
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -146,26 +137,6 @@ function ManagementPanel({ user }: { user: PublicUser }) {
     onError: (err: unknown) => {
       toast({
         title: "Failed to update role",
-        description: String(err),
-        variant: "destructive",
-      });
-    },
-  });
-
-  const resetPassword = useMutation({
-    mutationFn: () => adminResetPassword(user.id, newPassword),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-      toast({
-        title: `${user.firstName} ${user.lastName}'s password has been reset`,
-      });
-      setShowResetDialog(false);
-      setNewPassword("");
-      setConfirmPassword("");
-    },
-    onError: (err: unknown) => {
-      toast({
-        title: "Failed to reset password",
         description: String(err),
         variant: "destructive",
       });
@@ -233,8 +204,6 @@ function ManagementPanel({ user }: { user: PublicUser }) {
     setViewOnly(nextView);
     saveModuleAccess.mutate({ access: moduleAccess, view: nextView });
   }
-
-  const canReset = newPassword.length >= 8 && newPassword === confirmPassword;
 
   return (
     <div className="space-y-3">
@@ -364,135 +333,6 @@ function ManagementPanel({ user }: { user: PublicUser }) {
         </div>
       )}
 
-      <PasswordResetAllowance user={user} />
-
-      <div className="flex gap-2 pt-2 flex-wrap">
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setShowResetDialog(true)}
-        >
-          <KeyRound className="h-4 w-4 mr-1" /> Reset Password
-        </Button>
-      </div>
-
-      <Dialog open={showResetDialog} onOpenChange={setShowResetDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Reset Password</DialogTitle>
-            <DialogDescription>
-              Set a new password for {user.firstName} {user.lastName}.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-2">
-            <div className="space-y-2">
-              <Label htmlFor={`pwd-${user.id}`}>New Password</Label>
-              <Input
-                id={`pwd-${user.id}`}
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Min 8 characters"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={`confirm-${user.id}`}>Confirm Password</Label>
-              <Input
-                id={`confirm-${user.id}`}
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Repeat password"
-              />
-              {confirmPassword && newPassword !== confirmPassword && (
-                <p className="text-sm text-destructive">
-                  Passwords do not match
-                </p>
-              )}
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowResetDialog(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => resetPassword.mutate()}
-              disabled={!canReset || resetPassword.isPending}
-            >
-              {resetPassword.isPending ? "Saving..." : "Reset Password"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}
-
-// ─── Self-service reset approval — the other half of the login page's
-// "Reset password" flow. The person's request only records intent; until a
-// super admin allows it here, entering their email on that page keeps
-// telling them to wait.
-function PasswordResetAllowance({ user }: { user: PublicUser }) {
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-  const requestedAt = user.passwordResetRequestedAt;
-  const allowedAt = user.passwordResetAllowedAt;
-
-  const setAllowance = useMutation({
-    mutationFn: (allowed: boolean) =>
-      adminSetPasswordResetAllowance(user.id, allowed),
-    onSuccess: (_data, allowed) => {
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-      toast({
-        title: allowed
-          ? `${user.firstName} can now set a new password`
-          : "Password reset allowance revoked",
-      });
-    },
-    onError: (err: unknown) =>
-      toast({
-        title: "Failed to update",
-        description: String(err),
-        variant: "destructive",
-      }),
-  });
-
-  // Nothing to show until the person has actually asked (or been allowed).
-  if (!requestedAt && !allowedAt) return null;
-
-  return (
-    <div className="rounded-md border p-3 space-y-2">
-      <p className="text-sm font-medium flex items-center gap-1.5">
-        <KeyRound className="h-4 w-4" /> Self-service password reset
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {allowedAt
-          ? `Allowed on ${new Date(allowedAt).toLocaleString("en-MY")} — they can set a new password from the sign-in page. The allowance clears itself once used.`
-          : `Requested on ${new Date(requestedAt!).toLocaleString("en-MY")}. Confirm it's really them before allowing this.`}
-      </p>
-      <Button
-        size="sm"
-        variant={allowedAt ? "outline" : "default"}
-        disabled={setAllowance.isPending}
-        onClick={() => setAllowance.mutate(!allowedAt)}
-        className={
-          allowedAt
-            ? "text-destructive border-destructive/40 hover:bg-destructive/10"
-            : ""
-        }
-      >
-        {allowedAt ? (
-          <>
-            <X className="h-4 w-4 mr-1" /> Revoke Allowance
-          </>
-        ) : (
-          <>
-            <Check className="h-4 w-4 mr-1" /> Allow Password Reset
-          </>
-        )}
-      </Button>
     </div>
   );
 }
@@ -995,7 +835,7 @@ function SubDepartmentsPanel() {
         <div>
           <p className="font-medium">Manage Sub-Departments</p>
           <p className="text-sm text-muted-foreground">
-            Sub-departments shown on the request access page, per department.
+            Sub-departments available to assign, per department.
           </p>
         </div>
         {expanded ? (
@@ -1078,98 +918,11 @@ function SubDepartmentsPanel() {
   );
 }
 
-function BlockedIpsPanel() {
-  const { toast } = useToast();
-  const qc = useQueryClient();
-  const [expanded, setExpanded] = useState(false);
-
-  const { data: blockedIps, isLoading } = useQuery({
-    queryKey: ["admin-blocked-ips"],
-    queryFn: adminListBlockedIps,
-    enabled: expanded,
-  });
-
-  const unblock = useMutation({
-    mutationFn: (id: number) => adminUnblockIp(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-blocked-ips"] });
-      toast({ title: "IP address unblocked" });
-    },
-    onError: (err: unknown) =>
-      toast({
-        title: "Failed to unblock",
-        description: String(err),
-        variant: "destructive",
-      }),
-  });
-
-  return (
-    <Card>
-      <CardHeader
-        className="cursor-pointer flex-row items-center justify-between gap-4 py-4"
-        onClick={() => setExpanded((v) => !v)}
-      >
-        <div>
-          <CardTitle className="text-base flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4" /> Blocked IP Addresses
-          </CardTitle>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            IPs are blocked automatically after 5 failed login attempts. Only a
-            super admin can unblock one.
-          </p>
-        </div>
-        {expanded ? (
-          <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" />
-        ) : (
-          <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
-        )}
-      </CardHeader>
-      {expanded && (
-        <CardContent className="pt-0 space-y-3">
-          {isLoading && (
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          )}
-          {!isLoading && blockedIps?.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              No IP addresses are currently blocked.
-            </p>
-          )}
-          {blockedIps?.map((b: BlockedIp) => (
-            <div
-              key={b.id}
-              className="flex items-center justify-between gap-4 rounded-md border px-3 py-2"
-            >
-              <div>
-                <p className="text-sm font-mono font-medium">{b.ipAddress}</p>
-                <p className="text-xs text-muted-foreground">
-                  {b.failedAttemptCount} failed attempts
-                  {b.lastEmailAttempted
-                    ? ` — last tried "${b.lastEmailAttempted}"`
-                    : ""}{" "}
-                  · blocked {new Date(b.blockedAt).toLocaleString("en-MY")}
-                </p>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={unblock.isPending}
-                onClick={() => unblock.mutate(b.id)}
-              >
-                Unblock
-              </Button>
-            </div>
-          ))}
-        </CardContent>
-      )}
-    </Card>
-  );
-}
-
 export default function AdminUsers() {
   const [tab, setTab] = useState<UserStatus | "all">("pending");
-  // Sub-departments and blocked IPs are admin housekeeping, not part of
-  // reviewing users — they live behind the gear button instead of taking
-  // up the top of the page.
+  // Sub-departments are admin housekeeping, not part of reviewing users —
+  // they live behind the gear button instead of taking up the top of the
+  // page.
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const { data: users, isLoading } = useQuery({
@@ -1201,13 +954,11 @@ export default function AdminUsers() {
           <DialogHeader>
             <DialogTitle>User Settings</DialogTitle>
             <DialogDescription>
-              Sub-departments shown on the request access page, and IP
-              addresses blocked after repeated failed logins.
+              Sub-departments available to assign to users.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             <SubDepartmentsPanel />
-            <BlockedIpsPanel />
           </div>
         </DialogContent>
       </Dialog>

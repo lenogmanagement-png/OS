@@ -448,32 +448,8 @@ const PROBES: Partial<Record<ModuleKey, () => Promise<ProbeItem[]>>> = {
         superAdminOnly: true,
       });
 
-    // Requested, and not yet allowed since that request. An older
-    // allowedAt from a previous reset must not mask a fresh request.
-    const [resets] = await db
-      .select({ n: count() })
-      .from(usersTable)
-      .where(
-        and(
-          isNotNull(usersTable.passwordResetRequestedAt),
-          or(
-            isNull(usersTable.passwordResetAllowedAt),
-            lte(usersTable.passwordResetAllowedAt, usersTable.passwordResetRequestedAt),
-          ),
-        ),
-      );
-    if ((resets?.n ?? 0) > 0)
-      items.push({
-        id: "sys-password-resets",
-        moduleKey: "system",
-        moduleLabel: MODULE_LABELS.system,
-        severity: "warning",
-        title: `${resets.n} password reset request${resets.n === 1 ? "" : "s"} waiting`,
-        detail: "Each one needs a super admin to allow it before the user can reset.",
-        href: "/admin/users",
-        count: resets.n,
-        superAdminOnly: true,
-      });
+    // No password-reset probe: there are no passwords — sign-in is only
+    // through Lenog.
 
     return items;
   },

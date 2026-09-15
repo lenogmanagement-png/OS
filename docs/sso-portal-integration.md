@@ -50,8 +50,9 @@ Then set these Secrets on this system's Replit deployment:
 | `SSO_REDIRECT_URI` | The redirect URI above, identical character for character |
 | `SSO_PORTAL_URL` | The portal's system-selection page (drives the **Home** button) |
 
-SSO switches on when the first four are all set. Until then the login page
-shows only the password form, as before.
+SSO switches on when the first four are all set. It is the **only** way to sign
+in to this system — there is no password login — so until they are set, nobody
+can sign in.
 
 ## The portal's button for this system
 
@@ -61,8 +62,8 @@ Link the tile to:
 https://<this system's domain>/api/auth/sso/start
 ```
 
-Linking to the system's root also works, but lands on its login page and costs
-the person a click.
+Linking to the system's root also works, but lands on its "Sign in with Lenog"
+page and costs the person a click.
 
 ## What happens on this side
 
@@ -79,7 +80,10 @@ the person a click.
    hasn't been given access.
 
 Signing in replaces any session this browser already held here. Sessions
-started through the portal last at most 1 day (password logins: 7 days).
+started through the portal last at most 1 day.
+
+What the person can do here comes entirely from the `users` row their email
+matched: its role and module access, managed on this system's Users page.
 
 The **Home** button only navigates to the portal. It does not sign out of
 this system, and signing out here does not sign out of the portal.
@@ -101,8 +105,8 @@ be copied as-is so nobody has to reset:
 
 ## Security notes for the portal
 
-- This system's failed-login IP blocking does not apply to SSO sign-ins, so
-  the portal needs its own brute-force protection.
+- This system has no login form of its own any more, so brute-force
+  protection is entirely the portal's job.
 - Disabling someone on the portal stops new sign-ins, but a session they
   already hold in a system lasts until it expires (12 hours idle, 1 day at
   most for portal sign-ins). For immediate removal, also reject or delete the
