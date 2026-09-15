@@ -76,7 +76,6 @@ The manpower self-service portal is retired, server side included. The `manpower
 `routes/index.ts` is the single authorization boundary: routers registered **above** `router.use(requireAuth)` are public (health, the auth and SSO routers, toolbox attendance), everything below requires an approved staff session. Add new routers on the correct side of that line rather than sprinkling `requireAuth` per-route. Finer-grained gates from `middlewares/auth.ts`: `requireSuperAdmin`, `requireModule(key)` over `MODULE_KEYS`, and `requireOperationOrSuperAdmin` for HSE. Note `hasModuleAccess`: `moduleAccess === null` means "never managed by a super admin" and grants **everything** — that null-means-full-access default is deliberate (rollout was non-destructive), so don't "fix" it to deny-by-default.
 
 Frontend guards (`SuperAdminRoute`, `OperationRoute` in `App.tsx`) mirror the server checks; both sides must be updated together.
-
 `attachUser` runs on every request and also records one Login Monitoring row per user per day, using an in-memory cache so it doesn't hit the DB on every request. The write is fire-and-forget and must never be allowed to fail a request.
 
 ### Realtime
