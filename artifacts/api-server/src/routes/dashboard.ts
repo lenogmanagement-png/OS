@@ -1317,6 +1317,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     paid = 0;
   let totalPoAmount = 0,
     totalInvoiceAmount = 0,
+    srfSubmittedAmount = 0,
     pendingToScAmount = 0,
     pendingPaymentAmount = 0,
     paidAmount = 0;
@@ -1438,6 +1439,10 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     const poValue = toNum(r.poValue);
     totalPoAmount += poValue;
     totalInvoiceAmount += invoiceAmount;
+    // Total SRF Submitted Value: the invoice figure of SRFs whose SRF
+    // Submission is "Complete" — the same rule as the SRF Status donut's
+    // Submitted slice below, so the card and that slice count the same SRFs.
+    if (r.srfSubmission === "Complete") srfSubmittedAmount += invoiceAmount;
 
     // Counted through SRF_BUCKETS above, which is also what the drill-down
     // endpoint filters by — the card and the table it opens cannot disagree.
@@ -1598,6 +1603,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
       paid,
       totalPoAmount: +totalPoAmount.toFixed(2),
       totalInvoiceAmount: +totalInvoiceAmount.toFixed(2),
+      srfSubmittedAmount: +srfSubmittedAmount.toFixed(2),
       pendingToScAmount: +pendingToScAmount.toFixed(2),
       pendingPaymentAmount: +pendingPaymentAmount.toFixed(2),
       paidAmount: +paidAmount.toFixed(2),

@@ -569,6 +569,50 @@ export function SheetDonut({
 }
 
 /**
+ * The key under a sheet chart, in the same hand as the donut's: a dot per
+ * series (a dash for a line series) and the name in muted type, centred and
+ * wrapping.
+ */
+export function SheetLegend({
+  p,
+  items,
+}: {
+  p: SheetPalette;
+  items: { name: string; colour: string; line?: boolean }[];
+}) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        justifyContent: "center",
+        columnGap: 10,
+        rowGap: 2,
+        marginTop: 4,
+      }}
+    >
+      {items.map((it) => (
+        <span
+          key={it.name}
+          style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+        >
+          <span
+            style={{
+              width: it.line ? 12 : 7,
+              height: it.line ? 2 : 7,
+              borderRadius: 999,
+              background: it.colour,
+              display: "inline-block",
+            }}
+          />
+          <span style={{ fontSize: 8.5, color: p.muted }}>{it.name}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
  * Every month's figure on every stage, laid out so no two collide.
  *
  * Drawn as one layer rather than as four `LabelList`s because the collisions

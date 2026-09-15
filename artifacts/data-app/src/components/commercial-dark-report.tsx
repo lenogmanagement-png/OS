@@ -54,7 +54,7 @@ import { buildHoltSeries } from "@/lib/forecast";
  * size on black, so it is lifted at display time with a filter rather than by
  * recolouring the asset.
  */
-import logoUrl from "@/assets/lenog-header-transparent.png";
+import logoUrl from "@assets/logo lenog.jpeg";
 
 /**
  * The commercial dashboard as one dark landscape sheet.
@@ -758,20 +758,26 @@ function Sheet({
           gap: 12,
         }}
       >
-        <img
-          src={logoUrl}
-          alt="Lenog"
-          style={{
-            height: 30,
-            width: 180,
-            objectFit: "contain",
-            objectPosition: "left",
-            // Lifts the logo's own dark green to the teal the rest of the
-            // sheet is drawn in. Cheaper and more honest than keeping a second,
-            // recoloured copy of the mark in the repo.
-            filter: "brightness(2.05) saturate(1.15)",
-          }}
-        />
+        {/* The square logo sits on its own white ground (it is a JPEG with no
+            transparency), so it is given a white tile rather than left as a
+            white square on the dark masthead. Kept at the old 30px height:
+            the sheet is a fixed page and a taller masthead would push the
+            panels below it off the bottom. */}
+        <div style={{ width: 180, display: "flex", justifyContent: "flex-start" }}>
+          <img
+            src={logoUrl}
+            alt="Lenog"
+            style={{
+              height: 30,
+              width: 30,
+              objectFit: "contain",
+              background: "#FFFFFF",
+              borderRadius: 6,
+              padding: 1,
+              boxSizing: "border-box",
+            }}
+          />
+        </div>
         <h1
           style={{
             fontSize: 21,

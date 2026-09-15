@@ -33,7 +33,7 @@
     "remote-control": 33,
     "voice-mode": 59,
     "no-flicker": 59,
-    "dynamic-workflows": 58,
+    "dynamic-workflows": 61,
     "workflow-size-prompting-ambient": 52,
     "guest-passes": 59,
     "agents-view-multiclauding": 8,
@@ -45,7 +45,7 @@
     "custom-commands": 56,
     "auto-copy-config-hint": 30,
     "push-notif": 37,
-    "git-worktrees": 51
+    "git-worktrees": 61
   },
   "promptQueueUseCount": 267,
   "cachedGrowthBookFeatures": {
@@ -1254,7 +1254,7 @@
     "remote-control": 3,
     "voice-mode": 6,
     "no-flicker": 6,
-    "dynamic-workflows": 16,
+    "dynamic-workflows": 17,
     "workflow-size-prompting-ambient": 5,
     "guest-passes": 16,
     "agents-view-multiclauding": 5,
@@ -1266,7 +1266,7 @@
     "custom-commands": 4,
     "auto-copy-config-hint": 1,
     "push-notif": 1,
-    "git-worktrees": 1
+    "git-worktrees": 2
   },
   "passesUpsellSeenCount": 3,
   "hasVisitedPasses": false,

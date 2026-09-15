@@ -58,6 +58,7 @@ import {
   SheetMoneyCard,
   SheetKpi,
   SheetDonut,
+  SheetLegend,
   SheetStageLabels,
   sheetStages,
   greenRamp,
@@ -314,6 +315,7 @@ type CommercialSummary = {
     paid: number;
     totalPoAmount: number;
     totalInvoiceAmount: number;
+    srfSubmittedAmount: number;
     pendingToScAmount: number;
     pendingPaymentAmount: number;
     paidAmount: number;
@@ -1655,8 +1657,8 @@ export function CommercialDashboard({
                 />
                 <SheetMoneyCard
                   p={sheet}
-                  label="Total Invoice Amount (RM)"
-                  value={sheetMoney(d.kpis.totalInvoiceAmount)}
+                  label="Total SRF Submitted Value (RM)"
+                  value={sheetMoney(d.kpis.srfSubmittedAmount)}
                   icon={Receipt}
                 />
                 <SheetMoneyCard
@@ -1853,6 +1855,15 @@ export function CommercialDashboard({
                         No data
                       </p>
                     )}
+                    {d.poVsClaimMonthly.length > 0 && (
+                      <SheetLegend
+                        p={sheet}
+                        items={[
+                          { name: "PO Count", colour: sheet.dark ? sheet.ink : sheet.muted },
+                          { name: "Invoice Count", colour: sheet.teal },
+                        ]}
+                      />
+                    )}
                   </div>
 
                   <div className="min-w-0 lg:px-3 pt-3 lg:pt-0">
@@ -1916,6 +1927,15 @@ export function CommercialDashboard({
                         No data
                       </p>
                     )}
+                    {d.netTransactionMonthly.length > 0 && (
+                      <SheetLegend
+                        p={sheet}
+                        items={[
+                          { name: "Invoice Amount", colour: sheet.teal },
+                          { name: "PO Value", colour: sheet.dark ? sheet.ink : sheet.muted, line: true },
+                        ]}
+                      />
+                    )}
                   </div>
 
                   <div className="min-w-0 lg:pl-3 pt-3 lg:pt-0">
@@ -1963,6 +1983,15 @@ export function CommercialDashboard({
                       <p className="text-xs py-16 text-center" style={{ color: sheet.muted }}>
                         No data
                       </p>
+                    )}
+                    {sectionPo.length > 0 && (
+                      <SheetLegend
+                        p={sheet}
+                        items={sectionPo.map((r, i) => ({
+                          name: r.name,
+                          colour: greenRamp(sectionPo.length, sheet)[i],
+                        }))}
+                      />
                     )}
                   </div>
                 </div>
