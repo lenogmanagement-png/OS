@@ -18,6 +18,7 @@ import {
   AreaChart,
   Area,
   ComposedChart,
+  LabelList,
 } from "recharts";
 import { useState, useMemo } from "react";
 import { useLocation, Link } from "wouter";
@@ -65,6 +66,11 @@ import {
   greenRamp,
   sheetMoney,
   sheetMonth,
+  compactAmount,
+  nonZero,
+  StackedBarLabels,
+  barTopLabel,
+  pointLabel,
 } from "@/components/commercial-sheet-kit";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 // The card surface and the card shell the HSE and HRMS dashboards are built
@@ -1354,7 +1360,10 @@ export function CommercialDashboard({
    * keeps its colour and its place in the stack as the months pass.
    */
   const jobTypeMonths = useMemo(() => {
-    const rows = d?.jobTypeMonthly ?? [];
+    // The latest 12 months only: across every month the bars were ~5px and
+    // too thin to carry their count labels. The keys come from these months,
+    // so the legend lists only types the chart actually draws.
+    const rows = (d?.jobTypeMonthly ?? []).slice(-12);
     const keys = new Set<string>();
     for (const row of rows)
       for (const k of Object.keys(row)) if (k !== "month") keys.add(k);
@@ -1738,7 +1747,7 @@ export function CommercialDashboard({
                       <BarChart
                         data={jobTypeMonths.rows}
                         layout="vertical"
-                        margin={{ top: 2, right: 10, left: 2, bottom: 0 }}
+                        margin={{ top: 2, right: 26, left: 2, bottom: 0 }}
                       >
                         <CartesianGrid strokeDasharray="2 3" stroke={sheet.line} horizontal={false} />
                         <XAxis
@@ -1784,6 +1793,20 @@ export function CommercialDashboard({
                             }
                           />
                         ))}
+                        {/* Counts inside each segment, or after the bar when
+                            the segment is too narrow for its number. */}
+                        <Customized
+                          component={(p: any) => (
+                            <StackedBarLabels
+                              {...p}
+                              rows={jobTypeMonths.rows}
+                              categoryKey="month"
+                              keys={jobTypeMonths.keys}
+                              colours={greenRamp(jobTypeMonths.keys.length, sheet)}
+                              muted={sheet.muted}
+                            />
+                          )}
+                        />
                       </BarChart>
                     </ResponsiveContainer>
                   ) : (
@@ -1825,7 +1848,7 @@ export function CommercialDashboard({
                     <SheetPanelTitle p={sheet}>PO Received vs Claim Submission</SheetPanelTitle>
                     {d.poVsClaimMonthly.length > 0 ? (
                       <ResponsiveContainer width="100%" height={226}>
-                        <BarChart data={d.poVsClaimMonthly} margin={{ top: 12, right: 6, left: -14, bottom: 0 }}>
+                        <BarChart data={d.poVsClaimMonthly} margin={{ top: 22, right: 6, left: -14, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="2 3" stroke={sheet.line} vertical={false} />
                           <XAxis
                             dataKey="month"
@@ -1847,8 +1870,12 @@ export function CommercialDashboard({
                             labelFormatter={sheetMonth}
                             cursor={{ fill: sheet.muted, opacity: 0.15 }}
                           />
-                          <Bar dataKey="poCount" name="PO Count" fill={sheet.dark ? sheet.ink : sheet.muted} />
-                          <Bar dataKey="submissionCount" name="Invoice Count" fill={sheet.teal} />
+                          <Bar dataKey="poCount" name="PO Count" fill={sheet.dark ? sheet.ink : sheet.muted}>
+                            <LabelList dataKey="poCount" content={barTopLabel({ fill: sheet.muted, halo: sheet.panel })} />
+                          </Bar>
+                          <Bar dataKey="submissionCount" name="Invoice Count" fill={sheet.teal}>
+                            <LabelList dataKey="submissionCount" content={barTopLabel({ fill: sheet.teal, halo: sheet.panel })} />
+                          </Bar>
                         </BarChart>
                       </ResponsiveContainer>
                     ) : (
@@ -1912,7 +1939,9 @@ export function CommercialDashboard({
                             stroke={sheet.teal}
                             strokeWidth={1.8}
                             fill="url(#sheetNet)"
-                          />
+                          >
+                            <LabelList dataKey="invoiceAmount" content={pointLabel({ fill: sheet.teal, halo: sheet.panel, placement: "below" })} />
+                          </Area>
                           <Line
                             type="monotone"
                             dataKey="poValue"
@@ -1920,7 +1949,9 @@ export function CommercialDashboard({
                             stroke={sheet.dark ? sheet.ink : sheet.muted}
                             strokeWidth={1.6}
                             dot={false}
-                          />
+                          >
+                            <LabelList dataKey="poValue" content={pointLabel({ fill: sheet.dark ? sheet.ink : sheet.muted, halo: sheet.panel, placement: "above" })} />
+                          </Line>
                         </ComposedChart>
                       </ResponsiveContainer>
                     ) : (
@@ -1943,7 +1974,7 @@ export function CommercialDashboard({
                     <SheetPanelTitle p={sheet}>PO Amount by Section</SheetPanelTitle>
                     {sectionPo.length > 0 ? (
                       <ResponsiveContainer width="100%" height={226}>
-                        <BarChart data={sectionPo} margin={{ top: 12, right: 4, left: -6, bottom: 0 }}>
+                        <BarChart data={sectionPo} margin={{ top: 28, right: 4, left: -6, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="2 3" stroke={sheet.line} vertical={false} />
                           <XAxis
                             dataKey="name"
@@ -1977,6 +2008,7 @@ export function CommercialDashboard({
                             {sectionPo.map((r, i) => (
                               <Cell key={r.name} fill={greenRamp(sectionPo.length, sheet)[i]} />
                             ))}
+                            <LabelList dataKey="value" content={barTopLabel({ fill: sheet.muted, halo: sheet.panel, format: compactAmount })} />
                           </Bar>
                         </BarChart>
                       </ResponsiveContainer>

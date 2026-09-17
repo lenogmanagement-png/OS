@@ -27,3 +27,7 @@
 .claude-config
 .agents
 screenshots
+
+# Local scratch files, including database backups with personal data.
+tmp/
+*.dump

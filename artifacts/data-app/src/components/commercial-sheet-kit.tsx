@@ -710,3 +710,189 @@ export function SheetStageLabels(props: any) {
     </g>
   );
 }
+
+/**
+ * A money figure short enough to sit over a bar: "1.2M", "850K", "640".
+ * The axis carries the "RM"; a label only needs the magnitude. Zero and empty
+ * values return "" so no label is drawn for a month with nothing in it.
+ */
+export function compactAmount(n: unknown): string {
+  const v = Number(n);
+  if (!Number.isFinite(v) || v === 0) return "";
+  const a = Math.abs(v);
+  if (a >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (a >= 1_000) return `${Math.round(v / 1_000)}K`;
+  return String(Math.round(v));
+}
+
+/** A count label that disappears for zero. */
+export function nonZero(n: unknown): string {
+  const v = Number(n);
+  return Number.isFinite(v) && v !== 0 ? String(v) : "";
+}
+
+/** Dark or light text, whichever reads on a given segment colour. */
+function textOn(hex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return "#FFFFFF";
+  const n = parseInt(m[1], 16);
+  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.6 ? "#0A0E0F" : "#FFFFFF";
+}
+
+/**
+ * Value labels for a horizontal stacked bar chart, drawn as one layer.
+ *
+ * Mount inside the chart through Recharts' `Customized` so it receives the
+ * axis scales. Each segment gets its value centred inside it when the number
+ * fits; segments too narrow for their number have it written after the end of
+ * that row's bar instead, in the segment's own colour, in stack order — so a
+ * small value never sits on top of its neighbour. Leave room on the right
+ * (chart margin) for those.
+ */
+export function StackedBarLabels(props: any) {
+  const { xAxisMap, yAxisMap, rows, categoryKey, keys, colours, muted, fontSize = 7 } = props;
+  const xAxis: any = Object.values(xAxisMap ?? {})[0];
+  const yAxis: any = Object.values(yAxisMap ?? {})[0];
+  if (!xAxis?.scale || !yAxis?.scale || !rows?.length || !keys?.length) return null;
+  const band = typeof yAxis.scale.bandwidth === "function" ? yAxis.scale.bandwidth() : 0;
+  if (band < fontSize) return null;
+  const widthOf = (t: string) => t.length * fontSize * 0.6 + 3;
+
+  return (
+    <g pointerEvents="none">
+      {rows.map((row: any, r: number) => {
+        const y0 = yAxis.scale(row[categoryKey]);
+        if (y0 == null || Number.isNaN(y0)) return null;
+        const cy = y0 + band / 2;
+        let cum = 0;
+        const inside: React.ReactElement[] = [];
+        const outside: { text: string; colour: string }[] = [];
+        keys.forEach((k: string, i: number) => {
+          const v = Number(row[k]) || 0;
+          if (v <= 0) return;
+          const x0 = xAxis.scale(cum);
+          const x1 = xAxis.scale(cum + v);
+          cum += v;
+          const text = String(v);
+          const colour = colours?.[i] ?? "#888888";
+          if (x1 - x0 >= widthOf(text)) {
+            inside.push(
+              <text
+                key={`${r}-${k}`}
+                x={(x0 + x1) / 2}
+                y={cy}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize={fontSize}
+                fontWeight={700}
+                fill={textOn(colour)}
+              >
+                {text}
+              </text>,
+            );
+          } else {
+            outside.push({ text, colour });
+          }
+        });
+        let x = xAxis.scale(cum) + 3;
+        return (
+          <g key={r}>
+            {inside}
+            {outside.map((o, j) => {
+              const el = (
+                <text
+                  key={`${r}-o${j}`}
+                  x={x}
+                  y={cy}
+                  textAnchor="start"
+                  dominantBaseline="central"
+                  fontSize={fontSize}
+                  fontWeight={700}
+                  fill={textOn(o.colour) === "#0A0E0F" ? o.colour : muted ?? o.colour}
+                >
+                  {o.text}
+                </text>
+              );
+              x += widthOf(o.text) + 1;
+              return el;
+            })}
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+/**
+ * LabelList `content` for a bar: the value written vertically just above the
+ * bar's top, so the labels of neighbouring bars never run into each other on a
+ * dense monthly chart. Leave ~20px of top margin for the tallest bar.
+ */
+export function barTopLabel(opts: {
+  fill: string;
+  halo: string;
+  fontSize?: number;
+  format?: (v: unknown) => string;
+}) {
+  const { fill, halo, fontSize = 7, format = nonZero } = opts;
+  return (props: any) => {
+    const text = format(props.value);
+    if (!text) return null;
+    const cx = Number(props.x) + Number(props.width) / 2;
+    const top = Number(props.y) - 2;
+    return (
+      <text
+        x={cx}
+        y={top}
+        transform={`rotate(-90, ${cx}, ${top})`}
+        textAnchor="start"
+        dominantBaseline="central"
+        fontSize={fontSize}
+        fontWeight={600}
+        fill={fill}
+        stroke={halo}
+        strokeWidth={2}
+        paintOrder="stroke"
+      >
+        {text}
+      </text>
+    );
+  };
+}
+
+/**
+ * LabelList `content` for a line or area point: the value just above or below
+ * it, with a halo of the panel colour so it stays legible where it crosses a
+ * line.
+ */
+export function pointLabel(opts: {
+  fill: string;
+  halo: string;
+  placement: "above" | "below";
+  fontSize?: number;
+  format?: (v: unknown) => string;
+}) {
+  const { fill, halo, placement, fontSize = 6.5, format = compactAmount } = opts;
+  return (props: any) => {
+    const text = format(props.value);
+    if (!text) return null;
+    const y = Number(props.y) + (placement === "above" ? -5 : 8);
+    return (
+      <text
+        x={Number(props.x)}
+        y={y}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={fontSize}
+        fontWeight={600}
+        fill={fill}
+        stroke={halo}
+        strokeWidth={2.2}
+        paintOrder="stroke"
+      >
+        {text}
+      </text>
+    );
+  };
+}

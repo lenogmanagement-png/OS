@@ -42,17 +42,12 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { printArea } from "@/lib/print-utils";
+import { compactAmount, StackedBarLabels, barTopLabel, pointLabel } from "@/components/commercial-sheet-kit";
 import { orderJobTypes } from "@/lib/chart-palette";
 import { buildHoltSeries } from "@/lib/forecast";
 /**
- * The mark with its white ground removed.
- *
- * Derived from the company header asset rather than being a second brand file:
- * that one is a JPG, and a JPG has no transparency — dropped on this sheet it
- * is a white block in the corner of a black page. The green it leaves behind
- * is the logo's own, which is dark by design and nearly invisible at this
- * size on black, so it is lifted at display time with a filter rather than by
- * recolouring the asset.
+ * The company logo (square, on its own white ground — a JPEG, so no
+ * transparency). The masthead shows it on a small white tile; see Sheet.
  */
 import logoUrl from "@assets/logo lenog.jpeg";
 
@@ -1077,7 +1072,7 @@ export function CommercialDarkReport({
                 height={206}
                 data={jobRows}
                 layout="vertical"
-                margin={{ top: 2, right: 10, left: 2, bottom: 0 }}
+                margin={{ top: 2, right: 26, left: 2, bottom: 0 }}
               >
                 <CartesianGrid strokeDasharray="2 3" stroke={LINE} horizontal={false} />
                 <XAxis type="number" tick={axis} tickLine={false} axisLine={false} />
@@ -1098,6 +1093,21 @@ export function CommercialDarkReport({
                     isAnimationActive={false}
                   />
                 ))}
+                {/* Counts inside each segment, or after the bar when the
+                    segment is too narrow for its number. */}
+                <Customized
+                  component={(p: any) => (
+                    <StackedBarLabels
+                      {...p}
+                      rows={jobRows}
+                      categoryKey="label"
+                      keys={jobTypes}
+                      colours={jobRamp}
+                      muted={MUTED}
+                      fontSize={6.5}
+                    />
+                  )}
+                />
               </BarChart>
               <div
                 style={{
@@ -1169,7 +1179,7 @@ export function CommercialDarkReport({
                 width={385}
                 height={BOTTOM_CHART_H}
                 data={poVsClaim}
-                margin={{ top: 12, right: 6, left: -14, bottom: 0 }}
+                margin={{ top: 22, right: 6, left: -14, bottom: 0 }}
               >
                 <CartesianGrid strokeDasharray="2 3" stroke={LINE} vertical={false} />
                 <XAxis
@@ -1184,7 +1194,7 @@ export function CommercialDarkReport({
                 />
                 <YAxis tick={axis} tickLine={false} axisLine={false} />
                 <Bar dataKey="poCount" name="PO Count" fill={INK} isAnimationActive={false}>
-                  <LabelList dataKey="poCount" position="top" fontSize={7} fill={MUTED} />
+                  <LabelList dataKey="poCount" content={barTopLabel({ fill: MUTED, halo: PANEL })} />
                 </Bar>
                 <Bar
                   dataKey="submissionCount"
@@ -1194,9 +1204,7 @@ export function CommercialDarkReport({
                 >
                   <LabelList
                     dataKey="submissionCount"
-                    position="top"
-                    fontSize={7}
-                    fill={MUTED}
+                    content={barTopLabel({ fill: TEAL, halo: PANEL })}
                   />
                 </Bar>
               </BarChart>
@@ -1243,7 +1251,9 @@ export function CommercialDarkReport({
                   strokeWidth={1.6}
                   fill={`url(#${gradientId})`}
                   isAnimationActive={false}
-                />
+                >
+                  <LabelList dataKey="invoiceAmount" content={pointLabel({ fill: TEAL, halo: PANEL, placement: "below", fontSize: 6 })} />
+                </Area>
                 <Line
                   type="monotone"
                   dataKey="poValue"
@@ -1252,7 +1262,9 @@ export function CommercialDarkReport({
                   strokeWidth={1.4}
                   dot={false}
                   isAnimationActive={false}
-                />
+                >
+                  <LabelList dataKey="poValue" content={pointLabel({ fill: INK, halo: PANEL, placement: "above", fontSize: 6 })} />
+                </Line>
               </ComposedChart>
               <div
                 style={{
@@ -1309,7 +1321,7 @@ export function CommercialDarkReport({
                   width={262}
                   height={BOTTOM_CHART_H}
                   data={sectionPo}
-                  margin={{ top: 12, right: 4, left: -6, bottom: 0 }}
+                  margin={{ top: 28, right: 4, left: -6, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="2 3" stroke={LINE} vertical={false} />
                   <XAxis
@@ -1333,6 +1345,7 @@ export function CommercialDarkReport({
                     {sectionPo.map((r, i) => (
                       <Cell key={r.name} fill={greenRamp(sectionPo.length)[i]} />
                     ))}
+                    <LabelList dataKey="value" content={barTopLabel({ fill: MUTED, halo: PANEL, fontSize: 6.5, format: compactAmount })} />
                   </Bar>
                 </BarChart>
               )}
