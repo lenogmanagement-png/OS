@@ -192,110 +192,6 @@ const HR_CONTRACT_ADMINISTRATION: NavItem = {
   ],
 };
 
-const HSE_ITEMS: NavItem[] = [
-  { href: "/hse/dashboard", label: "HSE Dashboard", icon: ShieldAlert },
-  // The administrative side of HSE — what is issued, tracked and reported
-  // about the workforce, as opposed to what is observed on site.
-  {
-    href: "",
-    label: "HSE Admin",
-    icon: ClipboardCheck,
-    items: [
-      { href: "/hse/ppe", label: "PPE Management", icon: ShieldAlert },
-      {
-        href: "/hse/manpower",
-        label: "Manpower Entry Monitoring",
-        icon: ShieldAlert,
-      },
-      {
-        href: "/hse/manpower-database",
-        label: "Manpower Database",
-        icon: ShieldAlert,
-      },
-      { href: "/hse/safe-manhours", label: "Safe Manhours", icon: ShieldAlert },
-      {
-        href: "/hse/external-projects",
-        label: "External Project Register",
-        icon: FolderKanban,
-      },
-      {
-        href: "/hse/locations",
-        label: "Location Register",
-        icon: MapPin,
-      },
-    ],
-  },
-  // Everything recorded from site activity, behind one toggle. href is
-  // unused for a sub-group — see NavItem.
-  {
-    href: "",
-    label: "Site Reporting",
-    icon: ClipboardList,
-    items: [
-      {
-        href: "/hse/weekly-activity",
-        label: "Monthly Activity Schedule",
-        icon: ShieldAlert,
-      },
-      {
-        href: "/hse/toolbox",
-        label: "Toolbox Meeting",
-        icon: ShieldAlert,
-      },
-      {
-        href: "/hse/scheduled-waste",
-        label: "Scheduled Waste",
-        icon: Recycle,
-      },
-      {
-        href: "/hse/awareness",
-        label: "HSE Awareness Program Summary",
-        icon: ShieldAlert,
-      },
-      { href: "/hse/uauc", label: "UAUC Submission Record", icon: ShieldAlert },
-      { href: "/hse/incidents", label: "Incident Register", icon: ShieldAlert },
-      {
-        href: "/hse/inspections",
-        label: "Site Reporting Register",
-        icon: ShieldAlert,
-      },
-      { href: "/hse/boc", label: "BOC Record", icon: ShieldAlert },
-    ],
-  },
-  // One register behind three entries: the register itself, plus a view per
-  // assessment method. See hse_risk_register.assessment_type.
-  {
-    href: "",
-    label: "Risk Assessment",
-    icon: ShieldAlert,
-    items: [
-      { href: "/hse/risks", label: "Risk Register", icon: ShieldAlert },
-      { href: "/hse/hirarc", label: "HIRARC", icon: ShieldAlert },
-      { href: "/hse/jhsa", label: "JHSA", icon: ShieldAlert },
-    ],
-  },
-  {
-    href: "/hse/open-action-items",
-    label: "Open Action Item",
-    icon: ShieldAlert,
-  },
-  // Parked, not deleted. Training & Competency is built and routed but not in
-  // use yet, so it sits behind its own toggle rather than in HSE Admin where
-  // it reads as part of the daily workflow. Move it back up when it goes live.
-  {
-    href: "",
-    label: "Others",
-    icon: MoreHorizontal,
-    items: [
-      {
-        href: "/hse/competency",
-        label: "Training & Competency",
-        icon: ShieldAlert,
-      },
-    ],
-  },
-];
-
 /**
  * OEBT — Operational Excellence & Business Transformation. A module in its
  * own right, at the same level as Contract Management rather than under it.
@@ -356,62 +252,6 @@ const ADMIN_ITEMS: NavItem[] = [
   { href: "/admin/account-profiles", label: "Account Profiles", icon: IdCard },
   { href: "/admin/process-ownership", label: "Process Ownership", icon: Network },
   { href: "/admin/login-monitoring", label: "Login Monitoring", icon: Clock },
-];
-
-const HRMS_ITEMS: NavItem[] = [
-  {
-    href: "/hrms/dashboard",
-    label: "HRMS Dashboard",
-    icon: LayoutDashboard,
-  },
-  // Every screen that is a list of people, behind one toggle. The three are
-  // one register split by whether the person still works here and, if not,
-  // why they left — the directory deliberately hides anyone with an exit
-  // date, so the two exit screens are exactly the rows it excludes. Sitting
-  // them side by side at the top level read as three unrelated modules.
-  // href is unused for a sub-group — see NavItem.
-  {
-    href: "",
-    label: "Staff Directory",
-    icon: Users,
-    items: [
-      {
-        href: "/hrms/employees",
-        label: "Employee Directory",
-        icon: Users,
-      },
-      {
-        href: "/hrms/attrition",
-        label: "Resigned & Attrition",
-        icon: UserMinus,
-      },
-      {
-        href: "/hrms/end-of-contract",
-        label: "End of Contract",
-        icon: CalendarX2,
-      },
-    ],
-  },
-  {
-    href: "/hrms/reference",
-    label: "Departments & Grades",
-    icon: Settings2,
-  },
-  {
-    href: "/hrms/training",
-    label: "Training & Competency",
-    icon: GraduationCap,
-  },
-  {
-    href: "/hrms/recruitment",
-    label: "Recruitment Requests",
-    icon: Briefcase,
-  },
-  {
-    href: "/hrms/satisfaction",
-    label: "Employee Satisfaction",
-    icon: Star,
-  },
 ];
 
 /* ─── Collapsible nav group (dropdown) ─────────────────────────────────────── */
@@ -764,10 +604,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
   ) => {
     if (!user) return false;
     if (user.role === "super_admin") return true;
-    // An HR super admin always holds HRMS and gains nothing else.
-    if (user.role === "hr_super_admin" && key === "hrms") return true;
-    // Same for an HSE super admin: HSE, and nothing else.
-    if (user.role === "hse_super_admin" && key === "hse") return true;
     // And a DC super admin: Contract Management, and nothing else. Other
     // modules still come from their explicit grants below.
     if (user.role === "dc_super_admin" && key === "contract_management")
@@ -776,14 +612,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
     return user.moduleAccess.includes(key);
   };
   const canSeeContractManagement = hasModule("contract_management");
-  // Legacy fallback kept alongside the module grant: anyone in the Operation
-  // department already had HSE access before this feature existed.
-  const canSeeHse =
-    hasModule("hse") ||
-    (user?.companyType === "lenog" && user?.department === "Operation");
   const canSeeSystem = hasModule("system");
   const canSeeHrAdministration = hasModule("hr_administration");
-  const canSeeHrms = hasModule("hrms");
   const canSeeOebt = hasModule("oebt");
   const canSeeFacility = hasModule("facility_management");
   // "Admin" (Users) is intentionally never grantable — stays super-admin-only.
@@ -866,20 +696,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
       items: FACILITY_ITEMS,
       variant: "card",
       visible: canSeeFacility,
-    },
-    {
-      label: "HRMS",
-      icon: Users,
-      items: HRMS_ITEMS,
-      variant: "card",
-      visible: canSeeHrms,
-    },
-    {
-      label: "HSE MS",
-      icon: ShieldAlert,
-      items: HSE_ITEMS,
-      variant: "card",
-      visible: canSeeHse,
     },
     { label: "System", icon: Settings, items: SYSTEM_ITEMS, visible: canSeeSystem },
     { label: "Admin", icon: ShieldCheck, items: ADMIN_ITEMS, visible: canSeeAdmin },

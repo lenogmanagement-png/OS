@@ -61,14 +61,6 @@ const KIND_META: Record<
   // These pages are lists without per-record routes, so the search takes you
   // to the list and the record is found there.
   contact: { icon: Contact, color: "text-sky-500", href: () => `/contact-depository` },
-  employee: { icon: Users, color: "text-violet-500", href: () => `/hrms/employees` },
-  hse_manpower: { icon: HardHat, color: "text-orange-500", href: () => `/hse/manpower` },
-  risk: { icon: ShieldAlert, color: "text-red-500", href: () => `/hse/risks` },
-  incident: {
-    icon: AlertTriangle,
-    color: "text-red-500",
-    href: () => `/hse/incidents`,
-  },
   user: { icon: UserCircle, color: "text-emerald-500", href: () => `/admin/users` },
 };
 
@@ -182,7 +174,7 @@ export function GlobalSearch() {
               {!loading && query.trim() === "" && (
                 <div className="py-8 px-6 text-center text-xs text-muted-foreground">
                   Search across every module you have access to — contracts,
-                  SRFs, contacts, employees, HSE records and more.
+                  SRFs, contacts and more.
                 </div>
               )}
               {!loading &&

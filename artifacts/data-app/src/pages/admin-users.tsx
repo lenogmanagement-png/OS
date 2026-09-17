@@ -79,10 +79,8 @@ const ROLE_CONFIRM: Record<UserRole, (name: string) => string> = {
 
 const MODULES: { key: ModuleKey; label: string }[] = [
   { key: "contract_management", label: "Contract Management" },
-  { key: "hse", label: "HSE MS" },
   { key: "system", label: "System" },
   { key: "hr_administration", label: "HR Administration" },
-  { key: "hrms", label: "HRMS" },
   { key: "oebt", label: "OEBT" },
   { key: "facility_management", label: "Facility Management" },
 ];
@@ -254,17 +252,24 @@ function ManagementPanel({ user }: { user: PublicUser }) {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="user">User</SelectItem>
-              <SelectItem value="hr_super_admin">HR Super Admin</SelectItem>
-              <SelectItem value="hse_super_admin">HSE Super Admin</SelectItem>
+              {/* HRMS and HSE MS now run as separate systems, so these two roles
+                  grant nothing here. Offered only to accounts that still hold
+                  one, so their current role still displays. */}
+              {user.role === "hr_super_admin" && (
+                <SelectItem value="hr_super_admin">HR Super Admin</SelectItem>
+              )}
+              {user.role === "hse_super_admin" && (
+                <SelectItem value="hse_super_admin">HSE Super Admin</SelectItem>
+              )}
               <SelectItem value="dc_super_admin">DC Super Admin</SelectItem>
               <SelectItem value="super_admin">Super Admin</SelectItem>
             </SelectContent>
           </Select>
         </div>
         <p className="text-xs text-muted-foreground">
-          An HR super admin gets the HRMS module and is the only role besides
-          super admin that can see grade salary bands. It grants nothing
-          outside HRMS — other modules still follow the grants below.
+          A DC super admin holds Contract Management with super admin powers
+          inside it. HR and HSE super admin roles no longer grant anything
+          here — HRMS and HSE MS are separate systems.
         </p>
         {user.role === "super_admin" && isSelf && (
           <p className="text-xs text-muted-foreground">
@@ -326,8 +331,6 @@ function ManagementPanel({ user }: { user: PublicUser }) {
             everything, including exports and reports, but not add, edit or
             delete. It is enforced on the server, so it holds regardless of
             what the interface shows.
-            {user.role === "hr_super_admin" && " HR super admins always keep edit access to HRMS."}
-            {user.role === "hse_super_admin" && " HSE super admins always keep edit access to HSE."}
             {user.role === "dc_super_admin" && " DC super admins always keep edit access to Contract Management."}
           </p>
         </div>

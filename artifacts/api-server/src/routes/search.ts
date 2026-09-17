@@ -4,10 +4,6 @@ import {
   db,
   contractsTable,
   contactsTable,
-  employeesTable,
-  hseManpowerTable,
-  hseRiskRegisterTable,
-  incidentRegisterTable,
   usersTable,
   type PublicUser,
 } from "@workspace/db";
@@ -42,13 +38,6 @@ type Hit = {
 };
 
 type Group = { key: string; label: string; hits: Hit[] };
-
-/** Mirrors requireOperationOrSuperAdmin: the module grant, or the legacy
- * "everyone in Operation already had HSE" rule that predates grants. */
-function canSeeHse(user: PublicUser): boolean {
-  if (hasModuleAccess(user, "hse")) return true;
-  return user.companyType === "lenog" && user.department === "Operation";
-}
 
 router.get("/search", requireAuth, async (req, res): Promise<void> => {
   const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
@@ -142,125 +131,6 @@ router.get("/search", requireAuth, async (req, res): Promise<void> => {
           label: r.fullName,
           description: [r.position, r.department].filter(Boolean).join(" · ") || null,
           badge: r.section,
-        })),
-      });
-    }
-  }
-
-  /* ─── HRMS ────────────────────────────────────────────────────────── */
-  if (hasModuleAccess(user, "hrms")) {
-    const rows = await db
-      .select()
-      .from(employeesTable)
-      .where(
-        match(
-          employeesTable.fullName,
-          employeesTable.empCode,
-          employeesTable.position,
-          employeesTable.email,
-          employeesTable.location,
-        ),
-      )
-      .limit(PER_GROUP);
-    if (rows.length) {
-      groups.push({
-        key: "employee",
-        label: "Employees",
-        hits: rows.map((r) => ({
-          kind: "employee",
-          id: r.id,
-          label: r.fullName,
-          description:
-            [r.empCode, r.position].filter(Boolean).join(" · ") || null,
-          // Someone who has left still matches, but says so rather than
-          // looking like current headcount.
-          badge: r.exitDate ? "Former" : r.employmentType,
-        })),
-      });
-    }
-  }
-
-  /* ─── HSE ─────────────────────────────────────────────────────────── */
-  if (canSeeHse(user)) {
-    // NRIC is searchable but never returned — HSE staff look people up by
-    // IC, and the result only needs to identify the person by name.
-    const manpower = await db
-      .select()
-      .from(hseManpowerTable)
-      .where(
-        match(
-          hseManpowerTable.name,
-          hseManpowerTable.nric,
-          hseManpowerTable.position,
-          hseManpowerTable.contractAttachedTo,
-        ),
-      )
-      .limit(PER_GROUP);
-    if (manpower.length) {
-      groups.push({
-        key: "hse_manpower",
-        label: "HSE Manpower",
-        hits: manpower.map((r) => ({
-          kind: "hse_manpower",
-          id: r.id,
-          label: r.name,
-          description:
-            [r.position, r.contractAttachedTo].filter(Boolean).join(" · ") ||
-            null,
-          badge: r.specification,
-        })),
-      });
-    }
-
-    const risks = await db
-      .select()
-      .from(hseRiskRegisterTable)
-      .where(
-        match(
-          hseRiskRegisterTable.ref,
-          hseRiskRegisterTable.activity,
-          hseRiskRegisterTable.hazard,
-          hseRiskRegisterTable.owner,
-        ),
-      )
-      .limit(PER_GROUP);
-    if (risks.length) {
-      groups.push({
-        key: "risk",
-        label: "Risk Register",
-        hits: risks.map((r) => ({
-          kind: "risk",
-          id: r.id,
-          label: `${r.ref} — ${r.activity}`,
-          description: r.hazard,
-          badge: r.status,
-        })),
-      });
-    }
-
-    const incidents = await db
-      .select()
-      .from(incidentRegisterTable)
-      .where(
-        match(
-          incidentRegisterTable.referenceNo,
-          incidentRegisterTable.incidentType,
-          incidentRegisterTable.location,
-          incidentRegisterTable.description,
-          incidentRegisterTable.investigator,
-        ),
-      )
-      .limit(PER_GROUP);
-    if (incidents.length) {
-      groups.push({
-        key: "incident",
-        label: "Incidents",
-        hits: incidents.map((r) => ({
-          kind: "incident",
-          id: r.id,
-          label: r.referenceNo || r.incidentType,
-          description: `${r.location} — ${r.description}`,
-          badge: r.severity,
         })),
       });
     }

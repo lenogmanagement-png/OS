@@ -4,10 +4,8 @@ import {
   db,
   processOwnersTable,
   usersTable,
-  hseManpowerTable,
   contractsTable,
   manpowerTable,
-  hrmsTrainingRecordsTable,
   insertProcessOwnerSchema,
 } from "@workspace/db";
 import { requireSuperAdmin, MODULE_KEYS, type ModuleKey } from "../middlewares/auth";
@@ -279,70 +277,6 @@ async function monthlyPoCoverage(): Promise<{
  * but silent until a probe is written for them.
  */
 const PROBES: Partial<Record<ModuleKey, () => Promise<ProbeItem[]>>> = {
-  hse: async () => {
-    const rows = await db
-      .select()
-      .from(hseManpowerTable)
-      .where(isNull(hseManpowerTable.archivedAt));
-
-    const PIMS = ["ogspValidity", "cidbValidity", "medicalValidity", "eVettingValidity", "safetyBriefingValidity"] as const;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    let expired = 0;
-    let expiring = 0;
-    let incomplete = 0;
-    for (const r of rows) {
-      const dates = PIMS.map((f) => r[f]).filter((d): d is string => Boolean(d));
-      if (dates.length < PIMS.length) {
-        incomplete++;
-        continue;
-      }
-      const earliest = dates.reduce((a, d) => (d < a ? d : a));
-      const days = Math.round(
-        (new Date(earliest + "T00:00:00").getTime() - today.getTime()) / 86_400_000,
-      );
-      if (days < 0) expired++;
-      else if (days <= EXPIRING_SOON_DAYS) expiring++;
-    }
-
-    const items: ProbeItem[] = [];
-    if (expired > 0)
-      items.push({
-        id: "hse-manpower-expired",
-        moduleKey: "hse",
-        moduleLabel: MODULE_LABELS.hse,
-        severity: "critical",
-        title: `${expired} ${expired === 1 ? "person has" : "people have"} expired plant entry`,
-        detail: "PIMS validity has already lapsed — they cannot enter the plant.",
-        href: "/hse/manpower",
-        count: expired,
-      });
-    if (expiring > 0)
-      items.push({
-        id: "hse-manpower-expiring",
-        moduleKey: "hse",
-        moduleLabel: MODULE_LABELS.hse,
-        severity: "warning",
-        title: `${expiring} plant entry ${expiring === 1 ? "validity expires" : "validities expire"} within 30 days`,
-        detail: "Renew before the date to avoid a gap in access.",
-        href: "/hse/manpower",
-        count: expiring,
-      });
-    if (incomplete > 0)
-      items.push({
-        id: "hse-manpower-incomplete",
-        moduleKey: "hse",
-        moduleLabel: MODULE_LABELS.hse,
-        severity: "warning",
-        title: `${incomplete} ${incomplete === 1 ? "record is" : "records are"} missing a PIMS certificate`,
-        detail: "No PIMS validity can be computed until all five base certificates are on file.",
-        href: "/hse/manpower",
-        count: incomplete,
-      });
-    return items;
-  },
-
   /*
    * Three rules, given by the business — see the note that used to stand
    * here: the workflow-status columns (`quotation_review_status`,
@@ -458,58 +392,6 @@ const PROBES: Partial<Record<ModuleKey, () => Promise<ProbeItem[]>>> = {
   // cancellations raised from the manpower self-service portal, which is gone
   // along with the pages those items linked to.
 
-  hrms: async () => {
-    const items: ProbeItem[] = [];
-    const today = new Date().toISOString().slice(0, 10);
-    const in30 = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
-
-    // A record with no expiry date never expires — excluded by isNotNull
-    // rather than being counted as overdue.
-    const [expired] = await db
-      .select({ n: count() })
-      .from(hrmsTrainingRecordsTable)
-      .where(
-        and(
-          isNotNull(hrmsTrainingRecordsTable.expiryDate),
-          sql`${hrmsTrainingRecordsTable.expiryDate} < ${today}`,
-        ),
-      );
-    if ((expired?.n ?? 0) > 0)
-      items.push({
-        id: "hrms-training-expired",
-        moduleKey: "hrms",
-        moduleLabel: MODULE_LABELS.hrms,
-        severity: "critical",
-        title: `${expired.n} training record${expired.n === 1 ? "" : "s"} expired`,
-        detail: "The competency is no longer valid until it is renewed.",
-        href: "/hrms/training",
-        count: expired.n,
-      });
-
-    const [expiring] = await db
-      .select({ n: count() })
-      .from(hrmsTrainingRecordsTable)
-      .where(
-        and(
-          isNotNull(hrmsTrainingRecordsTable.expiryDate),
-          gte(hrmsTrainingRecordsTable.expiryDate, today),
-          lte(hrmsTrainingRecordsTable.expiryDate, in30),
-        ),
-      );
-    if ((expiring?.n ?? 0) > 0)
-      items.push({
-        id: "hrms-training-expiring",
-        moduleKey: "hrms",
-        moduleLabel: MODULE_LABELS.hrms,
-        severity: "warning",
-        title: `${expiring.n} training record${expiring.n === 1 ? "" : "s"} expiring within 30 days`,
-        detail: "Book the renewal before the competency lapses.",
-        href: "/hrms/training",
-        count: expiring.n,
-      });
-
-    return items;
-  },
 };
 
 /**
