@@ -2,6 +2,7 @@ import * as React from "react"
 import { Slot } from "@radix-ui/react-slot"
 import { cva, type VariantProps } from "class-variance-authority"
 
+import { useModern } from "@/lib/style-scope"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
@@ -42,6 +43,18 @@ const buttonVariants = cva(
   }
 )
 
+// Refreshed-look additions per variant (skipped inside <ClassicStyle>).
+// Shadows and hover only: a background gradient here would paint over any
+// colour a page sets on its own buttons.
+const MODERN_BUTTON: Record<string, string> = {
+  default: "transition-all duration-150 shadow-sm shadow-primary/20 hover:shadow-md hover:shadow-primary/25 hover:brightness-110 active:brightness-95",
+  destructive: "transition-all duration-150 shadow-destructive/20 hover:shadow-md hover:brightness-110 active:brightness-95",
+  outline: "transition-all duration-150 bg-card/70 backdrop-blur-sm hover:bg-card hover:[border-color:hsl(var(--primary)/0.35)]",
+  secondary: "transition-all duration-150",
+  ghost: "transition-all duration-150",
+  link: "",
+}
+
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
@@ -53,7 +66,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const Comp = asChild ? Slot : "button"
     return (
       <Comp
-        className={cn(buttonVariants({ variant, size, className }))}
+        className={cn(buttonVariants({ variant, size }), useModern(MODERN_BUTTON[variant ?? "default"] ?? ""), className)}
         ref={ref}
         {...props}
       />

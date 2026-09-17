@@ -1,3 +1,4 @@
+import { ClassicStyle } from "@/lib/style-scope";
 import { useMemo } from "react";
 import { useLocation, useParams, useSearch, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -47,7 +48,7 @@ function filterSummary(params: URLSearchParams): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
-export default function DashboardSrfDrilldown() {
+function DashboardSrfDrilldownPage() {
   const params = useParams();
   const searchString = useSearch();
   const [, navigate] = useLocation();
@@ -153,5 +154,14 @@ export default function DashboardSrfDrilldown() {
         />
       )}
     </div>
+  );
+}
+
+/** Kept on its pre-refresh look — see ClassicStyle. */
+export default function DashboardSrfDrilldown() {
+  return (
+    <ClassicStyle>
+      <DashboardSrfDrilldownPage />
+    </ClassicStyle>
   );
 }

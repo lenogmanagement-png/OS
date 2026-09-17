@@ -130,6 +130,20 @@ export function fetchSsoConfig() {
   return request<SsoConfig>("/api/auth/sso/config");
 }
 
+// ─── Development sign-in (workspace preview only) ──────────────────────
+// `enabled` is false on the published site and whenever the DEV_LOGIN_*
+// secrets are missing.
+export function fetchDevLoginConfig() {
+  return request<{ enabled: boolean }>("/api/auth/dev-login/config");
+}
+
+export function devLogin(code: string) {
+  return request<{ ok: true }>("/api/auth/dev-login", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+}
+
 /** A full-page navigation target, not a fetch — the portal round trip is redirects. */
 export function ssoStartUrl(returnTo = "/") {
   return `/api/auth/sso/start?returnTo=${encodeURIComponent(returnTo)}`;

@@ -1,3 +1,4 @@
+import { ClassicStyle } from "@/lib/style-scope";
 import { useQuery } from "@tanstack/react-query";
 import { usePresentationMode } from "@/components/presentation-mode";
 import {
@@ -2298,6 +2299,15 @@ export function CommercialDashboard({
   );
 }
 
-export default function Dashboard() {
+function DashboardPage() {
   return <CommercialDashboard />;
+}
+
+/** Kept on its pre-refresh look — see ClassicStyle. */
+export default function Dashboard() {
+  return (
+    <ClassicStyle>
+      <DashboardPage />
+    </ClassicStyle>
+  );
 }

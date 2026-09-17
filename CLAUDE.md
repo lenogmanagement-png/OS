@@ -79,6 +79,8 @@ There is **one** way to get that session: **Lenog SSO** (`routes/ssoAuth.ts`, Op
 
 The manpower self-service portal is retired, server side included. The `manpower_*` tables remain as worker data read by timesheets — `manpower_users` is not a login.
 
+**Development preview sign-in** (`routes/devLogin.ts`, `DevSignIn` on the login page): Lenog only redirects to the published site, so the workspace preview offers a passcode form that signs in as the account named by `DEV_LOGIN_EMAIL` when `DEV_LOGIN_CODE` (8+ chars) matches. It is disabled whenever `NODE_ENV=production` — the published app always runs that way and inherits workspace secrets, so that check is what keeps it off the live site; keep it. Wrong codes are rate-limited; it grants nothing beyond that account's own role and modules. Session cookies are `SameSite=Lax`, so open the preview in its own browser tab, not the embedded pane.
+
 `routes/index.ts` is the single authorization boundary: routers registered **above** `router.use(requireAuth)` are public (health, the auth and SSO routers), everything below requires an approved staff session. Add new routers on the correct side of that line rather than sprinkling `requireAuth` per-route. Finer-grained gates from `middlewares/auth.ts`: `requireSuperAdmin`, and `requireModule(key)` over `MODULE_KEYS` (`hse` and `hrms` stay in that list only so existing grants still validate; the HSE-specific helpers in `middlewares/auth.ts` are now unused). Note `hasModuleAccess`: `moduleAccess === null` means "never managed by a super admin" and grants **everything** — that null-means-full-access default is deliberate (rollout was non-destructive), so don't "fix" it to deny-by-default.
 
 Frontend guards (`SuperAdminRoute`, `ModuleRoute` in `App.tsx`) mirror the server checks; both sides must be updated together.
@@ -91,6 +93,10 @@ Frontend guards (`SuperAdminRoute`, `ModuleRoute` in `App.tsx`) mirror the serve
 ### Error handling contract
 
 `app.ts` installs a JSON error handler that unwraps Drizzle's `err.cause` so the real Postgres reason (constraint violation, bad type) reaches the client's toast instead of the raw query text. Route handlers may throw; they should not fall through to Express's HTML default. Client fetch helpers expect `{ error: string }` on failure.
+
+## Visual style
+
+The 2026-09 visual refresh (theme tokens in `index.css`, refined shared UI components, frosted header, gradient sidebar) applies app-wide **except the Commercial Summary Dashboard** (`/dashboard` and `/dashboard/srfs/:bucket`), which the user asked to keep exactly as it was. Those pages are wrapped in `<ClassicStyle>` (`lib/style-scope.tsx`): shared components add their refreshed classes only through `useModern(...)`, which returns nothing inside the wrapper, and `.classic-style` in `index.css` restores the original colour/radius tokens and Tailwind's original shadows. Style changes must never change layout (sizes, spacing, wrapping). When adding a refinement to a shared component, add it via `useModern` so the dashboard stays untouched; never add a background gradient to `Button` — it paints over colours pages set on their own buttons.
 
 ## Conventions
 

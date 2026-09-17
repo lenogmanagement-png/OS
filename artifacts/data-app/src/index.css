@@ -75,10 +75,29 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+
+}
+
+/* Soft shadow scale for the refreshed look. Tailwind compiles these values
+   into each shadow utility, so the dashboard's original shadows are restored
+   per utility further down (see .classic-style), not through variables. */
+@theme {
+  /* Soft, layered depth. Low-opacity slate reads as elevation in light mode
+     without the grey smudge a black shadow leaves, and stays subtle on the
+     dark canvas. */
+  --shadow-2xs: 0 1px 0 0 rgb(15 23 42 / 0.03);
+  --shadow-xs: 0 1px 2px 0 rgb(15 23 42 / 0.05);
+  --shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.06);
+  --shadow-md: 0 4px 12px -2px rgb(15 23 42 / 0.08), 0 2px 4px -2px rgb(15 23 42 / 0.05);
+  --shadow-lg: 0 12px 24px -6px rgb(15 23 42 / 0.12), 0 4px 8px -4px rgb(15 23 42 / 0.06);
+  --shadow-xl: 0 20px 40px -12px rgb(15 23 42 / 0.18), 0 8px 16px -8px rgb(15 23 42 / 0.08);
+  --shadow-2xl: 0 28px 64px -16px rgb(15 23 42 / 0.28);
 }
 
 /* LIGHT MODE */
 :root {
+  --sidebar-deep: 172 58% 6.5%;
   --button-outline: rgba(0,0,0, .10);
   --badge-outline: rgba(0,0,0, .05);
 
@@ -87,39 +106,39 @@
   --elevate-1: rgba(0,0,0, .03);
   --elevate-2: rgba(0,0,0, .08);
 
-  --background: 220 16% 96%;
-  --foreground: 220 15% 18%;
-  --border: 220 13% 90%;
+  --background: 210 20% 97.5%;
+  --foreground: 222 22% 14%;
+  --border: 214 18% 90%;
   --card: 0 0% 100%;
   /* Light mode: the page is grey, cards are white, so "raised" reads as a
      faint grey inset rather than as more white. */
-  --surface-raised: 220 14% 97%;
-  --surface-sunken: 220 16% 94%;
-  --card-foreground: 220 15% 18%;
-  --card-border: 220 13% 90%;
-  --sidebar: 166 85% 12%;
+  --surface-raised: 214 20% 97%;
+  --surface-sunken: 214 20% 95%;
+  --card-foreground: 222 22% 14%;
+  --card-border: 214 18% 90%;
+  --sidebar: 168 62% 11%;
   --sidebar-foreground: 0 0% 100%;
-  --sidebar-border: 166 70% 18%;
-  --sidebar-primary: 166 85% 18%;
+  --sidebar-border: 168 40% 17%;
+  --sidebar-primary: 166 70% 18%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 166 70% 18%;
+  --sidebar-accent: 168 45% 17%;
   --sidebar-accent-foreground: 0 0% 100%;
-  --sidebar-ring: 166 70% 45%;
+  --sidebar-ring: 160 70% 55%;
   --popover: 0 0% 100%;
-  --popover-foreground: 220 15% 18%;
-  --popover-border: 220 13% 90%;
-  --primary: 166 85% 22%;
+  --popover-foreground: 222 22% 14%;
+  --popover-border: 214 18% 90%;
+  --primary: 163 78% 29%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 220 13% 96%;
-  --secondary-foreground: 220 15% 25%;
-  --muted: 220 13% 96%;
-  --muted-foreground: 220 9% 46%;
-  --accent: 166 60% 94%;
-  --accent-foreground: 166 70% 18%;
-  --destructive: 0 84.2% 60.2%;
+  --secondary: 214 20% 96%;
+  --secondary-foreground: 222 18% 24%;
+  --muted: 214 20% 96%;
+  --muted-foreground: 218 11% 46%;
+  --accent: 160 55% 94%;
+  --accent-foreground: 165 70% 20%;
+  --destructive: 0 78% 56%;
   --destructive-foreground: 210 40% 98%;
-  --input: 220 13% 90%;
-  --ring: 166 85% 28%;
+  --input: 214 18% 88%;
+  --ring: 163 72% 36%;
 
   --chart-1: 210 80% 45%;
   --chart-2: 340 75% 55%;
@@ -131,7 +150,7 @@
   --app-font-sans: 'Plus Jakarta Sans', sans-serif;
   --app-font-serif: Georgia, serif;
   --app-font-mono: 'Space Mono', monospace;
-  --radius: 0.5rem;
+  --radius: 0.75rem;
   --spacing: 0.25rem;
 
   --sidebar-primary-border: hsl(var(--sidebar-primary));
@@ -144,6 +163,7 @@
 }
 
 .dark {
+  --sidebar-deep: 175 40% 4.5%;
   --button-outline: rgba(255,255,255, .10);
   --badge-outline: rgba(255,255,255, .05);
 
@@ -152,40 +172,40 @@
   --elevate-1: rgba(255,255,255, .04);
   --elevate-2: rgba(255,255,255, .09);
 
-  --background: 220 18% 7%;
-  --foreground: 220 10% 96%;
-  --border: 220 15% 16%;
-  --card: 220 16% 10%;
+  --background: 222 26% 6%;
+  --foreground: 214 20% 96%;
+  --border: 222 16% 15%;
+  --card: 222 22% 8.5%;
   /* Dark mode layers upward: canvas 7% → card 10% → raised 14%. Each step is
      large enough to separate the surfaces without any of them reading as a
      lighter *colour*. */
-  --surface-raised: 220 15% 14%;
-  --surface-sunken: 220 18% 5%;
-  --card-foreground: 220 10% 96%;
-  --card-border: 220 15% 16%;
-  --sidebar: 166 55% 8%;
+  --surface-raised: 222 18% 12%;
+  --surface-sunken: 222 26% 4.5%;
+  --card-foreground: 214 20% 96%;
+  --card-border: 222 16% 15%;
+  --sidebar: 170 45% 8%;
   --sidebar-foreground: 0 0% 100%;
-  --sidebar-border: 166 50% 14%;
-  --sidebar-primary: 166 65% 12%;
+  --sidebar-border: 170 35% 13%;
+  --sidebar-primary: 166 55% 12%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 166 55% 12%;
+  --sidebar-accent: 170 40% 12%;
   --sidebar-accent-foreground: 0 0% 100%;
-  --sidebar-ring: 166 70% 50%;
-  --popover: 220 15% 9%;
-  --popover-foreground: 220 10% 96%;
-  --popover-border: 220 15% 16%;
-  --primary: 166 85% 32%;
+  --sidebar-ring: 160 70% 50%;
+  --popover: 222 22% 8.5%;
+  --popover-foreground: 214 20% 96%;
+  --popover-border: 222 16% 15%;
+  --primary: 161 72% 36%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 220 15% 14%;
-  --secondary-foreground: 220 10% 96%;
-  --muted: 220 15% 14%;
-  --muted-foreground: 220 10% 65%;
-  --accent: 166 50% 16%;
+  --secondary: 222 18% 13%;
+  --secondary-foreground: 214 20% 96%;
+  --muted: 222 18% 13%;
+  --muted-foreground: 218 12% 64%;
+  --accent: 162 45% 14%;
   --accent-foreground: 0 0% 100%;
-  --destructive: 0 62.8% 30.6%;
+  --destructive: 0 70% 46%;
   --destructive-foreground: 210 40% 98%;
-  --input: 220 15% 16%;
-  --ring: 166 85% 38%;
+  --input: 222 16% 17%;
+  --ring: 161 72% 42%;
 
   --chart-1: 210 80% 55%;
   --chart-2: 340 75% 65%;
@@ -209,11 +229,49 @@
      without needing a separate value for each — the same reasoning as
      every other themed color in this file. */
   .dot-grid-bg {
-    background-image: radial-gradient(
-      hsl(var(--foreground) / 0.08) 1px,
-      transparent 1px
-    );
-    background-size: 22px 22px;
+    background-image:
+      radial-gradient(1100px 340px at 50% -140px, hsl(var(--primary) / 0.08), transparent 70%),
+      radial-gradient(hsl(var(--foreground) / 0.055) 1px, transparent 1px);
+    background-size: 100% 100%, 22px 22px;
+    background-repeat: no-repeat, repeat;
+    background-attachment: local, local;
+  }
+
+  /* Depth for hand-built card surfaces. Many pages draw their own cards
+     (bg-card + border) instead of using <Card>; this gives them the same soft
+     elevation. It lives in the base layer on purpose, so any element that sets
+     its own shadow or focus ring through a utility keeps it. */
+  .bg-card.border {
+    box-shadow: var(--shadow-sm);
+  }
+  .classic-style .bg-card.border {
+    box-shadow: none;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.2);
+  }
+
+  /* Thin, rounded scrollbars that sit quietly on both themes. */
+  html {
+    scrollbar-color: hsl(var(--foreground) / 0.2) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--foreground) / 0.16);
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--foreground) / 0.3);
+    background-clip: padding-box;
   }
 
 }
@@ -246,6 +304,43 @@
   min-height: 2rem;
   padding-top: 0.3rem;
   padding-bottom: 0.3rem;
+}
+/* Clickable cards lift slightly on hover. Transform only, so nothing around
+   them reflows. Unlayered so the lift wins over a static shadow utility. */
+@media (hover: hover) {
+  .bg-card.border.cursor-pointer,
+  a.bg-card.border {
+    transition: transform 160ms ease-out, box-shadow 160ms ease-out, border-color 160ms ease-out;
+  }
+  .bg-card.border.cursor-pointer:hover,
+  a.bg-card.border:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-lg);
+    border-color: hsl(var(--primary) / 0.25);
+  }
+  .classic-style .bg-card.border.cursor-pointer:hover,
+  .classic-style a.bg-card.border:hover {
+    transform: none;
+    box-shadow: revert-layer;
+    border-color: revert-layer;
+  }
+}
+
+/* Crisper page titles on screen. Tighter tracking can only make a heading
+   narrower, so no line wraps differently; printed documents are excluded. */
+@media screen {
+  main h1:not(:is([class*="print-area"] h1, .classic-style h1)),
+  main h2:not(:is([class*="print-area"] h2, .classic-style h2)) {
+    letter-spacing: -0.02em;
+  }
+}
+
+/* Sidebar surface: a deep teal gradient with a faint emerald glow at the top,
+   instead of a flat fill. Unlayered for the same reason as the rules above. */
+[data-sidebar="sidebar"] {
+  background-image:
+    radial-gradient(120% 55% at 0% 0%, hsl(160 70% 42% / 0.16), transparent 60%),
+    linear-gradient(180deg, hsl(var(--sidebar)) 0%, hsl(var(--sidebar-deep)) 100%);
 }
 /* The icon-only collapsed rail keeps its exact square buttons. */
 [data-collapsible="icon"] [data-sidebar="menu-button"] {
@@ -1081,3 +1176,75 @@
 .srf-resizable thead th:hover::after {
   background: hsl(var(--primary) / 0.35);
 }
+
+/* ── Commercial Summary Dashboard: original look ─────────────────────────
+   The visual refresh applies everywhere except the dashboard pages, which
+   are wrapped in <ClassicStyle>. These restore the pre-refresh theme values
+   inside that wrapper, and the canvas behind it. */
+.classic-style {
+  --background: 220 16% 96%;
+  --foreground: 220 15% 18%;
+  --border: 220 13% 90%;
+  --card: 0 0% 100%;
+  --surface-raised: 220 14% 97%;
+  --surface-sunken: 220 16% 94%;
+  --card-foreground: 220 15% 18%;
+  --card-border: 220 13% 90%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 220 15% 18%;
+  --popover-border: 220 13% 90%;
+  --primary: 166 85% 22%;
+  --secondary: 220 13% 96%;
+  --secondary-foreground: 220 15% 25%;
+  --muted: 220 13% 96%;
+  --muted-foreground: 220 9% 46%;
+  --accent: 166 60% 94%;
+  --accent-foreground: 166 70% 18%;
+  --destructive: 0 84.2% 60.2%;
+  --input: 220 13% 90%;
+  --ring: 166 85% 28%;
+  --radius: 0.5rem;
+}
+.dark .classic-style {
+  --background: 220 18% 7%;
+  --foreground: 220 10% 96%;
+  --border: 220 15% 16%;
+  --card: 220 16% 10%;
+  --surface-raised: 220 15% 14%;
+  --surface-sunken: 220 18% 5%;
+  --card-foreground: 220 10% 96%;
+  --card-border: 220 15% 16%;
+  --popover: 220 15% 9%;
+  --popover-foreground: 220 10% 96%;
+  --popover-border: 220 15% 16%;
+  --primary: 166 85% 32%;
+  --secondary: 220 15% 14%;
+  --secondary-foreground: 220 10% 96%;
+  --muted: 220 15% 14%;
+  --muted-foreground: 220 10% 65%;
+  --accent: 166 50% 16%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 0 62.8% 30.6%;
+  --input: 220 15% 16%;
+  --ring: 166 85% 38%;
+}
+main:has(.classic-style) {
+  background-color: hsl(220 16% 96%);
+  background-image: radial-gradient(hsl(220 15% 18% / 0.08) 1px, transparent 1px);
+  background-size: 22px 22px;
+  background-repeat: repeat;
+}
+.dark main:has(.classic-style) {
+  background-color: hsl(220 18% 7%);
+  background-image: radial-gradient(hsl(220 10% 96% / 0.08) 1px, transparent 1px);
+}
+
+/* Tailwind's original shadow values for the dashboard (the refreshed scale is
+   compiled into the utilities, so it is undone per utility). */
+.classic-style .shadow-2xs { --tw-shadow: 0 1px var(--tw-shadow-color, rgb(0 0 0 / 0.05)); }
+.classic-style .shadow-xs { --tw-shadow: 0 1px 2px 0 var(--tw-shadow-color, rgb(0 0 0 / 0.05)); }
+.classic-style .shadow-sm { --tw-shadow: 0 1px 3px 0 var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 1px 2px -1px var(--tw-shadow-color, rgb(0 0 0 / 0.1)); }
+.classic-style .shadow-md { --tw-shadow: 0 4px 6px -1px var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 2px 4px -2px var(--tw-shadow-color, rgb(0 0 0 / 0.1)); }
+.classic-style .shadow-lg { --tw-shadow: 0 10px 15px -3px var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 4px 6px -4px var(--tw-shadow-color, rgb(0 0 0 / 0.1)); }
+.classic-style .shadow-xl { --tw-shadow: 0 20px 25px -5px var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 8px 10px -6px var(--tw-shadow-color, rgb(0 0 0 / 0.1)); }
+.classic-style .shadow-2xl { --tw-shadow: 0 25px 50px -12px var(--tw-shadow-color, rgb(0 0 0 / 0.25)); }

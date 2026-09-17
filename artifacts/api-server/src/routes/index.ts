@@ -25,6 +25,7 @@ import srfManpowerRouter from "./srfManpower";
 import initialQuotationsRouter from "./initialQuotations";
 import manpowerUtilisationRouter from "./manpowerUtilisation";
 import ssoAuthRouter from "./ssoAuth";
+import devLoginRouter from "./devLogin";
 import contactsRouter from "./contacts";
 import companiesRouter from "./companies";
 import subDepartmentsRouter from "./subDepartments";
@@ -50,6 +51,9 @@ router.use(authRouter);
 // Lenog sign-in, the only way in. Public by necessity: it is how a session
 // gets made.
 router.use(ssoAuthRouter);
+// Development-only sign-in for the workspace preview. Refuses to run in
+// production; see the router for its guards.
+router.use(devLoginRouter);
 // Everything below requires an approved, authenticated user.
 // (adminUsersRouter layers requireSuperAdmin on top of this internally.)
 router.use(requireAuth);
