@@ -64,3 +64,7 @@ odos-users-export.json
 # Runtime upload artifacts (see also artifacts/api-server/.gitignore)
 uploads/
 uploads-*/
+
+# Claude Code session state and transcripts. Can contain anything pasted into a
+# chat (a database password was, on 2026-09-15), so it must never be committed.
+.claude-config/

@@ -69,60 +69,13 @@ export const attachUser: RequestHandler = async (
   next: NextFunction,
 ) => {
   const token = req.cookies?.[SESSION_COOKIE];
-  const user = token ? await getUserBySessionToken(token) : null;
+  if (!token) return next();
+  const user = await getUserBySessionToken(token);
   if (user) {
     req.user = toPublicUser(user);
     recordDailyCheckIn(user.id);
-  } else if (PREVIEW_OPEN_ACCESS) {
-    req.user = PREVIEW_GUEST;
   }
   next();
-};
-
-/**
- * PREVIEW ONLY — no-login, full-access guest, for looking at the app in the
- * development workspace while the production database is unreachable.
- *
- * On only when PREVIEW_OPEN_ACCESS=true AND NODE_ENV is not "production", so
- * the published site (which always runs with NODE_ENV=production) can never
- * serve it, whatever its secrets say. Anyone without a valid session becomes
- * this guest super admin; a real signed-in user is still themselves.
- *
- * The guest is not a row in `users` (id 0), so reads work but writes that
- * record who made them (activity log, updatedBy, signatures…) may fail.
- * Nothing is written to `users`, and it is not recorded in Login Monitoring.
- */
-const PREVIEW_OPEN_ACCESS =
-  process.env.PREVIEW_OPEN_ACCESS === "true" &&
-  process.env.NODE_ENV !== "production";
-
-const PREVIEW_GUEST: PublicUser = {
-  id: 0,
-  firstName: "Preview",
-  lastName: "Guest",
-  companyType: "lenog",
-  department: "Operation",
-  subDepartment: null,
-  companyName: null,
-  position: null,
-  email: "preview-guest@localhost",
-  alternativeEmail: null,
-  phone: "",
-  reportingManagerId: null,
-  role: "super_admin",
-  status: "approved",
-  moduleAccess: null,
-  moduleViewOnly: null,
-  approvedBy: null,
-  approvedAt: null,
-  createdBy: null,
-  updatedBy: null,
-  passwordResetRequestedAt: null,
-  passwordResetAllowedAt: null,
-  passwordResetAllowedBy: null,
-  passwordResetTokenExpiresAt: null,
-  createdAt: new Date(0),
-  updatedAt: new Date(0),
 };
 export const requireAuth: RequestHandler = (req, res, next) => {
   if (!req.user) {
