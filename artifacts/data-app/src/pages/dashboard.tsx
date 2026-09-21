@@ -338,6 +338,26 @@ type CommercialSummary = {
   /** PO value per Section — the free-text field, biggest first. */
   sectionPoAmounts: { section: string; po: number }[];
   /**
+   * Utilisation By Section tab: per free-text Section, the On-Going Job and
+   * Pending to SC counts (same rules as those two cards) and the PO value.
+   * SRFs with no Section are left out, as in `sectionPoAmounts`.
+   */
+  sectionUtilisation?: {
+    section: string;
+    ongoing: number;
+    pendingSc: number;
+    po: number;
+  }[];
+  /**
+   * The same Sections by month: PO value on the job start month, SC count on
+   * the SC submission month. Keyed by Section name.
+   */
+  sectionMonthly?: {
+    month: string;
+    po: Record<string, number>;
+    sc: Record<string, number>;
+  }[];
+  /**
    * Both counts sit on the SRF's start month — see the note on the server.
    * The submission count is "of the POs against jobs starting this month,
    * how many have been claimed", not "how many claims were raised this
@@ -385,6 +405,223 @@ type CommercialSummary = {
  * wrapper is where the page's own defaults would go if it ever needs one, and
  * the rename would be noise in the diff.
  */
+/**
+ * One Utilisation By Section chart: a horizontal bar per Section, biggest
+ * first, so every Section name stays readable however many there are. Zero
+ * rows are dropped — a Section with nothing ongoing is not a bar. Clicking a
+ * bar opens the SRFs behind it, the same as every other chart on the page.
+ */
+function SectionBarPanel({
+  title,
+  rows,
+  colour,
+  format,
+  empty,
+  onPick,
+}: {
+  title: string;
+  rows: { section: string; value: number }[];
+  colour: string;
+  format: (n: number) => string;
+  empty: string;
+  onPick: (section: string) => void;
+}) {
+  const data = rows.filter((r) => r.value > 0).sort((a, b) => b.value - a.value);
+  const total = data.reduce((t, r) => t + r.value, 0);
+  return (
+    <Panel title={`${title} (${format(total)})`}>
+      {data.length > 0 ? (
+        <ResponsiveContainer width="100%" height={Math.max(160, data.length * 26 + 24)}>
+          <BarChart data={data} layout="vertical" margin={{ top: 4, right: 48, left: 4, bottom: 4 }}>
+            <CartesianGrid strokeDasharray="2 3" stroke={BORDER} horizontal={false} />
+            <XAxis type="number" hide />
+            <YAxis
+              type="category"
+              dataKey="section"
+              width={96}
+              interval={0}
+              tick={{ fontSize: 10, fill: TEXT }}
+              tickLine={false}
+              axisLine={false}
+            />
+            <Tooltip
+              contentStyle={{
+                backgroundColor: PANEL,
+                border: `1px solid ${BORDER}`,
+                borderRadius: 8,
+                fontSize: 11,
+                color: TEXT,
+              }}
+              formatter={(v: number) => [format(v), title]}
+              cursor={{ fill: MUTED, opacity: 0.12 }}
+            />
+            <Bar
+              dataKey="value"
+              fill={colour}
+              radius={[0, 3, 3, 0]}
+              barSize={16}
+              className="cursor-pointer"
+              onClick={(bar: { section?: string; payload?: { section?: string } }) => {
+                const section = bar?.section ?? bar?.payload?.section;
+                if (section) onPick(section);
+              }}
+            >
+              <LabelList
+                dataKey="value"
+                position="right"
+                formatter={(v: number) => format(v)}
+                style={{ fontSize: 10, fill: MUTED }}
+              />
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      ) : (
+        <p className="text-xs py-12 text-center" style={{ color: MUTED }}>
+          {empty}
+        </p>
+      )}
+    </Panel>
+  );
+}
+
+/** Grey for the "Other" group, readable on both themes. */
+const OTHER_SECTION_COLOUR = "hsl(var(--muted-foreground))";
+
+/**
+ * PO value and SC count per month, each stacked by Section, side by side in
+ * every month: the solid bar is PO value (left axis), the lighter bar next to
+ * it is the SC count (right axis). The six biggest Sections by PO value get
+ * the brand colours and keep them in both stacks; the rest fold into "Other",
+ * because twenty stacked hues cannot be told apart. Clicking a named segment
+ * opens its SRFs; "Other" is several Sections, so it has no single list.
+ */
+function SectionMonthlyPanel({
+  data,
+  colours,
+  onPick,
+}: {
+  data: { month: string; po: Record<string, number>; sc: Record<string, number> }[];
+  colours: readonly string[];
+  onPick: (month: string, section: string, series: "po" | "sc") => void;
+}) {
+  const totals: Record<string, { po: number; sc: number }> = {};
+  for (const m of data) {
+    for (const [k, v] of Object.entries(m.po)) (totals[k] ??= { po: 0, sc: 0 }).po += v;
+    for (const [k, v] of Object.entries(m.sc)) (totals[k] ??= { po: 0, sc: 0 }).sc += v;
+  }
+  const ranked = Object.entries(totals)
+    .sort(([, a], [, b]) => b.po - a.po || b.sc - a.sc)
+    .map(([k]) => k);
+  const named = ranked.slice(0, colours.length);
+  const hasOther = ranked.length > named.length;
+  const groups = [...named, ...(hasOther ? ["Other"] : [])];
+  const colourOf = (i: number) => (i < named.length ? colours[i] : OTHER_SECTION_COLOUR);
+  const groupOf = (section: string) => (named.includes(section) ? section : "Other");
+
+  const rows = data.map((m) => {
+    const row: Record<string, number | string> = { month: m.month, label: monthLabel(m.month) };
+    groups.forEach((_, i) => {
+      row[`po_${i}`] = 0;
+      row[`sc_${i}`] = 0;
+    });
+    for (const [k, v] of Object.entries(m.po)) row[`po_${groups.indexOf(groupOf(k))}`] = (row[`po_${groups.indexOf(groupOf(k))}`] as number) + v;
+    for (const [k, v] of Object.entries(m.sc)) row[`sc_${groups.indexOf(groupOf(k))}`] = (row[`sc_${groups.indexOf(groupOf(k))}`] as number) + v;
+    return row;
+  });
+
+  const pick = (series: "po" | "sc", i: number) => (bar: { payload?: { month?: string } }) => {
+    const month = bar?.payload?.month;
+    if (month && i < named.length) onPick(month, named[i], series);
+  };
+
+  return (
+    <Panel title="PO Value and SC Count per Month, by Section">
+      {rows.length > 0 ? (
+        <>
+          <ResponsiveContainer width="100%" height={300}>
+            <BarChart data={rows} margin={{ top: 8, right: 4, left: 4, bottom: 0 }} barGap={2}>
+              <CartesianGrid strokeDasharray="2 3" stroke={BORDER} vertical={false} />
+              <XAxis dataKey="label" tick={{ fontSize: 10, fill: MUTED }} tickLine={false} axisLine={false} />
+              <YAxis
+                yAxisId="po"
+                tick={{ fontSize: 10, fill: MUTED }}
+                tickLine={false}
+                axisLine={false}
+                width={56}
+                tickFormatter={(v: number) => MYR(v)}
+              />
+              <YAxis
+                yAxisId="sc"
+                orientation="right"
+                allowDecimals={false}
+                tick={{ fontSize: 10, fill: MUTED }}
+                tickLine={false}
+                axisLine={false}
+                width={32}
+              />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: PANEL,
+                  border: `1px solid ${BORDER}`,
+                  borderRadius: 8,
+                  fontSize: 11,
+                  color: TEXT,
+                }}
+                cursor={{ fill: MUTED, opacity: 0.12 }}
+                formatter={(v: number, name: string) =>
+                  v ? [name.startsWith("PO") ? MYR(v, false) : `${v} SC`, name] : [null, null]
+                }
+              />
+              {groups.map((g, i) => (
+                <Bar
+                  key={`po_${i}`}
+                  yAxisId="po"
+                  stackId="po"
+                  dataKey={`po_${i}`}
+                  name={`PO · ${g}`}
+                  fill={colourOf(i)}
+                  className={i < named.length ? "cursor-pointer" : undefined}
+                  onClick={pick("po", i)}
+                />
+              ))}
+              {groups.map((g, i) => (
+                <Bar
+                  key={`sc_${i}`}
+                  yAxisId="sc"
+                  stackId="sc"
+                  dataKey={`sc_${i}`}
+                  name={`SC · ${g}`}
+                  fill={colourOf(i)}
+                  fillOpacity={0.4}
+                  stroke={colourOf(i)}
+                  strokeWidth={1}
+                  className={i < named.length ? "cursor-pointer" : undefined}
+                  onClick={pick("sc", i)}
+                />
+              ))}
+            </BarChart>
+          </ResponsiveContainer>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[10px]" style={{ color: MUTED }}>
+            {groups.map((g, i) => (
+              <span key={g} className="inline-flex items-center gap-1">
+                <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: colourOf(i) }} />
+                {g}
+              </span>
+            ))}
+          </div>
+          <p className="text-[10px] mt-1" style={{ color: MUTED }}>
+            In each month the solid bar is PO value (left axis, by job start month) and the lighter bar beside it is the SC count (right axis, by SC submission month).
+          </p>
+        </>
+      ) : (
+        <p className="text-xs py-12 text-center" style={{ color: MUTED }}>
+          No SRF with a Section has a PO value or an SC submission yet.
+        </p>
+      )}
+    </Panel>
+  );
+}
+
 function Panel({
   title,
   children,
@@ -1642,6 +1879,9 @@ export function CommercialDashboard({
               <TabsTrigger value="pending-sc" className="text-xs px-3">
                 Pending SC
               </TabsTrigger>
+              <TabsTrigger value="by-section" className="text-xs px-3">
+                Utilisation By Section
+              </TabsTrigger>
             </TabsList>
 
             {/* Page one of the export, live.
@@ -2282,6 +2522,58 @@ export function CommercialDashboard({
                 </p>
               )}
             </Panel>
+            </TabsContent>
+
+            {/* Utilisation By Section — the descriptive (free-text) Section,
+                the same field as "PO Amount by Section" on the Overview, not
+                the Sub-CTR the Section filter picks. The two counts are the
+                On-Going Job and Pending to SC cards split by Section, so each
+                bar opens exactly those SRFs. */}
+            <TabsContent
+              value="by-section"
+              forceMount={pdfPreparing || undefined}
+              className="mt-3 space-y-3"
+            >
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                <SectionBarPanel
+                  title="Ongoing SRF per Section"
+                  rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.ongoing }))}
+                  colour={hue.teal}
+                  format={(n) => n.toLocaleString("en-MY")}
+                  empty="No ongoing SRF has a Section."
+                  onPick={(section) => goToSlice({ sectionFreeText: section }, "onGoingJob")}
+                />
+                <SectionBarPanel
+                  title="Pending SC Submission per Section"
+                  rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.pendingSc }))}
+                  colour={hue.orange}
+                  format={(n) => n.toLocaleString("en-MY")}
+                  empty="No SRF with a Section is waiting on its Service Confirmation."
+                  onPick={(section) => goToSlice({ sectionFreeText: section }, "pendingToSc")}
+                />
+                <SectionBarPanel
+                  title="Total PO Value per Section"
+                  rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.po }))}
+                  colour={hue.blue}
+                  format={(n) => MYR(n)}
+                  empty="No SRF with a Section has a PO value."
+                  onPick={(section) => goToSlice({ sectionFreeText: section })}
+                />
+              </div>
+              <SectionMonthlyPanel
+                data={d.sectionMonthly ?? []}
+                colours={hue.run}
+                onPick={(month, section, series) =>
+                  goToSlice(
+                    series === "po"
+                      ? { month, monthBy: "start", sectionFreeText: section }
+                      : { month, monthBy: "sc", sectionFreeText: section },
+                  )
+                }
+              />
+              <p className="text-[11px]" style={{ color: MUTED }}>
+                Grouped by each SRF's descriptive Section. SRFs with no Section filled in are not shown.
+              </p>
             </TabsContent>
           </Tabs>
           </>

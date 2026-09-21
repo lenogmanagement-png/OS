@@ -1053,8 +1053,10 @@ export type ChartSlice = {
    * "po"      — poDate. No chart sends it any more; kept so links saved from
    *             the old PO-dated chart still resolve.
    * "invoice" — invoiceDate.
+   * "sc"      — scSubmissionDate. The SC Count series of the Utilisation By
+   *             Section monthly chart.
    */
-  monthBy?: "start" | "po" | "invoice";
+  monthBy?: "start" | "po" | "invoice" | "sc";
   jobType?: string;
   plant?: string;
   /** SRF Status donut: the three slices, by their own names. */
@@ -1069,6 +1071,12 @@ export type ChartSlice = {
   srfType?: string;
   /** The Submission Count series — claims actually submitted. */
   submitted?: boolean;
+  /**
+   * Utilisation By Section: the descriptive (free-text) Section, as the
+   * charts on that tab label it. Not `section`, the Sub-CTR — that one is the
+   * dashboard's `sectionName` filter, a different field and question.
+   */
+  sectionFreeText?: string;
 };
 
 const monthOf = (
@@ -1077,6 +1085,7 @@ const monthOf = (
 ): string => {
   if (by === "po") return (r.poDate || "").substring(0, 7);
   if (by === "invoice") return (r.invoiceDate || "").substring(0, 7);
+  if (by === "sc") return (r.scSubmissionDate || "").substring(0, 7);
   return (
     r.dateStart ||
     r.createdAt?.toISOString().split("T")[0] ||
@@ -1135,6 +1144,8 @@ export function matchesSlice(
   if (slice.submitted) {
     if (!(str(r.invoiceDate) && r.srfSubmission !== "Cancelled")) return false;
   }
+  if (slice.sectionFreeText && r.sectionFreeText?.trim() !== slice.sectionFreeText)
+    return false;
   return true;
 }
 
@@ -1144,7 +1155,7 @@ function sliceFromQuery(q: Record<string, string>): ChartSlice {
     v && (allowed as string[]).includes(v) ? (v as T) : undefined;
   return {
     month: /^\d{4}-\d{2}$/.test(q["month"] ?? "") ? q["month"] : undefined,
-    monthBy: one(q["monthBy"], ["start", "po", "invoice"]),
+    monthBy: one(q["monthBy"], ["start", "po", "invoice", "sc"]),
     jobType: q["jobType"] || undefined,
     plant: q["plant"] || undefined,
     srfStatus: one(q["srfStatus"], [
@@ -1162,6 +1173,7 @@ function sliceFromQuery(q: Record<string, string>): ChartSlice {
       ? q["srfType"]
       : undefined,
     submitted: q["submitted"] === "true" ? true : undefined,
+    sectionFreeText: q["sectionFreeText"]?.trim() || undefined,
   };
 }
 
@@ -1174,7 +1186,9 @@ function sliceLabel(slice: ChartSlice): string[] {
         ? "PO"
         : slice.monthBy === "invoice"
           ? "Invoice"
-          : "Job start";
+          : slice.monthBy === "sc"
+            ? "SC submitted"
+            : "Job start";
     parts.push(`${by} ${slice.month}`);
   }
   if (slice.jobType) parts.push(slice.jobType);
@@ -1210,6 +1224,7 @@ function sliceLabel(slice: ChartSlice): string[] {
     );
   if (slice.srfType) parts.push(slice.srfType);
   if (slice.submitted) parts.push("Claim submitted");
+  if (slice.sectionFreeText) parts.push(`Section ${slice.sectionFreeText}`);
   return parts;
 }
 
@@ -1344,6 +1359,24 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
    * assumed. Blanks are left out: an SRF with no Section is not a Section.
    */
   const sectionPo: Record<string, number> = {};
+  /**
+   * Utilisation By Section — the same free-text Section as `sectionPo`, and
+   * the same blank rule. Counted through SRF_BUCKETS so each bar opens exactly
+   * the rows the On-Going Job and Pending to SC cards would, narrowed to that
+   * Section.
+   */
+  const sectionUtil: Record<string, { ongoing: number; pendingSc: number }> = {};
+  /**
+   * The same Sections by month, for the tab's monthly chart. PO value sits on
+   * the job start month — the key every other monthly panel here uses — and
+   * the SC count on the month the Service Confirmation was submitted, since
+   * that is the event being counted.
+   */
+  const sectionMonthly: Record<
+    string,
+    { po: Record<string, number>; sc: Record<string, number> }
+  > = {};
+  const sectionMonth = (m: string) => (sectionMonthly[m] ??= { po: {}, sc: {} });
   const jobTypeMonthly: Record<string, Record<string, number>> = {};
   /** The same months, split by job classification instead of by job type. */
   const srfTypeMonthly: Record<string, Record<string, number>> = {};
@@ -1569,7 +1602,26 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     deptAmounts[section].planned += poValue;
 
     const sectionName = r.sectionFreeText?.trim();
-    if (sectionName) sectionPo[sectionName] = (sectionPo[sectionName] || 0) + poValue;
+    if (sectionName) {
+      sectionPo[sectionName] = (sectionPo[sectionName] || 0) + poValue;
+      const u = (sectionUtil[sectionName] ??= { ongoing: 0, pendingSc: 0 });
+      if (SRF_BUCKETS.onGoingJob.matches(r)) u.ongoing++;
+      if (SRF_BUCKETS.pendingToSc.matches(r)) u.pendingSc++;
+      const startMonth = (
+        r.dateStart ||
+        r.createdAt?.toISOString().split("T")[0] ||
+        ""
+      ).substring(0, 7);
+      if (/^\d{4}-\d{2}$/.test(startMonth) && poValue) {
+        const po = sectionMonth(startMonth).po;
+        po[sectionName] = (po[sectionName] || 0) + poValue;
+      }
+      const scMonth = (r.scSubmissionDate || "").substring(0, 7);
+      if (/^\d{4}-\d{2}$/.test(scMonth)) {
+        const sc = sectionMonth(scMonth).sc;
+        sc[sectionName] = (sc[sectionName] || 0) + 1;
+      }
+    }
 
     // Plant breakdown
     const plant = r.plant?.trim() || "Unspecified";
@@ -1665,6 +1717,25 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     sectionPoAmounts: Object.entries(sectionPo)
       .map(([section, po]) => ({ section, po: +po.toFixed(2) }))
       .sort((a, b) => b.po - a.po),
+    // Every Section that has an SRF, including ones with no PO value yet —
+    // the Ongoing and Pending SC charts need those too.
+    sectionUtilisation: Object.entries(sectionUtil)
+      .map(([section, u]) => ({
+        section,
+        ongoing: u.ongoing,
+        pendingSc: u.pendingSc,
+        po: +(sectionPo[section] ?? 0).toFixed(2),
+      }))
+      .sort((a, b) => a.section.localeCompare(b.section)),
+    sectionMonthly: Object.entries(sectionMonthly)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, m]) => ({
+        month,
+        po: Object.fromEntries(
+          Object.entries(m.po).map(([k, v]) => [k, +v.toFixed(2)]),
+        ),
+        sc: m.sc,
+      })),
     departmentAmounts: {
       mtce: Object.entries(deptAmounts)
         .filter(([section]) => MTCE_SECTIONS.has(section))
