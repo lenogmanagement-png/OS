@@ -370,7 +370,7 @@ function MarginBar({ value }: { value: number | null }) {
   const fillWidth = (Math.abs(clamped) / MARGIN_BAR_CAP) * 50; // each half of the track is 50%
   const isNegative = clamped < 0;
   return (
-    <div className="relative w-full h-5 bg-muted/40 rounded-sm overflow-hidden">
+    <div className="relative isolate w-full h-5 bg-muted/40 rounded-sm overflow-hidden">
       <div className="absolute left-1/2 top-0 bottom-0 w-px bg-border z-10" />
       <div
         className={`absolute top-0 bottom-0 ${color} transition-all`}
@@ -846,11 +846,23 @@ function rowTint(row: ChildRecord): string {
   return "";
 }
 
-// Same tint, but for the sticky running-number cell, which needs an
-// opaque background of its own so rows don't show through it when the
-// table is scrolled sideways.
-function stickyTint(row: ChildRecord, idx: number): string {
-  return rowTint(row) || (idx % 2 === 1 ? "bg-muted/25" : "bg-card");
+// The sticky running-number cell must be opaque, or the columns scrolling
+// under it show through when the table is scrolled sideways. The row's tint
+// and zebra stripe are translucent, so the cell gets a solid `bg-card` base
+// and the tint is laid over it by <StickyTint> — matching its row exactly.
+function stickyOverlay(row: ChildRecord, idx: number): string {
+  return rowTint(row) || (idx % 2 === 1 ? "bg-muted/25" : "");
+}
+
+/** The row's tint, painted over the sticky cell's opaque base and under its content. */
+function StickyTint({ className }: { className: string }) {
+  if (!className) return null;
+  return (
+    <span
+      aria-hidden
+      className={`pointer-events-none absolute inset-0 -z-10 ${className}`}
+    />
+  );
 }
 
 /* ── Pipeline status — the same reading of the record the summary cards
@@ -975,7 +987,8 @@ const ClassicRow = memo(function ClassicRow({
       data-row-id={row.id}
       className={`border-b border-border/60 hover:bg-muted/20 ${rowTint(row) || (idx % 2 === 1 ? "bg-muted/25" : "")}`}
     >
-      <td className={`p-0 sticky left-0 z-10 ${stickyTint(row, idx)}`}>
+      <td className="p-0 sticky left-0 z-10 bg-card">
+        <StickyTint className={stickyOverlay(row, idx)} />
         <div className="flex items-center">
           <RowSelect id={row.id} checked={selected} onToggle={onToggleSelect} />
           <input
@@ -1096,9 +1109,8 @@ const SrfRow = memo(function SrfRow({
         className={`border-b border-border/60 hover:bg-muted/20 ${stripe}`}
         style={{ height: DATA_ROW_HEIGHT }}
       >
-        <td
-          className={`p-0 sticky left-0 z-10 align-top ${stickyTint(row, idx)}`}
-        >
+        <td className="p-0 sticky left-0 z-10 align-top bg-card">
+          <StickyTint className={stickyOverlay(row, idx)} />
           <div className="flex items-center">
             <RowSelect id={row.id} checked={selected} onToggle={onToggleSelect} />
             <input
@@ -2949,7 +2961,7 @@ export default function SrfList({
                   onClick={() =>
                     setSortDir((d) => (d === "asc" ? "desc" : "asc"))
                   }
-                  className="text-center px-2 py-2 font-semibold text-muted-foreground sticky left-0 bg-muted z-10 cursor-pointer select-none hover:bg-muted/80"
+                  className="text-center px-2 py-2 font-semibold text-muted-foreground sticky left-0 bg-muted z-10 cursor-pointer select-none hover:[background-image:linear-gradient(hsl(var(--foreground)/0.05),hsl(var(--foreground)/0.05))]"
                   title="Sort by running number"
                 >
                   <span className="flex items-center justify-center gap-1.5">
@@ -3711,7 +3723,7 @@ export default function SrfList({
             <tfoot>
               <tr className="border-t-2 border-border bg-muted/30 font-semibold">
                 <td
-                  className="px-2 py-2 sticky left-0 bg-muted/30"
+                  className="px-2 py-2 sticky left-0 z-10 bg-card [background-image:linear-gradient(hsl(var(--muted)/0.3),hsl(var(--muted)/0.3))]"
                   colSpan={viewMode === "classic" ? 1 + beforeCols.length + 1 : 1}
                 >
                   Total ({filteredRows.length} of {records.length})

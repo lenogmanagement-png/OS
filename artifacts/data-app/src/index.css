@@ -1159,7 +1159,10 @@
    pseudo-element rather than a real node so the ~50 hand-written <th>s in
    srf-list.tsx don't each need one; the drag itself is delegated from the
    <thead> (see useColumnResize there). */
-.srf-resizable thead th {
+/* A sticky header cell already anchors its grip; forcing relative on it (this
+   rule is unlayered, so it beats Tailwind's `sticky`) let the "No" header
+   scroll away with the rest. */
+.srf-resizable thead th:not(.sticky) {
   position: relative;
 }
 .srf-resizable thead th::after {
