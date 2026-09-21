@@ -99,7 +99,7 @@ const TOOLS = [
     function: {
       name: "update_record",
       description:
-        "Update one or more fields on an existing contract or SRF record, by id. Common fields: paymentStatus ('Sent for Payment' | 'Received Payment'), scStatus, srfSubmission, mcsDocStatus, cwcApproval, jobCompleted ('Yes'|'No'), invoiceStatus, quotationStatus, mcsApproved, invoiceApproved, remark, remarkPriority, cancelled, and date fields like scSubmissionDate/erpDate/poDate/invoiceDate/srfDate (as YYYY-MM-DD strings). Only pass the fields you actually want to change. Some fields are locked once a quotation/invoice is submitted or approved — if that happens, the record's current status will explain why.",
+        "Update one or more fields on an existing contract or SRF record, by id. Common fields: paymentStatus ('Processing' | 'Sent for Payment' | 'Received Payment'), scStatus, srfSubmission, mcsDocStatus, cwcApproval, jobCompleted ('Yes'|'No'), invoiceStatus, quotationStatus, mcsApproved, invoiceApproved, remark, remarkPriority, cancelled, and date fields like scSubmissionDate/erpDate/poDate/invoiceDate/srfDate (as YYYY-MM-DD strings). Only pass the fields you actually want to change. Some fields are locked once a quotation/invoice is submitted or approved — if that happens, the record's current status will explain why.",
       parameters: {
         type: "object" as const,
         properties: {

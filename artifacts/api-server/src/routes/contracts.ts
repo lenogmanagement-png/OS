@@ -671,10 +671,9 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
 
   const next = { ...existing, ...patch } as typeof contractsTable.$inferSelect;
 
-  // Auto-fill ERP date when payment is sent (Stage 9 kick-off). This used
-  // to check for "Processing", which is not a status this app ever writes —
-  // the only two values are "Sent for Payment" and "Received Payment" — so
-  // the ERP date never actually auto-filled from here.
+  // Auto-fill ERP date when payment is sent (Stage 9 kick-off). The status
+  // runs Processing → Sent for Payment → Received Payment; only the move to
+  // Sent for Payment dates the ERP submission — Processing is before it.
   if (next.paymentStatus === "Sent for Payment" && !next.erpDate) {
     patch.erpDate = todayStr();
     next.erpDate = patch.erpDate as string;

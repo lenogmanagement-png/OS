@@ -423,7 +423,7 @@ function canAmendContract(
   if (user.moduleAccess == null) return true;
   return user.moduleAccess.includes("contract_management");
 }
-const PAYMENT_STATUSES = ["Sent for Payment", "Received Payment"];
+const PAYMENT_STATUSES = ["Processing", "Sent for Payment", "Received Payment"];
 const PRIORITIES = ["None", "Low", "High", "Critical"];
 const PAYMENT_TERMS = ["1", "5", "30", "45", "60", "90"];
 const YES_NO = ["Yes", "No"];
@@ -3665,7 +3665,7 @@ function Stage9({
           <p className="text-[11px] text-muted-foreground mt-1.5">
             {erpDone
               ? `Status: ${paymentStatus || "Sent for Payment"}`
-              : "Expected Payment Date fills in and status becomes Sent for Payment once entered."}
+              : "Expected Payment Date fills in and status moves to Sent for Payment (from blank or Processing) once entered."}
           </p>
         </div>
 
@@ -3698,7 +3698,7 @@ function Stage9({
           <p className="text-[11px] text-muted-foreground mt-1.5">
             {paidDone
               ? "Complete"
-              : "Set manually once payment is actually received — this never changes on its own, even after the expected date passes."}
+              : "Processing → Sent for Payment → Received Payment. Received Payment is set manually once payment actually arrives — it never changes on its own, even after the expected date passes."}
           </p>
         </div>
       </div>
@@ -4256,7 +4256,8 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
 
   // Stage 9 — SC Submission Date auto-ticks as its date fills in, and the
   // Sent for Payment Date auto-sets both Expected Payment Date (server-
-  // derived elsewhere from paymentTermDays) and the status once entered.
+  // derived elsewhere from paymentTermDays) and the status once entered —
+  // moving it on from blank or Processing, never back from Received Payment.
   // Received Payment is deliberately NOT automatic — it never flips on its
   // own just because the expected date has passed; someone has to
   // confirm it manually.
@@ -4276,7 +4277,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
   }, [scSubmissionDateVal, setValue]);
 
   useEffect(() => {
-    if (erpDateVal && !paymentStatusVal) {
+    if (erpDateVal && (!paymentStatusVal || paymentStatusVal === "Processing")) {
       setValue("paymentStatus", "Sent for Payment", { shouldDirty: false });
     }
   }, [erpDateVal, paymentStatusVal, setValue]);

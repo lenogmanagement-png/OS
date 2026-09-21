@@ -113,8 +113,8 @@ export const SRF_STAGES: Stage[] = [
     // Previously checked scStatus === "Submitted" && paymentStatus === "Paid".
     // scStatus turned out fine (it's auto-derived from scSubmissionDate
     // elsewhere in the form) — the real bug was "Paid", which is never an
-    // actual value; this app only ever sets paymentStatus to "Sent for
-    // Payment" or "Received Payment", so that half of the check was
+    // actual value; paymentStatus runs "Processing" → "Sent for
+    // Payment" → "Received Payment", so that half of the check was
     // silently never passing. Checking scSubmissionDate directly here
     // instead of scStatus is equivalent (they're kept in lockstep) and
     // avoids depending on that derivation always having run. Also folded

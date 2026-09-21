@@ -194,7 +194,7 @@ const TYPES = [
 ];
 const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
 const SRF_STATUSES = ["Pending Invoice", "Invoiced", "Signed", "Complete"];
-const PAYMENT_STATUSES = ["Sent for Payment", "Received Payment"];
+const PAYMENT_STATUSES = ["Processing", "Sent for Payment", "Received Payment"];
 const PRIORITIES = ["None", "Low", "High", "Critical"];
 const YES_NO = ["Yes", "No"];
 
@@ -270,6 +270,7 @@ const SRF_SUBMISSION_COLORS: Record<string, string> = {
 const PAYMENT_STATUS_COLORS: Record<string, string> = {
   "Received Payment": GREEN,
   "Sent for Payment": YELLOW,
+  Processing: GRAY,
 };
 const PRIORITY_COLORS: Record<string, string> = {
   None: GRAY,
