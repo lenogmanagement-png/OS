@@ -181,6 +181,33 @@ const OT_RATE_TYPES = ["Normal OT Hours", "Sun/PH OT Hours"];
 const STATUTORY_RATE_TYPE = "Statutory Contribution";
 
 /**
+ * Locked workers' frozen employer contributions, keyed like `readClaim`
+ * groups (the payroll row stores a nameless worker as "—").
+ */
+async function frozenStatutory(contractId: number) {
+  const rows = await db
+    .select()
+    .from(supportServicesPayrollLinesTable)
+    .where(
+      and(
+        eq(supportServicesPayrollLinesTable.contractId, contractId),
+        eq(supportServicesPayrollLinesTable.statutoryLocked, true),
+      ),
+    );
+  return new Map(
+    rows.map((p) => {
+      const epf = num(p.emplyrEpf);
+      const socso = num(p.emplyrSocso);
+      const eis = num(p.emplyrEis);
+      return [
+        workerKey(p.workerName === "—" ? "" : p.workerName),
+        { epf, socso, eis, total: round2(epf + socso + eis) },
+      ] as const;
+    }),
+  );
+}
+
+/**
  * The claim as the client sees it.
  *
  * The Statutory Contribution line is **derived, not typed**: it is EPF +
@@ -188,6 +215,10 @@ const STATUTORY_RATE_TYPE = "Statutory Contribution";
  * on every read so it can never fall out of step with them. The stored
  * quantity on that row is ignored; the figure that reaches the invoice is
  * this one, because the invoice sync reads through here too.
+ *
+ * The exception is a locked worker (`statutoryLocked` on their payroll row):
+ * the line bills the frozen EPF + SOCSO + EIS stored there instead, and
+ * `statutory` still carries the live calculation for reference.
  */
 async function readClaim(contractId: number) {
   const [contract] = await db
@@ -213,7 +244,9 @@ async function readClaim(contractId: number) {
     unitQty: num(l.unitQty),
     totalPrice: round2(lineTotal(l)),
     statutory: null as Statutory | null,
+    statutoryLocked: false,
   }));
+  const frozen = await frozenStatutory(contractId);
 
   // One statutory figure per worker, from that worker's own lines.
   const byWorker = new Map<string, typeof lines>();
@@ -234,11 +267,14 @@ async function readClaim(contractId: number) {
       ages.get(key) ?? null,
     );
     statutoryLine.statutory = st;
-    statutoryLine.totalPrice = st.total;
+    const lock = frozen.get(key);
+    const total = lock ? lock.total : st.total;
+    statutoryLine.statutoryLocked = !!lock;
+    statutoryLine.totalPrice = total;
     // Same convention the calculators use: the money is the quantity, against
     // whatever unit price the line carries (RM1 on a quoted statutory line).
     statutoryLine.unitQty = round2(
-      statutoryLine.unitPrice > 0 ? st.total / statutoryLine.unitPrice : st.total,
+      statutoryLine.unitPrice > 0 ? total / statutoryLine.unitPrice : total,
     );
   }
 
@@ -592,6 +628,88 @@ router.post("/contracts/:id/support-services-claim/sync-invoice", async (req, re
   });
 });
 
+/**
+ * `POST /api/contracts/:id/support-services-claim/statutory-lock`
+ * body: `{ workerName, locked }`
+ *
+ * Locking freezes the worker's employer EPF/SOCSO/EIS at what they are right
+ * now, on their payroll row; from then on neither the claim's Statutory
+ * Contribution line nor the Payroll Summary moves, whatever happens to Basic
+ * Salary and OT, until this is called again with `locked: false`, which
+ * returns both to the live calculation.
+ */
+router.post(
+  "/contracts/:id/support-services-claim/statutory-lock",
+  async (req, res): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    if (!(await tablesReady(res))) return;
+    if (!(await loadSupportServicesContract(id, res))) return;
+    try {
+      await assertUnlocked(id, "claim");
+    } catch (err) {
+      if (handleLocked(err, res)) return;
+      throw err;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof body["locked"] !== "boolean") {
+      res.status(400).json({ error: "locked must be true or false" });
+      return;
+    }
+    const locked = body["locked"];
+    const claimName = body["workerName"] == null ? null : String(body["workerName"]);
+    // Payroll rows store a nameless worker as "—", as the report shows it.
+    const payrollName = claimName?.trim() || "—";
+
+    if (!locked) {
+      await db
+        .update(supportServicesPayrollLinesTable)
+        .set({ statutoryLocked: false })
+        .where(
+          and(
+            eq(supportServicesPayrollLinesTable.contractId, id),
+            eq(supportServicesPayrollLinesTable.workerName, payrollName),
+          ),
+        );
+    } else {
+      const line = (await readClaim(id)).find(
+        (l) =>
+          l.rateType === STATUTORY_RATE_TYPE &&
+          workerKey(l.workerName) === workerKey(claimName),
+      );
+      if (!line?.statutory) {
+        res.status(404).json({ error: "That worker has no Statutory Contribution line on this claim." });
+        return;
+      }
+      if (line.statutoryLocked) {
+        res.json({ ok: true });
+        return;
+      }
+      const frozen = {
+        emplyrEpf: line.statutory.epf.toFixed(2),
+        emplyrSocso: line.statutory.socso.toFixed(2),
+        emplyrEis: line.statutory.eis.toFixed(2),
+        statutoryLocked: true,
+      };
+      await db
+        .insert(supportServicesPayrollLinesTable)
+        .values({ contractId: id, workerName: payrollName, ...frozen })
+        .onConflictDoUpdate({
+          target: [
+            supportServicesPayrollLinesTable.contractId,
+            supportServicesPayrollLinesTable.workerName,
+          ],
+          set: { ...frozen, updatedAt: new Date() },
+        });
+    }
+    res.json({ ok: true });
+  },
+);
+
 /* ── Payroll Summary Report ────────────────────────────────────────────── */
 
 const ADJ = (v: unknown): { label: string; amount: number }[] =>
@@ -667,11 +785,13 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
     // Employer EPF/SOCSO/EIS are calculated from this worker's own Basic
     // Salary and OT, by the same rules that drive the claim's Statutory
     // Contribution line — the two documents must never disagree, and neither
-    // is a place to type a contribution by hand.
+    // is a place to type a contribution by hand. A locked worker (the lock
+    // beside that claim line) keeps the figures frozen when it was set.
     const statutory = statutoryFor(totSal, ot15 + ot20, ages.get(workerKey(worker)) ?? null);
-    const emplyrEpf = statutory.epf;
-    const emplyrSocso = statutory.socso;
-    const emplyrEis = statutory.eis;
+    const statutoryLocked = p?.statutoryLocked ?? false;
+    const emplyrEpf = statutoryLocked ? num(p?.emplyrEpf) : statutory.epf;
+    const emplyrSocso = statutoryLocked ? num(p?.emplyrSocso) : statutory.socso;
+    const emplyrEis = statutoryLocked ? num(p?.emplyrEis) : statutory.eis;
 
     // The report shows employer contributions only — the employee side, PCB,
     // CP38, Zakat and HRDF were dropped from it, so nothing of theirs is
@@ -697,6 +817,7 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
       empEpf, empSocso, empEis, pcb, cp38, zakat,
       emplyrEpf, emplyrSocso, emplyrEis, hrdf,
       statutory,
+      statutoryLocked,
       nettWages: r2(nettWages),
       totalCost: r2(totalCost),
     };
@@ -762,9 +883,9 @@ router.put("/contracts/:id/support-services-payroll", async (req, res): Promise<
     pcb: num(b.pcb).toFixed(2),
     cp38: num(b.cp38).toFixed(2),
     zakat: num(b.zakat).toFixed(2),
-    emplyrEpf: num(b.emplyrEpf).toFixed(2),
-    emplyrSocso: num(b.emplyrSocso).toFixed(2),
-    emplyrEis: num(b.emplyrEis).toFixed(2),
+    // Employer EPF/SOCSO/EIS are not written here: they are calculated on
+    // read, and stored only by the statutory lock, which a row save sent
+    // from a stale screen must not overwrite.
     hrdf: num(b.hrdf).toFixed(2),
     additions: ADJ(b.additions),
     deductions: ADJ(b.deductions),

@@ -8,6 +8,8 @@ import {
   FileSpreadsheet,
   Calculator,
   CalendarSearch,
+  Lock,
+  LockOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +20,7 @@ import {
   getClaim,
   prefillClaim,
   updateClaimQty,
+  setStatutoryLock,
   deleteClaimLine,
   syncClaimToInvoice,
   bandLabel,
@@ -57,6 +60,15 @@ const statutoryBreakdown = (st: Statutory) =>
     st.age != null ? `Age ${st.age}` : "Date of birth not on record — under-60 basis applied",
     "Calculated from Basic Salary and OT; not editable here.",
   ].join("\n");
+
+/** Hover text for a locked line: the frozen figure, and what it would be now. */
+const lockedBreakdown = (l: ClaimLine) =>
+  [
+    `Locked at ${money(l.totalPrice)} — it will not change until unlocked.`,
+    l.statutory ? `Calculated from today's Basic Salary and OT it would be ${money(l.statutory.total)}.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
 /**
  * Quantity cell with its own draft state.
@@ -300,6 +312,14 @@ export function SupportServicesClaim({
       toast({ title: "Could not save the quantity", description: reason(e), variant: "destructive" }),
   });
 
+  const lockStatutory = useMutation({
+    mutationFn: ({ worker, locked }: { worker: string | null; locked: boolean }) =>
+      setStatutoryLock(contractId, worker, locked),
+    onSuccess: invalidate,
+    onError: (e: unknown) =>
+      toast({ title: "Could not change the lock", description: reason(e), variant: "destructive" }),
+  });
+
   const removeLine = useMutation({
     mutationFn: (id: number) => deleteClaimLine(id),
     onSuccess: invalidate,
@@ -449,7 +469,7 @@ export function SupportServicesClaim({
           <span className="text-[11px] text-muted-foreground">
             {locked
               ? "Approved and locked, with the Payroll Summary below it. Click Revise to reopen it — the approved state is kept."
-              : "Prefilled from the quoted manpower — fill in the quantity actually claimed. Statutory Contribution calculates itself from Basic Salary and OT. Approving locks this and the Payroll Summary, marks the MCS Approved and moves the SRF to Pending Invoice."}
+              : "Prefilled from the quoted manpower — fill in the quantity actually claimed. Statutory Contribution calculates itself from Basic Salary and OT unless its lock is on. Approving locks this and the Payroll Summary, marks the MCS Approved and moves the SRF to Pending Invoice."}
           </span>
           <DocumentApprovalBar
             contractId={contractId}
@@ -572,12 +592,45 @@ export function SupportServicesClaim({
                     <td className="px-2 py-1.5">
                       <div className="flex items-center justify-end gap-1">
                         {l.statutory ? (
-                          <span
-                            className="tabular-nums text-muted-foreground cursor-help underline decoration-dotted underline-offset-2"
-                            title={statutoryBreakdown(l.statutory)}
-                          >
-                            {money(l.unitQty)}
-                          </span>
+                          <>
+                            <span
+                              className="tabular-nums text-muted-foreground cursor-help underline decoration-dotted underline-offset-2"
+                              title={
+                                l.statutoryLocked
+                                  ? lockedBreakdown(l)
+                                  : statutoryBreakdown(l.statutory)
+                              }
+                            >
+                              {money(l.unitQty)}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={locked || lockStatutory.isPending}
+                              title={
+                                l.statutoryLocked
+                                  ? "Locked — click to unlock and recalculate from Basic Salary and OT"
+                                  : "Lock this figure so it stops changing with Basic Salary and OT"
+                              }
+                              onClick={() =>
+                                lockStatutory.mutate({
+                                  worker: l.workerName,
+                                  locked: !l.statutoryLocked,
+                                })
+                              }
+                              className={cn(
+                                "shrink-0 transition-colors disabled:pointer-events-none disabled:opacity-40",
+                                l.statutoryLocked
+                                  ? "text-amber-600 hover:text-amber-700"
+                                  : "text-muted-foreground hover:text-primary",
+                              )}
+                            >
+                              {l.statutoryLocked ? (
+                                <Lock className="w-3.5 h-3.5" />
+                              ) : (
+                                <LockOpen className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </>
                         ) : (
                           <>
                             <QtyCell

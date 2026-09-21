@@ -140,8 +140,12 @@ export interface ClaimLine {
   durationUnit: string | null;
   sortOrder: number;
   totalPrice: number;
-  /** Present on the Statutory Contribution line only, which is derived. */
+  /**
+   * Present on the Statutory Contribution line only: the live calculation.
+   * Billed unless `statutoryLocked`, when the line holds the frozen figure.
+   */
   statutory?: Statutory | null;
+  statutoryLocked?: boolean;
 }
 
 export interface PayrollAdjustment {
@@ -176,8 +180,10 @@ export interface PayrollRow {
   nettWages: number;
   /** Derived: gross + employer statutory. */
   totalCost: number;
-  /** How the employer contributions above were arrived at. */
+  /** How the employer contributions would be calculated right now. */
   statutory?: Statutory;
+  /** True when the employer contributions above are frozen by the claim's lock. */
+  statutoryLocked?: boolean;
 }
 
 export type PayrollTotals = Record<string, number>;
@@ -213,6 +219,21 @@ export function updateClaimQty(lineId: number, unitQty: number) {
     method: "PATCH",
     body: JSON.stringify({ unitQty }),
   });
+}
+
+/**
+ * Freeze a worker's Statutory Contribution (claim line and Payroll Summary
+ * employer EPF/SOCSO/EIS) at its current figure, or unfreeze it.
+ */
+export function setStatutoryLock(
+  contractId: number,
+  workerName: string | null,
+  locked: boolean,
+) {
+  return request<{ ok: true }>(
+    `/api/contracts/${contractId}/support-services-claim/statutory-lock`,
+    { method: "POST", body: JSON.stringify({ workerName, locked }) },
+  );
 }
 
 export function deleteClaimLine(lineId: number) {

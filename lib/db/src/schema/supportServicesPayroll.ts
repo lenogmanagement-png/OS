@@ -5,6 +5,7 @@ import {
   text,
   numeric,
   jsonb,
+  boolean,
   timestamp,
   unique,
 } from "drizzle-orm/pg-core";
@@ -63,6 +64,17 @@ export const supportServicesPayrollLinesTable = pgTable(
     emplyrSocso: numeric("emplyr_socso", { precision: 18, scale: 2 }).notNull().default("0"),
     emplyrEis: numeric("emplyr_eis", { precision: 18, scale: 2 }).notNull().default("0"),
     hrdf: numeric("hrdf", { precision: 18, scale: 2 }).notNull().default("0"),
+
+    /**
+     * The lock beside the claim's Statutory Contribution line. False (the
+     * default): employer EPF/SOCSO/EIS are calculated from the claim's Basic
+     * Salary and OT on every read and the three columns above are ignored.
+     * True: those columns hold the figures frozen at the moment of locking,
+     * and both this report and the claim line (their sum) use them whatever
+     * Basic Salary and OT become, until someone unlocks. Written only by the
+     * lock endpoint — never by the row save.
+     */
+    statutoryLocked: boolean("statutory_locked").notNull().default(false),
 
     /**
      * Manual additions/deductions on top of the two OT amounts the claim

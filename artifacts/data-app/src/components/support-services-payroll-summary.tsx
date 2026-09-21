@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, X, Loader2, Printer, Download } from "lucide-react";
+import { Plus, X, Loader2, Printer, Download, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -520,9 +520,18 @@ export function SupportServicesPayrollSummary({
                                   FRAME,
                                   "px-1.5 py-1 text-right tabular-nums bg-muted/30 cursor-help",
                                 )}
-                                title={explain(r.statutory, which)}
+                                title={
+                                  r.statutoryLocked
+                                    ? "Locked from the job completion claim's Statutory Contribution — unlock it there to recalculate."
+                                    : explain(r.statutory, which)
+                                }
                               >
-                                {money(val)}
+                                <span className="inline-flex items-center justify-end gap-1">
+                                  {r.statutoryLocked && (
+                                    <Lock className="w-2.5 h-2.5 text-amber-600 print:hidden" />
+                                  )}
+                                  {money(val)}
+                                </span>
                               </td>
                             ))}
                             <td
