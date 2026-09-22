@@ -12,6 +12,8 @@ export type SectionUtilisationRow = {
   section: string;
   ongoing: number;
   pendingSc: number;
+  /** Invoice amount of those Pending to SC — the card's amount, per Section. */
+  pendingScAmount?: number;
   po: number;
 };
 

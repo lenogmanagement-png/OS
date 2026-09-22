@@ -1763,8 +1763,8 @@ export function CommercialDarkReport({
           />
           <DarkSectionBars
             title="Pending SC Submission per Section"
-            rows={utilisation.map((r) => ({ section: r.section, value: r.pendingSc }))}
-            format={(n) => n.toLocaleString("en-MY")}
+            rows={utilisation.map((r) => ({ section: r.section, value: r.pendingScAmount ?? 0 }))}
+            format={MYR}
             width={barsW}
             height={barsH}
           />

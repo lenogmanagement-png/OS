@@ -2072,9 +2072,9 @@ export function CommercialDashboard({
                 />
                 <SectionBarPanel
                   title="Pending SC Submission per Section"
-                  rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.pendingSc }))}
+                  rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.pendingScAmount ?? 0 }))}
                   ramp={(n) => greenRamp(n, sheet)}
-                  format={(n) => n.toLocaleString("en-MY")}
+                  format={(n) => MYR(n)}
                   empty="No SRF with a Section is waiting on its Service Confirmation."
                   onPick={(section) => goToSlice({ sectionFreeText: section }, "pendingToSc")}
                 />

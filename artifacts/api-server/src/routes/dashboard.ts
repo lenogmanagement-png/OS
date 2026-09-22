@@ -1372,7 +1372,10 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
    * the rows the On-Going Job and Pending to SC cards would, narrowed to that
    * Section.
    */
-  const sectionUtil: Record<string, { ongoing: number; pendingSc: number }> = {};
+  const sectionUtil: Record<
+    string,
+    { ongoing: number; pendingSc: number; pendingScAmount: number }
+  > = {};
   /**
    * The same Sections by month, for the tab's monthly chart. Both series sit
    * on the job start month — the key every other monthly panel here uses:
@@ -1615,9 +1618,13 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     const sectionName = r.sectionFreeText?.trim();
     if (sectionName) {
       sectionPo[sectionName] = (sectionPo[sectionName] || 0) + poValue;
-      const u = (sectionUtil[sectionName] ??= { ongoing: 0, pendingSc: 0 });
+      const u = (sectionUtil[sectionName] ??= { ongoing: 0, pendingSc: 0, pendingScAmount: 0 });
       if (SRF_BUCKETS.onGoingJob.matches(r)) u.ongoing++;
-      if (SRF_BUCKETS.pendingToSc.matches(r)) u.pendingSc++;
+      if (SRF_BUCKETS.pendingToSc.matches(r)) {
+        u.pendingSc++;
+        // The invoice figure, as the Pending to SC card's amount is.
+        u.pendingScAmount += invoiceAmount;
+      }
       const startMonth = (
         r.dateStart ||
         r.createdAt?.toISOString().split("T")[0] ||
@@ -1738,6 +1745,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
         section,
         ongoing: u.ongoing,
         pendingSc: u.pendingSc,
+        pendingScAmount: +u.pendingScAmount.toFixed(2),
         po: +(sectionPo[section] ?? 0).toFixed(2),
       }))
       .sort((a, b) => a.section.localeCompare(b.section)),
