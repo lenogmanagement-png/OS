@@ -19,6 +19,7 @@ import {
   Area,
   ComposedChart,
   LabelList,
+  ErrorBar,
 } from "recharts";
 import { useState, useMemo } from "react";
 import { useLocation, Link } from "wouter";
@@ -282,6 +283,9 @@ function statusColor(name: string, fallbackIndex: number) {
  */
 const jobTypeColor = (name: string, unknownIndex = 0) =>
   jobTypeColorFrom(BRAND_SERIES_LIGHT, name, unknownIndex);
+
+/** The projected amount's error bar: ±10% of the projection. */
+const PROJECTION_ERROR = 0.1;
 
 const MYR = (n: number | null | undefined, compact = true) => {
   if (n == null) return "—";
@@ -1239,6 +1243,11 @@ export function CommercialDashboard({
         payment: null,
       };
       row.projected = r.holt;
+      // ±10% of the projection, drawn as an error bar on each month.
+      row.projectedErr = r.holt == null ? null : Math.abs(r.holt) * PROJECTION_ERROR;
+      // The same ±10% as a range, for the shaded band along the error bars.
+      row.projectedBand =
+        r.holt == null ? null : [r.holt - row.projectedErr, r.holt + row.projectedErr];
       byMonth.set(r.month, row);
     }
     return [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month));
@@ -1989,6 +1998,19 @@ export function CommercialDashboard({
                             connectNulls={false}
                           />
                         ))}
+                        {/* The ±10% band, shaded between the error bars'
+                            ends, drawn under the projection line. */}
+                        <Area
+                          type="monotone"
+                          dataKey="projectedBand"
+                          name="Projection ±10%"
+                          stroke="none"
+                          fill={sheet.projection}
+                          fillOpacity={0.14}
+                          connectNulls
+                          activeDot={false}
+                          tooltipType="none"
+                        />
                         <Line
                           type="monotone"
                           dataKey="projected"
@@ -1998,7 +2020,16 @@ export function CommercialDashboard({
                           strokeDasharray="5 3"
                           dot={false}
                           connectNulls
-                        />
+                        >
+                          <ErrorBar
+                            dataKey="projectedErr"
+                            direction="y"
+                            width={4}
+                            stroke={sheet.projection}
+                            strokeWidth={1}
+                            strokeOpacity={0.7}
+                          />
+                        </Line>
                         <Customized
                           component={(cp: any) => (
                             <SheetStageLabels

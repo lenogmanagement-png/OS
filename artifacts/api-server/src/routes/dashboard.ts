@@ -592,6 +592,19 @@ router.get("/dashboard/s-curve", async (req, res): Promise<void> => {
   let scCount = 0;
   let paymentCount = 0;
 
+  /**
+   * The current month, Malaysian time. SRF Submitted, SC Submitted and
+   * Payment Received are things that have already happened, so their curves
+   * end here: a contribution dated later (an expected payment date keyed
+   * ahead, a closure date typed in advance) is counted in this month rather
+   * than drawn into the future, which keeps each curve's end equal to its
+   * total. Only the PO curve runs on, since jobs can be booked to start later.
+   */
+  const currentMonth = new Date()
+    .toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" })
+    .slice(0, 7);
+  const upToNow = (m: string) => (m > currentMonth ? currentMonth : m);
+
   for (const r of rows) {
     const order = orderValueOf(r);
     const invoice = toNum(r.invoiceAmount);
@@ -610,13 +623,13 @@ router.get("/dashboard/s-curve", async (req, res): Promise<void> => {
 
     const srfMonth = closureMonthOf(r);
     if (srfMonth && order > 0) {
-      bucket(srfMonth).srf += order;
+      bucket(upToNow(srfMonth)).srf += order;
       srfCount++;
     }
 
     const scMonth = monthOf(r.scSubmissionDate);
     if (scMonth && invoice > 0) {
-      bucket(scMonth).sc += invoice;
+      bucket(upToNow(scMonth)).sc += invoice;
       scCount++;
     }
 
@@ -628,7 +641,7 @@ router.get("/dashboard/s-curve", async (req, res): Promise<void> => {
     // decides whether it belongs on the curve at all.
     const paymentMonth = monthOf(r.expectedPayment);
     if (paymentMonth && invoice > 0 && isPaid(r)) {
-      bucket(paymentMonth).payment += invoice;
+      bucket(upToNow(paymentMonth)).payment += invoice;
       paymentCount++;
     }
   }
@@ -645,7 +658,14 @@ router.get("/dashboard/s-curve", async (req, res): Promise<void> => {
   const present = [...months.keys()].sort();
   const sorted: string[] = [];
   if (present.length > 0) {
-    const last = present[present.length - 1]!;
+    // Out to the current month at least, so the three curves that end there
+    // reach it even when nothing happened this month; further when the PO
+    // curve has later start months.
+    const lastPresent = present[present.length - 1]!;
+    const last =
+      lastPresent < currentMonth && present[0]! <= currentMonth
+        ? currentMonth
+        : lastPresent;
     let [y, m] = present[0]!.split("-").map(Number) as [number, number];
     for (let guard = 0; guard < 1200; guard++) {
       const key = `${y}-${String(m).padStart(2, "0")}`;
@@ -678,7 +698,9 @@ router.get("/dashboard/s-curve", async (req, res): Promise<void> => {
     for (const key of ["po", "srf", "sc", "payment"] as const) {
       if (b[key] !== 0) started[key] = true;
       running[key] += b[key];
-      point[key] = started[key] ? +running[key].toFixed(2) : null;
+      // Past the current month only the PO curve continues — see upToNow.
+      const ended = key !== "po" && month > currentMonth;
+      point[key] = started[key] && !ended ? +running[key].toFixed(2) : null;
       // The month's own movement, for the tooltip — the cumulative figure
       // alone cannot say whether a flat stretch is a quiet month or no data.
       point[`${key}Monthly`] = +b[key].toFixed(2);

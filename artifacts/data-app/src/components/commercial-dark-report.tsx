@@ -32,6 +32,7 @@ import {
   YAxis,
   CartesianGrid,
   LabelList,
+  ErrorBar,
 } from "recharts";
 import {
   Dialog,
@@ -236,7 +237,7 @@ function StageLabels(props: any) {
           strokeDasharray="5 3"
         />
         <text x={24} y={0} dominantBaseline="central" fontSize={7.5} fill={INK}>
-          Projected Amount · 12 months
+          Projected Amount · 12 months · ±10%
         </text>
       </g>
     </g>
@@ -1577,6 +1578,11 @@ export function CommercialDarkReport({
         payment: null,
       };
       row.projected = r.holt;
+      // ±10% of the projection, drawn as an error bar on each month.
+      row.projectedErr = r.holt == null ? null : Math.abs(r.holt) * 0.1;
+      // The same ±10% as a range, for the shaded band along the error bars.
+      row.projectedBand =
+        r.holt == null ? null : [r.holt - row.projectedErr, r.holt + row.projectedErr];
       byMonth.set(r.month, row);
     }
     return [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month));
@@ -1650,6 +1656,18 @@ export function CommercialDarkReport({
                 sheet not already spoken for by a stage. Dashed for the same
                 reason — a solid white line among four solid coloured ones
                 would read as a fifth stage. */}
+            {/* The ±10% band, shaded between the error bars' ends, drawn
+                under the projection line. */}
+            <Area
+              type="monotone"
+              dataKey="projectedBand"
+              stroke="none"
+              fill={INK}
+              fillOpacity={0.12}
+              connectNulls
+              activeDot={false}
+              isAnimationActive={false}
+            />
             <Line
               type="monotone"
               dataKey="projected"
@@ -1660,7 +1678,16 @@ export function CommercialDarkReport({
               dot={false}
               connectNulls
               isAnimationActive={false}
-            />
+            >
+              <ErrorBar
+                dataKey="projectedErr"
+                direction="y"
+                width={4}
+                stroke={INK}
+                strokeWidth={1}
+                strokeOpacity={0.7}
+              />
+            </Line>
             {/* Last, so the figures sit over every curve rather than under
                 the ones drawn after them. */}
             <Customized component={(p: any) => <StageLabels {...p} rows={stageRows} />} />

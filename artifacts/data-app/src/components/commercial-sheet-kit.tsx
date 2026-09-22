@@ -703,7 +703,7 @@ export function SheetStageLabels(props: any) {
             fontSize={7.5}
             fill={p.ink}
           >
-            Projected Amount · 12 months
+            Projected Amount · 12 months · ±10%
           </text>
         </g>
       )}
