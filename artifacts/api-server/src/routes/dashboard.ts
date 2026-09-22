@@ -1079,6 +1079,8 @@ export type ChartSlice = {
    * dashboard's `sectionName` filter, a different field and question.
    */
   sectionFreeText?: string;
+  /** Has an SC submission date — the SC Value series of that monthly chart. */
+  scSubmitted?: boolean;
 };
 
 const monthOf = (
@@ -1148,6 +1150,7 @@ export function matchesSlice(
   }
   if (slice.sectionFreeText && r.sectionFreeText?.trim() !== slice.sectionFreeText)
     return false;
+  if (slice.scSubmitted && !str(r.scSubmissionDate)) return false;
   return true;
 }
 
@@ -1176,6 +1179,7 @@ function sliceFromQuery(q: Record<string, string>): ChartSlice {
       : undefined,
     submitted: q["submitted"] === "true" ? true : undefined,
     sectionFreeText: q["sectionFreeText"]?.trim() || undefined,
+    scSubmitted: q["scSubmitted"] === "true" ? true : undefined,
   };
 }
 
@@ -1227,6 +1231,7 @@ function sliceLabel(slice: ChartSlice): string[] {
   if (slice.srfType) parts.push(slice.srfType);
   if (slice.submitted) parts.push("Claim submitted");
   if (slice.sectionFreeText) parts.push(`Section ${slice.sectionFreeText}`);
+  if (slice.scSubmitted) parts.push("SC submitted");
   return parts;
 }
 
@@ -1369,10 +1374,10 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
    */
   const sectionUtil: Record<string, { ongoing: number; pendingSc: number }> = {};
   /**
-   * The same Sections by month, for the tab's monthly chart. PO value sits on
-   * the job start month — the key every other monthly panel here uses — and
-   * the SC value (the invoice amount of SRFs whose Service Confirmation is in)
-   * on the month the SC was submitted, since that is the event it measures.
+   * The same Sections by month, for the tab's monthly chart. Both series sit
+   * on the job start month — the key every other monthly panel here uses:
+   * PO value, and SC value (the invoice amount of those SRFs whose Service
+   * Confirmation has been submitted).
    */
   const sectionMonthly: Record<
     string,
@@ -1622,9 +1627,11 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
         const po = sectionMonth(startMonth).po;
         po[sectionName] = (po[sectionName] || 0) + poValue;
       }
-      const scMonth = (r.scSubmissionDate || "").substring(0, 7);
-      if (/^\d{4}-\d{2}$/.test(scMonth) && invoiceAmount) {
-        const sc = sectionMonth(scMonth).sc;
+      // SC value sits on the same start month as PO value, so the two bars in
+      // a month are the same SRFs: what was ordered, and how much of it has
+      // had its Service Confirmation submitted (whenever that happened).
+      if (/^\d{4}-\d{2}$/.test(startMonth) && str(r.scSubmissionDate) && invoiceAmount) {
+        const sc = sectionMonth(startMonth).sc;
         sc[sectionName] = (sc[sectionName] || 0) + invoiceAmount;
       }
     }

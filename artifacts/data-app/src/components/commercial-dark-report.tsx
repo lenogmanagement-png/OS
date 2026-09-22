@@ -1842,7 +1842,7 @@ export function CommercialDarkReport({
               />
               <p style={{ fontSize: 8, color: MUTED, textAlign: "center", margin: "2px 0 0" }}>
                 In each month the solid bar is PO value (by job start month) and the lighter bar
-                beside it is SC value (invoice amount, by SC submission month). SRFs with no
+                beside it is SC value (invoice amount of those SRFs with an SC submitted), both by SRF start month. SRFs with no
                 Section are not shown.
               </p>
             </>

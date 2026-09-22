@@ -349,8 +349,8 @@ type CommercialSummary = {
    */
   sectionUtilisation?: SectionUtilisationRow[];
   /**
-   * The same Sections by month: PO value on the job start month, SC value
-   * (invoice amount) on the SC submission month. Keyed by Section name.
+   * The same Sections by month, both on the job start month: PO value, and
+   * SC value (invoice amount of those with an SC submitted). Keyed by Section.
    */
   sectionMonthly?: SectionMonthlyRow[];
   /**
@@ -601,7 +601,7 @@ function SectionMonthlyPanel({
             ))}
           </div>
           <p className="text-[10px] mt-1" style={{ color: MUTED }}>
-            In each month the solid bar is PO value (by job start month) and the lighter bar beside it is SC value — the invoice amount of SRFs whose SC was submitted that month; each Section's figure is inside its segment (hover for the ones too thin to label) and each bar's total is above it. Legend figures are each Section's totals for the months shown.
+            Both bars sit on the SRF start month: the solid bar is PO value and the lighter bar beside it is SC value — the invoice amount of those SRFs whose SC has been submitted; each Section's figure is inside its segment (hover for the ones too thin to label) and each bar's total is above it. Legend figures are each Section's totals for the months shown.
           </p>
         </>
       ) : (
@@ -659,101 +659,6 @@ function Panel({
       </div>
       {children}
     </div>
-  );
-}
-
-// Forecast vs Actual, directly under Contract Net Transaction on this
-// page too — same methodology as the one in contract-analysis-
-// dashboard.tsx, just built against this page's own already-aggregated
-// netTransactionMonthly data instead of raw records, since this page
-// fetches its data pre-summarized from the server.
-function NetTransactionForecastPanel({
-  data,
-  latestContractEndDate,
-}: {
-  data: {
-    month: string;
-    poValue: number;
-    invoiceAmount: number;
-    claimAmount: number;
-  }[];
-  latestContractEndDate: string | null;
-}) {
-  const hue = useBrandHues();
-  const chartData = useMemo(
-    () => buildHoltSeries(data, latestContractEndDate),
-    [data, latestContractEndDate],
-  );
-
-  const hasEnoughHistory = chartData.some((r) => r.holt != null);
-
-  return (
-    <Panel title="Contract Forecast vs Actual">
-      {chartData.length === 0 ? (
-        <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
-          No data
-        </p>
-      ) : !hasEnoughHistory ? (
-        <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
-          Not enough monthly history yet — Holt's linear method needs at least 2
-          months of PO data before it can start estimating.
-        </p>
-      ) : (
-        <ResponsiveContainer width="100%" height={440}>
-          <LineChart
-            data={chartData}
-            margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
-          >
-            <CartesianGrid
-              strokeDasharray="3 3"
-              vertical={false}
-              stroke={BORDER}
-            />
-            <XAxis
-              dataKey="month"
-              tickFormatter={monthLabel}
-              tick={{ fontSize: 10, fill: MUTED }}
-              tickLine={false}
-              axisLine={false}
-            />
-            <YAxis
-              tickFormatter={(v) => MYR(v)}
-              tick={{ fontSize: 10, fill: MUTED }}
-              tickLine={false}
-              axisLine={false}
-            />
-            <Tooltip
-              contentStyle={{
-                backgroundColor: PANEL,
-                border: `1px solid ${BORDER}`,
-                borderRadius: 8,
-                fontSize: 11,
-              }}
-              labelFormatter={monthLabel}
-              formatter={(v: number) => MYR(v, false)}
-            />
-            <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 10, color: MUTED }} />
-            <Line
-              type="monotone"
-              dataKey="actual"
-              name="Actual (PO Value)"
-              stroke={TEXT}
-              strokeWidth={2}
-              dot={{ r: 2 }}
-              connectNulls={false}
-            />
-            <Line
-              type="monotone"
-              dataKey="holt"
-              name="Projected Amount"
-              stroke={hue.teal}
-              strokeWidth={2}
-              dot={false}
-            />
-          </LineChart>
-        </ResponsiveContainer>
-      )}
-    </Panel>
   );
 }
 
@@ -975,247 +880,6 @@ function SCurvePanel({
           </div>
           )}
         </>
-      )}
-    </Panel>
-  );
-}
-
-/**
- * Cost vs Revenue vs Margin — directly under Contract Forecast vs Actual.
- *
- * The two charts above it plot what was ordered and what was billed; this one
- * plots what it cost to earn that, which is the question neither of them
- * answers. Same monthly buckets as both, so the three read as one column.
- *
- * Cost is the SRF's entered cost plus its misc-cost percentage — the same
- * `computeProfit` the KPI tiles on this page use, so the bars here always sum
- * to the totals above. Margin rides its own right-hand axis in whole percent;
- * bars and a line rather than three bars, because margin is a rate and the
- * other two are amounts, and stacking a rate beside amounts invites reading it
- * off the wrong axis.
- */
-function CostMarginPanel({
-  data,
-  onSlice,
-}: {
-  data: {
-    month: string;
-    cost: number;
-    revenue: number;
-    profit: number;
-    margin: number;
-  }[];
-  /** Given a month, where clicking its bar leads. Omitted = inert. */
-  onSlice?: (month: string) => void;
-}) {
-  const hue = useBrandHues();
-  const [cumulative, setCumulative] = useState(false);
-
-  // A year ahead, regardless of contract end dates — this panel is a company
-  // run-rate view, not a per-contract burn-down.
-  const monthly = useMemo(() => buildCostRevenueProjection(data), [data]);
-
-  /**
-   * The same series as a running total.
-   *
-   * Margin is recomputed from the accumulated profit over the accumulated
-   * revenue, never averaged across the monthly figures — a mean of monthly
-   * percentages weights a quiet month the same as a busy one and is not the
-   * contract's margin to date.
-   *
-   * The projected lines continue the actual running total: they pick up at
-   * whatever the cumulative stood at in the last real month and add each
-   * projected month on top, so the dashed line carries on from the solid
-   * bars rather than restarting from zero.
-   */
-  const withActivity = useMemo(() => {
-    if (!cumulative) return monthly;
-    let cCost = 0;
-    let cRev = 0;
-    let cProfit = 0;
-    let pCost: number | null = null;
-    let pRev: number | null = null;
-    return monthly.map((r) => {
-      const isActual = r.cost != null;
-      if (isActual) {
-        cCost += r.cost ?? 0;
-        cRev += r.revenue ?? 0;
-        cProfit += r.profit ?? 0;
-      }
-      let costProjection: number | null = null;
-      let revenueProjection: number | null = null;
-      if (r.costProjection != null) {
-        if (pCost == null) {
-          // Anchor month — the projection starts level with the actuals.
-          pCost = cCost;
-          pRev = cRev;
-        } else {
-          pCost += r.costProjection;
-          pRev = (pRev ?? 0) + (r.revenueProjection ?? 0);
-        }
-        costProjection = Math.round(pCost);
-        revenueProjection = Math.round(pRev ?? 0);
-      }
-      return {
-        ...r,
-        cost: isActual ? Math.round(cCost) : null,
-        revenue: isActual ? Math.round(cRev) : null,
-        profit: isActual ? Math.round(cProfit) : null,
-        margin: isActual && cRev > 0 ? +((cProfit / cRev) * 100).toFixed(1) : null,
-        costProjection,
-        revenueProjection,
-      };
-    });
-  }, [monthly, cumulative]);
-
-  const hasProjection = withActivity.some((d) => d.cost == null);
-
-  return (
-    <Panel title="Cost vs Revenue vs Margin">
-      <p className="text-[10px] mb-1" style={{ color: MUTED }}>
-        Total cost (entered cost plus its misc-cost percentage) against
-        invoiced revenue, and the margin the two produce. A month with revenue
-        but no cost keyed yet shows 100% — the cost has not been entered, not
-        that the work was free.
-        {hasProjection
-          ? " Dashed lines project cost and revenue forward at their run rate — total so far divided by the number of months in that period, carried flat. An estimate, not booked work. The month in progress and any future-dated rows are excluded from the rate, since a short month drags it down."
-          : ""}
-        {cumulative
-          ? " Showing running totals; margin is accumulated profit over accumulated revenue, not an average of the monthly percentages."
-          : ""}
-      </p>
-      <div className="flex justify-end mb-1">
-        <button
-          type="button"
-          onClick={() => setCumulative((v) => !v)}
-          className="rounded-md border px-2 py-1 text-[10px] font-medium transition-colors"
-          style={{
-            borderColor: BORDER,
-            color: cumulative ? TEXT : MUTED,
-            backgroundColor: cumulative ? BORDER : "transparent",
-          }}
-          aria-pressed={cumulative}
-        >
-          {cumulative ? "Showing cumulative" : "Show cumulative"}
-        </button>
-      </div>
-      {withActivity.length === 0 ? (
-        <p className="text-xs py-16 text-center" style={{ color: MUTED }}>
-          No cost or revenue recorded for this selection.
-        </p>
-      ) : (
-        <ResponsiveContainer width="100%" height={340}>
-          <ComposedChart
-            data={withActivity}
-            margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
-          >
-            <CartesianGrid
-              strokeDasharray="3 3"
-              vertical={false}
-              stroke={BORDER}
-            />
-            <XAxis
-              dataKey="month"
-              tickFormatter={monthLabel}
-              tick={{ fontSize: 10, fill: MUTED }}
-              tickLine={false}
-              axisLine={false}
-            />
-            <YAxis
-              yAxisId="money"
-              tickFormatter={(v) => MYR(v)}
-              tick={{ fontSize: 10, fill: MUTED }}
-              tickLine={false}
-              axisLine={false}
-            />
-            <YAxis
-              yAxisId="pct"
-              orientation="right"
-              tickFormatter={(v) => `${v}%`}
-              tick={{ fontSize: 10, fill: MUTED }}
-              tickLine={false}
-              axisLine={false}
-            />
-            <Tooltip
-              contentStyle={{
-                backgroundColor: PANEL,
-                border: `1px solid ${BORDER}`,
-                borderRadius: 8,
-                fontSize: 11,
-              }}
-              labelFormatter={monthLabel}
-              formatter={(v: number, n: string) =>
-                n === "Margin" ? `${v}%` : MYR(v, false)
-              }
-            />
-            <Legend
-              formatter={legendCaps}
-              wrapperStyle={{ fontSize: 10, color: MUTED }}
-            />
-            {/* Only the actual bars lead anywhere. A projected month has no
-                rows behind it to open — it is an estimate, not a set of
-                SRFs — so those points stay inert. */}
-            <Bar
-              yAxisId="money"
-              dataKey="cost"
-              name="Total Cost"
-              fill={hue.orange}
-              maxBarSize={26}
-              className={onSlice ? "cursor-pointer" : undefined}
-              onClick={(e: any) => {
-                const row = e?.payload;
-                if (onSlice && row?.month && row.cost != null) onSlice(row.month);
-              }}
-            />
-            <Bar
-              yAxisId="money"
-              dataKey="revenue"
-              name="Revenue"
-              fill={hue.blue}
-              maxBarSize={26}
-              className={onSlice ? "cursor-pointer" : undefined}
-              onClick={(e: any) => {
-                const row = e?.payload;
-                if (onSlice && row?.month && row.revenue != null) onSlice(row.month);
-              }}
-            />
-            <Line
-              yAxisId="pct"
-              type="monotone"
-              dataKey="margin"
-              name="Margin"
-              stroke={hue.teal}
-              strokeWidth={2}
-              dot={{ r: 2 }}
-            />
-            {/* Projections share the colour of the bar each one continues, and
-                are dashed so they never read as booked months. connectNulls is
-                off: the series is null across history, so it starts at the last
-                real month rather than drawing a line back to the origin. */}
-            <Line
-              yAxisId="money"
-              type="monotone"
-              dataKey="costProjection"
-              name="Total Cost (Projected)"
-              stroke={hue.orange}
-              strokeWidth={2}
-              strokeDasharray="5 3"
-              dot={false}
-              connectNulls={false}
-            />
-            <Line
-              yAxisId="money"
-              type="monotone"
-              dataKey="revenueProjection"
-              name="Revenue (Projected)"
-              stroke={hue.blue}
-              strokeWidth={2}
-              strokeDasharray="5 3"
-              dot={false}
-              connectNulls={false}
-            />
-          </ComposedChart>
-        </ResponsiveContainer>
       )}
     </Panel>
   );
@@ -1858,14 +1522,11 @@ export function CommercialDashboard({
               <TabsTrigger value="stages" className="text-xs px-3">
                 Cumulative Value
               </TabsTrigger>
-              <TabsTrigger value="forecast" className="text-xs px-3">
-                Forecast vs Actual
+              <TabsTrigger value="by-section" className="text-xs px-3">
+                Utilisation By Section
               </TabsTrigger>
               <TabsTrigger value="pending-sc" className="text-xs px-3">
                 Pending SC
-              </TabsTrigger>
-              <TabsTrigger value="by-section" className="text-xs px-3">
-                Utilisation By Section
               </TabsTrigger>
             </TabsList>
 
@@ -2390,32 +2051,57 @@ export function CommercialDashboard({
               </SheetPanel>
             </TabsContent>
 
+            {/* Utilisation By Section — the descriptive (free-text) Section,
+                the same field as "PO Amount by Section" on the Overview, not
+                the Sub-CTR the Section filter picks. The two counts are the
+                On-Going Job and Pending to SC cards split by Section, so each
+                bar opens exactly those SRFs. */}
             <TabsContent
-              value="forecast"
+              value="by-section"
               forceMount={pdfPreparing || undefined}
-              className="mt-3 space-y-4"
+              className="mt-3 space-y-3"
             >
-              {/* The projection, and the cost read under it. */}
-              <NetTransactionForecastPanel
-                data={d.netTransactionMonthly}
-                latestContractEndDate={d.latestContractEndDate}
-              />
-
-              {/* Company-wide only. Pinned to a single contract this panel is
-                  answering the question Internal Analysis already answers for
-                  that contract, and answering it from the commercial side —
-                  two "Cost vs Revenue vs Margin" charts on the same contract
-                  that are built differently is worse than one. Inside a CTR
-                  the inward-facing view is the Internal Analysis tab. */}
-              {/* …and never while presenting to a client: this panel is cost,
-                  profit and margin, which is the whole of what that mode
-                  hides. */}
-              {!contractPinned && !presenting && (
-                <CostMarginPanel
-                  data={d.costMarginMonthly ?? []}
-                  onSlice={(month) => goToSlice({ month, monthBy: "start" })}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                <SectionBarPanel
+                  title="Ongoing SRF per Section"
+                  rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.ongoing }))}
+                  ramp={(n) => greenRamp(n, sheet)}
+                  format={(n) => n.toLocaleString("en-MY")}
+                  empty="No ongoing SRF has a Section."
+                  onPick={(section) => goToSlice({ sectionFreeText: section }, "onGoingJob")}
                 />
-              )}
+                <SectionBarPanel
+                  title="Pending SC Submission per Section"
+                  rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.pendingSc }))}
+                  ramp={(n) => greenRamp(n, sheet)}
+                  format={(n) => n.toLocaleString("en-MY")}
+                  empty="No SRF with a Section is waiting on its Service Confirmation."
+                  onPick={(section) => goToSlice({ sectionFreeText: section }, "pendingToSc")}
+                />
+                <SectionBarPanel
+                  title="Total PO Value per Section"
+                  rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.po }))}
+                  ramp={(n) => greenRamp(n, sheet)}
+                  format={(n) => MYR(n)}
+                  empty="No SRF with a Section has a PO value."
+                  onPick={(section) => goToSlice({ sectionFreeText: section })}
+                />
+              </div>
+              <SectionMonthlyPanel
+                data={d.sectionMonthly ?? []}
+                ramp={(n) => greenRamp(n, sheet)}
+                outline={sheet.teal}
+                onPick={(month, section, series) =>
+                  goToSlice(
+                    series === "po"
+                      ? { month, monthBy: "start", sectionFreeText: section }
+                      : { month, monthBy: "start", sectionFreeText: section, scSubmitted: true },
+                  )
+                }
+              />
+              <p className="text-[11px]" style={{ color: MUTED }}>
+                Grouped by each SRF's descriptive Section. SRFs with no Section filled in are not shown.
+              </p>
             </TabsContent>
 
             <TabsContent
@@ -2521,58 +2207,6 @@ export function CommercialDashboard({
             </Panel>
             </TabsContent>
 
-            {/* Utilisation By Section — the descriptive (free-text) Section,
-                the same field as "PO Amount by Section" on the Overview, not
-                the Sub-CTR the Section filter picks. The two counts are the
-                On-Going Job and Pending to SC cards split by Section, so each
-                bar opens exactly those SRFs. */}
-            <TabsContent
-              value="by-section"
-              forceMount={pdfPreparing || undefined}
-              className="mt-3 space-y-3"
-            >
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-                <SectionBarPanel
-                  title="Ongoing SRF per Section"
-                  rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.ongoing }))}
-                  ramp={(n) => greenRamp(n, sheet)}
-                  format={(n) => n.toLocaleString("en-MY")}
-                  empty="No ongoing SRF has a Section."
-                  onPick={(section) => goToSlice({ sectionFreeText: section }, "onGoingJob")}
-                />
-                <SectionBarPanel
-                  title="Pending SC Submission per Section"
-                  rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.pendingSc }))}
-                  ramp={(n) => greenRamp(n, sheet)}
-                  format={(n) => n.toLocaleString("en-MY")}
-                  empty="No SRF with a Section is waiting on its Service Confirmation."
-                  onPick={(section) => goToSlice({ sectionFreeText: section }, "pendingToSc")}
-                />
-                <SectionBarPanel
-                  title="Total PO Value per Section"
-                  rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.po }))}
-                  ramp={(n) => greenRamp(n, sheet)}
-                  format={(n) => MYR(n)}
-                  empty="No SRF with a Section has a PO value."
-                  onPick={(section) => goToSlice({ sectionFreeText: section })}
-                />
-              </div>
-              <SectionMonthlyPanel
-                data={d.sectionMonthly ?? []}
-                ramp={(n) => greenRamp(n, sheet)}
-                outline={sheet.teal}
-                onPick={(month, section, series) =>
-                  goToSlice(
-                    series === "po"
-                      ? { month, monthBy: "start", sectionFreeText: section }
-                      : { month, monthBy: "sc", sectionFreeText: section },
-                  )
-                }
-              />
-              <p className="text-[11px]" style={{ color: MUTED }}>
-                Grouped by each SRF's descriptive Section. SRFs with no Section filled in are not shown.
-              </p>
-            </TabsContent>
           </Tabs>
           </>
         )}

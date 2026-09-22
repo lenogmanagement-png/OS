@@ -15,7 +15,7 @@ export type SectionUtilisationRow = {
   po: number;
 };
 
-/** PO value on the job start month, SC value on the SC submission month. */
+/** Both on the job start month: PO value, and SC value (invoice amount of those with an SC submitted). */
 export type SectionMonthlyRow = {
   month: string;
   po: Record<string, number>;
