@@ -28,6 +28,16 @@ import {
 
 const router: IRouter = Router();
 
+/**
+ * The employer contributions as this claim and its Payroll Summary state them:
+ * the published tables, except that a worker with no Basic Salary owes
+ * nothing — OT on its own does not raise a SOCSO or EIS figure here. Passing
+ * zero wages lands in the tables' own "no wages" case, so the breakdown still
+ * has its usual shape, every figure nil.
+ */
+const claimStatutoryFor = (basic: number, ot: number, age: number | null): Statutory =>
+  statutoryFor(basic, basic > 0 ? ot : 0, age);
+
 const SUPPORT_SERVICES = "Support Services SoR";
 
 /**
@@ -261,7 +271,7 @@ async function readClaim(contractId: number) {
     if (!statutoryLine) continue;
     const sum = (match: (l: (typeof lines)[number]) => boolean) =>
       group.filter(match).reduce((s, l) => s + l.totalPrice, 0);
-    const st = statutoryFor(
+    const st = claimStatutoryFor(
       sum((l) => l.rateType === "Basic Salary"),
       sum((l) => OT_RATE_TYPES.includes(l.rateType)),
       ages.get(key) ?? null,
@@ -787,7 +797,7 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
     // Contribution line — the two documents must never disagree, and neither
     // is a place to type a contribution by hand. A locked worker (the lock
     // beside that claim line) keeps the figures frozen when it was set.
-    const statutory = statutoryFor(totSal, ot15 + ot20, ages.get(workerKey(worker)) ?? null);
+    const statutory = claimStatutoryFor(totSal, ot15 + ot20, ages.get(workerKey(worker)) ?? null);
     const statutoryLocked = p?.statutoryLocked ?? false;
     const emplyrEpf = statutoryLocked ? num(p?.emplyrEpf) : statutory.epf;
     const emplyrSocso = statutoryLocked ? num(p?.emplyrSocso) : statutory.socso;
@@ -1031,7 +1041,7 @@ router.get(
         // figures land on it. Computed the only way the claim ever computes
         // it — off the published tables — so the preview shows the number
         // that will actually appear, not the one HR paid.
-        claimStatutory: statutoryFor(basic, otNormal + otSunPh, age),
+        claimStatutory: claimStatutoryFor(basic, otNormal + otSunPh, age),
         importedFrom: r.importedFrom,
         importedAt: r.importedAt ? r.importedAt.toISOString() : null,
         updatedAt: r.updatedAt.toISOString(),

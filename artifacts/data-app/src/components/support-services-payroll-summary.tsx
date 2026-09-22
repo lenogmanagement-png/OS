@@ -30,6 +30,8 @@ const money = (n: number) =>
  */
 const explain = (st: Statutory | undefined, which: "epf" | "socso" | "eis") => {
   if (!st) return undefined;
+  if (st.basic === 0)
+    return "No Basic Salary for this worker, so no employer contribution is due — it stays 0 until a Basic Salary is entered.";
   const age =
     st.age != null
       ? `Age ${st.age}.`

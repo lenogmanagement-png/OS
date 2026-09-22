@@ -53,13 +53,15 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  * hover rather than in the table, which has no room for three more columns.
  */
 const statutoryBreakdown = (st: Statutory) =>
-  [
-    epfBasis(st),
-    `SOCSO Act 4 Category ${st.socsoCategory} ${bandLabel(st.socsoBand)} on ${money(st.cappedWages)} (Basic + OT, capped at 6,000) = ${money(st.socso)}`,
-    eisBasis(st),
-    st.age != null ? `Age ${st.age}` : "Date of birth not on record — under-60 basis applied",
-    "Calculated from Basic Salary and OT; not editable here.",
-  ].join("\n");
+  st.basic === 0
+    ? "No Basic Salary on this claim for this worker, so no statutory contribution is due — it stays 0 until a Basic Salary is entered."
+    : [
+        epfBasis(st),
+        `SOCSO Act 4 Category ${st.socsoCategory} ${bandLabel(st.socsoBand)} on ${money(st.cappedWages)} (Basic + OT, capped at 6,000) = ${money(st.socso)}`,
+        eisBasis(st),
+        st.age != null ? `Age ${st.age}` : "Date of birth not on record — under-60 basis applied",
+        "Calculated from Basic Salary and OT; not editable here.",
+      ].join("\n");
 
 /** Hover text for a locked line: the frozen figure, and what it would be now. */
 const lockedBreakdown = (l: ClaimLine) =>
