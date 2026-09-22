@@ -105,9 +105,9 @@ import { isContractSuperAdmin } from "@/lib/auth-api";
 const PARENT_TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
   { id: "analysis", label: "Analysis", icon: BarChart3 },
+  // SRF List is a group: SRF Kanban and Transmittal are views of the same
+  // SRFs, so they sit under it as sub-tabs (SRF_SUBTABS) rather than beside it.
   { id: "contract-records", label: "SRF List", icon: FileText },
-  { id: "srf-board", label: "SRF Kanban", icon: LayoutGrid },
-  { id: "transmittal", label: "Transmittal", icon: FileOutput },
   { id: "manpower-planner", label: "Manpower Planner", icon: Users },
   { id: "manpower", label: "Active Manpower", icon: Users },
   { id: "sor", label: "Schedule of Rate", icon: ListChecks },
@@ -120,7 +120,20 @@ const PARENT_TABS = [
   // that opens on nothing.
   { id: "internal", label: "Internal Analysis", icon: BarChart3 },
 ] as const;
-type TabId = (typeof PARENT_TABS)[number]["id"];
+/**
+ * The SRF List group's sub-tabs. Their ids are unchanged from when they were
+ * top-level tabs, so `#srf-board` / `#transmittal` links and `setTab(...)`
+ * calls still land on them — the strip above just shows SRF List as active.
+ */
+const SRF_SUBTABS = [
+  { id: "contract-records", label: "SRF List", icon: FileText },
+  { id: "srf-board", label: "SRF Kanban", icon: LayoutGrid },
+  { id: "transmittal", label: "Transmittal", icon: FileOutput },
+] as const;
+type TabId =
+  | (typeof PARENT_TABS)[number]["id"]
+  | (typeof SRF_SUBTABS)[number]["id"];
+const isSrfSubtab = (t: string) => SRF_SUBTABS.some((s) => s.id === t);
 
 const MYR = (n: number | null | undefined) =>
   n == null
@@ -222,6 +235,20 @@ export default function ContractWorkspace() {
   const [importOpen, setImportOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [hasUnsavedSrfEdits, setHasUnsavedSrfEdits] = useState(false);
+
+  /** Switch tab (top-level or SRF sub-tab), guarding unsaved SRF list edits. */
+  const changeTab = (v: string) => {
+    if (v === tab) return;
+    if (
+      hasUnsavedSrfEdits &&
+      !confirm(
+        "Some changes on the SRF list haven't finished saving yet. Leave this tab anyway? Unsaved changes may be lost.",
+      )
+    )
+      return;
+    setTab(v as TabId);
+    if (typeof window !== "undefined") window.location.hash = v;
+  };
 
   // The hash carries the open tab, so it is preserved either way — a refresh
   // with the overlay up comes back to the same tab underneath it. Opening
@@ -525,18 +552,9 @@ export default function ContractWorkspace() {
       />
 
       <Tabs
-        value={tab}
-        onValueChange={(v) => {
-          if (
-            hasUnsavedSrfEdits &&
-            !confirm(
-              "Some changes on the SRF list haven't finished saving yet. Leave this tab anyway? Unsaved changes may be lost.",
-            )
-          )
-            return;
-          setTab(v as TabId);
-          if (typeof window !== "undefined") window.location.hash = v;
-        }}
+        // The SRF List group's sub-tabs all light up its one trigger here.
+        value={isSrfSubtab(tab) ? "contract-records" : tab}
+        onValueChange={changeTab}
       >
         <TabsList className="h-9 flex-wrap gap-y-1">
           {PARENT_TABS.filter((t) => t.id !== "internal" || !presenting).map((t) => {
@@ -684,185 +702,202 @@ export default function ContractWorkspace() {
         </TabsContent>
 
         <TabsContent value="contract-records" className="mt-4">
-          <div className="bg-card border rounded-lg overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
-              <h3 className="text-sm font-semibold">
-                SRF Records for {c.ctrNumber || c.srfReference || c.quotationNo}
-                {children.data && (
-                  <span className="ml-2 text-xs text-muted-foreground font-normal">
-                    ({children.data.length} records)
-                  </span>
-                )}
-              </h3>
-              <div className="flex items-center gap-2">
-                {isContractSuperAdmin(user) &&
-                  children.data &&
-                  children.data.length > 0 && (
+          {/* SRF List, SRF Kanban and Transmittal: one group, three views. */}
+          <Tabs value={tab} onValueChange={changeTab}>
+            <TabsList className="h-8">
+              {SRF_SUBTABS.map((t) => {
+                const Icon = t.icon;
+                return (
+                  <TabsTrigger key={t.id} value={t.id} className="text-[11px] gap-1.5 px-2.5">
+                    <Icon className="w-3 h-3" />
+                    {t.label}
+                  </TabsTrigger>
+                );
+              })}
+            </TabsList>
+
+            <TabsContent value="contract-records" className="mt-3">
+              <div className="bg-card border rounded-lg overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
+                  <h3 className="text-sm font-semibold">
+                    SRF Records for {c.ctrNumber || c.srfReference || c.quotationNo}
+                    {children.data && (
+                      <span className="ml-2 text-xs text-muted-foreground font-normal">
+                        ({children.data.length} records)
+                      </span>
+                    )}
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    {isContractSuperAdmin(user) &&
+                      children.data &&
+                      children.data.length > 0 && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          aria-label="Discard all SRF records"
+                          title="Discard all SRF records"
+                          className="h-7 w-7 p-0 shrink-0 text-destructive border-destructive/40 hover:bg-destructive/10"
+                          onClick={() => setDiscardOpen(true)}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
                     <Button
                       size="sm"
                       variant="outline"
-                      aria-label="Discard all SRF records"
-                      title="Discard all SRF records"
-                      className="h-7 w-7 p-0 shrink-0 text-destructive border-destructive/40 hover:bg-destructive/10"
-                      onClick={() => setDiscardOpen(true)}
+                      className="gap-1.5 h-7 text-xs"
+                      onClick={() => setTransmittalOpen(true)}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <FileOutput className="w-3.5 h-3.5" />
+                      Print Transmittal
                     </Button>
-                  )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="gap-1.5 h-7 text-xs"
-                  onClick={() => setTransmittalOpen(true)}
-                >
-                  <FileOutput className="w-3.5 h-3.5" />
-                  Print Transmittal
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="gap-1.5 h-7 text-xs"
-                  onClick={() => setImportOpen(true)}
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Import
-                </Button>
-                <Button
-                  size="sm"
-                  className="gap-1.5 h-7 text-xs"
-                  onClick={() => openSrf("new")}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  New SRF
-                </Button>
-              </div>
-            </div>
-            {children.isLoading ? (
-              <div className="p-6 space-y-3">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <Skeleton key={i} className="h-12 w-full" />
-                ))}
-              </div>
-            ) : !children.data || children.data.length === 0 ? (
-              <div className="p-8 text-center text-muted-foreground text-sm">
-                <FileText className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-                <p>No SRF records under this contract yet.</p>
-                <button
-                  type="button"
-                  onClick={() => openSrf("new")}
-                  className="text-primary underline text-xs mt-2 inline-block"
-                >
-                  Add a new SRF record
-                </button>
-              </div>
-            ) : (
-              <SrfList
-                records={(children.data ?? []) as SrfChildRecord[]}
-                onRowClick={(rowId) => openSrf(rowId)}
-                // `sections` is the old text[] column, superseded by
-                // sectionsV2 ({ name, ctrCode }[]) and left unused — reading
-                // it here meant the SRF list never received the contract's
-                // registered sections and silently fell back to deriving
-                // them from whatever the child rows happened to contain.
-                sections={c.sectionsV2?.map((s) => s.name) ?? undefined}
-                onUnsavedChange={setHasUnsavedSrfEdits}
-                onSaved={() => children.refetch()}
-              />
-            )}
-          </div>
-          {id && (
-            <SrfImportDialog
-              parentContractId={id}
-              open={importOpen}
-              onOpenChange={setImportOpen}
-              onImported={() => children.refetch()}
-            />
-          )}
-          {id && (
-            <DiscardAllSrfsDialog
-              contractId={id}
-              ctrNumber={c.ctrNumber}
-              srfCount={children.data?.length ?? 0}
-              open={discardOpen}
-              onOpenChange={setDiscardOpen}
-              onDiscarded={() => children.refetch()}
-            />
-          )}
-          {id && (
-            <SrfTransmittalDialog
-              contractId={id}
-              records={(children.data ?? []) as any[]}
-              open={transmittalOpen}
-              onOpenChange={setTransmittalOpen}
-              // Issuing from the SRF list should land you on the register it
-              // was just added to, not leave you wondering where it went.
-              onIssued={() => setTab("transmittal")}
-            />
-          )}
-        </TabsContent>
-
-        <TabsContent value="srf-board" className="mt-4">
-          <div className="bg-card border rounded-lg overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
-              <h3 className="text-sm font-semibold">
-                SRF Kanban for {c.ctrNumber || c.srfReference || c.quotationNo}
-                {children.data && (
-                  <span className="ml-2 text-xs text-muted-foreground font-normal">
-                    ({children.data.length} records)
-                  </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="gap-1.5 h-7 text-xs"
+                      onClick={() => setImportOpen(true)}
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      Import
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="gap-1.5 h-7 text-xs"
+                      onClick={() => openSrf("new")}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      New SRF
+                    </Button>
+                  </div>
+                </div>
+                {children.isLoading ? (
+                  <div className="p-6 space-y-3">
+                    {Array.from({ length: 6 }).map((_, i) => (
+                      <Skeleton key={i} className="h-12 w-full" />
+                    ))}
+                  </div>
+                ) : !children.data || children.data.length === 0 ? (
+                  <div className="p-8 text-center text-muted-foreground text-sm">
+                    <FileText className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
+                    <p>No SRF records under this contract yet.</p>
+                    <button
+                      type="button"
+                      onClick={() => openSrf("new")}
+                      className="text-primary underline text-xs mt-2 inline-block"
+                    >
+                      Add a new SRF record
+                    </button>
+                  </div>
+                ) : (
+                  <SrfList
+                    records={(children.data ?? []) as SrfChildRecord[]}
+                    onRowClick={(rowId) => openSrf(rowId)}
+                    // `sections` is the old text[] column, superseded by
+                    // sectionsV2 ({ name, ctrCode }[]) and left unused — reading
+                    // it here meant the SRF list never received the contract's
+                    // registered sections and silently fell back to deriving
+                    // them from whatever the child rows happened to contain.
+                    sections={c.sectionsV2?.map((s) => s.name) ?? undefined}
+                    onUnsavedChange={setHasUnsavedSrfEdits}
+                    onSaved={() => children.refetch()}
+                  />
                 )}
-              </h3>
-              <Button
-                size="sm"
-                className="gap-1.5 h-7 text-xs"
-                onClick={() => openSrf("new")}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                New SRF
-              </Button>
-            </div>
-            {children.isLoading ? (
-              <div className="p-6 space-y-3">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <Skeleton key={i} className="h-12 w-full" />
-                ))}
               </div>
-            ) : !children.data || children.data.length === 0 ? (
-              <div className="p-8 text-center text-muted-foreground text-sm">
-                <FileText className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-                <p>No SRF records under this contract yet.</p>
-                <button
-                  type="button"
-                  onClick={() => openSrf("new")}
-                  className="text-primary underline text-xs mt-2 inline-block"
-                >
-                  Add a new SRF record
-                </button>
-              </div>
-            ) : (
-              <div className="p-3">
-                <KanbanBoard
-                  records={(children.data ?? []) as SrfRecord[]}
-                  showParent={false}
-                  onOpenRecord={(rowId) => openSrf(rowId)}
+              {id && (
+                <SrfImportDialog
+                  parentContractId={id}
+                  open={importOpen}
+                  onOpenChange={setImportOpen}
+                  onImported={() => children.refetch()}
                 />
-              </div>
-            )}
-          </div>
-        </TabsContent>
+              )}
+              {id && (
+                <DiscardAllSrfsDialog
+                  contractId={id}
+                  ctrNumber={c.ctrNumber}
+                  srfCount={children.data?.length ?? 0}
+                  open={discardOpen}
+                  onOpenChange={setDiscardOpen}
+                  onDiscarded={() => children.refetch()}
+                />
+              )}
+              {id && (
+                <SrfTransmittalDialog
+                  contractId={id}
+                  records={(children.data ?? []) as any[]}
+                  open={transmittalOpen}
+                  onOpenChange={setTransmittalOpen}
+                  // Issuing from the SRF list should land you on the register it
+                  // was just added to, not leave you wondering where it went.
+                  onIssued={() => setTab("transmittal")}
+                />
+              )}
+            </TabsContent>
 
-        <TabsContent value="transmittal" className="mt-4">
-          {id ? (
-            <TransmittalTab
-              contractId={id}
-              onNew={() => setTransmittalOpen(true)}
-              onOpenSrf={(srfId) => openSrf(srfId)}
-            />
-          ) : (
-            <div className="bg-card border rounded-lg p-8 text-center text-sm text-muted-foreground">
-              Save this contract before issuing a transmittal.
-            </div>
-          )}
+            <TabsContent value="srf-board" className="mt-3">
+              <div className="bg-card border rounded-lg overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
+                  <h3 className="text-sm font-semibold">
+                    SRF Kanban for {c.ctrNumber || c.srfReference || c.quotationNo}
+                    {children.data && (
+                      <span className="ml-2 text-xs text-muted-foreground font-normal">
+                        ({children.data.length} records)
+                      </span>
+                    )}
+                  </h3>
+                  <Button
+                    size="sm"
+                    className="gap-1.5 h-7 text-xs"
+                    onClick={() => openSrf("new")}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    New SRF
+                  </Button>
+                </div>
+                {children.isLoading ? (
+                  <div className="p-6 space-y-3">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <Skeleton key={i} className="h-12 w-full" />
+                    ))}
+                  </div>
+                ) : !children.data || children.data.length === 0 ? (
+                  <div className="p-8 text-center text-muted-foreground text-sm">
+                    <FileText className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
+                    <p>No SRF records under this contract yet.</p>
+                    <button
+                      type="button"
+                      onClick={() => openSrf("new")}
+                      className="text-primary underline text-xs mt-2 inline-block"
+                    >
+                      Add a new SRF record
+                    </button>
+                  </div>
+                ) : (
+                  <div className="p-3">
+                    <KanbanBoard
+                      records={(children.data ?? []) as SrfRecord[]}
+                      showParent={false}
+                      onOpenRecord={(rowId) => openSrf(rowId)}
+                    />
+                  </div>
+                )}
+              </div>
+            </TabsContent>
+
+            <TabsContent value="transmittal" className="mt-3">
+              {id ? (
+                <TransmittalTab
+                  contractId={id}
+                  onNew={() => setTransmittalOpen(true)}
+                  onOpenSrf={(srfId) => openSrf(srfId)}
+                />
+              ) : (
+                <div className="bg-card border rounded-lg p-8 text-center text-sm text-muted-foreground">
+                  Save this contract before issuing a transmittal.
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
         </TabsContent>
 
         <TabsContent value="manpower-planner" className="mt-4">

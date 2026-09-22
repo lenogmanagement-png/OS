@@ -48,7 +48,6 @@ import {
   DropdownMenuContent,
 } from "@/components/ui/dropdown-menu";
 import { ContractDashboardReport } from "@/components/contract-dashboard-report";
-import { DashboardPdfButton } from "@/components/dashboard-pdf-button";
 import { CommercialDarkReport } from "@/components/commercial-dark-report";
 // The composition the printed sheet is built from, shared with it so the two
 // media cannot drift. The palette is the sheet's own in dark, restated for ink
@@ -1790,17 +1789,9 @@ export function CommercialDashboard({
                 <FileText className="w-3 h-3" /> Generate Report
               </button>
             )}
-            {/* Two different documents, deliberately. Generate Report opens
-                the designed commercial summary; this prints the dashboard as
-                it stands, four sheets of it. */}
-            <DashboardPdfButton
-              kind="commercial-dashboard"
-              fileName={`Commercial Dashboard ${new Date().toISOString().slice(0, 10)}`}
-              onPrepare={setPdfPreparing}
-            />
-            {/* The presentation sheet: the same figures as the export beside
-                it, composed as one dark landscape page rather than as this
-                page scaled. */}
+            {/* The export: the dashboard's figures composed as dark landscape
+                sheets. It replaced the "Export PDF" button that printed this
+                page scaled onto paper. */}
             <button
               onClick={() => setDarkReportOpen(true)}
               className="flex items-center gap-1.5 text-[10px] border rounded-md px-2.5 py-1.5 transition-colors print:hidden"
@@ -1809,9 +1800,9 @@ export function CommercialDashboard({
                 color: TEXT,
                 backgroundColor: PANEL,
               }}
-              title="One dark landscape sheet, in the presentation styling"
+              title="Dark landscape sheets, in the presentation styling"
             >
-              <FileDown className="w-3 h-3" /> 2nd Export
+              <FileDown className="w-3 h-3" /> Export Report
             </button>
             <div
               className="flex items-center gap-1.5 text-[11px] border rounded-md px-2.5 py-1.5"

@@ -1584,7 +1584,7 @@ export function CommercialDarkReport({
 
   const sheetTwo =
     d && sCurve.data && !sCurveEmpty ? (
-      <Sheet title={title} today={today}>
+      <Sheet title={title} today={today} subject="CONTRACT PROJECTION AND DOCUMENT PROGRESS">
         <Panel style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
           <PanelTitle>Cumulative Value by Stage</PanelTitle>
           <ComposedChart
@@ -1975,10 +1975,10 @@ export function CommercialDarkReport({
     >
       <DialogContent className="max-w-5xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Presentation Export</DialogTitle>
+          <DialogTitle>Export Report</DialogTitle>
           <DialogDescription>
-            The dashboard as a single dark landscape sheet. Use "Save as PDF" in
-            the print dialog.
+            The dashboard as dark landscape sheets. Use "Save as PDF" in the
+            print dialog.
           </DialogDescription>
         </DialogHeader>
 
