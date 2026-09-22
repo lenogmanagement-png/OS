@@ -20,6 +20,7 @@ import {
   getClaim,
   prefillClaim,
   updateClaimQty,
+  updateClaimBasic,
   setStatutoryLock,
   deleteClaimLine,
   syncClaimToInvoice,
@@ -111,6 +112,51 @@ function QtyCell({
     />
   );
 }
+
+/**
+ * A money input for the Basic Salary line's salary and deduction, committed
+ * on blur for the same reason as QtyCell.
+ */
+function MoneyCell({
+  value,
+  disabled,
+  label,
+  onCommit,
+}: {
+  value: number;
+  disabled: boolean;
+  label: string;
+  onCommit: (n: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  return (
+    <label className="flex flex-col gap-0.5 text-[10px] text-muted-foreground">
+      {label}
+      <Input
+        type="number"
+        step="0.01"
+        min="0"
+        value={draft}
+        disabled={disabled}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          const n = draft.trim() === "" ? 0 : Number(draft);
+          if (!Number.isFinite(n) || n < 0) {
+            setDraft(String(value));
+            return;
+          }
+          if (n !== value) onCommit(n);
+        }}
+        className="h-7 w-24 text-right text-xs tabular-nums px-1.5"
+      />
+    </label>
+  );
+}
+
+/** The Basic Salary line's salary as keyed — its claimed money when never split. */
+const basicGrossOf = (l: ClaimLine) =>
+  l.basicGross ?? round2(l.unitQty * (l.unitPrice > 0 ? l.unitPrice : 1));
 
 /**
  * The quotation table's calculators, in one shell.
@@ -322,6 +368,14 @@ export function SupportServicesClaim({
       toast({ title: "Could not change the lock", description: reason(e), variant: "destructive" }),
   });
 
+  const setBasic = useMutation({
+    mutationFn: ({ id, ...values }: { id: number; basicGross?: number; basicDeduction?: number }) =>
+      updateClaimBasic(id, values),
+    onSuccess: invalidate,
+    onError: (e: unknown) =>
+      toast({ title: "Could not save the Basic Salary", description: reason(e), variant: "destructive" }),
+  });
+
   const removeLine = useMutation({
     mutationFn: (id: number) => deleteClaimLine(id),
     onSuccess: invalidate,
@@ -377,9 +431,14 @@ export function SupportServicesClaim({
     setMaxHeight(Math.round(head + (cut - top)));
   }, [lines, groups.length]);
 
-  /** The worker's Basic Salary claim line — what OT and statutory derive from. */
-  const basicSalaryOf = (siblings: ClaimLine[]) =>
-    Number(siblings.find((s) => s.rateType === "Basic Salary")?.unitQty) || 0;
+  /**
+   * The worker's Basic Salary as keyed, before its deduction — what the OT
+   * rate is worked from, so a deduction does not lower the hourly rate.
+   */
+  const basicSalaryOf = (siblings: ClaimLine[]) => {
+    const basic = siblings.find((s) => s.rateType === "Basic Salary");
+    return basic ? basicGrossOf(basic) : 0;
+  };
 
   /**
    * Full monthly salary for the prorate calculator, taken from the parent
@@ -392,7 +451,7 @@ export function SupportServicesClaim({
       (m) => m.name === l.workerName && m.position === l.parentPosition,
     );
     const fromRoster = Number(person?.salary);
-    return Number.isFinite(fromRoster) && fromRoster > 0 ? fromRoster : l.unitQty || 0;
+    return Number.isFinite(fromRoster) && fromRoster > 0 ? fromRoster : basicGrossOf(l);
   };
 
   /**
@@ -405,9 +464,12 @@ export function SupportServicesClaim({
   const applyCost = (l: ClaimLine, cost: number) =>
     setQty.mutate({ id: l.id, qty: round2(l.unitPrice > 0 ? cost / l.unitPrice : cost) });
 
-  /** Basic Salary keeps its own unit price, so the money goes in as the qty. */
+  /**
+   * The prorated salary is the salary as keyed: it goes into the Basic Salary
+   * cell, and any deduction still comes off it.
+   */
   const applyAmount = (l: ClaimLine, amount: number) =>
-    setQty.mutate({ id: l.id, qty: round2(amount) });
+    setBasic.mutate({ id: l.id, basicGross: round2(amount) });
 
   /** The calculator that belongs to this rate type, if any. */
   const calculatorFor = (l: ClaimLine, siblings: ClaimLine[]) => {
@@ -588,7 +650,27 @@ export function SupportServicesClaim({
                         </td>
                       </>
                     )}
-                    <td className="px-2 py-1.5">{l.rateType}</td>
+                    <td className="px-2 py-1.5">
+                      {l.rateType}
+                      {/* Basic Salary is keyed as the salary and a deduction;
+                          the line claims the difference. */}
+                      {l.rateType === "Basic Salary" && (
+                        <div className="flex items-end gap-1.5 mt-1">
+                          <MoneyCell
+                            label="Basic Salary"
+                            value={basicGrossOf(l)}
+                            disabled={setBasic.isPending || locked}
+                            onCommit={(n) => setBasic.mutate({ id: l.id, basicGross: n })}
+                          />
+                          <MoneyCell
+                            label="Deduction"
+                            value={l.basicDeduction ?? 0}
+                            disabled={setBasic.isPending || locked}
+                            onCommit={(n) => setBasic.mutate({ id: l.id, basicDeduction: n })}
+                          />
+                        </div>
+                      )}
+                    </td>
                     <td className="px-2 py-1.5 text-muted-foreground">{l.itemCode || "—"}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{money(l.unitPrice)}</td>
                     <td className="px-2 py-1.5">
@@ -632,6 +714,18 @@ export function SupportServicesClaim({
                                 <LockOpen className="w-3.5 h-3.5" />
                               )}
                             </button>
+                          </>
+                        ) : l.rateType === "Basic Salary" ? (
+                          <>
+                            {/* Derived: Basic Salary − Deduction, keyed in
+                                the Item column. */}
+                            <span
+                              className="tabular-nums text-muted-foreground cursor-help underline decoration-dotted underline-offset-2"
+                              title={`Basic Salary ${money(basicGrossOf(l))} − Deduction ${money(l.basicDeduction ?? 0)}`}
+                            >
+                              {money(l.unitQty)}
+                            </span>
+                            {calculatorFor(l, g.lines)}
                           </>
                         ) : (
                           <>

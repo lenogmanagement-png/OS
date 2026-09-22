@@ -53,6 +53,17 @@ export const supportServicesClaimLinesTable = pgTable(
       .default("0"),
     durationUnit: text("duration_unit"),
 
+    /**
+     * Basic Salary line only: the salary as keyed, and a deduction from it.
+     * The line's claimed amount (`unitQty` × `unitPrice`) is gross − deduction;
+     * the OT rate is worked from the gross — normal rate = gross ÷ 26 ÷ 8 —
+     * so a deduction (unpaid leave, say) does not lower the hourly rate.
+     * Null on lines keyed before these existed, and on every other rate type:
+     * there the claimed amount is the gross and the deduction is nil.
+     */
+    basicGross: numeric("basic_gross", { precision: 18, scale: 2 }),
+    basicDeduction: numeric("basic_deduction", { precision: 18, scale: 2 }),
+
     /** Keeps the claim in the order the quotation reads. */
     sortOrder: integer("sort_order").notNull().default(0),
 

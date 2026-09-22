@@ -373,6 +373,9 @@ export function SupportServicesPayrollSummary({
               // Additions always lead with the two OT amounts the claim
               // supplies; deductions are entirely payroll's. Both then carry
               // a Sub Total line, matching the source report.
+              // The OT rate is worked from the Basic Salary as keyed on the
+              // claim, before its deduction; Tot Sal is after it.
+              const rateBase = r.basicSalary ?? r.totSal;
               const addRows = [
                 { label: "OT 1.5 AMOUNT", amount: r.ot15, fixed: true as const, multiplier: 1.5 },
                 { label: "OT 2.0 AMOUNT", amount: r.ot20, fixed: true as const, multiplier: 2.0 },
@@ -430,16 +433,21 @@ export function SupportServicesPayrollSummary({
                             </td>
                             <td rowSpan={span} className={cn(FRAME, "px-1.5 py-1 text-center tabular-nums")}>
                               {rm(r.totSal)}
+                              {rateBase !== r.totSal && (
+                                <span className="block text-[9px] text-muted-foreground whitespace-nowrap">
+                                  {rm(rateBase)} − {rm(rateBase - r.totSal)} deduction
+                                </span>
+                              )}
                               {/* The per-hour normal rate the OT rows are
                                   worked from, as its own line under the
                                   salary. */}
                               <div className="mt-1 pt-1 border-t border-dashed border-[color:var(--pr-rule)]/40">
                                 <span className="block text-[9px] text-muted-foreground">Normal Rate</span>
-                                {r.totSal > 0 ? (
+                                {rateBase > 0 ? (
                                   <>
-                                    <span className="block">{rm(r.totSal / 26 / 8)}/h</span>
+                                    <span className="block">{rm(rateBase / 26 / 8)}/h</span>
                                     <span className="block text-[9px] text-muted-foreground whitespace-nowrap">
-                                      {rm(r.totSal)} ÷ 26 ÷ 8
+                                      {rm(rateBase)} ÷ 26 ÷ 8
                                     </span>
                                   </>
                                 ) : (
@@ -493,12 +501,12 @@ export function SupportServicesPayrollSummary({
                             row's multiplier. */}
                         <td className={cn(FRAME, "px-0.5 py-0.5 text-center tabular-nums")}>
                           {a && a.fixed && !isSubTotal && !isAdder ? (
-                            r.totSal > 0 ? (
+                            rateBase > 0 ? (
                               <span
                                 className="pr-1"
-                                title={`${rm(r.totSal / 26 / 8)} × ${a.multiplier.toFixed(1)}`}
+                                title={`${rm(rateBase / 26 / 8)} × ${a.multiplier.toFixed(1)}`}
                               >
-                                {rm((r.totSal / 26 / 8) * a.multiplier)}/h
+                                {rm((rateBase / 26 / 8) * a.multiplier)}/h
                               </span>
                             ) : (
                               <span className="pr-1">—</span>
@@ -510,7 +518,7 @@ export function SupportServicesPayrollSummary({
                         <td className={cn(FRAME, "px-0.5 py-0.5 text-center tabular-nums")}>
                           {(() => {
                             const hoursOf = (amount: number, multiplier: number) =>
-                              otWorking(r.totSal, amount, multiplier)?.hours ?? null;
+                              otWorking(rateBase, amount, multiplier)?.hours ?? null;
                             if (isSubTotal) {
                               const h15 = hoursOf(r.ot15, 1.5);
                               const h20 = hoursOf(r.ot20, 2.0);
@@ -526,7 +534,7 @@ export function SupportServicesPayrollSummary({
                                 title={
                                   h == null
                                     ? "No Basic Salary, so there is no rate to work the hours back from"
-                                    : `${rm(a.amount)} ÷ (${rm(r.totSal / 26 / 8)} × ${a.multiplier.toFixed(1)})`
+                                    : `${rm(a.amount)} ÷ (${rm(rateBase / 26 / 8)} × ${a.multiplier.toFixed(1)})`
                                 }
                               >
                                 {h == null ? "—" : hoursText(h)}

@@ -137,6 +137,13 @@ export interface ClaimLine {
   itemCode: string | null;
   unitPrice: number;
   unitQty: number;
+  /**
+   * Basic Salary line only: the salary as keyed and the deduction from it.
+   * The line claims gross − deduction; the OT rate is worked from the gross.
+   * Null on lines keyed before the pair existed.
+   */
+  basicGross?: number | null;
+  basicDeduction?: number | null;
   durationUnit: string | null;
   sortOrder: number;
   totalPrice: number;
@@ -158,8 +165,10 @@ export interface PayrollRow {
   workerName: string;
   position: string;
   empCode: string;
-  /** From the claim — not editable here. */
+  /** From the claim — not editable here. Basic Salary after its deduction. */
   totSal: number;
+  /** Basic Salary as keyed on the claim, before the deduction — the OT rate's base. */
+  basicSalary?: number;
   ot15: number;
   ot20: number;
   extraAdditions: PayrollAdjustment[];
@@ -234,6 +243,17 @@ export function setStatutoryLock(
     `/api/contracts/${contractId}/support-services-claim/statutory-lock`,
     { method: "POST", body: JSON.stringify({ workerName, locked }) },
   );
+}
+
+/** Key the Basic Salary line's salary and/or deduction; its qty follows. */
+export function updateClaimBasic(
+  lineId: number,
+  values: { basicGross?: number; basicDeduction?: number },
+) {
+  return request<ClaimLine>(`/api/support-services-claim/${lineId}`, {
+    method: "PATCH",
+    body: JSON.stringify(values),
+  });
 }
 
 export function deleteClaimLine(lineId: number) {
@@ -343,9 +363,14 @@ export function applyPayrollMonth(
   worker: string,
   year: number,
   month: number,
+  /**
+   * Positions in the month's `deductions` list to bring across as the Basic
+   * Salary line's deduction. Omit to keep the claim's current deduction.
+   */
+  deductionItems?: number[],
 ) {
   return request<ApplyPayrollResult>(
     `/api/contracts/${contractId}/support-services-claim/apply-payroll`,
-    { method: "POST", body: JSON.stringify({ worker, year, month }) },
+    { method: "POST", body: JSON.stringify({ worker, year, month, deductionItems }) },
   );
 }

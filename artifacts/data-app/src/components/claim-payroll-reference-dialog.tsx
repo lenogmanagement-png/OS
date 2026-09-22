@@ -11,6 +11,8 @@
 import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { ArrowLeft, CalendarDays, Loader2, TriangleAlert } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { fetchStatutoryEstimate, statutoryEstimateKey } from "@/lib/statutory-api";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -94,10 +96,43 @@ export function ClaimPayrollReferenceDialog({
 }) {
   const { toast } = useToast();
   const [chosen, setChosen] = useState<PayrollReferenceMonth | null>(null);
+  /**
+   * The HR deduction items ticked to come off the Basic Salary, by position.
+   * None by default: HR's list can hold an advance or a loan repayment,
+   * which is not a cut to the salary the client is billed for.
+   */
+  const [picked, setPicked] = useState<Set<number>>(new Set());
 
   useEffect(() => {
     if (!open) setChosen(null);
   }, [open]);
+  useEffect(() => setPicked(new Set()), [chosen]);
+
+  const pickedDeduction = chosen
+    ? [...picked].reduce((t, i) => t + Math.abs(Number(chosen.deductions[i]?.amount) || 0), 0)
+    : 0;
+  const netBasic = chosen ? Math.max(0, chosen.basicSalary - pickedDeduction) : 0;
+  const ot = chosen ? chosen.otNormal + chosen.otSunPh : 0;
+
+  // The claim's Statutory Contribution is worked on the salary after the
+  // deduction, so once one is ticked the preview asks for that figure —
+  // the claim's own rule too: no Basic Salary, no contribution on OT alone.
+  const netStatutory = useQuery({
+    queryKey: statutoryEstimateKey(netBasic, netBasic > 0 ? ot : 0, chosen?.claimStatutory.age ?? null),
+    queryFn: () =>
+      fetchStatutoryEstimate({
+        basic: netBasic,
+        ot: netBasic > 0 ? ot : 0,
+        age: chosen?.claimStatutory.age ?? null,
+      }),
+    enabled: !!chosen && pickedDeduction > 0,
+  });
+  const statutoryTotal =
+    pickedDeduction > 0
+      ? netBasic > 0
+        ? netStatutory.data?.total ?? null
+        : 0
+      : chosen?.claimStatutory.total ?? 0;
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["claim-payroll-months", contractId, worker],
@@ -107,7 +142,15 @@ export function ClaimPayrollReferenceDialog({
 
   const apply = useMutation({
     mutationFn: (m: PayrollReferenceMonth) =>
-      applyPayrollMonth(contractId, worker, m.year, m.month),
+      // A month with no HR deductions leaves the claim's own deduction alone;
+      // otherwise the ticked items (none ticked = nothing) replace it.
+      applyPayrollMonth(
+        contractId,
+        worker,
+        m.year,
+        m.month,
+        m.deductions.length > 0 ? [...picked] : undefined,
+      ),
     onSuccess: (res) => {
       onApplied();
       onOpenChange(false);
@@ -164,25 +207,77 @@ export function ClaimPayrollReferenceDialog({
           <div className="space-y-3">
             <div className="rounded-md border p-3">
               <Row label="Basic Salary" value={chosen.basicSalary} />
+              {pickedDeduction > 0 && (
+                <>
+                  <Row label="Less deduction" value={-pickedDeduction} hint="ticked below" />
+                  <Row label="Basic Salary claimed" value={netBasic} />
+                </>
+              )}
               <Row label="Normal OT Hours" value={chosen.otNormal} />
               <Row label="Sun/PH OT Hours" value={chosen.otSunPh} />
-              <Row
-                label="Statutory Contribution"
-                value={chosen.claimStatutory.total}
-                hint="recalculated"
-              />
+              {statutoryTotal == null ? (
+                <div className="text-muted-foreground flex items-center justify-between py-1 text-sm">
+                  Statutory Contribution
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                </div>
+              ) : (
+                <Row
+                  label="Statutory Contribution"
+                  value={statutoryTotal}
+                  hint={pickedDeduction > 0 ? "on the salary after deduction" : "recalculated"}
+                />
+              )}
               <Row
                 label="Applied to this claim"
-                value={
-                  chosen.basicSalary +
-                  chosen.otNormal +
-                  chosen.otSunPh +
-                  chosen.claimStatutory.total
-                }
+                value={netBasic + ot + (statutoryTotal ?? 0)}
                 strong
               />
             </div>
 
+            {/* HR's deductions for the month, each one a choice. Only ticked
+                items come off the Basic Salary, and they replace whatever
+                deduction the claim line had. */}
+            {chosen.deductions.length > 0 && (
+              <div className="rounded-md border p-3">
+                <p className="text-sm font-medium">Deductions to bring across</p>
+                <p className="text-muted-foreground mb-2 text-xs">
+                  Tick the ones that reduce the salary being billed (unpaid leave, say). Leave
+                  out advances and loan repayments. What you tick replaces the claim's current
+                  deduction — tick nothing and the claim's deduction becomes 0.
+                </p>
+                <div className="space-y-1.5">
+                  {chosen.deductions.map((d, i) => (
+                    <label
+                      key={i}
+                      className="flex cursor-pointer items-center justify-between gap-3 text-sm"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Checkbox
+                          checked={picked.has(i)}
+                          onCheckedChange={(v) =>
+                            setPicked((prev) => {
+                              const next = new Set(prev);
+                              if (v) next.add(i);
+                              else next.delete(i);
+                              return next;
+                            })
+                          }
+                        />
+                        {d.label || "(no description)"}
+                      </span>
+                      <span className="tabular-nums">{money(Math.abs(Number(d.amount) || 0))}</span>
+                    </label>
+                  ))}
+                </div>
+                {pickedDeduction > chosen.basicSalary && (
+                  <p className="text-destructive mt-2 text-xs">
+                    The ticked deductions come to more than the Basic Salary.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {pickedDeduction === 0 && (
             <div className="text-muted-foreground space-y-1 text-xs">
               <p className="text-foreground font-medium">
                 How the Statutory Contribution was reached
@@ -196,6 +291,7 @@ export function ClaimPayrollReferenceDialog({
               </p>
               <p>{eisBasis(chosen.claimStatutory)}</p>
             </div>
+            )}
 
             {/*
               The claim bills the published-table figure, not what HR remitted.
@@ -203,7 +299,8 @@ export function ClaimPayrollReferenceDialog({
               it is the one thing a person checking this screen would want to
               know, and there is no way to see it anywhere else.
             */}
-            {Math.abs(chosen.payrollEmployer.total - chosen.claimStatutory.total) >= 0.01 && (
+            {statutoryTotal != null &&
+              Math.abs(chosen.payrollEmployer.total - statutoryTotal) >= 0.01 && (
               <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs">
                 <div className="flex items-start gap-2">
                   <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
@@ -217,22 +314,21 @@ export function ClaimPayrollReferenceDialog({
                       {money(chosen.payrollEmployer.hrdf)}).
                     </p>
                     <p className="text-muted-foreground">
-                      The claim bills {money(chosen.claimStatutory.total)} — EPF, SOCSO
+                      The claim bills {money(statutoryTotal ?? 0)} — EPF, SOCSO
                       and EIS read off the published tables, with no HRDF. That is what
-                      the claim has always billed; only Basic Salary and OT are being
-                      brought across.
+                      the claim has always billed; only Basic Salary, OT and any
+                      ticked deductions are being brought across.
                     </p>
                   </div>
                 </div>
               </div>
             )}
 
-            {(chosen.additionsTotal > 0 || chosen.deductionsTotal > 0) && (
+            {chosen.additionsTotal > 0 && (
               <p className="text-muted-foreground text-xs">
                 This payroll month also carries additions of{" "}
-                {money(chosen.additionsTotal)} and deductions of{" "}
-                {money(chosen.deductionsTotal)}. The claim has no line for either, so
-                they are not brought across.
+                {money(chosen.additionsTotal)}. The claim has no line for them, so they
+                are not brought across.
               </p>
             )}
           </div>
@@ -282,7 +378,10 @@ export function ClaimPayrollReferenceDialog({
               Cancel
             </Button>
             {chosen && (
-              <Button onClick={() => apply.mutate(chosen)} disabled={apply.isPending}>
+              <Button
+                onClick={() => apply.mutate(chosen)}
+                disabled={apply.isPending || pickedDeduction > chosen.basicSalary}
+              >
                 {apply.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Proceed
               </Button>

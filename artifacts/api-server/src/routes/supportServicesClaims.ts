@@ -252,6 +252,8 @@ async function readClaim(contractId: number) {
     durationUnit: unitFor(l.rateType, l.durationUnit),
     unitPrice: num(l.unitPrice),
     unitQty: num(l.unitQty),
+    basicGross: l.basicGross == null ? null : num(l.basicGross),
+    basicDeduction: l.basicDeduction == null ? null : num(l.basicDeduction),
     totalPrice: round2(lineTotal(l)),
     statutory: null as Statutory | null,
     statutoryLocked: false,
@@ -425,10 +427,54 @@ router.patch("/support-services-claim/:lineId", async (req, res): Promise<void> 
     return;
   }
 
-  // Quantity is the only thing this endpoint writes. Position and rate come
-  // from the quotation and are not the claim's to change.
-  const raw = (req.body ?? {}).unitQty;
-  const qty = Number(raw);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+
+  // Basic Salary: the salary and its deduction are keyed, and the quantity
+  // follows as gross − deduction — see `basicGross` in the schema. Either
+  // may be sent alone; the other keeps its stored value.
+  if (body["basicGross"] !== undefined || body["basicDeduction"] !== undefined) {
+    if (existing.rateType !== "Basic Salary") {
+      res.status(400).json({ error: "Only the Basic Salary line has a salary and deduction" });
+      return;
+    }
+    const price = num(existing.unitPrice);
+    const gross =
+      body["basicGross"] !== undefined
+        ? Number(body["basicGross"])
+        : existing.basicGross != null
+          ? num(existing.basicGross)
+          : round2(num(existing.unitQty) * (price > 0 ? price : 1));
+    const deduction =
+      body["basicDeduction"] !== undefined
+        ? Number(body["basicDeduction"])
+        : num(existing.basicDeduction);
+    if (!Number.isFinite(gross) || gross < 0 || !Number.isFinite(deduction) || deduction < 0) {
+      res.status(400).json({ error: "Basic Salary and deduction must be non-negative numbers" });
+      return;
+    }
+    if (deduction > gross) {
+      res.status(400).json({ error: "The deduction cannot be more than the Basic Salary" });
+      return;
+    }
+    const net = gross - deduction;
+    await db
+      .update(supportServicesClaimLinesTable)
+      .set({
+        basicGross: gross.toFixed(2),
+        basicDeduction: deduction.toFixed(2),
+        // Money is the quantity against the line's own rate, the convention
+        // every claim calculator writes with.
+        unitQty: (price > 0 ? net / price : net).toFixed(2),
+      })
+      .where(eq(supportServicesClaimLinesTable.id, lineId));
+    const line = (await readClaim(existing.contractId)).find((l) => l.id === lineId);
+    res.json(line);
+    return;
+  }
+
+  // Otherwise the quantity is the only thing this endpoint writes. Position
+  // and rate come from the quotation and are not the claim's to change.
+  const qty = Number(body["unitQty"]);
   if (!Number.isFinite(qty) || qty < 0) {
     res.status(400).json({ error: "unitQty must be a non-negative number" });
     return;
@@ -436,7 +482,14 @@ router.patch("/support-services-claim/:lineId", async (req, res): Promise<void> 
 
   const [updated] = await db
     .update(supportServicesClaimLinesTable)
-    .set({ unitQty: qty.toFixed(2) })
+    .set({
+      unitQty: qty.toFixed(2),
+      // A quantity typed straight onto a Basic Salary line replaces the
+      // salary/deduction pair: it is the whole salary, nothing deducted.
+      ...(existing.rateType === "Basic Salary"
+        ? { basicGross: null, basicDeduction: null }
+        : {}),
+    })
     .where(eq(supportServicesClaimLinesTable.id, lineId))
     .returning();
 
@@ -774,6 +827,12 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
 
     // From the claim — read-only in the report.
     const totSal = amountOf(ls, "Basic Salary");
+    // The salary as keyed on the claim, before its deduction — what the OT
+    // rate is worked from. Lines keyed before the pair existed use their
+    // claimed amount, which is the same thing with nothing deducted.
+    const basicSalary = ls
+      .filter((l) => l.rateType === "Basic Salary")
+      .reduce((s, l) => s + (l.basicGross ?? l.totalPrice), 0);
     const ot15 = amountOf(ls, "Normal OT Hours");
     const ot20 = amountOf(ls, "Sun/PH OT Hours");
     const position = ls[0]?.parentPosition ?? "";
@@ -818,6 +877,7 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
       position,
       empCode: p?.empCode ?? "",
       totSal: r2(totSal),
+      basicSalary: r2(basicSalary),
       ot15: r2(ot15),
       ot20: r2(ot20),
       extraAdditions,
@@ -1130,6 +1190,39 @@ router.post(
     // Money goes in as the quantity against the line's own unit price — the
     // same convention the OT and prorate calculators already write with, so a
     // line carrying a real rate instead of RM1 still lands on the right total.
+    /**
+     * The HR deduction items picked in the preview, by their position in the
+     * month's `deductions` list, become the Basic Salary line's deduction.
+     * Picked rather than totalled: HR's list can hold things that are not a
+     * cut to the salary being billed (an advance, a loan repayment). Absent
+     * from the body, the claim keeps the deduction it already has.
+     */
+    const picked = body["deductionItems"];
+    let hrDeduction: number | null = null;
+    if (picked !== undefined) {
+      if (!Array.isArray(picked) || !picked.every((i) => Number.isInteger(i))) {
+        res.status(400).json({ error: "deductionItems must be a list of item positions" });
+        return;
+      }
+      const items = line.deductions ?? [];
+      const unknown = (picked as number[]).filter((i) => i < 0 || i >= items.length);
+      if (unknown.length > 0) {
+        res.status(400).json({
+          error: "That payroll month's deductions have changed — reopen it and pick again.",
+        });
+        return;
+      }
+      hrDeduction = round2(
+        [...new Set(picked as number[])].reduce((t, i) => t + Math.abs(num(items[i]!.amount)), 0),
+      );
+      if (hrDeduction > num(line.basicSalary)) {
+        res.status(400).json({
+          error: "The picked deductions come to more than the Basic Salary.",
+        });
+        return;
+      }
+    }
+
     const amounts: Record<string, number> = {
       "Basic Salary": num(line.basicSalary),
       "Normal OT Hours": num(line.otNormal),
@@ -1147,11 +1240,32 @@ router.post(
         continue;
       }
       const price = num(target.unitPrice);
-      const qty = round2(price > 0 ? amounts[rateType]! / price : amounts[rateType]!);
-      if (qty === num(target.unitQty)) continue;
+      // HR's Basic Salary is the salary as keyed; any deduction already on
+      // the line still comes off it, so the claimed amount stays gross − it.
+      const isBasic = rateType === "Basic Salary";
+      const deduction = isBasic
+        ? (hrDeduction ?? Math.min(num(target.basicDeduction), amounts[rateType]!))
+        : 0;
+      const claimed = amounts[rateType]! - deduction;
+      const qty = round2(price > 0 ? claimed / price : claimed);
+      if (
+        qty === num(target.unitQty) &&
+        (!isBasic ||
+          (num(target.basicGross) === round2(amounts[rateType]!) &&
+            num(target.basicDeduction) === deduction))
+      )
+        continue;
       await db
         .update(supportServicesClaimLinesTable)
-        .set({ unitQty: qty.toFixed(2) })
+        .set({
+          unitQty: qty.toFixed(2),
+          ...(isBasic
+            ? {
+                basicGross: amounts[rateType]!.toFixed(2),
+                basicDeduction: deduction.toFixed(2),
+              }
+            : {}),
+        })
         .where(eq(supportServicesClaimLinesTable.id, target.id));
       applied.push({
         rateType,
