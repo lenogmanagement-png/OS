@@ -20,6 +20,8 @@ import { DocumentApprovalBar } from "@/components/document-approval";
 
 const money = (n: number) =>
   n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Every currency figure on the report is shown with its RM. */
+const rm = (n: number) => `RM ${money(n)}`;
 
 
 /**
@@ -38,7 +40,7 @@ const explain = (st: Statutory | undefined, which: "epf" | "socso" | "eis") => {
       : "Date of birth not on record — under-60 basis applied.";
   if (which === "epf")
     return `${epfBasis(st)}. Read off the band the salary falls in, not a flat percentage of it. ${age}`;
-  const base = `${money(st.cappedWages)} (Basic ${money(st.basic)} + OT ${money(st.ot)}, capped at RM6,000)`;
+  const base = `${rm(st.cappedWages)} (Basic ${rm(st.basic)} + OT ${rm(st.ot)}, capped at RM6,000)`;
   return which === "socso"
     ? `SOCSO Act 4 table, Category ${st.socsoCategory} ${bandLabel(st.socsoBand)} on ${base}. Category 1 under 60, Category 2 from 60. ${age}`
     : `${eisBasis(st, base)}. ${age}`;
@@ -52,6 +54,26 @@ const explain = (st: Statutory | undefined, which: "epf" | "socso" | "eis") => {
  * get a step that stays legible, rather than a hardcoded print colour.
  */
 const FRAME = "border-[color:var(--pr-rule)]";
+
+/**
+ * How an OT amount was reached, from the claim's own figures.
+ *
+ * The claim stores OT as money (the claim's OT calculator writes the month's
+ * cost), not hours, so the hours are read back out of the amount:
+ *   normal rate = Basic Salary ÷ 26 days ÷ 8 hours
+ *   OT amount   = hours × normal rate × 1.5 (or 2.0 on Sundays/PHs)
+ * — the same rule the calculator applies. An amount that did not come from the
+ * calculator (imported from HR, typed in) still reads back to its equivalent
+ * hours, which is why they can be fractional. Null without a Basic Salary:
+ * there is no rate to divide by.
+ */
+const otWorking = (basic: number, amount: number, multiplier: number) => {
+  if (!(basic > 0)) return null;
+  const rate = basic / 26 / 8;
+  return { rate, hours: amount / (rate * multiplier) };
+};
+const hoursText = (h: number) =>
+  h.toLocaleString("en-MY", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const TOTAL_RULE = "border-[color:var(--pr-total)]";
 
 /** Numeric cell that only commits on blur, so a refetch can't fight the cursor. */
@@ -59,17 +81,21 @@ function NumCell({
   value,
   onCommit,
   disabled,
-  align = "right",
+  align = "center",
 }: {
   value: number;
   onCommit: (n: number) => void;
   disabled?: boolean;
-  align?: "right" | "left";
+  align?: "right" | "left" | "center";
 }) {
   const [draft, setDraft] = useState(value === 0 ? "" : String(value));
   useEffect(() => setDraft(value === 0 ? "" : String(value)), [value]);
+  // The typed amounts are currency too, so they carry the RM as a fixed
+  // prefix beside the input rather than inside the number being edited.
   return (
-    <input
+    <span className="flex items-center justify-center">
+      <span className="pl-1 text-[11px] text-muted-foreground">RM</span>
+      <input
       type="number"
       step="0.01"
       inputMode="decimal"
@@ -88,9 +114,10 @@ function NumCell({
       className={cn(
         "w-full bg-transparent px-1 py-0.5 text-[11px] tabular-nums outline-none",
         "focus:bg-primary/[0.07] rounded-sm disabled:opacity-60",
-        align === "right" ? "text-right" : "text-left",
+        align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left",
       )}
     />
+    </span>
   );
 }
 
@@ -324,6 +351,10 @@ export function SupportServicesPayrollSummary({
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[180px] text-left")}>Emp. Name</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[90px]")}>Tot Sal</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[120px]")}>Additions</th>
+              {/* The OT rate per hour (normal rate × 1.5 or 2.0), then the
+                  hours worked back from the OT amounts — see otWorking. */}
+              <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[90px]")}>OT Rate</th>
+              <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[64px]")}>Hours</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[80px]")}>Amount</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[120px]")}>Deductions</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[80px]")}>Amount</th>
@@ -343,8 +374,8 @@ export function SupportServicesPayrollSummary({
               // supplies; deductions are entirely payroll's. Both then carry
               // a Sub Total line, matching the source report.
               const addRows = [
-                { label: "OT 1.5 AMOUNT", amount: r.ot15, fixed: true as const },
-                { label: "OT 2.0 AMOUNT", amount: r.ot20, fixed: true as const },
+                { label: "OT 1.5 AMOUNT", amount: r.ot15, fixed: true as const, multiplier: 1.5 },
+                { label: "OT 2.0 AMOUNT", amount: r.ot20, fixed: true as const, multiplier: 2.0 },
                 ...r.extraAdditions.map((a) => ({ ...a, fixed: false as const })),
               ];
               const dedRows = r.deductions.map((d) => ({ ...d, fixed: false as const }));
@@ -397,14 +428,30 @@ export function SupportServicesPayrollSummary({
                                 <Download className="w-2.5 h-2.5" /> Import salary &amp; OT from HR
                               </button>
                             </td>
-                            <td rowSpan={span} className={cn(FRAME, "px-1.5 py-1 text-right tabular-nums")}>
-                              RM {money(r.totSal)}
+                            <td rowSpan={span} className={cn(FRAME, "px-1.5 py-1 text-center tabular-nums")}>
+                              {rm(r.totSal)}
+                              {/* The per-hour normal rate the OT rows are
+                                  worked from, as its own line under the
+                                  salary. */}
+                              <div className="mt-1 pt-1 border-t border-dashed border-[color:var(--pr-rule)]/40">
+                                <span className="block text-[9px] text-muted-foreground">Normal Rate</span>
+                                {r.totSal > 0 ? (
+                                  <>
+                                    <span className="block">{rm(r.totSal / 26 / 8)}/h</span>
+                                    <span className="block text-[9px] text-muted-foreground whitespace-nowrap">
+                                      {rm(r.totSal)} ÷ 26 ÷ 8
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className="block">—</span>
+                                )}
+                              </div>
                             </td>
                           </>
                         )}
 
                         {/* ── Additions ── */}
-                        <td className={cn(FRAME, "px-0.5 py-0.5 text-right")}>
+                        <td className={cn(FRAME, "px-0.5 py-0.5 text-center")}>
                           {isSubTotal ? (
                             <span className="pr-1 font-semibold text-[color:var(--pr-total)]">Sub Total:</span>
                           ) : isAdder ? (
@@ -419,11 +466,11 @@ export function SupportServicesPayrollSummary({
                             a.fixed ? (
                               <span className="pr-1">{a.label}</span>
                             ) : (
-                              <span className="flex items-center gap-0.5">
+                              <span className="flex items-center justify-center gap-0.5">
                                 <TextCell
                                   value={a.label}
                                   placeholder="Description"
-                                  className="text-right"
+                                  className="text-center"
                                   onCommit={(v) => editAdd(aExtraIndex, { label: v })}
                                 />
                                 <button
@@ -442,12 +489,57 @@ export function SupportServicesPayrollSummary({
                             )
                           ) : null}
                         </td>
-                        <td className={cn(FRAME, "px-0.5 py-0.5 text-right tabular-nums")}>
+                        {/* OT Rate: the two OT rows only — normal rate × the
+                            row's multiplier. */}
+                        <td className={cn(FRAME, "px-0.5 py-0.5 text-center tabular-nums")}>
+                          {a && a.fixed && !isSubTotal && !isAdder ? (
+                            r.totSal > 0 ? (
+                              <span
+                                className="pr-1"
+                                title={`${rm(r.totSal / 26 / 8)} × ${a.multiplier.toFixed(1)}`}
+                              >
+                                {rm((r.totSal / 26 / 8) * a.multiplier)}/h
+                              </span>
+                            ) : (
+                              <span className="pr-1">—</span>
+                            )
+                          ) : null}
+                        </td>
+                        {/* Hours: on the two OT rows only, worked back from
+                            the amount; the Sub Total line adds the two up. */}
+                        <td className={cn(FRAME, "px-0.5 py-0.5 text-center tabular-nums")}>
+                          {(() => {
+                            const hoursOf = (amount: number, multiplier: number) =>
+                              otWorking(r.totSal, amount, multiplier)?.hours ?? null;
+                            if (isSubTotal) {
+                              const h15 = hoursOf(r.ot15, 1.5);
+                              const h20 = hoursOf(r.ot20, 2.0);
+                              return h15 == null || h20 == null ? null : (
+                                <span className="pr-1 font-semibold">{hoursText(h15 + h20)}</span>
+                              );
+                            }
+                            if (!a || !a.fixed) return null;
+                            const h = hoursOf(a.amount, a.multiplier);
+                            return (
+                              <span
+                                className="pr-1"
+                                title={
+                                  h == null
+                                    ? "No Basic Salary, so there is no rate to work the hours back from"
+                                    : `${rm(a.amount)} ÷ (${rm(r.totSal / 26 / 8)} × ${a.multiplier.toFixed(1)})`
+                                }
+                              >
+                                {h == null ? "—" : hoursText(h)}
+                              </span>
+                            );
+                          })()}
+                        </td>
+                        <td className={cn(FRAME, "px-0.5 py-0.5 text-center tabular-nums")}>
                           {isSubTotal ? (
-                            <span className="pr-1 font-semibold">{money(r.additionsTotal)}</span>
+                            <span className="pr-1 font-semibold">{rm(r.additionsTotal)}</span>
                           ) : isAdder ? null : a ? (
                             a.fixed ? (
-                              <span className="pr-1">{money(a.amount)}</span>
+                              <span className="pr-1">{rm(a.amount)}</span>
                             ) : (
                               <NumCell
                                 value={a.amount}
@@ -458,7 +550,7 @@ export function SupportServicesPayrollSummary({
                         </td>
 
                         {/* ── Deductions ── */}
-                        <td className={cn(FRAME, "px-0.5 py-0.5 text-right")}>
+                        <td className={cn(FRAME, "px-0.5 py-0.5 text-center")}>
                           {isSubTotal ? (
                             <span className="pr-1 font-semibold text-[color:var(--pr-total)]">Sub Total:</span>
                           ) : isAdder ? (
@@ -470,11 +562,11 @@ export function SupportServicesPayrollSummary({
                               <Plus className="w-3 h-3" /> Deduction
                             </button>
                           ) : d ? (
-                            <span className="flex items-center gap-0.5">
+                            <span className="flex items-center justify-center gap-0.5">
                               <TextCell
                                 value={d.label}
                                 placeholder="Description"
-                                className="text-right"
+                                className="text-center"
                                 onCommit={(v) => editDed(i, { label: v })}
                               />
                               <button
@@ -490,9 +582,9 @@ export function SupportServicesPayrollSummary({
                             </span>
                           ) : null}
                         </td>
-                        <td className={cn(FRAME, "px-0.5 py-0.5 text-right tabular-nums")}>
+                        <td className={cn(FRAME, "px-0.5 py-0.5 text-center tabular-nums")}>
                           {isSubTotal ? (
-                            <span className="pr-1 font-semibold">{money(r.deductionsTotal)}</span>
+                            <span className="pr-1 font-semibold">{rm(r.deductionsTotal)}</span>
                           ) : isAdder ? null : d ? (
                             <NumCell value={d.amount} onCommit={(n) => editDed(i, { amount: n })} />
                           ) : null}
@@ -503,10 +595,10 @@ export function SupportServicesPayrollSummary({
                           <>
                             <td
                               rowSpan={span}
-                              className={cn(FRAME, "px-1.5 py-1 text-right tabular-nums font-medium bg-muted/30")}
+                              className={cn(FRAME, "px-1.5 py-1 text-center tabular-nums font-medium bg-muted/30")}
                               title="Total salary + additions − deductions"
                             >
-                              {money(r.nettWages)}
+                              {rm(r.nettWages)}
                             </td>
                             {(
                               [
@@ -520,7 +612,7 @@ export function SupportServicesPayrollSummary({
                                 rowSpan={span}
                                 className={cn(
                                   FRAME,
-                                  "px-1.5 py-1 text-right tabular-nums bg-muted/30 cursor-help",
+                                  "px-1.5 py-1 text-center tabular-nums bg-muted/30 cursor-help",
                                 )}
                                 title={
                                   r.statutoryLocked
@@ -528,20 +620,20 @@ export function SupportServicesPayrollSummary({
                                     : explain(r.statutory, which)
                                 }
                               >
-                                <span className="inline-flex items-center justify-end gap-1">
+                                <span className="inline-flex items-center justify-center gap-1">
                                   {r.statutoryLocked && (
                                     <Lock className="w-2.5 h-2.5 text-amber-600 print:hidden" />
                                   )}
-                                  {money(val)}
+                                  {rm(val)}
                                 </span>
                               </td>
                             ))}
                             <td
                               rowSpan={span}
-                              className={cn(FRAME, "px-1.5 py-1 text-right tabular-nums font-semibold bg-muted/30")}
+                              className={cn(FRAME, "px-1.5 py-1 text-center tabular-nums font-semibold bg-muted/30")}
                               title="Gross + employer EPF/SOCSO/EIS"
                             >
-                              {money(r.totalCost)}
+                              {rm(r.totalCost)}
                             </td>
                           </>
                         )}
@@ -557,31 +649,33 @@ export function SupportServicesPayrollSummary({
               <td colSpan={2} className={cn(FRAME, "px-1.5 py-1.5 text-right font-bold text-[color:var(--pr-total)]")}>
                 Total:
               </td>
-              <td className={cn(FRAME, "px-1.5 py-1.5 text-right tabular-nums font-semibold")}>
-                {money(totals.totSal ?? 0)}
+              <td className={cn(FRAME, "px-1.5 py-1.5 text-center tabular-nums font-semibold")}>
+                {rm(totals.totSal ?? 0)}
               </td>
               <td className={cn(FRAME)} />
-              <td className={cn(FRAME, "px-1.5 py-1.5 text-right tabular-nums font-semibold")}>
-                {money(totals.additionsTotal ?? 0)}
+              <td className={cn(FRAME)} />
+              <td className={cn(FRAME)} />
+              <td className={cn(FRAME, "px-1.5 py-1.5 text-center tabular-nums font-semibold")}>
+                {rm(totals.additionsTotal ?? 0)}
               </td>
               <td className={cn(FRAME)} />
-              <td className={cn(FRAME, "px-1.5 py-1.5 text-right tabular-nums font-semibold")}>
-                {money(totals.deductionsTotal ?? 0)}
+              <td className={cn(FRAME, "px-1.5 py-1.5 text-center tabular-nums font-semibold")}>
+                {rm(totals.deductionsTotal ?? 0)}
               </td>
               {(
                 ["nettWages", "emplyrEpf", "emplyrSocso", "emplyrEis", "totalCost"] as const
               ).map((k) => (
-                <td key={k} className={cn(FRAME, "px-1.5 py-1.5 text-right tabular-nums font-semibold")}>
-                  {money(totals[k] ?? 0)}
+                <td key={k} className={cn(FRAME, "px-1.5 py-1.5 text-center tabular-nums font-semibold")}>
+                  {rm(totals[k] ?? 0)}
                 </td>
               ))}
             </tr>
             <tr className={cn("border-t-2", TOTAL_RULE)}>
-              <td colSpan={11} className={cn(FRAME, "px-1.5 py-1.5 text-right font-bold text-[color:var(--pr-total)]")}>
+              <td colSpan={13} className={cn(FRAME, "px-1.5 py-1.5 text-right font-bold text-[color:var(--pr-total)]")}>
                 Total Cost Amount :
               </td>
-              <td className={cn(FRAME, "px-1.5 py-1.5 text-right tabular-nums font-bold")}>
-                {money(totals.totalCost ?? 0)}
+              <td className={cn(FRAME, "px-1.5 py-1.5 text-center tabular-nums font-bold")}>
+                {rm(totals.totalCost ?? 0)}
               </td>
             </tr>
           </tfoot>
