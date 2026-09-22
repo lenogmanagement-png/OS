@@ -349,7 +349,7 @@ export function SupportServicesPayrollSummary({
             <tr className="bg-[color:var(--pr-rule)]/[0.08]">
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 w-10")}>No</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[180px] text-left")}>Emp. Name</th>
-              <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[90px]")}>Tot Sal</th>
+              <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[90px]")}>Basic Salary</th>
               <th rowSpan={2} className={cn(FRAME, "px-1.5 py-1 min-w-[120px]")}>Additions</th>
               {/* The OT rate per hour (normal rate × 1.5 or 2.0), then the
                   hours worked back from the OT amounts — see otWorking. */}
@@ -374,14 +374,24 @@ export function SupportServicesPayrollSummary({
               // supplies; deductions are entirely payroll's. Both then carry
               // a Sub Total line, matching the source report.
               // The OT rate is worked from the Basic Salary as keyed on the
-              // claim, before its deduction; Tot Sal is after it.
+              // claim, before its deduction — the Basic Salary column's figure.
               const rateBase = r.basicSalary ?? r.totSal;
               const addRows = [
                 { label: "OT 1.5 AMOUNT", amount: r.ot15, fixed: true as const, multiplier: 1.5 },
                 { label: "OT 2.0 AMOUNT", amount: r.ot20, fixed: true as const, multiplier: 2.0 },
                 ...r.extraAdditions.map((a) => ({ ...a, fixed: false as const })),
               ];
-              const dedRows = r.deductions.map((d) => ({ ...d, fixed: false as const }));
+              // The claim's Basic Salary deduction leads the Deductions column
+              // as a fixed line, the way the OT amounts lead Additions; the
+              // payroll clerk's own deductions follow it.
+              const claimDed = r.claimDeduction ?? 0;
+              const dedOffset = claimDed > 0 ? 1 : 0;
+              const dedRows = [
+                ...(claimDed > 0
+                  ? [{ label: "BASIC SALARY DEDUCTION", amount: claimDed, fixed: true as const }]
+                  : []),
+                ...r.deductions.map((d) => ({ ...d, fixed: false as const })),
+              ];
               const body = Math.max(addRows.length, dedRows.length);
               // +1 for the Sub Total line, +1 for the "add a line" controls.
               const span = body + 2;
@@ -402,8 +412,10 @@ export function SupportServicesPayrollSummary({
                     const isAdder = i === body + 1;
                     const a = addRows[i];
                     const d = dedRows[i];
-                    // Extra additions sit after the two fixed OT rows.
+                    // Extra additions sit after the two fixed OT rows, and the
+                    // clerk's deductions after the claim's fixed one.
                     const aExtraIndex = i - 2;
+                    const dExtraIndex = i - dedOffset;
 
                     return (
                       <tr key={i} className="hover:bg-muted/20">
@@ -433,11 +445,6 @@ export function SupportServicesPayrollSummary({
                             </td>
                             <td rowSpan={span} className={cn(FRAME, "px-1.5 py-1 text-center tabular-nums")}>
                               {rm(r.totSal)}
-                              {rateBase !== r.totSal && (
-                                <span className="block text-[9px] text-muted-foreground whitespace-nowrap">
-                                  {rm(rateBase)} − {rm(rateBase - r.totSal)} deduction
-                                </span>
-                              )}
                               {/* The per-hour normal rate the OT rows are
                                   worked from, as its own line under the
                                   salary. */}
@@ -569,19 +576,28 @@ export function SupportServicesPayrollSummary({
                             >
                               <Plus className="w-3 h-3" /> Deduction
                             </button>
+                          ) : d?.fixed ? (
+                            <span
+                              className="pr-1"
+                              title="From the claim: Basic Salary less its deduction. Change it on the job completion claim."
+                            >
+                              {d.label}
+                            </span>
                           ) : d ? (
                             <span className="flex items-center justify-center gap-0.5">
                               <TextCell
                                 value={d.label}
                                 placeholder="Description"
                                 className="text-center"
-                                onCommit={(v) => editDed(i, { label: v })}
+                                onCommit={(v) => editDed(dExtraIndex, { label: v })}
                               />
                               <button
                                 type="button"
                                 title="Remove"
                                 onClick={() =>
-                                  patch(r, { deductions: r.deductions.filter((_, k) => k !== i) })
+                                  patch(r, {
+                                    deductions: r.deductions.filter((_, k) => k !== dExtraIndex),
+                                  })
                                 }
                                 className="p-0.5 text-muted-foreground hover:text-destructive print:hidden"
                               >
@@ -593,8 +609,10 @@ export function SupportServicesPayrollSummary({
                         <td className={cn(FRAME, "px-0.5 py-0.5 text-center tabular-nums")}>
                           {isSubTotal ? (
                             <span className="pr-1 font-semibold">{rm(r.deductionsTotal)}</span>
-                          ) : isAdder ? null : d ? (
-                            <NumCell value={d.amount} onCommit={(n) => editDed(i, { amount: n })} />
+                          ) : isAdder ? null : d?.fixed ? (
+                            <span className="pr-1">{rm(d.amount)}</span>
+                          ) : d ? (
+                            <NumCell value={d.amount} onCommit={(n) => editDed(dExtraIndex, { amount: n })} />
                           ) : null}
                         </td>
 

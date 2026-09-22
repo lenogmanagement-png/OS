@@ -826,13 +826,19 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
     const p = storedByWorker.get(worker);
 
     // From the claim — read-only in the report.
-    const totSal = amountOf(ls, "Basic Salary");
-    // The salary as keyed on the claim, before its deduction — what the OT
-    // rate is worked from. Lines keyed before the pair existed use their
-    // claimed amount, which is the same thing with nothing deducted.
-    const basicSalary = ls
+    //
+    // The Basic Salary column is the salary as keyed on the claim, before
+    // its deduction — also what the OT rate is worked from. The claim's
+    // deduction then sits in the Deductions column as a fixed line, so Nett
+    // Wages still comes to what the claim bills. Lines keyed before the
+    // salary/deduction pair existed use their claimed amount, which is the
+    // same thing with nothing deducted.
+    const claimedBasic = amountOf(ls, "Basic Salary");
+    const totSal = ls
       .filter((l) => l.rateType === "Basic Salary")
       .reduce((s, l) => s + (l.basicGross ?? l.totalPrice), 0);
+    const basicSalary = totSal;
+    const claimDeduction = Math.max(0, totSal - claimedBasic);
     const ot15 = amountOf(ls, "Normal OT Hours");
     const ot20 = amountOf(ls, "Sun/PH OT Hours");
     const position = ls[0]?.parentPosition ?? "";
@@ -841,7 +847,8 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
     const deductions = ADJ(p?.deductions);
     const additionsTotal =
       ot15 + ot20 + extraAdditions.reduce((s, a) => s + a.amount, 0);
-    const deductionsTotal = deductions.reduce((s, a) => s + a.amount, 0);
+    const deductionsTotal =
+      claimDeduction + deductions.reduce((s, a) => s + a.amount, 0);
 
     const empEpf = num(p?.empEpf);
     const empSocso = num(p?.empSocso);
@@ -856,7 +863,12 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
     // Contribution line — the two documents must never disagree, and neither
     // is a place to type a contribution by hand. A locked worker (the lock
     // beside that claim line) keeps the figures frozen when it was set.
-    const statutory = claimStatutoryFor(totSal, ot15 + ot20, ages.get(workerKey(worker)) ?? null);
+    // On the salary after its deduction, as the claim's own line is.
+    const statutory = claimStatutoryFor(
+      claimedBasic,
+      ot15 + ot20,
+      ages.get(workerKey(worker)) ?? null,
+    );
     const statutoryLocked = p?.statutoryLocked ?? false;
     const emplyrEpf = statutoryLocked ? num(p?.emplyrEpf) : statutory.epf;
     const emplyrSocso = statutoryLocked ? num(p?.emplyrSocso) : statutory.socso;
@@ -878,6 +890,7 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
       empCode: p?.empCode ?? "",
       totSal: r2(totSal),
       basicSalary: r2(basicSalary),
+      claimDeduction: r2(claimDeduction),
       ot15: r2(ot15),
       ot20: r2(ot20),
       extraAdditions,

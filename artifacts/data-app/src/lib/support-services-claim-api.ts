@@ -165,10 +165,15 @@ export interface PayrollRow {
   workerName: string;
   position: string;
   empCode: string;
-  /** From the claim — not editable here. Basic Salary after its deduction. */
+  /**
+   * From the claim — not editable here. The Basic Salary as keyed, before
+   * its deduction (also the OT rate's base); the deduction is `claimDeduction`.
+   */
   totSal: number;
-  /** Basic Salary as keyed on the claim, before the deduction — the OT rate's base. */
+  /** Same as `totSal`; kept for the OT rate's callers. */
   basicSalary?: number;
+  /** The claim's Basic Salary deduction, shown as a fixed Deductions line. */
+  claimDeduction?: number;
   ot15: number;
   ot20: number;
   extraAdditions: PayrollAdjustment[];
