@@ -172,8 +172,10 @@ export interface PayrollRow {
   totSal: number;
   /** Same as `totSal`; kept for the OT rate's callers. */
   basicSalary?: number;
-  /** The claim's Basic Salary deduction, shown as a fixed Deductions line. */
+  /** The claim's Basic Salary deduction, shown as fixed Deductions lines. */
   claimDeduction?: number;
+  /** Its reasons — the HR items ticked in Refer to Payroll Summary — when known. */
+  claimDeductionItems?: { label: string; amount: number }[] | null;
   ot15: number;
   ot20: number;
   extraAdditions: PayrollAdjustment[];

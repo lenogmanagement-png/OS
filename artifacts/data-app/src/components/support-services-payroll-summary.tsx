@@ -384,12 +384,22 @@ export function SupportServicesPayrollSummary({
               // The claim's Basic Salary deduction leads the Deductions column
               // as a fixed line, the way the OT amounts lead Additions; the
               // payroll clerk's own deductions follow it.
+              // One line per reason ticked in Refer to Payroll Summary; a
+              // deduction typed on the claim has no reasons and reads as one.
               const claimDed = r.claimDeduction ?? 0;
-              const dedOffset = claimDed > 0 ? 1 : 0;
+              const fixedDed =
+                claimDed <= 0
+                  ? []
+                  : r.claimDeductionItems && r.claimDeductionItems.length > 0
+                    ? r.claimDeductionItems.map((it) => ({
+                        label: it.label.toUpperCase(),
+                        amount: it.amount,
+                        fixed: true as const,
+                      }))
+                    : [{ label: "BASIC SALARY DEDUCTION", amount: claimDed, fixed: true as const }];
+              const dedOffset = fixedDed.length;
               const dedRows = [
-                ...(claimDed > 0
-                  ? [{ label: "BASIC SALARY DEDUCTION", amount: claimDed, fixed: true as const }]
-                  : []),
+                ...fixedDed,
                 ...r.deductions.map((d) => ({ ...d, fixed: false as const })),
               ];
               const body = Math.max(addRows.length, dedRows.length);
@@ -579,7 +589,7 @@ export function SupportServicesPayrollSummary({
                           ) : d?.fixed ? (
                             <span
                               className="pr-1"
-                              title="From the claim: Basic Salary less its deduction. Change it on the job completion claim."
+                              title="From the claim's Basic Salary deduction. Change it on the job completion claim."
                             >
                               {d.label}
                             </span>

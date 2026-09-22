@@ -462,6 +462,9 @@ router.patch("/support-services-claim/:lineId", async (req, res): Promise<void> 
       .set({
         basicGross: gross.toFixed(2),
         basicDeduction: deduction.toFixed(2),
+        // A deduction typed here is no longer the HR items it may have come
+        // from; changing only the salary leaves them as they were.
+        ...(body["basicDeduction"] !== undefined ? { basicDeductionItems: null } : {}),
         // Money is the quantity against the line's own rate, the convention
         // every claim calculator writes with.
         unitQty: (price > 0 ? net / price : net).toFixed(2),
@@ -487,7 +490,7 @@ router.patch("/support-services-claim/:lineId", async (req, res): Promise<void> 
       // A quantity typed straight onto a Basic Salary line replaces the
       // salary/deduction pair: it is the whole salary, nothing deducted.
       ...(existing.rateType === "Basic Salary"
-        ? { basicGross: null, basicDeduction: null }
+        ? { basicGross: null, basicDeduction: null, basicDeductionItems: null }
         : {}),
     })
     .where(eq(supportServicesClaimLinesTable.id, lineId))
@@ -839,6 +842,16 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
       .reduce((s, l) => s + (l.basicGross ?? l.totalPrice), 0);
     const basicSalary = totSal;
     const claimDeduction = Math.max(0, totSal - claimedBasic);
+    // Its reasons, when it came from ticked HR items and still adds up to
+    // them; otherwise the report shows it as one unnamed deduction.
+    const itemised = ls
+      .filter((l) => l.rateType === "Basic Salary")
+      .flatMap((l) => l.basicDeductionItems ?? []);
+    const claimDeductionItems =
+      itemised.length > 0 &&
+      Math.abs(itemised.reduce((t, it) => t + num(it.amount), 0) - claimDeduction) < 0.01
+        ? itemised
+        : null;
     const ot15 = amountOf(ls, "Normal OT Hours");
     const ot20 = amountOf(ls, "Sun/PH OT Hours");
     const position = ls[0]?.parentPosition ?? "";
@@ -891,6 +904,7 @@ router.get("/contracts/:id/support-services-payroll", async (req, res): Promise<
       totSal: r2(totSal),
       basicSalary: r2(basicSalary),
       claimDeduction: r2(claimDeduction),
+      claimDeductionItems,
       ot15: r2(ot15),
       ot20: r2(ot20),
       extraAdditions,
@@ -1212,6 +1226,7 @@ router.post(
      */
     const picked = body["deductionItems"];
     let hrDeduction: number | null = null;
+    let hrPickedItems: { label: string; amount: number }[] | null = null;
     if (picked !== undefined) {
       if (!Array.isArray(picked) || !picked.every((i) => Number.isInteger(i))) {
         res.status(400).json({ error: "deductionItems must be a list of item positions" });
@@ -1225,9 +1240,13 @@ router.post(
         });
         return;
       }
-      hrDeduction = round2(
-        [...new Set(picked as number[])].reduce((t, i) => t + Math.abs(num(items[i]!.amount)), 0),
-      );
+      hrPickedItems = [...new Set(picked as number[])]
+        .sort((a, b) => a - b)
+        .map((i) => ({
+          label: String(items[i]!.label ?? "").trim() || "Deduction",
+          amount: round2(Math.abs(num(items[i]!.amount))),
+        }));
+      hrDeduction = round2(hrPickedItems.reduce((t, it) => t + it.amount, 0));
       if (hrDeduction > num(line.basicSalary)) {
         res.status(400).json({
           error: "The picked deductions come to more than the Basic Salary.",
@@ -1265,7 +1284,8 @@ router.post(
         qty === num(target.unitQty) &&
         (!isBasic ||
           (num(target.basicGross) === round2(amounts[rateType]!) &&
-            num(target.basicDeduction) === deduction))
+            num(target.basicDeduction) === deduction &&
+            hrPickedItems === null))
       )
         continue;
       await db
@@ -1276,6 +1296,10 @@ router.post(
             ? {
                 basicGross: amounts[rateType]!.toFixed(2),
                 basicDeduction: deduction.toFixed(2),
+                // Picked items replace the old ones; none picked, no items.
+                ...(hrPickedItems !== null
+                  ? { basicDeductionItems: hrPickedItems.length > 0 ? hrPickedItems : null }
+                  : {}),
               }
             : {}),
         })

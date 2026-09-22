@@ -4,6 +4,7 @@ import {
   integer,
   text,
   numeric,
+  jsonb,
   timestamp,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
@@ -63,6 +64,15 @@ export const supportServicesClaimLinesTable = pgTable(
      */
     basicGross: numeric("basic_gross", { precision: 18, scale: 2 }),
     basicDeduction: numeric("basic_deduction", { precision: 18, scale: 2 }),
+    /**
+     * What `basicDeduction` is made of, when it came from HR's payroll: the
+     * deduction items ticked in "Refer to Payroll Summary", with their labels,
+     * so the Payroll Summary can list each reason. Null when the deduction was
+     * typed on the claim instead — it then reads as one unnamed deduction.
+     */
+    basicDeductionItems: jsonb("basic_deduction_items").$type<
+      { label: string; amount: number }[] | null
+    >(),
 
     /** Keeps the claim in the order the quotation reads. */
     sortOrder: integer("sort_order").notNull().default(0),
