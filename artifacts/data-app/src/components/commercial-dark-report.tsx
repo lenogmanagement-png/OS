@@ -50,6 +50,13 @@ import { buildHoltSeries } from "@/lib/forecast";
  * transparency). The masthead shows it on a small white tile; see Sheet.
  */
 import logoUrl from "@assets/logo lenog.jpeg";
+import {
+  buildSectionMonthly,
+  sectionMonthlyLabels,
+  SECTION_MONTHLY_MONTHS,
+  type SectionMonthlyRow,
+  type SectionUtilisationRow,
+} from "@/lib/section-utilisation";
 
 /**
  * The commercial dashboard as one dark landscape sheet.
@@ -275,6 +282,8 @@ function greenRamp(n: number): string[] {
 }
 const INK = "#FFFFFF";
 const MUTED = "#8FA3A2";
+/** SC Count on page one: the middle step of the ramp. */
+const SC_BAR = greenRamp(3)[1];
 
 type SCurveData = {
   series: {
@@ -309,7 +318,13 @@ type Summary = {
   cwcStatusDonut: { name: string; value: number }[];
   scStatusDonut: { name: string; value: number }[];
   jobTypeMonthly: Record<string, number | string>[];
-  poVsClaimMonthly: { month: string; poCount: number; submissionCount: number }[];
+  poVsClaimMonthly: {
+    month: string;
+    poCount: number;
+    submissionCount: number;
+    /** Of those POs, how many have had their SC submitted. */
+    scCount?: number;
+  }[];
   netTransactionMonthly: {
     month: string;
     poValue: number;
@@ -318,7 +333,35 @@ type Summary = {
   }[];
   /** PO value per Section — the free-text field, biggest first. */
   sectionPoAmounts: { section: string; po: number }[];
+  /** Utilisation By Section, per free-text Section. */
+  sectionUtilisation?: SectionUtilisationRow[];
+  /** The same Sections by month. */
+  sectionMonthly?: SectionMonthlyRow[];
 };
+
+/** One row of the dashboard's Pending SC list — the same endpoint. */
+type PendingScRow = {
+  id: number;
+  srfReference: string | null;
+  invoiceNo: string | null;
+  description: string | null;
+  sectionFreeText: string | null;
+  invoiceDate: string | null;
+  daysWaiting: number | null;
+  invoiceAmount: number;
+  contractTitle: string;
+};
+
+/**
+ * Pending SC rows per sheet. The table has 656px under the masthead and scope
+ * line; less the panel's padding, title, header and total rows, 20px rows fit
+ * 27 — 26 leaves a row of slack so a long contract name can never push the
+ * last row off the page.
+ */
+const PENDING_ROWS_PER_SHEET = 26;
+/** Height of the Utilisation sheet's two rows: three ranked bars, then the months. */
+const SECTION_BARS_H = 300;
+const SECTION_MONTHLY_PANEL_H = 350;
 
 const MYR = (n: number | null | undefined) => {
   if (n == null) return "—";
@@ -334,6 +377,105 @@ function monthLabel(ym: string) {
 }
 
 /* ── Pieces ───────────────────────────────────────────────────────────────── */
+
+/** A row of dot-and-name keys under a chart, centred. */
+function DarkLegend({ items }: { items: [string, string][] }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: "2px 10px",
+        justifyContent: "center",
+        marginTop: 2,
+      }}
+    >
+      {items.map(([label, colour]) => (
+        <span key={label} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <span
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: 999,
+              background: colour,
+              display: "inline-block",
+            }}
+          />
+          <span style={{ fontSize: 8.5, color: MUTED }}>{label}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One of the Utilisation sheet's three ranked charts: a horizontal bar per
+ * Section, biggest first and deepest green, zero rows dropped — the
+ * dashboard tab's chart at a fixed print size.
+ */
+function DarkSectionBars({
+  title,
+  rows,
+  format,
+  width,
+  height,
+}: {
+  title: string;
+  rows: { section: string; value: number }[];
+  format: (n: number) => string;
+  width: number;
+  height: number;
+}) {
+  const data = rows.filter((r) => r.value > 0).sort((a, b) => b.value - a.value);
+  const total = data.reduce((t, r) => t + r.value, 0);
+  const shades = greenRamp(data.length);
+  return (
+    <Panel style={{ flex: 1, minWidth: 0 }}>
+      <PanelTitle>{`${title} (${format(total)})`}</PanelTitle>
+      {data.length === 0 ? (
+        <p style={{ fontSize: 10, color: MUTED, textAlign: "center", padding: "40px 0" }}>
+          No data
+        </p>
+      ) : (
+        <BarChart
+          width={width}
+          height={height}
+          data={data}
+          layout="vertical"
+          margin={{ top: 4, right: 44, left: 2, bottom: 0 }}
+        >
+          <CartesianGrid strokeDasharray="2 3" stroke={LINE} horizontal={false} />
+          <XAxis type="number" hide />
+          <YAxis
+            type="category"
+            dataKey="section"
+            width={84}
+            interval={0}
+            tick={{ fontSize: 7.5, fill: INK }}
+            tickLine={false}
+            axisLine={false}
+          />
+          <Bar
+            dataKey="value"
+            radius={[0, 3, 3, 0]}
+            maxBarSize={14}
+            isAnimationActive={false}
+          >
+            {data.map((r, i) => (
+              <Cell key={r.section} fill={shades[i]} />
+            ))}
+            <LabelList
+              dataKey="value"
+              position="right"
+              formatter={(v: number) => format(v)}
+              style={{ fontSize: 7.5, fill: MUTED }}
+            />
+          </Bar>
+        </BarChart>
+      )}
+    </Panel>
+  );
+}
 
 function Panel({
   children,
@@ -717,10 +859,13 @@ function MoneyCard({
 function Sheet({
   title,
   today,
+  subject = "DOCUMENT STATUS",
   children,
 }: {
   title?: string;
   today: string;
+  /** What this sheet reports on, after the scope in the line under the masthead. */
+  subject?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -816,7 +961,7 @@ function Sheet({
           color: TEAL,
         }}
       >
-        {(title ?? "ALL CONTRACTS").toUpperCase()} — DOCUMENT STATUS
+        {(title ?? "ALL CONTRACTS").toUpperCase()} — {subject}
       </div>
 
       {children}
@@ -893,6 +1038,17 @@ export function CommercialDarkReport({
     },
     enabled: open,
   });
+  /** The dashboard's Pending SC list, for its own sheets. */
+  const pendingSc = useQuery<PendingScRow[]>({
+    queryKey: ["dashboard", "pending-sc", "dark-report", qs],
+    queryFn: async () => {
+      const res = await fetch(`/api/dashboard/pending-sc?${qs}`);
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      return res.json();
+    },
+    enabled: open,
+  });
+
   // Nothing has reached any stage: page two would be an empty plot and four
   // zeroes, so it is left off the export rather than printed blank.
   const sCurveEmpty =
@@ -1174,7 +1330,7 @@ export function CommercialDarkReport({
             }}
           >
             <div style={{ flex: 1, minWidth: 0 }}>
-              <PanelTitle>PO Received vs Claim Submission</PanelTitle>
+              <PanelTitle>PO Received vs Claim Submission vs SC Submission</PanelTitle>
               <BarChart
                 width={385}
                 height={BOTTOM_CHART_H}
@@ -1207,7 +1363,19 @@ export function CommercialDarkReport({
                     content={barTopLabel({ fill: TEAL, halo: PANEL })}
                   />
                 </Bar>
+                {/* The ramp's mid step: a third green, told apart from the
+                    teal beside it, as on the dashboard. */}
+                <Bar dataKey="scCount" name="SC Count" fill={SC_BAR} isAnimationActive={false}>
+                  <LabelList dataKey="scCount" content={barTopLabel({ fill: MUTED, halo: PANEL })} />
+                </Bar>
               </BarChart>
+              <DarkLegend
+                items={[
+                  ["PO Count", INK],
+                  ["Invoice Count", TEAL],
+                  ["SC Count", SC_BAR],
+                ]}
+              />
             </div>
 
             {/* A hairline rather than a second box: the charts still read as
@@ -1562,10 +1730,238 @@ export function CommercialDarkReport({
       </Sheet>
     ) : null;
 
+  /**
+   * Page three: Utilisation By Section — the dashboard tab, at print size.
+   * The three ranked charts across the top, the months under them. Left off
+   * when no SRF in scope has a Section, rather than printed as four "No data"
+   * panels.
+   */
+  const utilisation = d?.sectionUtilisation ?? [];
+  const monthly = buildSectionMonthly(d?.sectionMonthly ?? []);
+  const monthlyShades = greenRamp(monthly.groups.length);
+  const monthlyLabels = sectionMonthlyLabels({
+    ink: INK,
+    halo: PANEL,
+    format: MYR,
+    fontSize: 7.5,
+    stackTotal: monthly.stackTotal,
+  });
+  const monthlyRows = monthly.rows.map((r) => ({ ...r, label: monthLabel(String(r.month)) }));
+  const barsW = Math.floor((CANVAS_W - 16 - 12) / 3) - 18;
+  const barsH = SECTION_BARS_H - 36;
+
+  const sheetThree =
+    d && utilisation.length > 0 ? (
+      <Sheet title={title} today={today} subject="UTILISATION BY SECTION">
+        <div style={{ display: "flex", gap: 6, height: SECTION_BARS_H }}>
+          <DarkSectionBars
+            title="Ongoing SRF per Section"
+            rows={utilisation.map((r) => ({ section: r.section, value: r.ongoing }))}
+            format={(n) => n.toLocaleString("en-MY")}
+            width={barsW}
+            height={barsH}
+          />
+          <DarkSectionBars
+            title="Pending SC Submission per Section"
+            rows={utilisation.map((r) => ({ section: r.section, value: r.pendingSc }))}
+            format={(n) => n.toLocaleString("en-MY")}
+            width={barsW}
+            height={barsH}
+          />
+          <DarkSectionBars
+            title="Total PO Value per Section"
+            rows={utilisation.map((r) => ({ section: r.section, value: r.po }))}
+            format={MYR}
+            width={barsW}
+            height={barsH}
+          />
+        </div>
+        <Panel style={{ height: SECTION_MONTHLY_PANEL_H }}>
+          <PanelTitle>{`PO Value and SC Value per Month, by Section (latest ${SECTION_MONTHLY_MONTHS} months)`}</PanelTitle>
+          {monthlyRows.length === 0 ? (
+            <p style={{ fontSize: 10, color: MUTED, textAlign: "center", padding: "60px 0" }}>
+              No data
+            </p>
+          ) : (
+            <>
+              <BarChart
+                width={CANVAS_W - 16 - 18}
+                // Panel padding and title, then room for a legend that wraps to
+                // two lines with seven entries, and the two-line note.
+                height={SECTION_MONTHLY_PANEL_H - 18 - 16 - 62}
+                data={monthlyRows}
+                margin={{ top: 14, right: 8, left: 4, bottom: 0 }}
+                barGap={2}
+              >
+                <CartesianGrid strokeDasharray="2 3" stroke={LINE} vertical={false} />
+                <XAxis dataKey="label" tick={{ ...axis }} tickLine={false} axisLine={false} />
+                <YAxis
+                  tick={axis}
+                  tickLine={false}
+                  axisLine={false}
+                  width={52}
+                  tickFormatter={(v: number) => MYR(v)}
+                />
+                {monthly.groups.map((g, i) => (
+                  <Bar
+                    key={`po_${i}`}
+                    stackId="po"
+                    dataKey={`po_${i}`}
+                    fill={monthlyShades[i]}
+                    isAnimationActive={false}
+                  >
+                    <LabelList content={monthlyLabels.segmentLabel} />
+                    {i === monthly.groups.length - 1 && (
+                      <LabelList content={monthlyLabels.stackLabel("po")} />
+                    )}
+                  </Bar>
+                ))}
+                {monthly.groups.map((g, i) => (
+                  <Bar
+                    key={`sc_${i}`}
+                    stackId="sc"
+                    dataKey={`sc_${i}`}
+                    fill={monthlyShades[i]}
+                    fillOpacity={0.5}
+                    stroke={TEAL}
+                    strokeWidth={0.75}
+                    isAnimationActive={false}
+                  >
+                    <LabelList content={monthlyLabels.segmentLabel} />
+                    {i === monthly.groups.length - 1 && (
+                      <LabelList content={monthlyLabels.stackLabel("sc")} />
+                    )}
+                  </Bar>
+                ))}
+              </BarChart>
+              <DarkLegend
+                items={monthly.groups.map((g, i) => [
+                  `${g}  PO ${MYR(monthly.groupTotals[i].po)} · SC ${MYR(monthly.groupTotals[i].sc)}`,
+                  monthlyShades[i],
+                ])}
+              />
+              <p style={{ fontSize: 8, color: MUTED, textAlign: "center", margin: "2px 0 0" }}>
+                In each month the solid bar is PO value (by job start month) and the lighter bar
+                beside it is SC value (invoice amount, by SC submission month). SRFs with no
+                Section are not shown.
+              </p>
+            </>
+          )}
+        </Panel>
+      </Sheet>
+    ) : null;
+
+  /**
+   * The Pending SC list, as many sheets as it takes at PENDING_ROWS_PER_SHEET
+   * a page — a list is only useful whole. Longest-waiting first, the order
+   * the endpoint returns. Left off entirely when nothing is pending.
+   */
+  const pendingRows = pendingSc.data ?? [];
+  const pendingPages: PendingScRow[][] = [];
+  for (let i = 0; i < pendingRows.length; i += PENDING_ROWS_PER_SHEET)
+    pendingPages.push(pendingRows.slice(i, i + PENDING_ROWS_PER_SHEET));
+  const pendingTotal = pendingRows.reduce((t, r) => t + (r.invoiceAmount || 0), 0);
+  const cell: React.CSSProperties = {
+    padding: "0 6px",
+    height: 20,
+    borderBottom: `1px solid ${LINE}`,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    fontSize: 9,
+  };
+  const head: React.CSSProperties = {
+    ...cell,
+    height: 22,
+    fontWeight: 700,
+    color: MUTED,
+    textAlign: "left",
+    background: "#0E1415",
+  };
+  const pendingSheets = d
+    ? pendingPages.map((page, p) => (
+        <Sheet key={`pending-${p}`} title={title} today={today} subject="PENDING SERVICE CONFIRMATION">
+          <Panel style={{ flex: 1, minHeight: 0 }}>
+            <PanelTitle>
+              {`Pending Service Confirmation (${pendingRows.length})`}
+              {pendingPages.length > 1 ? ` — page ${p + 1} of ${pendingPages.length}` : ""}
+            </PanelTitle>
+            <table
+              style={{
+                width: "100%",
+                borderCollapse: "collapse",
+                tableLayout: "fixed",
+                color: INK,
+                marginTop: 4,
+              }}
+            >
+              <colgroup>
+                <col style={{ width: 190 }} />
+                <col style={{ width: 96 }} />
+                <col />
+                <col style={{ width: 92 }} />
+                <col style={{ width: 104 }} />
+                <col style={{ width: 74 }} />
+                <col style={{ width: 54 }} />
+                <col style={{ width: 100 }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th style={head}>Contract</th>
+                  <th style={head}>SRF Ref</th>
+                  <th style={head}>Description</th>
+                  <th style={head}>Section</th>
+                  <th style={head}>Invoice No</th>
+                  <th style={{ ...head, textAlign: "center" }}>Invoice Date</th>
+                  <th style={{ ...head, textAlign: "center" }}>Waiting</th>
+                  <th style={{ ...head, textAlign: "right" }}>Invoice Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {page.map((r) => (
+                  <tr key={r.id}>
+                    <td style={{ ...cell, color: MUTED }}>{r.contractTitle}</td>
+                    <td style={{ ...cell, color: TEAL, fontWeight: 700 }}>{r.srfReference ?? "—"}</td>
+                    <td style={cell}>{r.description ?? "—"}</td>
+                    <td style={{ ...cell, color: MUTED }}>{r.sectionFreeText ?? "—"}</td>
+                    <td style={{ ...cell, color: MUTED }}>{r.invoiceNo ?? "—"}</td>
+                    <td style={{ ...cell, color: MUTED, textAlign: "center" }}>
+                      {r.invoiceDate ? new Date(r.invoiceDate).toLocaleDateString("en-GB") : "—"}
+                    </td>
+                    <td style={{ ...cell, color: MUTED, textAlign: "center" }}>
+                      {r.daysWaiting != null ? `${r.daysWaiting}d` : "—"}
+                    </td>
+                    <td style={{ ...cell, textAlign: "right", fontWeight: 700 }}>
+                      {MYR(r.invoiceAmount)}
+                    </td>
+                  </tr>
+                ))}
+                {p === pendingPages.length - 1 && (
+                  <tr>
+                    <td colSpan={7} style={{ ...cell, borderBottom: "none", textAlign: "right", fontWeight: 700, color: TEAL }}>
+                      Total
+                    </td>
+                    <td style={{ ...cell, borderBottom: "none", textAlign: "right", fontWeight: 800 }}>
+                      {MYR(pendingTotal)}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </Panel>
+        </Sheet>
+      ))
+    : [];
+
+  const sheetCount =
+    (sheetOne ? 1 : 0) + (sheetTwo ? 1 : 0) + (sheetThree ? 1 : 0) + pendingSheets.length;
+
   const sheet = (
     <>
       {sheetOne}
       {sheetTwo}
+      {sheetThree}
+      {pendingSheets}
     </>
   );
 
@@ -1604,12 +2000,13 @@ export function CommercialDarkReport({
           <div className="flex flex-col items-center justify-center py-10 gap-3">
             <FileText className="w-10 h-10 text-muted-foreground/40" />
             <p className="text-sm text-muted-foreground text-center max-w-md">
-              One landscape sheet, dark: status rings, the eight counts, job
-              type by month, PO against claims and the net transaction curve.
+              Dark landscape sheets: status rings, the eight counts, job type by
+              month, PO against claims and SCs, the net transaction curve, the
+              stage curves, Utilisation By Section and the Pending SC list.
             </p>
             <Button
               onClick={() => setGenerated(true)}
-              disabled={summary.isLoading || !d}
+              disabled={summary.isLoading || pendingSc.isLoading || !d}
               className="gap-2"
             >
               {summary.isLoading ? (
@@ -1628,16 +2025,17 @@ export function CommercialDarkReport({
               </Button>
             </div>
             <div className="border border-border rounded-lg overflow-auto bg-black p-3">
-              {/* Both sheets, stacked, at the scale the dialog has room for.
+              {/* Every sheet, stacked, at the scale the dialog has room for.
                   The height has to count the sheets that are actually there —
-                  page two is dropped when no stage has any value — or the
-                  preview leaves a page of empty scroll under it. */}
+                  page two is dropped when no stage has any value, page three
+                  when no SRF has a Section, the Pending SC pages when nothing
+                  is pending — or the preview leaves empty scroll under it. */}
               <div
                 style={{
                   transform: "scale(0.78)",
                   transformOrigin: "top left",
                   width: CANVAS_W,
-                  height: (CANVAS_H * (sheetTwo ? 2 : 1) + 12) * 0.78,
+                  height: (CANVAS_H * sheetCount + 12 * (sheetCount - 1)) * 0.78,
                   display: "flex",
                   flexDirection: "column",
                   gap: 12,

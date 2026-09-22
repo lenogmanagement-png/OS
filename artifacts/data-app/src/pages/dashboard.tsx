@@ -73,6 +73,12 @@ import {
   pointLabel,
 } from "@/components/commercial-sheet-kit";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import {
+  buildSectionMonthly,
+  sectionMonthlyLabels,
+  type SectionMonthlyRow,
+  type SectionUtilisationRow,
+} from "@/lib/section-utilisation";
 // The card surface and the card shell the HSE and HRMS dashboards are built
 // from. Imported rather than restyled locally so this page cannot drift from
 // them again — it carried its own rounded-xl panel and its own stat tile, and
@@ -342,28 +348,20 @@ type CommercialSummary = {
    * Pending to SC counts (same rules as those two cards) and the PO value.
    * SRFs with no Section are left out, as in `sectionPoAmounts`.
    */
-  sectionUtilisation?: {
-    section: string;
-    ongoing: number;
-    pendingSc: number;
-    po: number;
-  }[];
+  sectionUtilisation?: SectionUtilisationRow[];
   /**
-   * The same Sections by month: PO value on the job start month, SC count on
-   * the SC submission month. Keyed by Section name.
+   * The same Sections by month: PO value on the job start month, SC value
+   * (invoice amount) on the SC submission month. Keyed by Section name.
    */
-  sectionMonthly?: {
-    month: string;
-    po: Record<string, number>;
-    sc: Record<string, number>;
-  }[];
+  sectionMonthly?: SectionMonthlyRow[];
   /**
    * Both counts sit on the SRF's start month — see the note on the server.
    * The submission count is "of the POs against jobs starting this month,
    * how many have been claimed", not "how many claims were raised this
    * month".
    */
-  poVsClaimMonthly: { month: string; poCount: number; submissionCount: number }[];
+  /** scCount: of those POs, how many have had their SC submitted. */
+  poVsClaimMonthly: { month: string; poCount: number; submissionCount: number; scCount?: number }[];
   /**
    * `invoiceAmount` is every SRF's invoice figure, submitted or not.
    * `claimAmount` is only what has actually been claimed — the line the PO
@@ -407,27 +405,30 @@ type CommercialSummary = {
  */
 /**
  * One Utilisation By Section chart: a horizontal bar per Section, biggest
- * first, so every Section name stays readable however many there are. Zero
+ * first, so every Section name stays readable however many there are, shaded
+ * with the Overview's green ramp from deepest (biggest) to palest. Zero
  * rows are dropped — a Section with nothing ongoing is not a bar. Clicking a
  * bar opens the SRFs behind it, the same as every other chart on the page.
  */
 function SectionBarPanel({
   title,
   rows,
-  colour,
+  ramp,
   format,
   empty,
   onPick,
 }: {
   title: string;
   rows: { section: string; value: number }[];
-  colour: string;
+  /** The Overview's greenRamp, bound to the page's sheet palette. */
+  ramp: (n: number) => string[];
   format: (n: number) => string;
   empty: string;
   onPick: (section: string) => void;
 }) {
   const data = rows.filter((r) => r.value > 0).sort((a, b) => b.value - a.value);
   const total = data.reduce((t, r) => t + r.value, 0);
+  const shades = ramp(data.length);
   return (
     <Panel title={`${title} (${format(total)})`}>
       {data.length > 0 ? (
@@ -457,7 +458,6 @@ function SectionBarPanel({
             />
             <Bar
               dataKey="value"
-              fill={colour}
               radius={[0, 3, 3, 0]}
               barSize={16}
               className="cursor-pointer"
@@ -466,6 +466,9 @@ function SectionBarPanel({
                 if (section) onPick(section);
               }}
             >
+              {data.map((r, i) => (
+                <Cell key={r.section} fill={shades[i]} />
+              ))}
               <LabelList
                 dataKey="value"
                 position="right"
@@ -484,49 +487,41 @@ function SectionBarPanel({
   );
 }
 
-/** Grey for the "Other" group, readable on both themes. */
-const OTHER_SECTION_COLOUR = "hsl(var(--muted-foreground))";
-
 /**
- * PO value and SC count per month, each stacked by Section, side by side in
- * every month: the solid bar is PO value (left axis), the lighter bar next to
- * it is the SC count (right axis). The six biggest Sections by PO value get
- * the brand colours and keep them in both stacks; the rest fold into "Other",
- * because twenty stacked hues cannot be told apart. Clicking a named segment
+ * PO value and SC value per month, each stacked by Section, side by side in
+ * every month on one RM axis: the solid bar is PO value, the lighter bar next
+ * to it is the invoice amount of SRFs whose Service Confirmation went in that
+ * month. Coloured with the Overview's green ramp, deepest for the biggest
+ * Section by PO value, and each Section keeps its step in both stacks. The
+ * six biggest get their own segment; the rest fold into "Other" (the palest
+ * step), because twenty stacked shades cannot be told apart. Clicking a named segment
  * opens its SRFs; "Other" is several Sections, so it has no single list.
  */
 function SectionMonthlyPanel({
   data,
-  colours,
+  ramp,
+  outline,
   onPick,
 }: {
-  data: { month: string; po: Record<string, number>; sc: Record<string, number> }[];
-  colours: readonly string[];
+  data: SectionMonthlyRow[];
+  /** The Overview's greenRamp, bound to the page's sheet palette. */
+  ramp: (n: number) => string[];
+  /** Edge colour for the lighter SC segments, so pale steps keep a border. */
+  outline: string;
   onPick: (month: string, section: string, series: "po" | "sc") => void;
 }) {
-  const totals: Record<string, { po: number; sc: number }> = {};
-  for (const m of data) {
-    for (const [k, v] of Object.entries(m.po)) (totals[k] ??= { po: 0, sc: 0 }).po += v;
-    for (const [k, v] of Object.entries(m.sc)) (totals[k] ??= { po: 0, sc: 0 }).sc += v;
-  }
-  const ranked = Object.entries(totals)
-    .sort(([, a], [, b]) => b.po - a.po || b.sc - a.sc)
-    .map(([k]) => k);
-  const named = ranked.slice(0, colours.length);
-  const hasOther = ranked.length > named.length;
-  const groups = [...named, ...(hasOther ? ["Other"] : [])];
-  const colourOf = (i: number) => (i < named.length ? colours[i] : OTHER_SECTION_COLOUR);
-  const groupOf = (section: string) => (named.includes(section) ? section : "Other");
-
-  const rows = data.map((m) => {
-    const row: Record<string, number | string> = { month: m.month, label: monthLabel(m.month) };
-    groups.forEach((_, i) => {
-      row[`po_${i}`] = 0;
-      row[`sc_${i}`] = 0;
-    });
-    for (const [k, v] of Object.entries(m.po)) row[`po_${groups.indexOf(groupOf(k))}`] = (row[`po_${groups.indexOf(groupOf(k))}`] as number) + v;
-    for (const [k, v] of Object.entries(m.sc)) row[`sc_${groups.indexOf(groupOf(k))}`] = (row[`sc_${groups.indexOf(groupOf(k))}`] as number) + v;
-    return row;
+  // Latest six months, top six Sections plus "Other" — shaped by the same
+  // helper the dark presentation export uses, so the two cannot disagree.
+  const monthly = buildSectionMonthly(data);
+  const { named, groups, groupTotals } = monthly;
+  const rows = monthly.rows.map((r) => ({ ...r, label: monthLabel(String(r.month)) }));
+  const shades = ramp(groups.length);
+  const colourOf = (i: number) => shades[i];
+  const { segmentLabel, stackLabel } = sectionMonthlyLabels({
+    ink: TEXT,
+    halo: PANEL,
+    format: (n) => MYR(n),
+    stackTotal: monthly.stackTotal,
   });
 
   const pick = (series: "po" | "sc", i: number) => (bar: { payload?: { month?: string } }) => {
@@ -535,29 +530,19 @@ function SectionMonthlyPanel({
   };
 
   return (
-    <Panel title="PO Value and SC Count per Month, by Section">
+    <Panel title="PO Value and SC Value per Month, by Section (latest 6 months)">
       {rows.length > 0 ? (
         <>
           <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={rows} margin={{ top: 8, right: 4, left: 4, bottom: 0 }} barGap={2}>
+            <BarChart data={rows} margin={{ top: 16, right: 4, left: 4, bottom: 0 }} barGap={2}>
               <CartesianGrid strokeDasharray="2 3" stroke={BORDER} vertical={false} />
               <XAxis dataKey="label" tick={{ fontSize: 10, fill: MUTED }} tickLine={false} axisLine={false} />
               <YAxis
-                yAxisId="po"
                 tick={{ fontSize: 10, fill: MUTED }}
                 tickLine={false}
                 axisLine={false}
                 width={56}
                 tickFormatter={(v: number) => MYR(v)}
-              />
-              <YAxis
-                yAxisId="sc"
-                orientation="right"
-                allowDecimals={false}
-                tick={{ fontSize: 10, fill: MUTED }}
-                tickLine={false}
-                axisLine={false}
-                width={32}
               />
               <Tooltip
                 contentStyle={{
@@ -569,35 +554,39 @@ function SectionMonthlyPanel({
                 }}
                 cursor={{ fill: MUTED, opacity: 0.12 }}
                 formatter={(v: number, name: string) =>
-                  v ? [name.startsWith("PO") ? MYR(v, false) : `${v} SC`, name] : [null, null]
+                  v ? [MYR(v, false), name] : [null, null]
                 }
               />
               {groups.map((g, i) => (
                 <Bar
                   key={`po_${i}`}
-                  yAxisId="po"
                   stackId="po"
                   dataKey={`po_${i}`}
                   name={`PO · ${g}`}
                   fill={colourOf(i)}
                   className={i < named.length ? "cursor-pointer" : undefined}
                   onClick={pick("po", i)}
-                />
+                >
+                  <LabelList content={segmentLabel} />
+                  {i === groups.length - 1 && <LabelList content={stackLabel("po")} />}
+                </Bar>
               ))}
               {groups.map((g, i) => (
                 <Bar
                   key={`sc_${i}`}
-                  yAxisId="sc"
                   stackId="sc"
                   dataKey={`sc_${i}`}
                   name={`SC · ${g}`}
                   fill={colourOf(i)}
-                  fillOpacity={0.4}
-                  stroke={colourOf(i)}
-                  strokeWidth={1}
+                  fillOpacity={0.5}
+                  stroke={outline}
+                  strokeWidth={0.75}
                   className={i < named.length ? "cursor-pointer" : undefined}
                   onClick={pick("sc", i)}
-                />
+                >
+                  <LabelList content={segmentLabel} />
+                  {i === groups.length - 1 && <LabelList content={stackLabel("sc")} />}
+                </Bar>
               ))}
             </BarChart>
           </ResponsiveContainer>
@@ -605,17 +594,20 @@ function SectionMonthlyPanel({
             {groups.map((g, i) => (
               <span key={g} className="inline-flex items-center gap-1">
                 <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: colourOf(i) }} />
-                {g}
+                <span style={{ color: TEXT }}>{g}</span>
+                <span className="tabular-nums">
+                  PO {MYR(groupTotals[i].po)} · SC {MYR(groupTotals[i].sc)}
+                </span>
               </span>
             ))}
           </div>
           <p className="text-[10px] mt-1" style={{ color: MUTED }}>
-            In each month the solid bar is PO value (left axis, by job start month) and the lighter bar beside it is the SC count (right axis, by SC submission month).
+            In each month the solid bar is PO value (by job start month) and the lighter bar beside it is SC value — the invoice amount of SRFs whose SC was submitted that month; each Section's figure is inside its segment (hover for the ones too thin to label) and each bar's total is above it. Legend figures are each Section's totals for the months shown.
           </p>
         </>
       ) : (
         <p className="text-xs py-12 text-center" style={{ color: MUTED }}>
-          No SRF with a Section has a PO value or an SC submission yet.
+          No SRF with a Section has a PO value or an SC value yet.
         </p>
       )}
     </Panel>
@@ -1469,6 +1461,8 @@ export function CommercialDashboard({
       srfReference: string | null;
       invoiceNo: string | null;
       description: string | null;
+      /** The descriptive Section, null when not filled in. */
+      sectionFreeText: string | null;
       invoiceDate: string | null;
       daysWaiting: number | null;
       invoiceAmount: number;
@@ -2085,7 +2079,7 @@ export function CommercialDashboard({
               <SheetPanel p={sheet}>
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 divide-y lg:divide-y-0 lg:divide-x" style={{ borderColor: sheet.line }}>
                   <div className="min-w-0 lg:pr-3">
-                    <SheetPanelTitle p={sheet}>PO Received vs Claim Submission</SheetPanelTitle>
+                    <SheetPanelTitle p={sheet}>PO Received vs Claim Submission vs SC Submission</SheetPanelTitle>
                     {d.poVsClaimMonthly.length > 0 ? (
                       <ResponsiveContainer width="100%" height={226}>
                         <BarChart data={d.poVsClaimMonthly} margin={{ top: 22, right: 6, left: -14, bottom: 0 }}>
@@ -2116,6 +2110,11 @@ export function CommercialDashboard({
                           <Bar dataKey="submissionCount" name="Invoice Count" fill={sheet.teal}>
                             <LabelList dataKey="submissionCount" content={barTopLabel({ fill: sheet.teal, halo: sheet.panel })} />
                           </Bar>
+                          {/* Mid step of the page's green ramp: a third green
+                              the reader can tell from the teal beside it. */}
+                          <Bar dataKey="scCount" name="SC Count" fill={greenRamp(3, sheet)[1]}>
+                            <LabelList dataKey="scCount" content={barTopLabel({ fill: sheet.muted, halo: sheet.panel })} />
+                          </Bar>
                         </BarChart>
                       </ResponsiveContainer>
                     ) : (
@@ -2129,6 +2128,7 @@ export function CommercialDashboard({
                         items={[
                           { name: "PO Count", colour: sheet.dark ? sheet.ink : sheet.muted },
                           { name: "Invoice Count", colour: sheet.teal },
+                          { name: "SC Count", colour: greenRamp(3, sheet)[1] },
                         ]}
                       />
                     )}
@@ -2461,6 +2461,9 @@ export function CommercialDashboard({
                           Description
                         </th>
                         <th className="text-left px-2 py-2 font-semibold text-muted-foreground">
+                          Section
+                        </th>
+                        <th className="text-left px-2 py-2 font-semibold text-muted-foreground">
                           Invoice No
                         </th>
                         <th className="text-center px-2 py-2 font-semibold text-muted-foreground">
@@ -2490,6 +2493,9 @@ export function CommercialDashboard({
                           </td>
                           <td className="px-2 py-1.5 max-w-[320px] truncate" style={{ color: TEXT }}>
                             {item.description ?? "—"}
+                          </td>
+                          <td className="px-2 py-1.5" style={{ color: MUTED }}>
+                            {item.sectionFreeText ?? "—"}
                           </td>
                           <td className="px-2 py-1.5" style={{ color: MUTED }}>
                             {item.invoiceNo ?? "—"}
@@ -2538,7 +2544,7 @@ export function CommercialDashboard({
                 <SectionBarPanel
                   title="Ongoing SRF per Section"
                   rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.ongoing }))}
-                  colour={hue.teal}
+                  ramp={(n) => greenRamp(n, sheet)}
                   format={(n) => n.toLocaleString("en-MY")}
                   empty="No ongoing SRF has a Section."
                   onPick={(section) => goToSlice({ sectionFreeText: section }, "onGoingJob")}
@@ -2546,7 +2552,7 @@ export function CommercialDashboard({
                 <SectionBarPanel
                   title="Pending SC Submission per Section"
                   rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.pendingSc }))}
-                  colour={hue.orange}
+                  ramp={(n) => greenRamp(n, sheet)}
                   format={(n) => n.toLocaleString("en-MY")}
                   empty="No SRF with a Section is waiting on its Service Confirmation."
                   onPick={(section) => goToSlice({ sectionFreeText: section }, "pendingToSc")}
@@ -2554,7 +2560,7 @@ export function CommercialDashboard({
                 <SectionBarPanel
                   title="Total PO Value per Section"
                   rows={(d.sectionUtilisation ?? []).map((r) => ({ section: r.section, value: r.po }))}
-                  colour={hue.blue}
+                  ramp={(n) => greenRamp(n, sheet)}
                   format={(n) => MYR(n)}
                   empty="No SRF with a Section has a PO value."
                   onPick={(section) => goToSlice({ sectionFreeText: section })}
@@ -2562,7 +2568,8 @@ export function CommercialDashboard({
               </div>
               <SectionMonthlyPanel
                 data={d.sectionMonthly ?? []}
-                colours={hue.run}
+                ramp={(n) => greenRamp(n, sheet)}
+                outline={sheet.teal}
                 onPick={(month, section, series) =>
                   goToSlice(
                     series === "po"

@@ -918,6 +918,8 @@ router.get("/dashboard/pending-sc", async (req, res): Promise<void> => {
         srfReference: r.srfReference,
         invoiceNo: r.invoiceNo,
         description: r.description,
+        // The descriptive Section, as the Utilisation By Section tab groups by.
+        sectionFreeText: r.sectionFreeText?.trim() || null,
         // The submission date this list reports is the invoice's: the SC date
         // is null by definition here, and the invoice is the document the
         // confirmation is owed against.
@@ -1369,8 +1371,8 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
   /**
    * The same Sections by month, for the tab's monthly chart. PO value sits on
    * the job start month — the key every other monthly panel here uses — and
-   * the SC count on the month the Service Confirmation was submitted, since
-   * that is the event being counted.
+   * the SC value (the invoice amount of SRFs whose Service Confirmation is in)
+   * on the month the SC was submitted, since that is the event it measures.
    */
   const sectionMonthly: Record<
     string,
@@ -1400,9 +1402,12 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
    * date, which was only ever the test because the date was also the month
    * key. Every row has a start month, so the bars now sum to that card.
    */
+  // `scCount` follows the same rule as `submissionCount`: of the POs against
+  // jobs starting this month, how many have had their Service Confirmation
+  // submitted (an SC date), whenever that happened.
   const poVsClaimMonthly: Record<
     string,
-    { poCount: number; submissionCount: number }
+    { poCount: number; submissionCount: number; scCount: number }
   > = {};
   /**
    * PO value against what was actually claimed back, month by month.
@@ -1586,11 +1591,12 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     }
     if (monthKey && SRF_BUCKETS.poReceived.matches(r)) {
       if (!poVsClaimMonthly[monthKey])
-        poVsClaimMonthly[monthKey] = { poCount: 0, submissionCount: 0 };
+        poVsClaimMonthly[monthKey] = { poCount: 0, submissionCount: 0, scCount: 0 };
       poVsClaimMonthly[monthKey].poCount++;
       // Whenever it happened — neither the claim's own date nor the PO's is
       // read here, only whether the claim went out at all.
       if (claimSubmitted(r)) poVsClaimMonthly[monthKey].submissionCount++;
+      if (str(r.scSubmissionDate)) poVsClaimMonthly[monthKey].scCount++;
     }
 
     // Department (section) breakdown — "planned" is the real PO value allocated
@@ -1617,9 +1623,9 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
         po[sectionName] = (po[sectionName] || 0) + poValue;
       }
       const scMonth = (r.scSubmissionDate || "").substring(0, 7);
-      if (/^\d{4}-\d{2}$/.test(scMonth)) {
+      if (/^\d{4}-\d{2}$/.test(scMonth) && invoiceAmount) {
         const sc = sectionMonth(scMonth).sc;
-        sc[sectionName] = (sc[sectionName] || 0) + 1;
+        sc[sectionName] = (sc[sectionName] || 0) + invoiceAmount;
       }
     }
 
@@ -1693,6 +1699,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
         month,
         poCount: d.poCount,
         submissionCount: d.submissionCount,
+        scCount: d.scCount,
       })),
     netTransactionMonthly: Object.entries(netTransactionMonthly)
       .sort(([a], [b]) => a.localeCompare(b))
@@ -1734,7 +1741,9 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
         po: Object.fromEntries(
           Object.entries(m.po).map(([k, v]) => [k, +v.toFixed(2)]),
         ),
-        sc: m.sc,
+        sc: Object.fromEntries(
+          Object.entries(m.sc).map(([k, v]) => [k, +v.toFixed(2)]),
+        ),
       })),
     departmentAmounts: {
       mtce: Object.entries(deptAmounts)
