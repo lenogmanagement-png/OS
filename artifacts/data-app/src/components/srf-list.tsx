@@ -101,6 +101,7 @@ const DATE_FILTER_FIELDS = [
   "dateEnd",
   "tsFromWorker",
   "invoiceDate",
+  "srfClosureDate",
   "scSubmissionDate",
   "erpDate",
   "expectedPayment",
@@ -164,7 +165,10 @@ export type ChildRecord = {
   invoiceNo: string | null;
   invoiceDate: string | null;
   invoiceAmount: number | null;
+  srfClosureDate: string | null;
   scSubmissionDate: string | null;
+  /** Derived here, not stored — see floatingDaysOf. */
+  floatingDays?: number | null;
   cost: number | null;
   miscCost: number | null;
   totalCost: number | null;
@@ -220,6 +224,31 @@ export type ColumnDef = {
 };
 
 /* ── Helpers ──────────────────────────────────────────────────────── */
+
+/**
+ * Days an SRF has been waiting on its Service Confirmation: SC Submission
+ * Date less Closure Date, and today's date in place of the SC date while
+ * there isn't one — so a row still open reads as how long it has floated so
+ * far rather than as a blank. Null without a closure date: there is nothing
+ * to count from.
+ */
+const floatingDaysOf = (row: {
+  srfClosureDate: string | null;
+  scSubmissionDate: string | null;
+}): number | null => {
+  const day = (v: string | null) => {
+    const t = (v ?? "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}/.test(t)) return null;
+    const d = new Date(`${t.slice(0, 10)}T00:00:00`);
+    return isNaN(d.getTime()) ? null : d.getTime();
+  };
+  const from = day(row.srfClosureDate);
+  if (from == null) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const to = day(row.scSubmissionDate) ?? today.getTime();
+  return Math.round((to - from) / 86_400_000);
+};
 
 const MYR = (n: number | null | undefined) =>
   n == null
@@ -482,7 +511,11 @@ const EditableCellContent = memo(function EditableCellContent({
     const shown =
       col.key === "totalCost" || col.key === "profit"
         ? MYR(value as number | null)
-        : (value as string) || "—";
+        : col.key === "floatingDays"
+          ? value == null
+            ? "—"
+            : `${value}d`
+          : (value as string) || "—";
     return (
       <div
         className={`px-2 ${py} text-muted-foreground ${alignClass}`}
@@ -1274,7 +1307,9 @@ function buildColumns(
       align: "right",
       isCurrency: true,
     },
+    { key: "srfClosureDate", label: "Closure Date", type: "date" },
     { key: "scSubmissionDate", label: "SC Submission Date", type: "date" },
+    { key: "floatingDays", label: "Floating Days", type: "readonly" },
     {
       key: "cost",
       label: "Cost",
@@ -1341,7 +1376,14 @@ const GROUPS: { title: string; keys: string[] }[] = [
   { title: "Margin & Profit", keys: ["margin", "profit"] },
   {
     title: "Payment",
-    keys: ["scSubmissionDate", "erpDate", "paymentStatus", "expectedPayment"],
+    keys: [
+      "srfClosureDate",
+      "scSubmissionDate",
+      "floatingDays",
+      "erpDate",
+      "paymentStatus",
+      "expectedPayment",
+    ],
   },
   { title: "Remark", keys: ["remark", "remarkPriority"] },
 ];
@@ -1859,7 +1901,12 @@ export default function SrfList({
 
   const rows: ChildRecord[] = useMemo(
     () =>
-      records.map((r) => (overrides[r.id] ? { ...r, ...overrides[r.id] } : r)),
+      records.map((r) => {
+        const row = overrides[r.id] ? { ...r, ...overrides[r.id] } : r;
+        // Derived after the overrides are applied, so an edited closure or
+        // SC date moves it immediately rather than after the refetch.
+        return { ...row, floatingDays: floatingDaysOf(row) };
+      }),
     [records, overrides],
   );
 
@@ -3267,6 +3314,24 @@ export default function SrfList({
                         </div>
                       </th>
                     )}
+                    {!hiddenColumns.has("srfClosureDate") && (
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[120px]">
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Closure Date</span>
+                          <DateTreeFilter
+                            label="Closure Date"
+                            dates={dateValues.srfClosureDate}
+                            selected={dateFilters.srfClosureDate ?? null}
+                            onChange={(next) =>
+                              setDateFilters((prev) => ({
+                                ...prev,
+                                srfClosureDate: next,
+                              }))
+                            }
+                          />
+                        </div>
+                      </th>
+                    )}
                     {!hiddenColumns.has("scSubmissionDate") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
                         <div className="flex items-center justify-center gap-1">
@@ -3283,6 +3348,14 @@ export default function SrfList({
                             }
                           />
                         </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("floatingDays") && (
+                      <th
+                        className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[90px]"
+                        title="SC Submission Date less Closure Date; today's date is used while there is no SC date"
+                      >
+                        Floating Days
                       </th>
                     )}
                     {!hiddenColumns.has("cost") && (
