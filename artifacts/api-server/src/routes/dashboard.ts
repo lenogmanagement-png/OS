@@ -40,7 +40,7 @@ const paymentStatusOf = (r: typeof contractsTable.$inferSelect) =>
   (r.paymentStatus || "").trim();
 
 /** Whether this record's money has been received, whichever value says so. */
-const isPaid = (r: typeof contractsTable.$inferSelect) =>
+export const isPaid = (r: typeof contractsTable.$inferSelect) =>
   PAID_STATUSES.has(paymentStatusOf(r).toLowerCase());
 
 /**

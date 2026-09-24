@@ -41,6 +41,9 @@ type ParentContract = {
   quotationValue: number | null;
   poValue: number | null;
   invoiceAmount: number | null;
+  // Invoiced amount of the SRFs whose payment has been received; only
+  // parents with children get it, hence optional.
+  paidAmount?: number;
   totalCost: number | null;
   profit: number | null;
   margin: number | null;
@@ -49,9 +52,12 @@ type ParentContract = {
   section: string | null;
   allSrfsClosed?: boolean;
   // SRF counts rolled up from the contract's children by GET /api/contracts.
-  // Cancelled SRFs are excluded from all three, same rule as the money
+  // Cancelled SRFs are excluded from all of them, same rule as the money
   // totals above. Absent (not zero) on the flat, no-hierarchy data shape,
   // which is why the strip that renders them is hidden rather than zeroed.
+  srfReceived?: number;
+  srfClosed?: number;
+  srfPaid?: number;
   srfOngoing?: number;
   srfPendingToClose?: number;
   srfPendingToSc?: number;
@@ -107,6 +113,7 @@ function ParentCard({ c }: { c: ParentContract }) {
     c.profit != null && c.profit >= 0 ? "text-emerald-600" : "text-red-500";
   const lifecycle = contractLifecycleStatus(c, c.allSrfsClosed ?? null);
   const hasSrfCounts =
+    c.srfReceived != null ||
     c.srfOngoing != null ||
     c.srfPendingToClose != null ||
     c.srfPendingToSc != null;
@@ -169,28 +176,45 @@ function ParentCard({ c }: { c: ParentContract }) {
           </div>
           <div>
             <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
+              Total Paid
+            </p>
+            <p className="text-sm font-bold tabular-nums">
+              {MYR(c.paidAmount)}
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
               Profit
             </p>
             <p className={`text-sm font-bold tabular-nums ${profitColor}`}>
               {MYR(c.profit)}
             </p>
           </div>
-          <div>
-            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
-              Margin
-            </p>
-            <p className={`text-sm font-bold tabular-nums ${profitColor}`}>
-              {c.margin != null ? `${(c.margin * 100).toFixed(1)}%` : "—"}
-            </p>
-          </div>
         </div>
 
         {/* SRF breakdown — how much of the contract is still open, and what
-            it's waiting on. Ongoing is every SRF not yet closed; the other
-            two are subsets of it, not further lifecycle states, so they can
+            it's waiting on. Top row is lifetime totals (Received = every
+            non-cancelled SRF; Closed + Ongoing = Received; Paid is by payment
+            status, independent of Closed). Ongoing is every SRF not yet
+            closed; Pending Close and Pending to SC are subsets of it, not further lifecycle states, so they can
             overlap each other and never sum to Ongoing. */}
         {hasSrfCounts && (
           <div className="grid grid-cols-3 gap-3 border-t border-border pt-3">
+            <SrfCount
+              label="Total Received"
+              value={c.srfReceived ?? 0}
+              tone="text-foreground"
+            />
+            <SrfCount
+              label="Total Closed"
+              value={c.srfClosed ?? 0}
+              tone="text-blue-600"
+            />
+            <SrfCount
+              label="Total Paid"
+              value={c.srfPaid ?? 0}
+              tone="text-violet-600"
+            />
             <SrfCount
               label="SRF Ongoing"
               value={c.srfOngoing ?? 0}

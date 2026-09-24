@@ -40,6 +40,7 @@ import {
   broadcastChildrenChanged,
   isLockedByOther,
 } from "../realtime";
+import { isPaid } from "./dashboard";
 
 const router: IRouter = Router();
 
@@ -206,9 +207,11 @@ router.get("/contracts", async (req, res): Promise<void> => {
     {
       poValue: number;
       invoiceAmount: number;
+      paidAmount: number;
       profit: number;
       received: number;
       closed: number;
+      paid: number;
       ongoing: number;
       pendingToClose: number;
       pendingToSc: number;
@@ -225,9 +228,11 @@ router.get("/contracts", async (req, res): Promise<void> => {
       const entry = childTotals.get(child.parentContractId) ?? {
         poValue: 0,
         invoiceAmount: 0,
+        paidAmount: 0,
         profit: 0,
         received: 0,
         closed: 0,
+        paid: 0,
         ongoing: 0,
         pendingToClose: 0,
         pendingToSc: 0,
@@ -240,6 +245,12 @@ router.get("/contracts", async (req, res): Promise<void> => {
       const isClosed = child.srfSubmission === "Complete";
       if (isClosed) entry.closed += 1;
       else entry.ongoing += 1;
+      // Same paid rule as the Commercial Summary Dashboard, so the card and
+      // the dashboard agree on legacy "Paid" rows as well as "Received Payment".
+      if (isPaid(child)) {
+        entry.paid += 1;
+        entry.paidAmount += computed.invoiceAmount ?? 0;
+      }
       // Waiting on nothing but paperwork: the field work is signed off and
       // the SRF still isn't closed, so every remaining step (SC, invoice,
       // payment, submission) is office-side. Deliberately overlaps `ongoing`
@@ -274,6 +285,9 @@ router.get("/contracts", async (req, res): Promise<void> => {
       return {
         ...computed,
         allSrfsClosed: false,
+        srfReceived: 0,
+        srfClosed: 0,
+        srfPaid: 0,
         srfOngoing: 0,
         srfPendingToClose: 0,
         srfPendingToSc: 0,
@@ -286,9 +300,13 @@ router.get("/contracts", async (req, res): Promise<void> => {
       ...computed,
       poValue: totals.poValue,
       invoiceAmount: totals.invoiceAmount,
+      paidAmount: totals.paidAmount,
       profit: totals.profit,
       margin,
       allSrfsClosed,
+      srfReceived: totals.received,
+      srfClosed: totals.closed,
+      srfPaid: totals.paid,
       srfOngoing: totals.ongoing,
       srfPendingToClose: totals.pendingToClose,
       srfPendingToSc: totals.pendingToSc,
