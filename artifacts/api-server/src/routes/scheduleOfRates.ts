@@ -1,11 +1,13 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
 import { db, scheduleOfRatesTable } from "@workspace/db";
+import { requireContractSuperAdmin } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
-function getRawId(req: { params: { id: string | string[] } }): string {
-  return Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+function getRawId(req: { params: Record<string, string | string[] | undefined> }): string {
+  const id = req.params["id"];
+  return (Array.isArray(id) ? id[0] : id) ?? "";
 }
 
 const toNumOrNull = (v: unknown): number | null =>
@@ -39,7 +41,7 @@ router.get("/contracts/:id/sor", async (req, res): Promise<void> => {
 });
 
 // Create SoR entry
-router.post("/contracts/:id/sor", async (req, res): Promise<void> => {
+router.post("/contracts/:id/sor", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const contractId = parseInt(getRawId(req));
   if (isNaN(contractId)) {
     res.status(400).json({ error: "Invalid id" });
@@ -54,7 +56,7 @@ router.post("/contracts/:id/sor", async (req, res): Promise<void> => {
 });
 
 // Update SoR entry
-router.patch("/sor/:id", async (req, res): Promise<void> => {
+router.patch("/sor/:id", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const id = parseInt(getRawId(req));
   if (isNaN(id)) {
     res.status(400).json({ error: "Invalid id" });
@@ -74,7 +76,7 @@ router.patch("/sor/:id", async (req, res): Promise<void> => {
 });
 
 // Delete SoR entry
-router.delete("/sor/:id", async (req, res): Promise<void> => {
+router.delete("/sor/:id", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const id = parseInt(getRawId(req));
   if (isNaN(id)) {
     res.status(400).json({ error: "Invalid id" });
@@ -92,7 +94,7 @@ router.delete("/sor/:id", async (req, res): Promise<void> => {
 });
 
 // Discard all SoR entries for a contract
-router.delete("/contracts/:id/sor", async (req, res): Promise<void> => {
+router.delete("/contracts/:id/sor", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const contractId = parseInt(getRawId(req));
   if (isNaN(contractId)) {
     res.status(400).json({ error: "Invalid id" });

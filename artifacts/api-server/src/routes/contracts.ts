@@ -107,6 +107,7 @@ function computeFields(row: typeof contractsTable.$inferSelect) {
     initialPoValue: toNumOrNull(row.initialPoValue),
     poValue: toNumOrNull(row.poValue),
     invoiceAmount,
+    approvedInvoiceAmount: toNumOrNull(row.approvedInvoiceAmount),
     cost: toNumOrNull(row.cost),
     miscCost: toNumOrNull(row.miscCost),
     acv: toNumOrNull(row.acv),
@@ -694,6 +695,13 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     patch["quotationDate"] = todayStr();
   } else if ("quotationDate" in patch && !canAmend) {
     delete patch["quotationDate"]; // only someone with contract management access may set this manually
+  }
+
+  // Changing the amount on an already-approved invoice (an amend, which only
+  // someone with contract management access gets past the lock above) is
+  // itself an invoice update, so the SRF list's approved figure follows it.
+  if (existing.invoiceStatus === "Approved" && "invoiceAmount" in patch) {
+    patch["approvedInvoiceAmount"] = patch["invoiceAmount"];
   }
 
   const next = { ...existing, ...patch } as typeof contractsTable.$inferSelect;
@@ -1320,6 +1328,9 @@ router.post(
       .update(contractsTable)
       .set({
         invoiceStatus: "Approved",
+        // Freezes the approved figure for the SRF list; see the schema note
+        // on approvedInvoiceAmount.
+        approvedInvoiceAmount: existing.invoiceAmount,
         // The "Invoice Approved" checkbox that used to set this is gone —
         // approving is what marks the stage complete now. Kept in step so
         // the SRF stage logic and the contract analysis page, which both read

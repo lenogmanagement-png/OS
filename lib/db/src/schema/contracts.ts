@@ -287,6 +287,18 @@ export const contractsTable = pgTable("contracts", {
   invoiceDate: text("invoice_date"),
   scSubmissionDate: text("sc_submission_date"),
   invoiceAmount: numeric("invoice_amount", { precision: 18, scale: 2 }),
+  // The Invoice Amount as it stood when the invoice was last approved — what
+  // the SRF list shows as the SRF's invoice value. `invoiceAmount` is the
+  // working figure: it follows the MCS Final Claim / Support Services claim
+  // as soon as that is accepted, before anyone has finalised or approved an
+  // invoice. Only POST /invoice-approve writes this, so the list moves when
+  // the invoice does. Starting a revision leaves it at the last approved
+  // figure until the revision is approved in turn. Backfilled once from
+  // `invoiceAmount` when added (2026-09-25) so existing SRFs kept their value.
+  approvedInvoiceAmount: numeric("approved_invoice_amount", {
+    precision: 18,
+    scale: 2,
+  }),
   invoiceRemark: text("invoice_remark"),
   // Free text on the Accrual tab specifically — deliberately separate
   // from `remark`/`remarkPriority` (the SRF list's own remark), since

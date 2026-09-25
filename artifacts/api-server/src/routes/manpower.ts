@@ -8,11 +8,13 @@ import {
   ageFromNric,
   ageFrom,
 } from "@workspace/db";
+import { requireContractSuperAdmin } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
-function getRawId(req: { params: { id: string | string[] } }): string {
-  return Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+function getRawId(req: { params: Record<string, string | string[] | undefined> }): string {
+  const id = req.params["id"];
+  return (Array.isArray(id) ? id[0] : id) ?? "";
 }
 
 const toNumOrNull = (v: unknown): number | null =>
@@ -126,7 +128,7 @@ router.get("/contracts/:id/manpower", async (req, res): Promise<void> => {
 });
 
 // Create manpower record
-router.post("/contracts/:id/manpower", async (req, res): Promise<void> => {
+router.post("/contracts/:id/manpower", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const contractId = parseInt(getRawId(req));
   if (isNaN(contractId)) {
     res.status(400).json({ error: "Invalid id" });
@@ -141,7 +143,7 @@ router.post("/contracts/:id/manpower", async (req, res): Promise<void> => {
 });
 
 // Update manpower record
-router.patch("/manpower/:id", async (req, res): Promise<void> => {
+router.patch("/manpower/:id", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const id = parseInt(getRawId(req));
   if (isNaN(id)) {
     res.status(400).json({ error: "Invalid id" });
@@ -163,7 +165,7 @@ router.patch("/manpower/:id", async (req, res): Promise<void> => {
 });
 
 // Delete manpower record
-router.delete("/manpower/:id", async (req, res): Promise<void> => {
+router.delete("/manpower/:id", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const id = parseInt(getRawId(req));
   if (isNaN(id)) {
     res.status(400).json({ error: "Invalid id" });
@@ -188,7 +190,7 @@ router.delete("/manpower/:id", async (req, res): Promise<void> => {
  * restore. Ids survive, so a Manpower Account still resolves its
  * `linkedManpowerId` after a restore.
  */
-router.delete("/contracts/:id/manpower", async (req, res): Promise<void> => {
+router.delete("/contracts/:id/manpower", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const contractId = parseInt(getRawId(req));
   if (isNaN(contractId)) {
     res.status(400).json({ error: "Invalid id" });
@@ -259,7 +261,7 @@ router.get("/contracts/:id/manpower/discarded", async (req, res): Promise<void> 
  * discarded row" means undoing today's discard can't silently resurrect one
  * from last month.
  */
-router.post("/contracts/:id/manpower/restore", async (req, res): Promise<void> => {
+router.post("/contracts/:id/manpower/restore", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const contractId = parseInt(getRawId(req));
   if (isNaN(contractId)) {
     res.status(400).json({ error: "Invalid id" });

@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, asc, inArray } from "drizzle-orm";
 import { db, directSorItemsTable, directSorLinesTable } from "@workspace/db";
+import { requireContractSuperAdmin } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -51,7 +52,7 @@ router.get("/contracts/:id/direct-sor", async (req, res): Promise<void> => {
   );
 });
 
-router.post("/contracts/:id/direct-sor", async (req, res): Promise<void> => {
+router.post("/contracts/:id/direct-sor", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const contractId = parseInt(req.params["id"] as string, 10);
   if (isNaN(contractId)) {
     res.status(400).json({ error: "Invalid contract id" });
@@ -72,7 +73,7 @@ router.post("/contracts/:id/direct-sor", async (req, res): Promise<void> => {
   res.status(201).json({ ...item, lines: [] });
 });
 
-router.patch("/direct-sor/:id", async (req, res): Promise<void> => {
+router.patch("/direct-sor/:id", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const id = parseInt(req.params["id"] as string, 10);
   if (isNaN(id)) {
     res.status(400).json({ error: "Invalid id" });
@@ -96,7 +97,7 @@ router.patch("/direct-sor/:id", async (req, res): Promise<void> => {
 
 // Deletes the item and, via the FK's onDelete: cascade, every line
 // under it too.
-router.delete("/direct-sor/:id", async (req, res): Promise<void> => {
+router.delete("/direct-sor/:id", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const id = parseInt(req.params["id"] as string, 10);
   if (isNaN(id)) {
     res.status(400).json({ error: "Invalid id" });
@@ -113,7 +114,7 @@ router.delete("/direct-sor/:id", async (req, res): Promise<void> => {
   res.sendStatus(204);
 });
 
-router.post("/direct-sor/:id/lines", async (req, res): Promise<void> => {
+router.post("/direct-sor/:id/lines", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const directSorItemId = parseInt(req.params["id"] as string, 10);
   if (isNaN(directSorItemId)) {
     res.status(400).json({ error: "Invalid id" });
@@ -156,7 +157,7 @@ router.post("/direct-sor/:id/lines", async (req, res): Promise<void> => {
   res.status(201).json(computeLine(line));
 });
 
-router.patch("/direct-sor-lines/:id", async (req, res): Promise<void> => {
+router.patch("/direct-sor-lines/:id", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const id = parseInt(req.params["id"] as string, 10);
   if (isNaN(id)) {
     res.status(400).json({ error: "Invalid id" });
@@ -178,7 +179,7 @@ router.patch("/direct-sor-lines/:id", async (req, res): Promise<void> => {
   res.json(computeLine(line));
 });
 
-router.delete("/direct-sor-lines/:id", async (req, res): Promise<void> => {
+router.delete("/direct-sor-lines/:id", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const id = parseInt(req.params["id"] as string, 10);
   if (isNaN(id)) {
     res.status(400).json({ error: "Invalid id" });

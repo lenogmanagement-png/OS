@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import { ChevronDown, ChevronUp, Filter, X } from "lucide-react";
+import { Filter, X } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -47,6 +47,14 @@ type ManpowerLite = {
 
 function monthKeyOf(srf: SrfLite): string | null {
   const raw = srf.dateStart || srf.srfDate;
+  if (!raw) return null;
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return null;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/** "YYYY-MM" for a stored date string, or null when blank/unparseable. */
+function monthKeyOfDate(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const d = new Date(raw);
   if (isNaN(d.getTime())) return null;
@@ -102,76 +110,52 @@ function AvailabilityFilter({
   );
 }
 
-function TrackedNumber({
-  label,
-  value,
-  srfId,
-  onOpen,
-}: {
+/** The three numbers tracked per SRF, one sub-column each under a month. */
+const TRACKED_FIELDS: {
   label: string;
-  value: string | null;
-  srfId: number | null;
-  onOpen: (srfId: number) => void;
-}) {
-  if (!value || srfId == null) {
-    return (
-      <div className="flex items-center justify-between gap-2 text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-        <span className="font-semibold">{label}</span>
-        <span>—</span>
-      </div>
-    );
-  }
-  return (
-    <button
-      type="button"
-      onClick={() => onOpen(srfId)}
-      title={`Open ${label} — opens the SRF this came from`}
-      className="w-full flex items-center justify-between gap-2 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 transition-colors text-left"
-    >
-      <span className="font-semibold shrink-0">{label}</span>
-      <span className="truncate underline decoration-dotted">{value}</span>
-    </button>
-  );
-}
+  get: (e: TrackedSrf) => string | null;
+}[] = [
+  { label: "Quo", get: (e) => e.quotationNo },
+  { label: "SRF", get: (e) => e.srfReference },
+  { label: "PO", get: (e) => e.poNo },
+];
 
 /**
- * The Quo / SRF / PO trio for a single SRF. `entry` is null for a month the
- * person is on no SRF at all, which still prints the three dashes — an empty
- * cell would read as "not loaded" rather than "nothing raised", and spotting
- * the latter is the whole point of the tracker.
+ * One number in a month's sub-column. A missing number still prints a dash
+ * — an empty cell would read as "not loaded" rather than "nothing raised",
+ * and spotting the latter is the whole point of the tracker. A present one
+ * opens the SRF it came from.
  */
-function SrfNumbers({
-  entry,
+function TrackedValue({
+  value,
+  label,
+  additional,
   onOpen,
 }: {
-  entry: TrackedSrf | null;
-  onOpen: (srfId: number) => void;
+  value: string | null;
+  label: string;
+  additional: boolean;
+  onOpen: () => void;
 }) {
   return (
-    <div className="flex flex-col gap-1">
-      {entry?.isAdditional && (
-        <span className="self-start rounded bg-amber-500/15 px-1 text-[9px] font-semibold text-amber-600 dark:text-amber-500">
-          Additional
+    <div className="flex items-center justify-center gap-1 leading-5">
+      {value ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          title={`Open ${label} — opens the SRF this came from`}
+          className="text-primary hover:underline decoration-dotted"
+        >
+          {value}
+        </button>
+      ) : (
+        <span className="text-muted-foreground/50">—</span>
+      )}
+      {additional && (
+        <span className="rounded bg-amber-500/15 px-1 text-[9px] font-semibold text-amber-600 dark:text-amber-500">
+          Add'l
         </span>
       )}
-      <TrackedNumber
-        label="Quo"
-        value={entry?.quotationNo ?? null}
-        srfId={entry?.srfId ?? null}
-        onOpen={onOpen}
-      />
-      <TrackedNumber
-        label="SRF"
-        value={entry?.srfReference ?? null}
-        srfId={entry?.srfId ?? null}
-        onOpen={onOpen}
-      />
-      <TrackedNumber
-        label="PO"
-        value={entry?.poNo ?? null}
-        srfId={entry?.srfId ?? null}
-        onOpen={onOpen}
-      />
     </div>
   );
 }
@@ -179,12 +163,16 @@ function SrfNumbers({
 export default function ManpowerPoSrfTracking({
   manpower,
   srfs,
+  contractStartDate,
+  contractEndDate,
 }: {
   manpower: ManpowerLite[];
   srfs: SrfLite[];
+  /** The tracker's first column is this month; nothing earlier is shown. */
+  contractStartDate?: string | null;
+  contractEndDate?: string | null;
 }) {
   const [, setLocation] = useLocation();
-  const [expanded, setExpanded] = useState(false);
   const [monthFilter, setMonthFilter] = useState<string>("all");
   const [quoFilter, setQuoFilter] = useState<Availability>("any");
   const [srfFilter, setSrfFilter] = useState<Availability>("any");
@@ -269,34 +257,38 @@ export default function ManpowerPoSrfTracking({
     [manpower],
   );
 
-  // Default: current + next month. Expanded: also the 6 months before that.
+  // Every month of the contract so far, from its start month. The last
+  // column is next month (so the month about to be raised is always on
+  // screen) — or the contract's end month if it has already ended — pushed
+  // later if an SRF is dated beyond that. With no start date on the contract
+  // it starts at the earliest SRF instead, or at the current month.
   const monthKeys = useMemo(() => {
-    const base = [currentKey, nextKey];
-    if (!expanded) return base;
-    const past = Array.from({ length: 6 }, (_, i) =>
-      shiftMonth(currentKey, -6 + i),
-    );
-    return [...past, ...base];
-  }, [expanded, currentKey, nextKey]);
+    const dataKeys = monthlySrfs
+      .map(monthKeyOf)
+      .filter((k): k is string => !!k)
+      .sort();
+    const startKey =
+      monthKeyOfDate(contractStartDate) ?? dataKeys[0] ?? currentKey;
+    const endKey = monthKeyOfDate(contractEndDate);
+    let last = endKey && endKey < nextKey ? endKey : nextKey;
+    const latestData = dataKeys[dataKeys.length - 1];
+    if (latestData && latestData > last) last = latestData;
+    if (last < startKey) last = startKey;
+    const keys: string[] = [];
+    for (let k = startKey; k <= last; k = shiftMonth(k, 1)) keys.push(k);
+    return keys;
+  }, [monthlySrfs, contractStartDate, contractEndDate, currentKey, nextKey]);
 
   /** Every SRF this person is on in this month, in reading order. */
   function cellFor(personId: number, monthKey: string): TrackedSrf[] {
     return lookup.get(personId)?.get(monthKey) ?? EMPTY;
   }
 
-  // Every month that has data, plus current and next so the dropdown always
-  // offers the two the table opens on.
-  const monthOptions = useMemo(() => {
-    const set = new Set<string>([currentKey, nextKey]);
-    for (const s of monthlySrfs) {
-      const mk = monthKeyOf(s);
-      if (mk) set.add(mk);
-    }
-    return Array.from(set).sort();
-  }, [monthlySrfs, currentKey, nextKey]);
+  // The dropdown offers exactly the months the table spans.
+  const monthOptions = monthKeys;
 
-  // Picking a month narrows the table to that single column; otherwise the
-  // expand toggle decides the range.
+  // Picking a month narrows the table to that single column; otherwise it
+  // shows the whole range.
   const visibleMonthKeys = useMemo(
     () => (monthFilter === "all" ? monthKeys : [monthFilter]),
     [monthFilter, monthKeys],
@@ -365,21 +357,6 @@ export default function ManpowerPoSrfTracking({
               {activeManpower.length === 1 ? "person" : "people"})
             </span>
           </h3>
-          {/* The expand toggle only means anything while the month range is
-              in play — a single picked month ignores it entirely. */}
-          {monthFilter === "all" && (
-            <button
-              onClick={() => setExpanded((v) => !v)}
-              className="flex items-center gap-1.5 text-[11px] border border-border rounded-md px-2 py-1.5 text-muted-foreground hover:bg-muted transition-colors"
-            >
-              {expanded ? (
-                <ChevronUp className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
-              )}
-              {expanded ? "Show current + next only" : "Show previous months"}
-            </button>
-          )}
         </div>
 
         <div className="flex items-center gap-2 flex-wrap px-4 py-2 border-b bg-card">
@@ -444,29 +421,50 @@ export default function ManpowerPoSrfTracking({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="text-xs whitespace-nowrap">
-              <thead className="bg-muted/50">
+            {/* Bordered grid in the SRF list's style: each month is a group
+                of Quo / SRF / PO sub-columns. A person on several SRFs in a
+                month gets one line per SRF, in the same order in all three
+                sub-columns, so a line reads straight across. */}
+            <table className="text-[11px] whitespace-nowrap border-collapse [&_th]:border [&_th]:border-border/60 [&_td]:border [&_td]:border-border/60">
+              <thead className="bg-muted">
                 <tr>
-                  <th className="text-left px-3 py-2 font-semibold text-muted-foreground sticky left-0 bg-muted/50">
+                  <th
+                    rowSpan={2}
+                    className="text-left px-3 py-2 font-semibold text-muted-foreground sticky left-0 z-10 bg-muted"
+                  >
                     Name
                   </th>
                   {visibleMonthKeys.map((mk) => (
                     <th
                       key={mk}
-                      className="text-center px-3 py-2 font-semibold text-muted-foreground"
+                      colSpan={3}
+                      className={`text-center px-2 py-1.5 font-semibold ${mk === currentKey ? "text-primary" : "text-muted-foreground"}`}
                     >
                       {monthLabel(mk)}
+                      {mk === currentKey ? " (current)" : ""}
                     </th>
                   ))}
+                </tr>
+                <tr>
+                  {visibleMonthKeys.flatMap((mk) =>
+                    TRACKED_FIELDS.map((f) => (
+                      <th
+                        key={`${mk}-${f.label}`}
+                        className="text-center px-2 py-1 font-semibold text-muted-foreground min-w-[90px]"
+                      >
+                        {f.label}
+                      </th>
+                    )),
+                  )}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((m, idx) => (
                   <tr
                     key={m.id}
-                    className={`border-t border-border ${idx % 2 === 1 ? "bg-muted/20" : ""}`}
+                    className={idx % 2 === 1 ? "bg-muted/20" : undefined}
                   >
-                    <td className="px-3 py-2 align-top sticky left-0 bg-card">
+                    <td className="px-3 py-1.5 align-top sticky left-0 z-10 bg-card">
                       <div className="font-medium leading-tight">
                         {m.name || "—"}
                       </div>
@@ -474,39 +472,34 @@ export default function ManpowerPoSrfTracking({
                         {m.position || "—"}
                       </div>
                     </td>
-                    {visibleMonthKeys.map((mk) => {
+                    {visibleMonthKeys.flatMap((mk) => {
                       const entries = cellFor(m.id, mk);
-                      return (
+                      return TRACKED_FIELDS.map((f) => (
                         <td
-                          key={mk}
-                          className="px-2 py-2 text-center align-top"
+                          key={`${mk}-${f.label}`}
+                          className="px-2 py-1.5 text-center align-top"
                         >
-                          <div className="flex flex-col gap-1.5 w-32 mx-auto">
-                            {entries.length === 0 ? (
-                              <SrfNumbers
-                                entry={null}
-                                onOpen={openSrf}
-                              />
-                            ) : (
-                              entries.map((entry, i) => (
-                                <div
+                          {entries.length === 0 ? (
+                            <span className="text-muted-foreground/50">—</span>
+                          ) : (
+                            <div className="flex flex-col gap-1">
+                              {entries.map((entry) => (
+                                <TrackedValue
                                   key={entry.srfId}
-                                  className={
-                                    i > 0
-                                      ? "pt-1.5 border-t border-dashed border-border"
-                                      : undefined
+                                  value={f.get(entry)}
+                                  label={f.label}
+                                  // The badge rides on the SRF number, the
+                                  // one column that names the SRF itself.
+                                  additional={
+                                    f.label === "SRF" && entry.isAdditional
                                   }
-                                >
-                                  <SrfNumbers
-                                    entry={entry}
-                                    onOpen={openSrf}
-                                  />
-                                </div>
-                              ))
-                            )}
-                          </div>
+                                  onOpen={() => openSrf(entry.srfId)}
+                                />
+                              ))}
+                            </div>
+                          )}
                         </td>
-                      );
+                      ));
                     })}
                   </tr>
                 ))}

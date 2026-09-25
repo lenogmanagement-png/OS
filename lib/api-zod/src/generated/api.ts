@@ -184,6 +184,7 @@ export const ListContractsResponseItem = zod.object({
   scStatus: zod.string().nullish(),
   cancelled: zod.boolean().optional(),
   allSrfsClosed: zod.boolean().optional(),
+  approvedInvoiceAmount: zod.number().nullish(),
   paidAmount: zod.number().optional(),
   srfReceived: zod.number().optional(),
   srfClosed: zod.number().optional(),

@@ -101,6 +101,7 @@ import { TransmittalTab } from "@/components/transmittal-tab";
 import { ManpowerPersonalDetailsDialog } from "@/components/manpower-personal-details-dialog";
 import { useAuth } from "@/components/auth-provider";
 import { isContractSuperAdmin } from "@/lib/auth-api";
+import { useBulkEdit, BulkEditControls } from "@/lib/use-bulk-edit";
 
 const PARENT_TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
@@ -201,6 +202,117 @@ const formInput = (
     className="h-7 text-xs px-2"
   />
 );
+
+/**
+ * A spreadsheet-style cell input, the SRF list's look: no box of its own,
+ * fills its table cell, tints on hover and turns yellow while focused. Used
+ * by the edit modes of the Schedule of Rate tables and the Active Manpower
+ * List, whose tables draw the gridlines.
+ */
+const gridInput = (
+  key: string,
+  placeholder: string,
+  formState: Record<string, string>,
+  setFormState: React.Dispatch<React.SetStateAction<Record<string, string>>>,
+  type = "text",
+  /** Shown beside the value while editing, e.g. `{ prefix: "RM" }`. */
+  unit?: { prefix?: string; suffix?: string; center?: boolean },
+) => {
+  const input = (
+    <input
+      type={type}
+      value={formState[key] ?? ""}
+      onChange={(e) =>
+        setFormState((prev) => ({ ...prev, [key]: e.target.value }))
+      }
+      placeholder={placeholder}
+      className={`no-spinner w-full min-w-0 ${unit ? "py-1.5" : "px-2 py-1.5 hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20"} bg-transparent outline-none text-xs placeholder:text-muted-foreground/40 ${type === "number" ? (unit?.center ? "text-center tabular-nums" : "text-right tabular-nums") : ""}`}
+    />
+  );
+  if (!unit) return input;
+  // With a unit the hover/focus tint moves to the wrapper, so the unit sits
+  // inside the same highlighted cell as the number.
+  return (
+    <div className="flex items-center gap-1 px-2 hover:bg-muted/40 focus-within:bg-yellow-50 dark:focus-within:bg-yellow-400/20">
+      {unit.prefix && (
+        <span className="text-[11px] text-muted-foreground shrink-0">
+          {unit.prefix}
+        </span>
+      )}
+      {input}
+      {unit.suffix && (
+        <span className="text-[11px] text-muted-foreground shrink-0">
+          {unit.suffix}
+        </span>
+      )}
+    </div>
+  );
+};
+
+const RM = { prefix: "RM" };
+
+/**
+ * A rate and its item code side by side in one grid cell, split by a dashed
+ * rule — one line, so an edited row is no taller than a read-only one.
+ */
+const gridRateCell = (
+  rateKey: string,
+  codeKey: string,
+  formState: Record<string, string>,
+  setFormState: React.Dispatch<React.SetStateAction<Record<string, string>>>,
+) => (
+  <td className="p-0" key={rateKey}>
+    <div className="flex items-stretch divide-x divide-dashed divide-border/60">
+      <div className="flex-1 min-w-[96px]">
+        {gridInput(rateKey, "0.00", formState, setFormState, "number", {
+          ...RM,
+          center: true,
+        })}
+      </div>
+      <div className="w-20 shrink-0">
+        {gridInput(codeKey, "Code", formState, setFormState)}
+      </div>
+    </div>
+  </td>
+);
+
+/**
+ * A read-only rate in the Schedule of Rate tables: the amount centred, with
+ * its item code as a small tag on the same line to keep the rows short.
+ */
+function SorRateCell({
+  value,
+  code,
+}: {
+  value: string | null;
+  code?: string | null;
+}) {
+  return (
+    <td className="px-3 py-1.5 text-center tabular-nums whitespace-nowrap">
+      {value != null ? (
+        <>
+          <span className="text-[10px] text-muted-foreground mr-0.5">RM</span>
+          <span className="font-medium">{value}</span>
+        </>
+      ) : (
+        <span className="text-muted-foreground/50">—</span>
+      )}
+      {code && (
+        <span className="ml-1.5 rounded bg-muted px-1 py-px text-[10px] text-muted-foreground">
+          {code}
+        </span>
+      )}
+    </td>
+  );
+}
+
+/** Row styling shared by the Schedule of Rate tables: compact and banded. */
+const SOR_ROW =
+  "border-b border-border/60 last:border-0 even:bg-muted/30 hover:bg-primary/5 transition-colors";
+
+/** Gridlines for a table while it is in edit mode, the SRF list's style. */
+const EDIT_GRID =
+  "border-collapse [&_td]:border [&_td]:border-border/60";
 
 export default function ContractWorkspace() {
   const params = useParams();
@@ -942,6 +1054,7 @@ export default function ContractWorkspace() {
           <Tabs defaultValue="list" className="w-full">
             <TabsList>
               <TabsTrigger value="list">Manpower List</TabsTrigger>
+              <TabsTrigger value="by-section">Manpower by Section</TabsTrigger>
               <TabsTrigger value="tracker">PO/SRF Tracker</TabsTrigger>
             </TabsList>
             <TabsContent value="list" className="mt-3">
@@ -957,10 +1070,18 @@ export default function ContractWorkspace() {
                   .filter(Boolean)}
               />
             </TabsContent>
+            <TabsContent value="by-section" className="mt-3">
+              <ManpowerSectionChart
+                data={manpower ?? []}
+                isLoading={mpLoading}
+              />
+            </TabsContent>
             <TabsContent value="tracker" className="mt-3">
               <ManpowerPoSrfTracking
                 manpower={manpower ?? []}
                 srfs={(children.data ?? []) as any[]}
+                contractStartDate={c.contractStartDate}
+                contractEndDate={c.contractEndDate}
               />
             </TabsContent>
           </Tabs>
@@ -1119,6 +1240,65 @@ function MetricCard({
 }
 
 /* ───────── Manpower Table ───────── */
+/* ───────── Manpower by Section chart ─────────
+   Its own sub-tab beside the Manpower List, so the list opens straight onto
+   the table rather than below a chart of arbitrary height. Counts every
+   manpower row on the contract, active and inactive, by Reporting Section. */
+function ManpowerSectionChart({
+  data,
+  isLoading,
+}: {
+  data: any[];
+  isLoading: boolean;
+}) {
+  const sectionCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of data) {
+      const key = r.reportingSection || "Unassigned";
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [data]);
+  const maxSectionCount = Math.max(1, ...sectionCounts.map(([, n]) => n));
+
+  if (isLoading) return <Skeleton className="h-48 w-full" />;
+  if (sectionCounts.length === 0)
+    return (
+      <div className="bg-card border rounded-lg p-8 text-center text-sm text-muted-foreground">
+        No manpower assigned to this contract yet.
+      </div>
+    );
+  return (
+    <div className="bg-card border rounded-lg p-4">
+      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+        Manpower by Section
+      </p>
+      <div className="space-y-2">
+        {sectionCounts.map(([section, count]) => (
+          <div key={section} className="flex items-center gap-3">
+            <span
+              className="text-xs w-32 shrink-0 truncate"
+              title={section}
+            >
+              {section}
+            </span>
+            <div className="flex-1 h-5 bg-muted/40 rounded-sm overflow-hidden">
+              <div
+                className="h-full bg-primary/70 flex items-center justify-end px-1.5"
+                style={{ width: `${(count / maxSectionCount) * 100}%` }}
+              >
+                <span className="text-[10px] font-semibold text-primary-foreground tabular-nums">
+                  {count}
+                </span>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ManpowerTable({
   contractId,
   data,
@@ -1135,8 +1315,11 @@ function ManpowerTable({
   const qc = useQueryClient();
   const { toast } = useToast();
   const { presenting } = usePresentationMode();
+  const { user } = useAuth();
+  // Only super admins change the roster (it drives costing, claims and
+  // payroll); everyone else reads. The server enforces the same.
+  const canEdit = isContractSuperAdmin(user);
   const [adding, setAdding] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [showClaimMarkup, setShowClaimMarkup] = useState(false);
@@ -1215,7 +1398,6 @@ function ManpowerTable({
     status: "Active",
   };
   const [form, setForm] = useState<Record<string, string>>(emptyRow);
-  const [editForm, setEditForm] = useState<Record<string, string>>(emptyRow);
 
   const sorItems = sorData.map((s: any) => ({
     label: s.itemDescription,
@@ -1314,9 +1496,7 @@ function ManpowerTable({
     }
   };
 
-  const startEdit = (row: any) => {
-    setEditingId(row.id);
-    setEditForm({
+  const toForm = (row: any): Record<string, string> => ({
       name: row.name || "",
       nric: row.nric || "",
       position: row.position || "",
@@ -1332,19 +1512,30 @@ function ManpowerTable({
       salary: row.salary != null ? String(row.salary) : "",
       basicCosting: row.basicCosting != null ? String(row.basicCosting) : "",
       status: row.status || "Active",
-    });
-  };
+  });
 
-  const handleUpdate = async (id: number) => {
-    try {
-      await updateM.mutateAsync({ id, data: buildBody(editForm) as any });
-      qc.invalidateQueries({ queryKey: ["manpower", contractId] });
-      setEditingId(null);
-      toast({ title: "Manpower updated" });
-    } catch {
-      toast({ title: "Update failed", variant: "destructive" });
-    }
-  };
+  const bulk = useBulkEdit({
+    rows: data,
+    toForm,
+    save: (id, f) => updateM.mutateAsync({ id, data: buildBody(f) as any }),
+    rowLabel: (r) => r.name || r.position || "",
+    fieldLabels: {
+      name: "Name",
+      nric: "NRIC",
+      position: "Position",
+      attachedTo: "Attached To",
+      reportingSection: "Reporting Section",
+      contractOwner: "Contract Owner",
+      contractStartDate: "Contract Start",
+      contractEndDate: "Contract End",
+      contractItem: "Contract Item",
+      contractItemRate: "Contract Item Rate (RM)",
+      claimMarkup: "Claim Markup (RM)",
+      salary: "Basic Salary (RM)",
+      basicCosting: "Cost Mark Up",
+      status: "Status",
+    },
+  });
 
   const handleDelete = async (id: number) => {
     if (!confirm("Delete this manpower record?")) return;
@@ -1360,8 +1551,11 @@ function ManpowerTable({
   function ContractItemSelect({
     value,
     onChange,
+    grid,
   }: {
     value: string;
+    /** Borderless, for a cell of the edit-mode grid. */
+    grid?: boolean;
     onChange: (v: string, rate: number | null) => void;
   }) {
     return (
@@ -1372,7 +1566,9 @@ function ManpowerTable({
           onChange(v, found?.rate ?? null);
         }}
       >
-        <SelectTrigger className="h-7 text-xs px-2">
+        <SelectTrigger
+          className={grid ? "h-auto py-1.5 text-xs px-2 border-0 rounded-none shadow-none bg-transparent hover:bg-muted/40 focus:ring-0 focus:ring-offset-0 focus:bg-yellow-50 dark:focus:bg-yellow-400/20" : "h-7 text-xs px-2"}
+        >
           <SelectValue placeholder="Select…" />
         </SelectTrigger>
         <SelectContent>
@@ -1389,13 +1585,18 @@ function ManpowerTable({
   function ContractOwnerSelect({
     value,
     onChange,
+    grid,
   }: {
     value: string;
+    /** Borderless, for a cell of the edit-mode grid. */
+    grid?: boolean;
     onChange: (v: string) => void;
   }) {
     return (
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger className="h-7 text-xs px-2">
+        <SelectTrigger
+          className={grid ? "h-auto py-1.5 text-xs px-2 border-0 rounded-none shadow-none bg-transparent hover:bg-muted/40 focus:ring-0 focus:ring-offset-0 focus:bg-yellow-50 dark:focus:bg-yellow-400/20" : "h-7 text-xs px-2"}
+        >
           <SelectValue placeholder="Select…" />
         </SelectTrigger>
         <SelectContent>
@@ -1417,13 +1618,18 @@ function ManpowerTable({
   function StatusSelect({
     value,
     onChange,
+    grid,
   }: {
     value: string;
+    /** Borderless, for a cell of the edit-mode grid. */
+    grid?: boolean;
     onChange: (v: string) => void;
   }) {
     return (
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger className="h-7 text-xs px-2">
+        <SelectTrigger
+          className={grid ? "h-auto py-1.5 text-xs px-2 border-0 rounded-none shadow-none bg-transparent hover:bg-muted/40 focus:ring-0 focus:ring-offset-0 focus:bg-yellow-50 dark:focus:bg-yellow-400/20" : "h-7 text-xs px-2"}
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -1449,22 +1655,7 @@ function ManpowerTable({
     });
   }, [data]);
 
-  const totalActive = computedRows.filter(
-    (r) => (r.status || "Active") === "Active",
-  ).length;
-  const totalInactive = computedRows.filter(
-    (r) => r.status === "Inactive",
-  ).length;
 
-  const sectionCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const r of computedRows) {
-      const key = r.reportingSection || "Unassigned";
-      map.set(key, (map.get(key) ?? 0) + 1);
-    }
-    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
-  }, [computedRows]);
-  const maxSectionCount = Math.max(1, ...sectionCounts.map(([, n]) => n));
 
   const attachedToOptions = useMemo(
     () =>
@@ -1547,51 +1738,6 @@ function ManpowerTable({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3">
-        <MetricCard
-          label="Total Active Manpower"
-          value={totalActive}
-          icon={UserCheck}
-          tone="emerald"
-        />
-        <MetricCard
-          label="Total Inactive Manpower"
-          value={totalInactive}
-          icon={UserX}
-          tone="rose"
-        />
-      </div>
-
-      {sectionCounts.length > 0 && (
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-            Manpower by Section
-          </p>
-          <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
-            {sectionCounts.map(([section, count]) => (
-              <div key={section} className="flex items-center gap-3">
-                <span
-                  className="text-xs w-32 shrink-0 truncate"
-                  title={section}
-                >
-                  {section}
-                </span>
-                <div className="flex-1 h-5 bg-muted/40 rounded-sm overflow-hidden">
-                  <div
-                    className="h-full bg-primary/70 flex items-center justify-end px-1.5"
-                    style={{ width: `${(count / maxSectionCount) * 100}%` }}
-                  >
-                    <span className="text-[10px] font-semibold text-primary-foreground tabular-nums">
-                      {count}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       <div className="bg-card border rounded-lg overflow-hidden">
         <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30 flex-wrap gap-2">
           <h3 className="text-sm font-semibold">Active Manpower List</h3>
@@ -1701,6 +1847,16 @@ function ManpowerTable({
               )}{" "}
               Claim Markup
             </button>
+            {canEdit && data.length > 0 && (
+              <BulkEditControls
+                bulk={bulk}
+                disabled={adding}
+                onSaved={() =>
+                  qc.invalidateQueries({ queryKey: ["manpower", contractId] })
+                }
+              />
+            )}
+            {canEdit && !bulk.editing && (
             <Button
               size="sm"
               variant="outline"
@@ -1709,7 +1865,8 @@ function ManpowerTable({
             >
               <Upload className="w-3.5 h-3.5" /> Import
             </Button>
-            {data.length > 0 && (
+            )}
+            {canEdit && !bulk.editing && data.length > 0 && (
               <Button
                 size="sm"
                 variant="outline"
@@ -1721,7 +1878,7 @@ function ManpowerTable({
             )}
             {/* The toast's Undo disappears with the toast; this keeps the
                 last discard recoverable for as long as it stays discarded. */}
-            {(discardedInfo?.count ?? 0) > 0 && (
+            {canEdit && !bulk.editing && (discardedInfo?.count ?? 0) > 0 && (
               <Button
                 size="sm"
                 variant="outline"
@@ -1738,7 +1895,7 @@ function ManpowerTable({
                 Undo discard ({discardedInfo!.count})
               </Button>
             )}
-            {!adding && (
+            {canEdit && !bulk.editing && !adding && (
               <Button
                 size="sm"
                 className="gap-1.5 h-7 text-xs"
@@ -1896,7 +2053,7 @@ function ManpowerTable({
           <div className="p-8 text-center text-muted-foreground text-sm">
             <Users className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
             <p>No active manpower assigned to this contract yet.</p>
-            {!adding && (
+            {canEdit && !adding && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -1913,7 +2070,9 @@ function ManpowerTable({
           </div>
         ) : (
           <div className="overflow-auto" style={{ maxHeight: "420px" }}>
-            <table className="w-full text-xs whitespace-nowrap">
+            <table
+              className={`w-full text-xs whitespace-nowrap ${bulk.editing ? EDIT_GRID : ""}`}
+            >
               <thead className="sticky top-0 z-10 bg-muted">
                 <tr className="border-b border-border bg-muted/90">
                   {(isColVisible("name") || isColVisible("position")) && (
@@ -1976,7 +2135,10 @@ function ManpowerTable({
               </thead>
               <tbody>
                 {filteredRows.map((row: any, idx: number) => {
-                  const isEditing = editingId === row.id;
+                  // In edit mode every row's inputs bind to its own draft.
+                  const isEditing = bulk.editing;
+                  const editForm = bulk.formFor(row);
+                  const setEditForm = bulk.setterFor(row);
                   const f = isEditing ? editForm : null;
                   const totalCost = isEditing
                     ? totalCostOf(
@@ -2005,10 +2167,10 @@ function ManpowerTable({
                         <>
                           {(isColVisible("name") ||
                             isColVisible("position")) && (
-                            <td className="px-3 py-2 space-y-1">
+                            <td className="p-0 align-top divide-y divide-dashed divide-border/60">
                               {isColVisible("name") && (
                                 <div>
-                                  {formInput(
+                                  {gridInput(
                                     "name",
                                     "Name",
                                     editForm,
@@ -2018,7 +2180,7 @@ function ManpowerTable({
                               )}
                               {isColVisible("position") && (
                                 <div>
-                                  {formInput(
+                                  {gridInput(
                                     "position",
                                     "Position",
                                     editForm,
@@ -2029,10 +2191,10 @@ function ManpowerTable({
                             </td>
                           )}
                           {(isColVisible("nric") || isColVisible("age")) && (
-                            <td className="px-3 py-2 space-y-1">
+                            <td className="p-0 align-top divide-y divide-dashed divide-border/60">
                               {isColVisible("nric") && (
                                 <div>
-                                  {formInput(
+                                  {gridInput(
                                     "nric",
                                     "NRIC",
                                     editForm,
@@ -2042,7 +2204,7 @@ function ManpowerTable({
                               )}
                               {isColVisible("age") && (
                                 <div
-                                  className="text-muted-foreground text-[11px]"
+                                  className="px-2 py-1.5 text-muted-foreground text-[11px]"
                                   title="Read from the first six digits of the NRIC"
                                 >
                                   {ageFromNric(editForm.nric) ?? "—"} yrs
@@ -2053,10 +2215,10 @@ function ManpowerTable({
                           {(isColVisible("attachedTo") ||
                             isColVisible("reportingSection") ||
                             isColVisible("contractOwner")) && (
-                            <td className="px-3 py-2 space-y-1">
+                            <td className="p-0 align-top divide-y divide-dashed divide-border/60">
                               {isColVisible("attachedTo") && (
                                 <div>
-                                  {formInput(
+                                  {gridInput(
                                     "attachedTo",
                                     "Attached To",
                                     editForm,
@@ -2066,7 +2228,7 @@ function ManpowerTable({
                               )}
                               {isColVisible("reportingSection") && (
                                 <div>
-                                  {formInput(
+                                  {gridInput(
                                     "reportingSection",
                                     "Reporting Section",
                                     editForm,
@@ -2077,6 +2239,7 @@ function ManpowerTable({
                               {isColVisible("contractOwner") && (
                                 <div>
                                   <ContractOwnerSelect
+                                    grid
                                     value={editForm.contractOwner}
                                     onChange={(v) =>
                                       setEditForm((p) => ({
@@ -2092,10 +2255,10 @@ function ManpowerTable({
                           {(isColVisible("contractStartDate") ||
                             isColVisible("contractEndDate") ||
                             isColVisible("duration")) && (
-                            <td className="px-3 py-2 space-y-1">
+                            <td className="p-0 align-top divide-y divide-dashed divide-border/60">
                               {isColVisible("contractStartDate") && (
                                 <div>
-                                  {formInput(
+                                  {gridInput(
                                     "contractStartDate",
                                     "Start",
                                     editForm,
@@ -2106,7 +2269,7 @@ function ManpowerTable({
                               )}
                               {isColVisible("contractEndDate") && (
                                 <div>
-                                  {formInput(
+                                  {gridInput(
                                     "contractEndDate",
                                     "End",
                                     editForm,
@@ -2116,7 +2279,7 @@ function ManpowerTable({
                                 </div>
                               )}
                               {isColVisible("duration") && (
-                                <div className="text-muted-foreground">
+                                <div className="px-2 py-1.5 text-muted-foreground">
                                   {formatDuration(
                                     editForm.contractStartDate,
                                     editForm.contractEndDate,
@@ -2126,8 +2289,9 @@ function ManpowerTable({
                             </td>
                           )}
                           {isColVisible("contractItem") && (
-                            <td className="px-3 py-2">
+                            <td className="p-0 align-top">
                               <ContractItemSelect
+                                grid
                                 value={editForm.contractItem}
                                 onChange={(v, rate) =>
                                   setEditForm((p) => ({
@@ -2143,59 +2307,72 @@ function ManpowerTable({
                             </td>
                           )}
                           {isColVisible("claimMarkup") && (
-                            <td className="px-3 py-2">
-                              {formInput(
+                            <td className="p-0 align-top">
+                              {gridInput(
                                 "claimMarkup",
-                                "",
+                                "0.00",
                                 editForm,
                                 setEditForm,
                                 "number",
+                                RM,
                               )}
                             </td>
                           )}
                           {(isColVisible("salary") ||
                             isColVisible("totalCost")) && (
-                            <td className="px-3 py-2 space-y-1">
+                            <td className="p-0 align-top divide-y divide-dashed divide-border/60">
                               {isColVisible("salary") && (
                                 <div>
-                                  {formInput(
+                                  {gridInput(
                                     "salary",
-                                    "Basic Salary",
+                                    "0.00",
                                     editForm,
                                     setEditForm,
                                     "number",
+                                    RM,
                                   )}
                                 </div>
                               )}
                               {isColVisible("totalCost") && (
-                                <div className="text-right text-muted-foreground tabular-nums">
+                                <div className="px-2 py-1.5 text-right text-muted-foreground tabular-nums">
                                   {MYR(totalCost)}
                                 </div>
                               )}
                             </td>
                           )}
                           {isColVisible("basicCosting") && (
-                            <td className="px-3 py-2">
-                              {formInput(
+                            <td className="p-0 align-top">
+                              {gridInput(
                                 "basicCosting",
-                                "",
+                                "0.10",
                                 editForm,
                                 setEditForm,
                                 "number",
+                                // Typed as a fraction (0.10), shown as a
+                                // percentage everywhere else — so the unit
+                                // is the live conversion, not a bare "%"
+                                // that would invite typing 10.
+                                {
+                                  suffix:
+                                    editForm.basicCosting !== "" &&
+                                    !isNaN(Number(editForm.basicCosting))
+                                      ? `= ${PCT(Number(editForm.basicCosting))}`
+                                      : "= %",
+                                },
                               )}
                             </td>
                           )}
                           {(isColVisible("claimRate") ||
                             isColVisible("totalProfit")) && (
-                            <td className="px-3 py-2 space-y-1">
+                            <td className="p-0 align-top divide-y divide-dashed divide-border/60">
                               {isColVisible("claimRate") && (
-                                <div className="text-right text-muted-foreground tabular-nums">
+                                <div className="px-2 py-1.5 text-right text-muted-foreground tabular-nums">
                                   {MYR(claimRate)}
                                 </div>
                               )}
                               {isColVisible("totalProfit") && (
                                 <div
-                                  className={`text-right tabular-nums ${totalProfit != null ? (totalProfit >= 0 ? "text-emerald-600" : "text-red-500") : "text-muted-foreground"}`}
+                                  className={`px-2 py-1.5 text-right tabular-nums ${totalProfit != null ? (totalProfit >= 0 ? "text-emerald-600" : "text-red-500") : "text-muted-foreground"}`}
                                 >
                                   {MYR(totalProfit)}
                                 </div>
@@ -2203,8 +2380,9 @@ function ManpowerTable({
                             </td>
                           )}
                           {isColVisible("status") && (
-                            <td className="px-3 py-2">
+                            <td className="p-0 align-top">
                               <StatusSelect
+                                grid
                                 value={editForm.status}
                                 onChange={(v) =>
                                   setEditForm((p) => ({ ...p, status: v }))
@@ -2212,24 +2390,7 @@ function ManpowerTable({
                               />
                             </td>
                           )}
-                          <td className="px-3 py-2 flex gap-1">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-6 w-6 p-0"
-                              onClick={() => handleUpdate(row.id)}
-                            >
-                              <Check className="w-3.5 h-3.5 text-emerald-600" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-6 w-6 p-0"
-                              onClick={() => setEditingId(null)}
-                            >
-                              <X className="w-3.5 h-3.5 text-red-500" />
-                            </Button>
-                          </td>
+                          <td className="p-0 align-top"></td>
                         </>
                       ) : (
                         <>
@@ -2375,15 +2536,7 @@ function ManpowerTable({
                             </td>
                           )}
                           <td className="px-3 py-2">
-                            <div className="flex gap-1">
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-6 w-6 p-0"
-                                onClick={() => startEdit(row)}
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </Button>
+                            {canEdit && (
                               <Button
                                 size="sm"
                                 variant="ghost"
@@ -2392,7 +2545,7 @@ function ManpowerTable({
                               >
                                 <Trash2 className="w-3.5 h-3.5 text-red-500" />
                               </Button>
-                            </div>
+                            )}
                           </td>
                         </>
                       )}
@@ -2420,8 +2573,11 @@ function SorTable({
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
+  // Rates feed quotations, MCS claims and manpower costing, so only super
+  // admins change them; everyone else reads. The server enforces the same.
+  const canEdit = isContractSuperAdmin(user);
   const [adding, setAdding] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -2452,7 +2608,6 @@ function SorTable({
     otHourlySundayCode: "",
   };
   const [form, setForm] = useState<Record<string, string>>(emptyRow);
-  const [editForm, setEditForm] = useState<Record<string, string>>(emptyRow);
 
   const handleAdd = async () => {
     if (!form.itemDescription.trim()) {
@@ -2487,9 +2642,7 @@ function SorTable({
     }
   };
 
-  const startEdit = (row: any) => {
-    setEditingId(row.id);
-    setEditForm({
+  const toForm = (row: any): Record<string, string> => ({
       itemDescription: row.itemDescription || "",
       hourlyNormal: row.hourlyNormal != null ? String(row.hourlyNormal) : "",
       hourlyNormalCode: row.hourlyNormalCode || "",
@@ -2503,11 +2656,12 @@ function SorTable({
       otHourlySunday:
         row.otHourlySunday != null ? String(row.otHourlySunday) : "",
       otHourlySundayCode: row.otHourlySundayCode || "",
-    });
-  };
+  });
 
-  const handleUpdate = async (id: number) => {
-    try {
+  const bulk = useBulkEdit({
+    rows: data,
+    toForm,
+    save: (id, editForm) => {
       const body: any = {
         itemDescription: editForm.itemDescription,
         hourlyNormal: editForm.hourlyNormal
@@ -2527,14 +2681,23 @@ function SorTable({
           : null,
         otHourlySundayCode: editForm.otHourlySundayCode || null,
       };
-      await updateS.mutateAsync({ id, data: body });
-      qc.invalidateQueries({ queryKey: ["sor", contractId] });
-      setEditingId(null);
-      toast({ title: "SoR updated" });
-    } catch {
-      toast({ title: "Update failed", variant: "destructive" });
-    }
-  };
+      return updateS.mutateAsync({ id, data: body });
+    },
+    rowLabel: (r) => r.itemDescription || "",
+    fieldLabels: {
+      itemDescription: "Item Description",
+      hourlyNormal: "Hourly Normal (RM)",
+      hourlyNormalCode: "Hourly Normal – item code",
+      dailyNormal: "Daily Normal (RM)",
+      dailyNormalCode: "Daily Normal – item code",
+      monthlyRate: "Monthly (RM)",
+      monthlyRateCode: "Monthly – item code",
+      otHourlyNormal: "OT Hourly Normal (RM)",
+      otHourlyNormalCode: "OT Hourly Normal – item code",
+      otHourlySunday: "OT Hourly Sunday/PH (RM)",
+      otHourlySundayCode: "OT Hourly Sunday/PH – item code",
+    },
+  });
 
   const handleDelete = async (id: number) => {
     if (!confirm("Delete this SoR entry?")) return;
@@ -2561,6 +2724,16 @@ function SorTable({
               className="pl-7 h-7 text-xs w-48"
             />
           </div>
+          {canEdit && data.length > 0 && (
+            <BulkEditControls
+              bulk={bulk}
+              disabled={adding}
+              onSaved={() =>
+                qc.invalidateQueries({ queryKey: ["sor", contractId] })
+              }
+            />
+          )}
+          {canEdit && !bulk.editing && (
           <Button
             size="sm"
             variant="outline"
@@ -2569,7 +2742,8 @@ function SorTable({
           >
             <Upload className="w-3.5 h-3.5" /> Import
           </Button>
-          {data.length > 0 && (
+          )}
+          {canEdit && !bulk.editing && data.length > 0 && (
             <Button
               size="sm"
               variant="outline"
@@ -2579,7 +2753,7 @@ function SorTable({
               <Trash2 className="w-3.5 h-3.5" /> Discard All
             </Button>
           )}
-          {!adding && (
+          {canEdit && !bulk.editing && !adding && (
             <Button
               size="sm"
               className="gap-1.5 h-7 text-xs"
@@ -2681,7 +2855,7 @@ function SorTable({
               ? "No Schedule of Rate entries for this contract yet."
               : "No positions match your search."}
           </p>
-          {!adding && (
+          {canEdit && !adding && data.length === 0 && (
             <Button
               size="sm"
               variant="ghost"
@@ -2694,264 +2868,110 @@ function SorTable({
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-border">
+          <table
+            className={`w-full text-xs ${bulk.editing ? EDIT_GRID : ""}`}
+          >
+            <thead className="bg-emerald-700 text-[10px] uppercase tracking-wide text-white">
+              <tr>
                 <th
-                  className="text-left px-3 py-2.5 font-semibold text-primary-foreground bg-primary"
+                  className="text-left px-3 py-2 font-semibold align-bottom border-b border-border"
                   rowSpan={2}
                 >
-                  ITEM DESCRIPTION
+                  Item Description
                 </th>
                 <th
                   colSpan={2}
-                  className="text-center px-3 py-1.5 font-semibold text-primary-foreground bg-emerald-700 border-b border-emerald-600"
+                  className="text-center px-3 pt-2 pb-1 font-semibold border-b border-white/30"
                 >
                   Contract Rate
                 </th>
                 <th
                   colSpan={3}
-                  className="text-center px-3 py-1.5 font-semibold text-primary-foreground bg-primary border-b border-primary/60"
+                  className="text-center px-3 pt-2 pb-1 font-semibold border-b border-white/30 border-l border-l-white/20"
                 >
                   Contract Rate
                 </th>
+                <th
+                  rowSpan={2}
+                  className="w-12 border-b border-border"
+                ></th>
               </tr>
               <tr className="border-b border-border">
-                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-emerald-700">
-                  <div className="leading-tight">Hourly Normal</div>
-                  <div className="font-normal opacity-90">Working Days</div>
-                </th>
-                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-emerald-700">
-                  <div className="leading-tight">Daily Normal</div>
-                  <div className="font-normal opacity-90">Working Days [A]</div>
-                </th>
-                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary">
-                  <div className="leading-tight">Month</div>
-                  <div className="font-normal opacity-90">[B]</div>
-                </th>
-                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary">
-                  <div className="leading-tight">OT Hourly Normal</div>
-                  <div className="font-normal opacity-90">Working Days [C]</div>
-                </th>
-                <th className="text-center px-3 py-2 font-semibold text-primary-foreground bg-primary">
-                  <div className="leading-tight">
-                    OT Hourly (Sunday / PH Days)
-                  </div>
-                  <div className="font-normal opacity-90">[D]</div>
-                </th>
-                <th className="px-3 py-2 w-16 bg-muted/40"></th>
+                {[
+                  ["Hourly Normal", "Working Days"],
+                  ["Daily Normal", "Working Days [A]"],
+                  ["Month", "[B]"],
+                  ["OT Hourly Normal", "Working Days [C]"],
+                  ["OT Hourly (Sun / PH)", "[D]"],
+                ].map(([title, sub]) => (
+                  <th
+                    key={title}
+                    className="text-center px-3 py-1.5 font-semibold"
+                  >
+                    <div className="leading-tight">{title}</div>
+                    <div className="font-normal normal-case tracking-normal text-white/75">
+                      {sub}
+                    </div>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {filteredData.map((row: any, idx: number) => (
+              {filteredData.map((row: any, idx: number) => {
+                // In edit mode every row's inputs bind to its own draft.
+                const editForm = bulk.formFor(row);
+                const setEditForm = bulk.setterFor(row);
+                return (
                 <tr
                   key={row.id}
-                  className={`border-b border-border last:border-0 hover:bg-muted/30 transition-colors ${idx % 2 === 1 ? "bg-muted/25" : ""}`}
+                  className={SOR_ROW}
                 >
-                  {editingId === row.id ? (
+                  {bulk.editing ? (
                     <>
-                      <td className="px-2 py-2">
-                        {formInput(
+                      <td className="p-0 align-top">
+                        {gridInput(
                           "itemDescription",
-                          "",
+                          "Item description",
                           editForm,
                           setEditForm,
                         )}
                       </td>
-                      <td className="px-2 py-2 space-y-1">
-                        {formInput(
-                          "hourlyNormal",
-                          "",
-                          editForm,
-                          setEditForm,
-                          "number",
-                        )}
-                        {formInput(
-                          "hourlyNormalCode",
-                          "Item code",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
-                      <td className="px-2 py-2 space-y-1">
-                        {formInput(
-                          "dailyNormal",
-                          "",
-                          editForm,
-                          setEditForm,
-                          "number",
-                        )}
-                        {formInput(
-                          "dailyNormalCode",
-                          "Item code",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
-                      <td className="px-2 py-2 space-y-1">
-                        {formInput(
-                          "monthlyRate",
-                          "",
-                          editForm,
-                          setEditForm,
-                          "number",
-                        )}
-                        {formInput(
-                          "monthlyRateCode",
-                          "Item code",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
-                      <td className="px-2 py-2 space-y-1">
-                        {formInput(
-                          "otHourlyNormal",
-                          "",
-                          editForm,
-                          setEditForm,
-                          "number",
-                        )}
-                        {formInput(
-                          "otHourlyNormalCode",
-                          "Item code",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
-                      <td className="px-2 py-2 space-y-1">
-                        {formInput(
-                          "otHourlySunday",
-                          "",
-                          editForm,
-                          setEditForm,
-                          "number",
-                        )}
-                        {formInput(
-                          "otHourlySundayCode",
-                          "Item code",
-                          editForm,
-                          setEditForm,
-                        )}
-                      </td>
-                      <td className="px-2 py-2 flex gap-1">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 w-6 p-0"
-                          onClick={() => handleUpdate(row.id)}
-                        >
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 w-6 p-0"
-                          onClick={() => setEditingId(null)}
-                        >
-                          <X className="w-3.5 h-3.5 text-red-500" />
-                        </Button>
-                      </td>
+                      {(
+                        [
+                          ["hourlyNormal", "hourlyNormalCode"],
+                          ["dailyNormal", "dailyNormalCode"],
+                          ["monthlyRate", "monthlyRateCode"],
+                          ["otHourlyNormal", "otHourlyNormalCode"],
+                          ["otHourlySunday", "otHourlySundayCode"],
+                        ] as const
+                      ).map(([rate, code]) =>
+                        gridRateCell(rate, code, editForm, setEditForm),
+                      )}
+                      <td className="p-0"></td>
                     </>
                   ) : (
                     <>
-                      <td className="px-3 py-2 font-medium bg-sky-50/40">
+                      <td className="px-3 py-1.5 font-medium">
                         {row.itemDescription}
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums bg-teal-50/20">
-                        {row.hourlyNormal != null ? (
-                          <>
-                            RM{" "}
-                            <span className="font-medium">
-                              {RMINT(row.hourlyNormal)}
-                            </span>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                        {row.hourlyNormalCode && (
-                          <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
-                            {row.hourlyNormalCode}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums bg-teal-50/20">
-                        {row.dailyNormal != null ? (
-                          <>
-                            RM{" "}
-                            <span className="font-medium">
-                              {RMINT(row.dailyNormal)}
-                            </span>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                        {row.dailyNormalCode && (
-                          <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
-                            {row.dailyNormalCode}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums bg-amber-50/20">
-                        {row.monthlyRate != null ? (
-                          <>
-                            RM{" "}
-                            <span className="font-medium">
-                              {RMINT(row.monthlyRate)}
-                            </span>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                        {row.monthlyRateCode && (
-                          <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
-                            {row.monthlyRateCode}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums bg-amber-50/20">
-                        {row.otHourlyNormal != null ? (
-                          <>
-                            RM{" "}
-                            <span className="font-medium">
-                              {RMINT(row.otHourlyNormal)}
-                            </span>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                        {row.otHourlyNormalCode && (
-                          <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
-                            {row.otHourlyNormalCode}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums bg-amber-50/20">
-                        {row.otHourlySunday != null ? (
-                          <>
-                            RM{" "}
-                            <span className="font-medium">
-                              {RMINT(row.otHourlySunday)}
-                            </span>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                        {row.otHourlySundayCode && (
-                          <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
-                            {row.otHourlySundayCode}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
+                      {(
+                        [
+                          ["hourlyNormal", "hourlyNormalCode"],
+                          ["dailyNormal", "dailyNormalCode"],
+                          ["monthlyRate", "monthlyRateCode"],
+                          ["otHourlyNormal", "otHourlyNormalCode"],
+                          ["otHourlySunday", "otHourlySundayCode"],
+                        ] as const
+                      ).map(([rate, code]) => (
+                        <SorRateCell
+                          key={rate}
+                          value={row[rate] != null ? RMINT(row[rate]) : null}
+                          code={row[code]}
+                        />
+                      ))}
+                      <td className="px-2 py-1">
+                        {canEdit && (
                         <div className="flex gap-1">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 w-6 p-0"
-                            onClick={() => startEdit(row)}
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </Button>
                           <Button
                             size="sm"
                             variant="ghost"
@@ -2961,11 +2981,13 @@ function SorTable({
                             <Trash2 className="w-3.5 h-3.5 text-red-500" />
                           </Button>
                         </div>
+                        )}
                       </td>
                     </>
                   )}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -2986,8 +3008,10 @@ function SupportServicesSorTable({
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
+  // Super admins only, as on the standard Schedule of Rate.
+  const canEdit = isContractSuperAdmin(user);
   const [adding, setAdding] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [search, setSearch] = useState("");
 
@@ -3015,7 +3039,6 @@ function SupportServicesSorTable({
     trainingAllocationCode: "",
   };
   const [form, setForm] = useState<Record<string, string>>(emptyRow);
-  const [editForm, setEditForm] = useState<Record<string, string>>(emptyRow);
 
   function buildBody(f: Record<string, string>) {
     return {
@@ -3068,9 +3091,7 @@ function SupportServicesSorTable({
     }
   };
 
-  const startEdit = (row: any) => {
-    setEditingId(row.id);
-    setEditForm({
+  const toForm = (row: any): Record<string, string> => ({
       itemDescription: row.itemDescription || "",
       basicSalaryRate:
         row.basicSalaryRate != null ? String(row.basicSalaryRate) : "",
@@ -3092,24 +3113,39 @@ function SupportServicesSorTable({
           ? String(row.trainingAllocationRate)
           : "",
       trainingAllocationCode: row.trainingAllocationCode || "",
-    });
-  };
+  });
 
-  const handleUpdate = async (id: number) => {
-    try {
+  const bulk = useBulkEdit({
+    rows: data,
+    toForm,
+    save: async (id, f) => {
       const res = await fetch(`/api/support-services-sor/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildBody(editForm)),
+        body: JSON.stringify(buildBody(f)),
       });
-      if (!res.ok) throw new Error("Failed to update");
-      invalidate();
-      setEditingId(null);
-      toast({ title: "Rate updated" });
-    } catch {
-      toast({ title: "Update failed", variant: "destructive" });
-    }
-  };
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error || `Update failed (${res.status})`);
+      }
+    },
+    rowLabel: (r) => r.itemDescription || "",
+    fieldLabels: {
+      itemDescription: "Position",
+      basicSalaryRate: "Basic Salary (RM)",
+      basicSalaryCode: "Basic Salary – item code",
+      managementFeeRate: "Monthly Management Fee (RM)",
+      managementFeeCode: "Monthly Management Fee – item code",
+      statutoryContributionRate: "Statutory Contribution (RM)",
+      statutoryContributionCode: "Statutory Contribution – item code",
+      normalOtRate: "Normal OT Hours (RM)",
+      normalOtCode: "Normal OT Hours – item code",
+      sunPhOtRate: "Sun/PH OT Hours (RM)",
+      sunPhOtCode: "Sun/PH OT Hours – item code",
+      trainingAllocationRate: "Monthly Training Allocation (RM)",
+      trainingAllocationCode: "Monthly Training Allocation – item code",
+    },
+  });
 
   const handleDelete = async (id: number) => {
     if (!confirm("Delete this rate entry?")) return;
@@ -3178,6 +3214,14 @@ function SupportServicesSorTable({
               className="pl-7 h-7 text-xs w-48"
             />
           </div>
+          {canEdit && data.length > 0 && (
+            <BulkEditControls
+              bulk={bulk}
+              disabled={adding}
+              onSaved={invalidate}
+            />
+          )}
+          {canEdit && !bulk.editing && (
           <Button
             size="sm"
             variant="outline"
@@ -3186,7 +3230,8 @@ function SupportServicesSorTable({
           >
             <Upload className="w-3.5 h-3.5" /> Import
           </Button>
-          {!adding && (
+          )}
+          {canEdit && !bulk.editing && !adding && (
             <Button
               size="sm"
               className="gap-1.5 h-7 text-xs"
@@ -3261,7 +3306,7 @@ function SupportServicesSorTable({
               ? "No Support Services rate entries for this contract yet."
               : "No positions match your search."}
           </p>
-          {!adding && (
+          {canEdit && !adding && data.length === 0 && (
             <Button
               size="sm"
               variant="ghost"
@@ -3274,105 +3319,67 @@ function SupportServicesSorTable({
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-border bg-primary">
-                <th className="text-left px-3 py-2.5 font-semibold text-primary-foreground">
-                  Position
-                </th>
+          <table
+            className={`w-full text-xs ${bulk.editing ? EDIT_GRID : ""}`}
+          >
+            <thead className="bg-emerald-700 text-[10px] uppercase tracking-wide text-white">
+              <tr className="border-b border-border">
+                <th className="text-left px-3 py-2 font-semibold">Position</th>
                 {RATE_COLUMNS.map((c) => (
                   <th
                     key={c.key}
-                    className="text-right px-3 py-2.5 font-semibold text-primary-foreground"
+                    className="text-center px-3 py-2 font-semibold leading-tight"
                   >
                     {c.label}
                   </th>
                 ))}
-                <th className="px-3 py-2.5 w-16 bg-muted/40"></th>
+                <th className="w-12"></th>
               </tr>
             </thead>
             <tbody>
-              {filteredData.map((row: any, idx: number) => (
+              {filteredData.map((row: any, idx: number) => {
+                // In edit mode every row's inputs bind to its own draft.
+                const editForm = bulk.formFor(row);
+                const setEditForm = bulk.setterFor(row);
+                return (
                 <tr
                   key={row.id}
-                  className={`border-b border-border last:border-0 hover:bg-muted/30 transition-colors ${idx % 2 === 1 ? "bg-muted/25" : ""}`}
+                  className={SOR_ROW}
                 >
-                  {editingId === row.id ? (
+                  {bulk.editing ? (
                     <>
-                      <td className="px-2 py-2">
-                        {formInput(
+                      <td className="p-0 align-top">
+                        {gridInput(
                           "itemDescription",
-                          "",
+                          "Position",
                           editForm,
                           setEditForm,
                         )}
                       </td>
-                      {RATE_COLUMNS.map((c) => (
-                        <td className="px-2 py-2" key={c.key}>
-                          {formInput(
-                            c.key,
-                            "",
-                            editForm,
-                            setEditForm,
-                            "number",
-                          )}
-                          {formInput(
-                            c.codeKey,
-                            "Item code",
-                            editForm,
-                            setEditForm,
-                          )}
-                        </td>
-                      ))}
-                      <td className="px-2 py-2 flex gap-1">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 w-6 p-0"
-                          onClick={() => handleUpdate(row.id)}
-                        >
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 w-6 p-0"
-                          onClick={() => setEditingId(null)}
-                        >
-                          <X className="w-3.5 h-3.5 text-red-500" />
-                        </Button>
-                      </td>
+                      {RATE_COLUMNS.map((c) =>
+                        gridRateCell(c.key, c.codeKey, editForm, setEditForm),
+                      )}
+                      <td className="p-0"></td>
                     </>
                   ) : (
                     <>
-                      <td className="px-3 py-2 font-medium bg-sky-50/40">
+                      <td className="px-3 py-1.5 font-medium">
                         {row.itemDescription}
                       </td>
                       {RATE_COLUMNS.map((c) => (
-                        <td
+                        <SorRateCell
                           key={c.key}
-                          className="px-3 py-2 text-right tabular-nums"
-                        >
-                          {row[c.key] != null
-                            ? `RM ${Number(row[c.key]).toFixed(2)}`
-                            : "—"}
-                          {row[c.codeKey] && (
-                            <div className="text-[10px] text-muted-foreground font-normal mt-0.5">
-                              {row[c.codeKey]}
-                            </div>
-                          )}
-                        </td>
+                          value={
+                            row[c.key] != null
+                              ? Number(row[c.key]).toFixed(2)
+                              : null
+                          }
+                          code={row[c.codeKey]}
+                        />
                       ))}
-                      <td className="px-3 py-2">
+                      <td className="px-2 py-1">
+                        {canEdit && (
                         <div className="flex gap-1">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 w-6 p-0"
-                            onClick={() => startEdit(row)}
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </Button>
                           <Button
                             size="sm"
                             variant="ghost"
@@ -3382,11 +3389,13 @@ function SupportServicesSorTable({
                             <Trash2 className="w-3.5 h-3.5 text-red-500" />
                           </Button>
                         </div>
+                        )}
                       </td>
                     </>
                   )}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -3406,17 +3415,84 @@ function DirectSorTable({
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
+  // Super admins only, as on the standard Schedule of Rate.
+  const canEdit = isContractSuperAdmin(user);
   const [search, setSearch] = useState("");
   const [addingItem, setAddingItem] = useState(false);
   const [newItemName, setNewItemName] = useState("");
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [addingLineFor, setAddingLineFor] = useState<number | null>(null);
-  const [editingLineId, setEditingLineId] = useState<number | null>(null);
 
   const emptyLine = { label: "", itemCode: "", rate: "", unit: "" };
   const [lineForm, setLineForm] = useState<Record<string, string>>(emptyLine);
-  const [lineEditForm, setLineEditForm] =
-    useState<Record<string, string>>(emptyLine);
+
+  // One edit session covers both the positions and their rate lines. They
+  // come from two tables whose ids can collide, so a position is keyed by
+  // its negated id and a line by its own — the sign says which endpoint a
+  // changed draft is saved to.
+  const editRows = useMemo(
+    () => [
+      ...data.map((item: any) => ({ ...item, id: -item.id, kind: "item" })),
+      ...data.flatMap((item: any) =>
+        (item.lines ?? []).map((line: any) => ({
+          ...line,
+          kind: "line",
+          // For naming the line in the review of changes.
+          parentName: item.itemDescription,
+        })),
+      ),
+    ],
+    [data],
+  );
+  const bulk = useBulkEdit({
+    rows: editRows,
+    toForm: (r: any): Record<string, string> =>
+      r.kind === "item"
+        ? { itemDescription: r.itemDescription || "" }
+        : {
+            label: r.label || "",
+            itemCode: r.itemCode || "",
+            rate: r.rate != null ? String(r.rate) : "",
+            unit: r.unit || "",
+          },
+    save: async (key, f) => {
+      const res =
+        key < 0
+          ? await fetch(`/api/direct-sor/${-key}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ itemDescription: f.itemDescription }),
+            })
+          : await fetch(`/api/direct-sor-lines/${key}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                label: f.label,
+                itemCode: f.itemCode || null,
+                rate: f.rate ? Number(f.rate) : null,
+                unit: f.unit || null,
+              }),
+            });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error || `Update failed (${res.status})`);
+      }
+    },
+    rowLabel: (r: any) =>
+      r.kind === "item"
+        ? r.itemDescription || ""
+        : `${r.parentName || "Position"} — ${r.label || "rate line"}`,
+    fieldLabels: {
+      itemDescription: "Position",
+      label: "Label",
+      itemCode: "Code",
+      rate: "Rate (RM)",
+      unit: "Unit",
+    },
+  });
+  const itemRow = (item: any) => ({ ...item, id: -item.id, kind: "item" });
+  const lineRow = (line: any) => ({ ...line, kind: "line" });
 
   const invalidate = () =>
     qc.invalidateQueries({ queryKey: ["direct-sor", contractId] });
@@ -3498,37 +3574,6 @@ function DirectSorTable({
     }
   };
 
-  const startEditLine = (line: any) => {
-    setEditingLineId(line.id);
-    setLineEditForm({
-      label: line.label || "",
-      itemCode: line.itemCode || "",
-      rate: line.rate != null ? String(line.rate) : "",
-      unit: line.unit || "",
-    });
-  };
-
-  const handleUpdateLine = async (id: number) => {
-    try {
-      const res = await fetch(`/api/direct-sor-lines/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          label: lineEditForm.label,
-          itemCode: lineEditForm.itemCode || null,
-          rate: lineEditForm.rate ? Number(lineEditForm.rate) : null,
-          unit: lineEditForm.unit || null,
-        }),
-      });
-      if (!res.ok) throw new Error("Failed to update");
-      invalidate();
-      setEditingLineId(null);
-      toast({ title: "Rate line updated" });
-    } catch {
-      toast({ title: "Update failed", variant: "destructive" });
-    }
-  };
-
   const handleDeleteLine = async (id: number) => {
     if (!confirm("Delete this rate line?")) return;
     try {
@@ -3561,7 +3606,14 @@ function DirectSorTable({
               className="pl-7 h-7 text-xs w-48"
             />
           </div>
-          {!addingItem && (
+          {canEdit && data.length > 0 && (
+            <BulkEditControls
+              bulk={bulk}
+              disabled={addingItem || addingLineFor != null}
+              onSaved={invalidate}
+            />
+          )}
+          {canEdit && !bulk.editing && !addingItem && (
             <Button
               size="sm"
               className="gap-1.5 h-7 text-xs"
@@ -3609,17 +3661,40 @@ function DirectSorTable({
       {!isLoading && filteredData.length === 0 && (
         <div className="p-6 text-center text-sm text-muted-foreground">
           {data.length === 0
-            ? "No positions yet — click Add Position to start."
+            ? canEdit
+              ? "No positions yet — click Add Position to start."
+              : "No positions yet."
             : "No positions match your search."}
         </div>
       )}
 
       <div className="divide-y">
         {filteredData.map((item: any) => {
-          const isOpen = expanded.has(item.id);
+          // Edit mode opens every position so all of its lines can be edited.
+          const isOpen = bulk.editing || expanded.has(item.id);
           const lines = item.lines ?? [];
+          const itemDraft = bulk.formFor(itemRow(item));
+          const setItemDraft = bulk.setterFor(itemRow(item));
           return (
             <div key={item.id}>
+              {bulk.editing ? (
+                <div className="flex items-center gap-2 px-4 py-2 bg-amber-50/40">
+                  <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                  <Input
+                    value={itemDraft.itemDescription ?? ""}
+                    onChange={(e) =>
+                      setItemDraft((p) => ({
+                        ...p,
+                        itemDescription: e.target.value,
+                      }))
+                    }
+                    className="h-7 text-xs px-2 max-w-sm"
+                  />
+                  <span className="text-[11px] text-muted-foreground">
+                    {lines.length} rate line{lines.length === 1 ? "" : "s"}
+                  </span>
+                </div>
+              ) : (
               <button
                 onClick={() => toggleExpanded(item.id)}
                 className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-muted/30 transition-colors text-left"
@@ -3637,6 +3712,7 @@ function DirectSorTable({
                     {lines.length} rate line{lines.length === 1 ? "" : "s"}
                   </span>
                 </div>
+                {canEdit && (
                 <span
                   role="button"
                   tabIndex={0}
@@ -3648,128 +3724,81 @@ function DirectSorTable({
                 >
                   <Trash2 className="w-3.5 h-3.5 text-red-500" />
                 </span>
+                )}
               </button>
+              )}
 
               {isOpen && (
                 <div className="px-4 pb-3 pl-9 space-y-2">
                   {lines.length > 0 && (
                     <div className="border rounded-md overflow-hidden">
-                      <table className="w-full text-xs">
-                        <thead className="bg-muted/40">
+                      <table
+                        className={`w-full text-xs ${bulk.editing ? EDIT_GRID : ""}`}
+                      >
+                        <thead className="bg-emerald-700 text-white">
                           <tr>
-                            <th className="px-2 py-1.5 text-left font-medium text-muted-foreground">
+                            <th className="px-2 py-1.5 text-left font-semibold">
                               Label
                             </th>
-                            <th className="px-2 py-1.5 text-left font-medium text-muted-foreground">
+                            <th className="px-2 py-1.5 text-left font-semibold">
                               Code
                             </th>
-                            <th className="px-2 py-1.5 text-left font-medium text-muted-foreground">
+                            <th className="px-2 py-1.5 text-center font-semibold">
                               Rate
                             </th>
-                            <th className="px-2 py-1.5 text-left font-medium text-muted-foreground">
+                            <th className="px-2 py-1.5 text-left font-semibold">
                               Unit
                             </th>
                             <th className="px-2 py-1.5 w-16"></th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y">
-                          {lines.map((line: any) =>
-                            editingLineId === line.id ? (
-                              <tr key={line.id} className="bg-amber-50/40">
-                                <td className="px-2 py-1">
-                                  <Input
-                                    value={lineEditForm.label}
-                                    onChange={(e) =>
-                                      setLineEditForm((p) => ({
-                                        ...p,
-                                        label: e.target.value,
-                                      }))
-                                    }
-                                    className="h-6 text-xs px-1.5"
-                                  />
+                        <tbody>
+                          {lines.map((line: any) => {
+                            // In edit mode each line binds to its own draft.
+                            const lineEditForm = bulk.formFor(lineRow(line));
+                            const setLineEditForm = bulk.setterFor(lineRow(line));
+                            return bulk.editing ? (
+                              <tr key={line.id} className={SOR_ROW}>
+                                <td className="p-0">
+                                  {gridInput("label", "Label", lineEditForm, setLineEditForm)}
                                 </td>
-                                <td className="px-2 py-1">
-                                  <Input
-                                    value={lineEditForm.itemCode}
-                                    onChange={(e) =>
-                                      setLineEditForm((p) => ({
-                                        ...p,
-                                        itemCode: e.target.value,
-                                      }))
-                                    }
-                                    className="h-6 text-xs px-1.5"
-                                  />
+                                <td className="p-0">
+                                  {gridInput("itemCode", "Code", lineEditForm, setLineEditForm)}
                                 </td>
-                                <td className="px-2 py-1">
-                                  <Input
-                                    type="number"
-                                    value={lineEditForm.rate}
-                                    onChange={(e) =>
-                                      setLineEditForm((p) => ({
-                                        ...p,
-                                        rate: e.target.value,
-                                      }))
-                                    }
-                                    className="h-6 text-xs px-1.5"
-                                  />
+                                <td className="p-0">
+                                  {gridInput("rate", "0.00", lineEditForm, setLineEditForm, "number", { ...RM, center: true })}
                                 </td>
-                                <td className="px-2 py-1">
-                                  <Input
-                                    value={lineEditForm.unit}
-                                    onChange={(e) =>
-                                      setLineEditForm((p) => ({
-                                        ...p,
-                                        unit: e.target.value,
-                                      }))
-                                    }
-                                    className="h-6 text-xs px-1.5"
-                                  />
+                                <td className="p-0">
+                                  {gridInput("unit", "Unit", lineEditForm, setLineEditForm)}
                                 </td>
-                                <td className="px-2 py-1">
-                                  <div className="flex items-center gap-1">
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      className="h-6 w-6 p-0"
-                                      onClick={() => handleUpdateLine(line.id)}
-                                    >
-                                      <Check className="w-3.5 h-3.5" />
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      className="h-6 w-6 p-0"
-                                      onClick={() => setEditingLineId(null)}
-                                    >
-                                      <X className="w-3.5 h-3.5" />
-                                    </Button>
-                                  </div>
-                                </td>
+                                <td className="p-0"></td>
                               </tr>
                             ) : (
-                              <tr key={line.id}>
+                              <tr key={line.id} className={SOR_ROW}>
                                 <td className="px-2 py-1.5">{line.label}</td>
                                 <td className="px-2 py-1.5 text-muted-foreground">
                                   {line.itemCode || "—"}
                                 </td>
-                                <td className="px-2 py-1.5">
-                                  {line.rate != null
-                                    ? Number(line.rate).toFixed(2)
-                                    : "—"}
+                                <td className="px-2 py-1.5 text-center tabular-nums">
+                                  {line.rate != null ? (
+                                    <>
+                                      <span className="text-[10px] text-muted-foreground mr-0.5">
+                                        RM
+                                      </span>
+                                      <span className="font-medium">
+                                        {Number(line.rate).toFixed(2)}
+                                      </span>
+                                    </>
+                                  ) : (
+                                    "—"
+                                  )}
                                 </td>
                                 <td className="px-2 py-1.5 text-muted-foreground">
                                   {line.unit || "—"}
                                 </td>
                                 <td className="px-2 py-1.5">
+                                  {canEdit && (
                                   <div className="flex items-center gap-1">
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      className="h-6 w-6 p-0"
-                                      onClick={() => startEditLine(line)}
-                                    >
-                                      <Pencil className="w-3.5 h-3.5" />
-                                    </Button>
                                     <Button
                                       size="sm"
                                       variant="ghost"
@@ -3779,10 +3808,11 @@ function DirectSorTable({
                                       <Trash2 className="w-3.5 h-3.5 text-red-500" />
                                     </Button>
                                   </div>
+                                  )}
                                 </td>
                               </tr>
-                            ),
-                          )}
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -3865,7 +3895,7 @@ function DirectSorTable({
                         <X className="w-3.5 h-3.5" />
                       </Button>
                     </div>
-                  ) : (
+                  ) : canEdit && !bulk.editing ? (
                     <Button
                       size="sm"
                       variant="outline"
@@ -3874,7 +3904,7 @@ function DirectSorTable({
                     >
                       <Plus className="w-3.5 h-3.5" /> Add Rate Line
                     </Button>
-                  )}
+                  ) : null}
                 </div>
               )}
             </div>

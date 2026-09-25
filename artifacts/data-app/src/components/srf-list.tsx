@@ -165,6 +165,8 @@ export type ChildRecord = {
   invoiceNo: string | null;
   invoiceDate: string | null;
   invoiceAmount: number | null;
+  /** The figure last approved on the invoice; see the SrfList swap below. */
+  approvedInvoiceAmount?: number | null;
   srfClosureDate: string | null;
   scSubmissionDate: string | null;
   /** Derived here, not stored — see floatingDaysOf. */
@@ -509,7 +511,9 @@ const EditableCellContent = memo(function EditableCellContent({
       return <MarginBar value={value as number | null} />;
     }
     const shown =
-      col.key === "totalCost" || col.key === "profit"
+      col.key === "totalCost" ||
+      col.key === "profit" ||
+      col.key === "invoiceAmount"
         ? MYR(value as number | null)
         : col.key === "floatingDays"
           ? value == null
@@ -519,7 +523,11 @@ const EditableCellContent = memo(function EditableCellContent({
     return (
       <div
         className={`px-2 ${py} text-muted-foreground ${alignClass}`}
-        title="Auto-calculated, not directly editable"
+        title={
+          col.key === "invoiceAmount"
+            ? "The approved invoice value. It updates when the invoice is finalised and approved in the SRF."
+            : "Auto-calculated, not directly editable"
+        }
       >
         {shown}
       </div>
@@ -1301,9 +1309,11 @@ function buildColumns(
     { key: "invoiceNo", label: "Our Invoice No.", type: "text" },
     { key: "invoiceDate", label: "Invoice Date", type: "date" },
     {
+      // Read-only: the approved invoice value (see SrfList). It changes
+      // through the invoice's Finalise / Approve buttons in the SRF form.
       key: "invoiceAmount",
       label: "Invoice Amount",
-      type: "number",
+      type: "readonly",
       align: "right",
       isCurrency: true,
     },
@@ -1706,7 +1716,7 @@ function useColumnResize(viewMode: "classic" | "grouped", deps: unknown[]) {
 }
 
 export default function SrfList({
-  records,
+  records: incomingRecords,
   onRowClick,
   sections,
   onUnsavedChange,
@@ -1732,6 +1742,20 @@ export default function SrfList({
   onSaved?: () => void;
 }) {
   const { toast } = useToast();
+  // The list's Invoice Amount is the *approved* invoice value, which only
+  // moves when someone clicks Approve Invoice (or amends an approved one) —
+  // not the working amount, which follows the MCS / job completion claim as
+  // soon as that is accepted. Swapped in once here so every cell, filter,
+  // total and the Excel export agree. The column is read-only, so nothing
+  // in the list ever saves this value back as the working amount.
+  const records = useMemo(
+    () =>
+      incomingRecords.map((r) => ({
+        ...r,
+        invoiceAmount: r.approvedInvoiceAmount ?? null,
+      })),
+    [incomingRecords],
+  );
   const [globalSearch, setGlobalSearch] = useState("");
   // One entry per date column in DATE_FILTER_FIELDS. A missing key or a
   // null value means "no filter" — everything passes. A Set means only

@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
 import { db, supportServicesSorTable } from "@workspace/db";
+import { requireContractSuperAdmin } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -48,6 +49,7 @@ router.get(
 
 router.post(
   "/contracts/:id/support-services-sor",
+  requireContractSuperAdmin,
   async (req, res): Promise<void> => {
     const contractId = parseInt(req.params["id"] as string, 10);
     if (isNaN(contractId)) {
@@ -74,7 +76,7 @@ router.post(
   },
 );
 
-router.patch("/support-services-sor/:id", async (req, res): Promise<void> => {
+router.patch("/support-services-sor/:id", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const id = parseInt(req.params["id"] as string, 10);
   if (isNaN(id)) {
     res.status(400).json({ error: "Invalid id" });
@@ -97,7 +99,7 @@ router.patch("/support-services-sor/:id", async (req, res): Promise<void> => {
   res.json(computeRow(row));
 });
 
-router.delete("/support-services-sor/:id", async (req, res): Promise<void> => {
+router.delete("/support-services-sor/:id", requireContractSuperAdmin, async (req, res): Promise<void> => {
   const id = parseInt(req.params["id"] as string, 10);
   if (isNaN(id)) {
     res.status(400).json({ error: "Invalid id" });
