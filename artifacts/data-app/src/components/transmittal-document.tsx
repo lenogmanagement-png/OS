@@ -73,6 +73,7 @@ export async function printTransmittal(fileName?: string | null) {
 export type TransmittalRow = {
   ctrNumber: string | null;
   srfReference: string | null;
+  section: string | null;
   srfDate: string | null;
   poNo: string | null;
   poValue: number | null;
@@ -108,6 +109,7 @@ const HEADINGS = [
   "NO",
   "CTR NO.",
   "SRF NUMBER",
+  "SECTION",
   "SRF DATE",
   "PO NO.",
   "PO VALUE",
@@ -205,6 +207,7 @@ export function TransmittalDocument({
               <td style={cell}>{i + 1}</td>
               <td style={cell}>{r?.ctrNumber || ""}</td>
               <td style={cell}>{r?.srfReference || ""}</td>
+              <td style={cell}>{r?.section || ""}</td>
               <td style={cell}>{formatTransmittalDate(r?.srfDate)}</td>
               <td style={cell}>{r?.poNo || ""}</td>
               <td style={cell}>{r ? transmittalMoney(r.poValue) : ""}</td>
@@ -217,6 +220,7 @@ export function TransmittalDocument({
             <td style={cell}>Total</td>
             <td style={{ border: "1px solid black", padding: "3px" }}></td>
             <td style={cell}>{filled.length}</td>
+            <td style={{ border: "1px solid black", padding: "3px" }}></td>
             <td style={{ border: "1px solid black", padding: "3px" }}></td>
             <td style={{ border: "1px solid black", padding: "3px" }}></td>
             <td style={cell}>RM {transmittalMoney(totalPo)}</td>

@@ -134,6 +134,11 @@ export const transmittalItemsTable = pgTable(
     poDate: date("po_date"),
     invoiceNo: text("invoice_no"),
     invoiceAmount: numeric("invoice_amount", { precision: 18, scale: 2 }),
+    // The SRF's free-text Section (`contracts.section_free_text`, labelled
+    // "Section" in the UI — not `contracts.section`, which is the Sub-CTR).
+    // Added later than the other columns, so sheets issued before it read
+    // null and print the Section cell blank.
+    section: text("section"),
 
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -228,6 +233,7 @@ export const insertTransmittalItemSchema = createInsertSchema(
       ),
     poDate: optionalDateInput,
     invoiceNo: z.string().nullable().optional(),
+    section: z.string().nullable().optional(),
     invoiceAmount: z
       .union([z.number(), z.string()])
       .nullable()

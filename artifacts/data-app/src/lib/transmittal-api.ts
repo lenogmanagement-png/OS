@@ -25,6 +25,8 @@ export interface TransmittalItem {
   poDate: string | null;
   invoiceNo: string | null;
   invoiceAmount: string | null;
+  /** Null on sheets issued before the Section column existed. */
+  section: string | null;
   createdAt: string;
 }
 
@@ -59,6 +61,7 @@ export interface NewTransmittalItem {
   poDate: string | null;
   invoiceNo: string | null;
   invoiceAmount: number | null;
+  section: string | null;
 }
 
 class TransmittalApiError extends Error {

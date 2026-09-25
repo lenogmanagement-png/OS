@@ -58,6 +58,7 @@ type ParentContract = {
   srfReceived?: number;
   srfClosed?: number;
   srfPaid?: number;
+  srfYetToStart?: number;
   srfOngoing?: number;
   srfPendingToClose?: number;
   srfPendingToSc?: number;
@@ -65,7 +66,10 @@ type ParentContract = {
 
 // One SRF count on a contract card. Zero renders muted so a card with
 // nothing outstanding reads as settled at a glance instead of shouting
-// three colours at someone.
+// colours at someone. Seven of these share rows of four (each box a quarter
+// of the row less the three gap-2 gutters), with the short second row
+// centred under the first. A long label wraps to a second line;
+// justify-between keeps every number in a row on the same baseline.
 function SrfCount({
   label,
   value,
@@ -76,8 +80,8 @@ function SrfCount({
   tone: string;
 }) {
   return (
-    <div>
-      <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold whitespace-nowrap">
+    <div className="flex flex-col items-center justify-between gap-0.5 rounded-md border border-border px-2 py-1.5 text-center w-[calc((100%-1.5rem)/4)]">
+      <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold leading-tight">
         {label}
       </p>
       <p
@@ -192,28 +196,24 @@ function ParentCard({ c }: { c: ParentContract }) {
           </div>
         </div>
 
-        {/* SRF breakdown — how much of the contract is still open, and what
-            it's waiting on. Top row is lifetime totals (Received = every
-            non-cancelled SRF; Closed + Ongoing = Received; Paid is by payment
-            status, independent of Closed). Ongoing is every SRF not yet
-            closed; Pending Close and Pending to SC are subsets of it, not further lifecycle states, so they can
-            overlap each other and never sum to Ongoing. */}
+        {/* SRF breakdown, in the order an SRF moves through its life:
+            received → yet to start / ongoing → pending close / closed →
+            pending to SC → paid. Received is every non-cancelled SRF and
+            Closed + Ongoing = Received. Ongoing is every SRF not yet closed;
+            Yet to Start and Pending Close are subsets of it, not further
+            states. Pending to SC is a subset of Closed, and Paid is by payment
+            status, independent of Closed. So these never sum to Received. */}
         {hasSrfCounts && (
-          <div className="grid grid-cols-3 gap-3 border-t border-border pt-3">
+          <div className="flex flex-wrap justify-center gap-2 border-t border-border pt-3">
             <SrfCount
               label="Total Received"
               value={c.srfReceived ?? 0}
               tone="text-foreground"
             />
             <SrfCount
-              label="Total Closed"
-              value={c.srfClosed ?? 0}
-              tone="text-blue-600"
-            />
-            <SrfCount
-              label="Total Paid"
-              value={c.srfPaid ?? 0}
-              tone="text-violet-600"
+              label="Yet to Start"
+              value={c.srfYetToStart ?? 0}
+              tone="text-sky-600"
             />
             <SrfCount
               label="SRF Ongoing"
@@ -226,9 +226,19 @@ function ParentCard({ c }: { c: ParentContract }) {
               tone="text-amber-600"
             />
             <SrfCount
+              label="Total Closed"
+              value={c.srfClosed ?? 0}
+              tone="text-blue-600"
+            />
+            <SrfCount
               label="Pending to SC"
               value={c.srfPendingToSc ?? 0}
               tone="text-orange-600"
+            />
+            <SrfCount
+              label="Total Paid"
+              value={c.srfPaid ?? 0}
+              tone="text-violet-600"
             />
           </div>
         )}

@@ -41,6 +41,7 @@ import {
   isLockedByOther,
 } from "../realtime";
 import { isPaid } from "./dashboard";
+import { isJobCompleted, hasStarted } from "../lib/srfRules";
 
 const router: IRouter = Router();
 
@@ -212,6 +213,7 @@ router.get("/contracts", async (req, res): Promise<void> => {
       received: number;
       closed: number;
       paid: number;
+      yetToStart: number;
       ongoing: number;
       pendingToClose: number;
       pendingToSc: number;
@@ -233,6 +235,7 @@ router.get("/contracts", async (req, res): Promise<void> => {
         received: 0,
         closed: 0,
         paid: 0,
+        yetToStart: 0,
         ongoing: 0,
         pendingToClose: 0,
         pendingToSc: 0,
@@ -247,6 +250,10 @@ router.get("/contracts", async (req, res): Promise<void> => {
       else entry.ongoing += 1;
       // Same paid rule as the Commercial Summary Dashboard, so the card and
       // the dashboard agree on legacy "Paid" rows as well as "Received Payment".
+      // Same rule as the dashboard's "Not Started" slice: still open, job not
+      // done, and the start date is in the future. A subset of `ongoing`.
+      if (!isClosed && !isJobCompleted(child) && !hasStarted(child))
+        entry.yetToStart += 1;
       if (isPaid(child)) {
         entry.paid += 1;
         entry.paidAmount += computed.invoiceAmount ?? 0;
@@ -288,6 +295,7 @@ router.get("/contracts", async (req, res): Promise<void> => {
         srfReceived: 0,
         srfClosed: 0,
         srfPaid: 0,
+        srfYetToStart: 0,
         srfOngoing: 0,
         srfPendingToClose: 0,
         srfPendingToSc: 0,
@@ -307,6 +315,7 @@ router.get("/contracts", async (req, res): Promise<void> => {
       srfReceived: totals.received,
       srfClosed: totals.closed,
       srfPaid: totals.paid,
+      srfYetToStart: totals.yetToStart,
       srfOngoing: totals.ongoing,
       srfPendingToClose: totals.pendingToClose,
       srfPendingToSc: totals.pendingToSc,

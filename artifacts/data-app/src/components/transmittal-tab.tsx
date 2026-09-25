@@ -73,6 +73,7 @@ const toRows = (t: Transmittal): TransmittalRow[] =>
     poDate: i.poDate,
     invoiceNo: i.invoiceNo,
     invoiceAmount: numOrNull(i.invoiceAmount),
+    section: i.section,
   }));
 
 export function TransmittalTab({

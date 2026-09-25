@@ -55,6 +55,8 @@ type TransmittalRecord = {
   poDate: string | null;
   invoiceNo: string | null;
   invoiceAmount: number | null;
+  /** The SRF's "Section" as the SRF list labels it — not `section` (Sub-CTR). */
+  sectionFreeText: string | null;
 };
 
 export function SrfTransmittalDialog({
@@ -149,6 +151,7 @@ export function SrfTransmittalDialog({
           poDate: r.poDate,
           invoiceNo: r.invoiceNo,
           invoiceAmount: r.invoiceAmount,
+          section: r.sectionFreeText?.trim() || null,
         })),
       }),
     onSuccess: (t) => {
@@ -177,8 +180,9 @@ export function SrfTransmittalDialog({
           invoiceNo: i.invoiceNo,
           invoiceAmount:
             i.invoiceAmount == null ? null : Number(i.invoiceAmount),
+          section: i.section,
         }))
-      : selectedRows
+      : selectedRows.map((r) => ({ ...r, section: r.sectionFreeText }))
   ) as TransmittalRow[];
 
   const documentContent = (
