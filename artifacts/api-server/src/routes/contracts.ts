@@ -43,6 +43,11 @@ import {
 } from "../realtime";
 import { isPaid } from "./dashboard";
 import { supportServicesInvoiceLines } from "./supportServicesClaims";
+import {
+  usesMcsStage,
+  isMcsFinalised,
+  MCS_APPROVED,
+} from "../lib/mcsStage";
 import { isJobCompleted, hasStarted } from "../lib/srfRules";
 
 const router: IRouter = Router();
@@ -632,6 +637,24 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
   // the imported line items), never typed — so it is dropped from every
   // update rather than trusted from the form, which still sends it back.
   delete patch["invoiceAmount"];
+  // Stamp the moment payment is received, for the weekly report's "paid
+  // this week". Only on the change itself, so re-saving a paid SRF keeps its
+  // original stamp; moving it off a paid status clears it.
+  delete patch["paymentReceivedAt"];
+  if ("paymentStatus" in patch) {
+    const paidNow = isPaid({ paymentStatus: patch["paymentStatus"] } as any);
+    const paidBefore = isPaid(existing);
+    if (paidNow && !paidBefore) patch["paymentReceivedAt"] = new Date();
+    else if (!paidNow && paidBefore) patch["paymentReceivedAt"] = null;
+  }
+  // Fixed SoR: MCS status, MCS Approved and CWC Approval are driven only by
+  // the MCS stage box (Finalise / Approve / Revise), never typed — the form
+  // still sends them back, possibly stale.
+  if (await usesMcsStage(existing)) {
+    delete patch["mcsDocStatus"];
+    delete patch["mcsApproved"];
+    delete patch["cwcApproval"];
+  }
   // A Finalised or Approved invoice is locked for everyone; Revise is the
   // way to reopen it. Compared by value so a form that merely sends the
   // unchanged fields back can still save the rest of the SRF.
@@ -1053,6 +1076,133 @@ router.post(
       summary: `Manpower Control Sheet approved for ${labelOf(updated)} — now Pending Invoice`,
     });
 
+    res.json(computeFields(updated));
+  },
+);
+
+// ── Fixed SoR MCS stage: Finalise → Approve → Revise ──
+//
+// Finalise is the MCS editor's Finalise button (accept-claim, which sets
+// "Finalised"). Approve locks every MCS sheet of the SRF (lib/mcsStage.ts)
+// and marks the job completion done: MCS Approved, CWC "Approved", and the
+// SRF Pending Invoice — which is what unlocks the invoice's Import. Revise
+// (with a reason) reopens it as the next revision. Anyone with access may
+// take each step; the order is enforced here.
+
+router.get("/contracts/:id/mcs-stage", async (req, res): Promise<void> => {
+  const row = await loadSrf(parseInt(req.params["id"] as string, 10), res);
+  if (!row) return;
+  const status =
+    row.mcsDocStatus === MCS_APPROVED
+      ? "Approved"
+      : isMcsFinalised(row.mcsDocStatus)
+        ? "Finalised"
+        : "Draft";
+  res.json({
+    applies: await usesMcsStage(row),
+    status,
+    revision: row.mcsRevision ?? 0,
+    claimValue: row.mcsClaimValue == null ? null : Number(row.mcsClaimValue),
+    history: row.mcsRevisionHistory ?? [],
+  });
+});
+
+router.post(
+  "/contracts/:id/mcs-stage/approve",
+  async (req, res): Promise<void> => {
+    const row = await loadSrf(parseInt(req.params["id"] as string, 10), res);
+    if (!row) return;
+    if (!(await usesMcsStage(row))) {
+      res.status(400).json({ error: "This SRF does not use the MCS stage." });
+      return;
+    }
+    if (!isMcsFinalised(row.mcsDocStatus)) {
+      res.status(400).json({
+        error:
+          row.mcsDocStatus === MCS_APPROVED
+            ? "This Manpower Control Sheet is already approved."
+            : "Finalise the Manpower Control Sheet before approving it.",
+      });
+      return;
+    }
+    // Re-approving a revised MCS must not walk the SRF backwards.
+    const submission = ["Invoiced", "Signed", "Complete"].includes(
+      (row.srfSubmission ?? "").trim(),
+    )
+      ? {}
+      : { srfSubmission: "Pending Invoice" };
+    const [updated] = await db
+      .update(contractsTable)
+      .set({
+        mcsDocStatus: MCS_APPROVED,
+        mcsApproved: true,
+        cwcApproval: "Approved",
+        ...submission,
+      })
+      .where(eq(contractsTable.id, row.id))
+      .returning();
+    await logActivity({
+      entityType: "srf",
+      entityId: updated.id,
+      entityLabel: labelOf(updated),
+      action: "updated",
+      summary: `Manpower Control Sheet approved for ${labelOf(updated)}${updated.mcsRevision ? ` (R${updated.mcsRevision})` : ""}`,
+    });
+    res.json(computeFields(updated));
+  },
+);
+
+router.post(
+  "/contracts/:id/mcs-stage/revise",
+  async (req, res): Promise<void> => {
+    const row = await loadSrf(parseInt(req.params["id"] as string, 10), res);
+    if (!row) return;
+    if (row.mcsDocStatus !== MCS_APPROVED || !(await usesMcsStage(row))) {
+      res.status(400).json({
+        error: "Only an approved Manpower Control Sheet can be revised.",
+      });
+      return;
+    }
+    const reason = String((req.body ?? {})["reason"] ?? "").trim();
+    if (reason.length < 3) {
+      res.status(400).json({ error: "A reason for the revision is required." });
+      return;
+    }
+    const revision = row.mcsRevision ?? 0;
+    const history = [
+      ...(row.mcsRevisionHistory ?? []),
+      {
+        revision,
+        reason,
+        revisedBy: req.user
+          ? [req.user.firstName, req.user.lastName].filter(Boolean).join(" ") ||
+            req.user.email
+          : null,
+        revisedAt: new Date().toISOString(),
+        claimValue:
+          row.mcsClaimValue == null ? null : Number(row.mcsClaimValue),
+      },
+    ];
+    // Back to Draft. The invoice is left alone: it keeps whatever it last
+    // imported until it is revised and imported again.
+    const [updated] = await db
+      .update(contractsTable)
+      .set({
+        mcsDocStatus: null,
+        mcsApproved: false,
+        cwcApproval: null,
+        mcsRevision: revision + 1,
+        mcsRevisionHistory: history,
+      })
+      .where(eq(contractsTable.id, row.id))
+      .returning();
+    await logActivity({
+      entityType: "srf",
+      entityId: updated.id,
+      entityLabel: labelOf(updated),
+      action: "updated",
+      summary: `Manpower Control Sheet revision R${revision + 1} started for ${labelOf(updated)}: ${reason}`,
+    });
     res.json(computeFields(updated));
   },
 );
@@ -1533,6 +1683,13 @@ router.post(
         // Kept in step for the SRF stage logic and contract analysis page,
         // which read this column.
         invoiceApproved: true,
+        // An approved invoice means the SRF has been invoiced — unless it is
+        // already further along (or cancelled), which must not be undone.
+        ...(["Signed", "Complete", "Cancelled"].includes(
+          (existing.srfSubmission ?? "").trim(),
+        )
+          ? {}
+          : { srfSubmission: "Invoiced" }),
       })
       .where(eq(contractsTable.id, existing.id))
       .returning();

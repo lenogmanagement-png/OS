@@ -256,8 +256,26 @@ export const contractsTable = pgTable("contracts", {
   tsFromWorker: text("ts_from_worker"), // date string
 
   // Documentation Status
-  mcsDocStatus: text("mcs_doc_status"), // Signed | Pending Approval | Approved | [Blank]
-  cwcApproval: text("cwc_approval"), // Yes | No
+  // Signed | Pending Approval | Finalised | Approved | [Blank]. For Fixed
+  // SoR it is driven only by the MCS stage box (blank = Draft → Finalised →
+  // Approved; Revise returns it to blank) — see routes/mcsStage.ts.
+  mcsDocStatus: text("mcs_doc_status"),
+  // Yes | No | Approved. "Approved" is set by approving a Fixed SoR MCS (the
+  // stage box) and cleared by revising it; readers treat it like "Yes".
+  cwcApproval: text("cwc_approval"),
+  // Fixed SoR MCS revisions: bumped by the stage box's Revise, each with the
+  // reason it was reopened.
+  mcsRevision: integer("mcs_revision").notNull().default(0),
+  mcsRevisionHistory: jsonb("mcs_revision_history").$type<
+    | {
+        revision: number;
+        reason: string;
+        revisedBy: string | null;
+        revisedAt: string;
+        claimValue: number | null;
+      }[]
+    | null
+  >(),
   // "Pending Invoice" | "Invoiced" | "Signed" | "Complete" | null — the
   // options offered by SRF_STATUSES in the contract form. "Complete" is the
   // authoritative "this SRF is done" signal used across the dashboards.
@@ -370,6 +388,11 @@ export const contractsTable = pgTable("contracts", {
   // dashboards were built against those values and silently read zero
   // forever. Do not compare against them; see also `scStatus` below.
   paymentStatus: text("payment_status"),
+  // When Payment Status was set to "Received Payment" (or the legacy "Paid"),
+  // stamped by the server on that change and cleared if it moves away again.
+  // What the Weekly Contract Progress Update counts as "paid this week".
+  // Added 2026-09-25: SRFs paid before then have none.
+  paymentReceivedAt: timestamp("payment_received_at", { withTimezone: true }),
   expectedPayment: text("expected_payment"),
 
   // Parent contract payment term (days) — drives Stage 9 expected payment date

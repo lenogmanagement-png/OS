@@ -290,11 +290,17 @@ const ORANGE = "bg-orange-500/15 text-orange-700 dark:text-orange-300 border-ora
 const RED = "bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/30";
 const GRAY = "bg-muted/50 text-muted-foreground border-border";
 
-const YES_NO_COLORS: Record<string, string> = { Yes: GREEN, No: YELLOW };
+// "Approved" is the CWC status a Fixed SoR MCS approval sets.
+const YES_NO_COLORS: Record<string, string> = {
+  Yes: GREEN,
+  No: YELLOW,
+  Approved: GREEN,
+};
 const MCS_DOC_COLORS: Record<string, string> = {
   Signed: GREEN,
   Approved: GREEN,
   "Pending Approval": YELLOW,
+  Finalised: YELLOW,
 };
 const SRF_SUBMISSION_COLORS: Record<string, string> = {
   "Pending Invoice": YELLOW,
@@ -1239,8 +1245,9 @@ const SrfRow = memo(function SrfRow({
 function buildColumns(
   sectionOptions: string[],
   showParentContract = false,
+  mcsStageDriven = false,
 ): ColumnDef[] {
-  return [
+  const cols: ColumnDef[] = [
     // Only the dashboard drill-down asks for this, where the rows span
     // several contracts. It sits first so the reader knows whose SRF each
     // row is before reading anything else about it.
@@ -1382,6 +1389,14 @@ function buildColumns(
       colorMap: PRIORITY_COLORS,
     },
   ];
+  // Fixed SoR: set by the MCS stage box, so shown but not editable here.
+  return mcsStageDriven
+    ? cols.map((c) =>
+        c.key === "mcsDocStatus" || c.key === "cwcApproval"
+          ? { ...c, type: "readonly" as const }
+          : c,
+      )
+    : cols;
 }
 
 // Maps a field key to its ColumnDef — used by the grouped cells below
@@ -1745,6 +1760,7 @@ function useColumnResize(viewMode: "classic" | "grouped", deps: unknown[]) {
 export default function SrfList({
   records: incomingRecords,
   onRowClick,
+  sorType,
   sections,
   onUnsavedChange,
   onSaved,
@@ -1752,6 +1768,11 @@ export default function SrfList({
 }: {
   records: ChildRecord[];
   onRowClick: (id: number) => void;
+  /**
+   * The contract's SoR type. On Fixed SoR the MCS Doc Status and CWC
+   * Approval cells are read-only: the MCS stage box sets them.
+   */
+  sorType?: string | null;
   // Adds a leading "Parent Contract" column, for a list whose rows come from
   // more than one contract — the dashboard drill-down. Off inside a
   // contract's own workspace, where every row shares one parent.
@@ -2139,13 +2160,14 @@ export default function SrfList({
         ? sections
         : uniqueValues(records, "section"),
       showParentContract,
+      sorType === "Fixed SoR",
     );
     // Dropped from the column set, not just hidden — see CONFIDENTIAL_KEYS.
     // This is what keeps them out of the Columns menu and the export too.
     return presenting
       ? all.filter((c) => !CONFIDENTIAL_KEYS.includes(String(c.key)))
       : all;
-  }, [sections, records, showParentContract, presenting]);
+  }, [sections, records, showParentContract, presenting, sorType]);
   // Total physical columns in the data row — depends on view mode.
   // Grouped: running number + one per group with a visible field + any
   // visible standalone field. Classic: running number + every visible

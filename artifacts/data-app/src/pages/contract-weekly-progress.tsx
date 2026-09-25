@@ -2,381 +2,1076 @@ import { useMemo, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  LabelList,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
   CalendarRange,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  CheckCircle2,
   FileCheck2,
+  FileDown,
+  RefreshCw,
   Wallet,
-  Receipt,
-  ExternalLink,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ClassicStyle } from "@/lib/style-scope";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
+  greenRamp,
+  SheetLegend,
+  SheetMoneyCard,
+  SheetPanel,
+  SheetPanelTitle,
+  useSheetPalette,
+  type SheetPalette,
+} from "@/components/commercial-sheet-kit";
 import {
+  CommercialDarkReport,
+  Sheet,
+  Panel,
+  PanelTitle,
+  MYR as darkMoney,
+  CANVAS_W,
+  INK,
+  LINE,
+  MUTED as DARK_MUTED,
+  TEAL,
+} from "@/components/commercial-dark-report";
+import { CommercialDashboard, MultiSelectFilter } from "@/pages/dashboard";
+import {
+  getPendingPo,
+  getNextMonthPo,
+  type NextMonthPo,
   getWeeklyProgress,
   shiftWeeks,
   weekStartOf,
-  type WeeklyProgressRow,
+  type PendingPoRow,
+  type WeeklyProgress,
 } from "@/lib/weekly-progress-api";
+import logoUrl from "@assets/Lenog Company Header (Labuan)_page-0001 - Copy111.jpg";
 
 /**
  * Weekly Contract Progress Update.
  *
- * One week of the two things the weekly report is written from — SRFs closed,
- * and Service Confirmations submitted — with their money, per contract.
+ * Three pages, in the Commercial Summary Dashboard's styling and exported as
+ * its dark landscape sheets, in this order:
  *
- * The week runs Monday to Sunday and is picked, not assumed: the report is
- * usually written for the week that has just ended, so landing on the current
- * week and forcing a click backwards would be the wrong default half the time.
- * It still opens on this week; the arrows and the date box move it.
+ *   1. Weekly Summary — SRFs closed, SCs submitted and payments received in
+ *      the Saturday–Friday week, by day and by contract.
+ *   2. Pending PO — SRFs with no PO No. whose job is running or starts within
+ *      five days.
+ *   3. Overall Summary — the dashboard's own Overview, embedded (not copied),
+ *      so the two can never drift apart.
+ *   4. Next Month PO — active manpower's PO/SRF coverage for next month, per
+ *      contract, and who is still missing one (the PO/SRF Tracker's rule).
+ *
+ * One contract filter drives all three; the selected contracts are listed in
+ * the page's header line and in every exported sheet's header.
  */
 
-const MYR = (n: number) =>
-  "RM " + Math.round(n).toLocaleString("en-MY");
+const BG = "hsl(var(--background))";
+const PANEL = "hsl(var(--card))";
+const BORDER = "hsl(var(--border))";
+const TEXT = "hsl(var(--foreground))";
+const MUTED = "hsl(var(--muted-foreground))";
 
-const ALL = "__all__";
+type ContractOption = {
+  id: number;
+  ctrNumber: string | null;
+  description: string | null;
+  parentContractId: number | null;
+};
 
-const dayLabel = (iso: string) =>
+const contractName = (c: ContractOption) =>
+  c.description || c.ctrNumber || `ID ${c.id}`;
+
+const dayLabel = (iso: string, opts?: Intl.DateTimeFormatOptions) =>
+  new Date(iso + "T00:00:00").toLocaleDateString(
+    "en-MY",
+    opts ?? { day: "numeric", month: "short", year: "numeric" },
+  );
+
+const weekdayLabel = (iso: string) =>
   new Date(iso + "T00:00:00").toLocaleDateString("en-MY", {
+    weekday: "short",
     day: "numeric",
-    month: "short",
-    year: "numeric",
   });
 
-/** The four figures, as one card. */
-function MetricCard({
-  label,
-  value,
-  sub,
-  icon: Icon,
-  tone,
-}: {
-  label: string;
-  value: string;
-  sub?: string;
-  icon: typeof CheckCircle2;
-  tone: "emerald" | "blue" | "amber" | "violet";
-}) {
-  const tones = {
-    emerald: "text-emerald-600 bg-emerald-500/10",
-    blue: "text-blue-600 bg-blue-500/10",
-    amber: "text-amber-600 bg-amber-500/10",
-    violet: "text-violet-600 bg-violet-500/10",
-  } as const;
+const money = (n: number) => "RM " + Math.round(n).toLocaleString("en-MY");
+
+/**
+ * A contract's short code for the weekly charts: the bracketed tag its title
+ * starts with ("[OS1] Term Contract…" → "OS1"). Two contracts can share a CTR
+ * number (OS1/OS2, WS1/WS2), so the tag is what tells their bars apart. Falls
+ * back to the CTR number, then the id, for a title without one.
+ */
+function contractCode(r: {
+  description: string | null;
+  ctrNumber: string | null;
+  contractId: number;
+}): string {
+  const tag = r.description?.match(/^\s*\[([^\]]+)\]/)?.[1]?.trim();
+  return tag || r.ctrNumber || `#${r.contractId}`;
+}
+
+/** The three weekly measures, in the order they happen to an SRF. */
+const MEASURES = [
+  { key: "closed", label: "Closed", count: "closureCount", amount: "closureAmount" },
+  { key: "sc", label: "SC Submitted", count: "scCount", amount: "scAmount" },
+  { key: "paid", label: "Paid", count: "paidCount", amount: "paidAmount" },
+] as const;
+
+/** Pending PO rows per exported sheet — the table has ~620px under the header. */
+const PENDING_PO_ROWS_PER_SHEET = 24;
+
+export default function ContractWeeklyProgress() {
   return (
-    <div className="bg-card border border-border rounded-lg p-3.5">
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-          {label}
-        </p>
-        <span className={`rounded-md p-1 ${tones[tone]}`}>
-          <Icon className="w-3.5 h-3.5" />
-        </span>
-      </div>
-      <p className="text-xl font-bold mt-1.5 tabular-nums">{value}</p>
-      {sub && <p className="text-[10px] text-muted-foreground mt-0.5">{sub}</p>}
-    </div>
+    <ClassicStyle>
+      <WeeklyProgressPage />
+    </ClassicStyle>
   );
 }
 
-/** One contract's week — the four figures, in card form. */
-function ContractCard({ row }: { row: WeeklyProgressRow }) {
-  const quiet =
-    row.closureCount === 0 &&
-    row.scCount === 0 &&
-    row.closureAmount === 0 &&
-    row.scAmount === 0;
-  return (
-    <div
-      className={`bg-card border rounded-lg overflow-hidden ${
-        quiet ? "opacity-70" : ""
-      }`}
-    >
-      <div className="px-4 py-2.5 border-b bg-muted/30 flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold truncate">
-            {row.description || row.ctrNumber || `Contract #${row.contractId}`}
-          </h3>
-          <p className="text-[11px] text-muted-foreground truncate">
-            {[row.ctrNumber, row.plant, row.client].filter(Boolean).join(" · ") ||
-              "—"}
-          </p>
-        </div>
-        <Link href={`/contracts/${row.contractId}`}>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 px-1.5 text-[11px] gap-1 text-muted-foreground hover:text-foreground shrink-0"
-            title="Open the contract workspace"
-          >
-            Open <ExternalLink className="w-3 h-3" />
-          </Button>
-        </Link>
-      </div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-border">
-        <Figure
-          label="SRF Closure"
-          value={String(row.closureCount)}
-          unit={row.closureCount === 1 ? "SRF" : "SRFs"}
-        />
-        <Figure label="Closure Amount" value={MYR(row.closureAmount)} />
-        <Figure
-          label="SC Count"
-          value={String(row.scCount)}
-          unit={row.scCount === 1 ? "SC" : "SCs"}
-        />
-        <Figure label="SC Amount" value={MYR(row.scAmount)} />
-      </div>
-    </div>
-  );
-}
-
-function Figure({
-  label,
-  value,
-  unit,
-}: {
-  label: string;
-  value: string;
-  unit?: string;
-}) {
-  return (
-    <div className="px-4 py-3">
-      <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-        {label}
-      </p>
-      <p className="text-lg font-bold mt-1 tabular-nums">
-        {value}
-        {unit && (
-          <span className="text-[11px] font-medium text-muted-foreground ml-1">
-            {unit}
-          </span>
-        )}
-      </p>
-    </div>
-  );
-}
-
-export default function ContractWeeklyProgressPage() {
+function WeeklyProgressPage() {
+  const sheet = useSheetPalette();
+  const [contractIds, setContractIds] = useState<string[]>([]);
   const [weekStart, setWeekStart] = useState(() => weekStartOf(new Date()));
-  const [contract, setContract] = useState<string>(ALL);
-  const [hideQuiet, setHideQuiet] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
 
-  const { data, isLoading, isFetching } = useQuery({
-    queryKey: ["contract-weekly-progress", weekStart],
-    queryFn: () => getWeeklyProgress(weekStart),
+  const contracts = useQuery<ContractOption[]>({
+    queryKey: ["dashboard", "contracts"],
+    queryFn: async () => (await fetch("/api/dashboard/contracts")).json(),
+    staleTime: 60_000,
+  });
+  const contractOptions = (contracts.data ?? []).filter(
+    (c) => !c.parentContractId,
+  );
+  const selectedNames = contractIds
+    .map((id) => contractOptions.find((c) => String(c.id) === id))
+    .filter((c): c is ContractOption => !!c)
+    .map(contractName);
+
+  const weekly = useQuery({
+    queryKey: ["weekly-progress", weekStart, contractIds.join(",")],
+    queryFn: () => getWeeklyProgress(weekStart, contractIds),
+    placeholderData: keepPreviousData,
+  });
+  const pendingPo = useQuery({
+    queryKey: ["weekly-progress", "pending-po", contractIds.join(",")],
+    queryFn: () => getPendingPo(contractIds),
     placeholderData: keepPreviousData,
   });
 
-  const rows = data?.rows ?? [];
+  // Next month by default; the page's arrows move it.
+  const [poMonth, setPoMonth] = useState<string | undefined>(undefined);
+  const nextMonthPo = useQuery({
+    queryKey: ["weekly-progress", "next-month-po", contractIds.join(","), poMonth ?? ""],
+    queryFn: () => getNextMonthPo(contractIds, poMonth),
+    placeholderData: keepPreviousData,
+  });
 
-  /** The contract filter is applied here, so the totals follow it. */
-  const shown = useMemo(() => {
-    const picked =
-      contract === ALL
-        ? rows
-        : rows.filter((r) => String(r.contractId) === contract);
-    return hideQuiet
-      ? picked.filter(
-          (r) => r.closureCount > 0 || r.scCount > 0 || r.scAmount > 0,
-        )
-      : picked;
-  }, [rows, contract, hideQuiet]);
-
-  const totals = useMemo(
-    () =>
-      shown.reduce(
-        (t, r) => ({
-          closureCount: t.closureCount + r.closureCount,
-          closureAmount: t.closureAmount + r.closureAmount,
-          scCount: t.scCount + r.scCount,
-          scAmount: t.scAmount + r.scAmount,
-        }),
-        { closureCount: 0, closureAmount: 0, scCount: 0, scAmount: 0 },
-      ),
-    [shown],
-  );
-
+  const w = weekly.data;
+  const weekText = w
+    ? `Sat ${dayLabel(w.weekStart, { day: "numeric", month: "short" })} – Fri ${dayLabel(w.weekEnd)}`
+    : "";
   const thisWeek = weekStartOf(new Date());
-  const isThisWeek = weekStart === thisWeek;
 
   return (
-    <div className="p-6 space-y-4 max-w-[1500px] mx-auto">
-      <div>
-        <h1 className="text-xl font-bold">Weekly Contract Progress Update</h1>
-        <p className="text-sm text-muted-foreground mt-0.5">
-          SRF closures and Service Confirmations for one week, contract by
-          contract.
-        </p>
-      </div>
+    <div className="min-h-full dot-grid-bg" style={{ backgroundColor: BG }}>
+      <div className="max-w-[1900px] mx-auto p-5 space-y-4">
+        {/* Title box, as the dashboard's. */}
+        <div
+          className="rounded-xl border flex items-center justify-between px-5 py-3 gap-4 flex-wrap"
+          style={{ backgroundColor: PANEL, borderColor: BORDER }}
+        >
+          <h1 className="text-lg font-bold tracking-wide" style={{ color: TEXT }}>
+            Weekly Contract Progress Update
+          </h1>
+          <img src={logoUrl} alt="Lenog" className="h-8 object-contain" />
+        </div>
 
-      {/* ── Week and contract ────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-end gap-3 bg-card border rounded-lg px-4 py-3">
-        <div className="flex flex-col gap-1">
-          <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-            Week
-          </span>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => setWeekStart((w) => shiftWeeks(w, -1))}
-              title="Previous week"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </Button>
-            <Input
-              type="date"
-              className="h-8 w-40 text-xs"
-              value={weekStart}
-              // Any day in the week selects that week — the server snaps
-              // whatever it is given back to the Monday.
-              onChange={(e) =>
-                e.target.value &&
-                setWeekStart(weekStartOf(new Date(e.target.value + "T00:00:00")))
-              }
+        {/* Scope line and controls. */}
+        <div className="flex items-end gap-2 flex-wrap justify-between">
+          <div className="text-[11px] space-y-0.5 min-w-0" style={{ color: MUTED }}>
+            <p>
+              <span className="font-semibold" style={{ color: TEXT }}>
+                {weekText || "Loading week…"}
+              </span>{" "}
+              (Saturday to Friday)
+            </p>
+            <p className="max-w-[900px]">
+              {selectedNames.length === 0
+                ? "All contracts"
+                : `${selectedNames.length} contract${selectedNames.length === 1 ? "" : "s"}: ${selectedNames.join("  ·  ")}`}
+            </p>
+          </div>
+          <div className="flex items-end gap-2 flex-wrap">
+            <MultiSelectFilter
+              label="Contract"
+              placeholder="All Contracts"
+              options={contractOptions.map((c) => ({
+                value: String(c.id),
+                label: contractName(c),
+              }))}
+              selected={contractIds}
+              onChange={setContractIds}
             />
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => setWeekStart((w) => shiftWeeks(w, 1))}
-              title="Next week"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </Button>
-            {!isThisWeek && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-8 text-xs"
-                onClick={() => setWeekStart(thisWeek)}
+            <div className="flex flex-col gap-1">
+              <span className="text-[10px] font-medium" style={{ color: MUTED }}>
+                Week
+              </span>
+              <div
+                className="flex items-center gap-1 border rounded-md px-1 h-[30px]"
+                style={{ borderColor: BORDER, backgroundColor: PANEL }}
               >
-                This week
-              </Button>
-            )}
+                <button
+                  className="p-1 rounded hover:bg-muted/50"
+                  onClick={() => setWeekStart((s) => shiftWeeks(s, -1))}
+                  title="Previous week"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" style={{ color: TEXT }} />
+                </button>
+                <input
+                  type="date"
+                  value={weekStart}
+                  onChange={(e) =>
+                    e.target.value &&
+                    setWeekStart(weekStartOf(new Date(e.target.value + "T00:00:00")))
+                  }
+                  className="bg-transparent text-[11px] outline-none"
+                  style={{ color: TEXT }}
+                  title="Any day in the week"
+                />
+                <button
+                  className="p-1 rounded hover:bg-muted/50 disabled:opacity-30"
+                  onClick={() => setWeekStart((s) => shiftWeeks(s, 1))}
+                  disabled={weekStart >= thisWeek}
+                  title="Next week"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" style={{ color: TEXT }} />
+                </button>
+              </div>
+            </div>
+            <button
+              onClick={() => setReportOpen(true)}
+              className="flex items-center gap-1.5 text-[10px] border rounded-md px-2.5 py-1.5 h-[30px] transition-colors"
+              style={{ borderColor: BORDER, color: TEXT, backgroundColor: PANEL }}
+              title="The three pages as dark landscape sheets"
+            >
+              <FileDown className="w-3 h-3" /> Export Report
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-col gap-1">
-          <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-            Contract
-          </span>
-          <Select value={contract} onValueChange={setContract}>
-            <SelectTrigger className="h-8 w-64 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All contracts</SelectItem>
-              {rows.map((r) => (
-                <SelectItem key={r.contractId} value={String(r.contractId)}>
-                  {r.ctrNumber || r.description || `Contract #${r.contractId}`}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <Tabs defaultValue="weekly" className="w-full">
+          <TabsList className="h-9">
+            <TabsTrigger value="weekly" className="text-xs px-3">
+              Weekly Summary
+            </TabsTrigger>
+            <TabsTrigger value="pending-po" className="text-xs px-3">
+              Pending PO
+              {pendingPo.data ? ` (${pendingPo.data.rows.length})` : ""}
+            </TabsTrigger>
+            <TabsTrigger value="overall" className="text-xs px-3">
+              Overall Summary
+            </TabsTrigger>
+            <TabsTrigger value="next-month-po" className="text-xs px-3">
+              Next Month PO
+              {nextMonthPo.data ? ` (${nextMonthPo.data.missing.length})` : ""}
+            </TabsTrigger>
+          </TabsList>
 
-        <label className="flex items-center gap-2 text-xs text-muted-foreground self-center pt-4">
-          <input
-            type="checkbox"
-            className="h-3.5 w-3.5"
-            checked={hideQuiet}
-            onChange={(e) => setHideQuiet(e.target.checked)}
-          />
-          Hide contracts with no activity
-        </label>
+          <TabsContent value="weekly" className="mt-3">
+            {!w ? (
+              <Loading />
+            ) : (
+              <WeeklySummary w={w} p={sheet} />
+            )}
+          </TabsContent>
 
-        <div className="ml-auto self-center flex items-center gap-2 text-xs text-muted-foreground">
-          <CalendarRange className="w-3.5 h-3.5" />
-          {data ? (
-            <span>
-              {dayLabel(data.weekStart)} — {dayLabel(data.weekEnd)}
-            </span>
-          ) : (
-            <span>Loading…</span>
-          )}
-          {isFetching && !isLoading && <span>· refreshing</span>}
-        </div>
+          <TabsContent value="pending-po" className="mt-3">
+            {!pendingPo.data ? (
+              <Loading />
+            ) : (
+              <PendingPoPanel data={pendingPo.data} p={sheet} />
+            )}
+          </TabsContent>
+
+          <TabsContent value="overall" className="mt-3">
+            <CommercialDashboard embedded overviewOnly contractIds={contractIds} />
+          </TabsContent>
+
+          <TabsContent value="next-month-po" className="mt-3">
+            {!nextMonthPo.data ? (
+              <Loading />
+            ) : (
+              <NextMonthPoPanel
+                data={nextMonthPo.data}
+                p={sheet}
+                onMonth={(delta) =>
+                  setPoMonth(shiftMonth(nextMonthPo.data!.month, delta))
+                }
+              />
+            )}
+          </TabsContent>
+        </Tabs>
       </div>
 
-      {/* ── The week's totals ────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <MetricCard
-          label="SRF Closure Count"
-          value={String(totals.closureCount)}
-          sub={contract === ALL ? "All contracts" : "Selected contract"}
-          icon={CheckCircle2}
-          tone="emerald"
-        />
-        <MetricCard
-          label="Total Closure Amount"
-          value={MYR(totals.closureAmount)}
-          sub="Invoiced value of those SRFs"
-          icon={Wallet}
-          tone="blue"
-        />
-        <MetricCard
-          label="Total SC Count"
-          value={String(totals.scCount)}
-          sub="Service Confirmations submitted"
-          icon={FileCheck2}
-          tone="amber"
-        />
-        <MetricCard
-          label="Total SC Amount"
-          value={MYR(totals.scAmount)}
-          sub="Invoiced value behind those SCs"
-          icon={Receipt}
-          tone="violet"
-        />
-      </div>
-
-      {/* ── Per contract ─────────────────────────────────────────────── */}
-      {isLoading ? (
-        <div className="space-y-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-28 w-full" />
-          ))}
-        </div>
-      ) : shown.length === 0 ? (
-        <div className="bg-card border rounded-lg p-10 text-center text-muted-foreground text-sm">
-          <CalendarRange className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-          <p>No contract activity in this week.</p>
-          <p className="text-xs mt-1">
-            Use the arrows to look at another week.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {shown.map((r) => (
-            <ContractCard key={r.contractId} row={r} />
-          ))}
-        </div>
-      )}
-
-      {/*
-        Said on the page rather than only in the code, because the number
-        depends on it: closure was not timestamped until this module needed it
-        to be. Anything closed from now on is dated the moment its SRF
-        Submission turned Complete; anything closed before that falls back to
-        its Service Confirmation date, then its invoice date.
-      */}
-      <p className="text-[11px] text-muted-foreground">
-        A closure is dated the moment its SRF Submission status became Complete.
-        SRFs closed before this module existed have no such timestamp and are
-        dated by their Service Confirmation, or failing that their invoice.
-      </p>
+      <CommercialDarkReport
+        open={reportOpen}
+        onOpenChange={setReportOpen}
+        headline="WEEKLY CONTRACT PROGRESS UPDATE"
+        description='Weekly Summary, Pending PO, Overall Summary and Next Month PO as dark landscape sheets. Use "Save as PDF" in the print dialog.'
+        filters={{ contractId: contractIds.join(",") }}
+        title={selectedNames.length === 1 ? selectedNames[0] : undefined}
+        contractNames={selectedNames}
+        sheets={["one"]}
+        sheetOneSubject="OVERALL SUMMARY"
+        extraSheetsFirst
+        extraSheets={
+          w && pendingPo.data
+            ? [
+                <WeeklySheet key="weekly" w={w} weekText={weekText} />,
+                ...pendingPoSheets(pendingPo.data),
+              ]
+            : []
+        }
+        trailingSheets={
+          nextMonthPo.data ? nextMonthPoSheets(nextMonthPo.data) : []
+        }
+      />
     </div>
   );
+}
+
+function Loading() {
+  return (
+    <div className="py-20 text-center" style={{ color: MUTED }}>
+      <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2" /> Loading…
+    </div>
+  );
+}
+
+/* ── Page 2 on screen ─────────────────────────────────────────────────── */
+
+function WeeklySummary({ w, p }: { w: WeeklyProgress; p: SheetPalette }) {
+  const ramp = greenRamp(3, p);
+  const colour = { closed: ramp[0], sc: ramp[1], paid: ramp[2] } as const;
+  const active = w.rows.filter(
+    (r) => r.closureCount + r.scCount + r.paidCount > 0,
+  );
+  const byContract = active.map((r) => ({
+    name: contractCode(r),
+    fullName: r.description || r.ctrNumber || `#${r.contractId}`,
+    closed: r.closureCount,
+    sc: r.scCount,
+    paid: r.paidCount,
+  }));
+  const daily = w.daily.map((d) => ({ ...d, label: weekdayLabel(d.date) }));
+  const axis = { fontSize: 10, fill: p.muted } as const;
+  const legend = MEASURES.map((m) => ({ name: m.label, colour: colour[m.key] }));
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <SheetMoneyCard
+          p={p}
+          label={`Closed this week · ${w.totals.closureCount} SRF`}
+          value={money(w.totals.closureAmount)}
+          icon={CheckCircle2}
+        />
+        <SheetMoneyCard
+          p={p}
+          label={`SC submitted this week · ${w.totals.scCount} SRF`}
+          value={money(w.totals.scAmount)}
+          icon={FileCheck2}
+        />
+        <SheetMoneyCard
+          p={p}
+          label={`Paid this week · ${w.totals.paidCount} SRF`}
+          value={money(w.totals.paidAmount)}
+          icon={Wallet}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+        <SheetPanel p={p}>
+          <SheetPanelTitle p={p}>By Day (Saturday – Friday)</SheetPanelTitle>
+          <SheetLegend p={p} items={legend} />
+          <div style={{ height: 260 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={daily} margin={{ top: 16, right: 8, left: -18, bottom: 0 }}>
+                <CartesianGrid stroke={p.line} vertical={false} />
+                <XAxis dataKey="label" tick={axis} stroke={p.line} />
+                <YAxis allowDecimals={false} tick={axis} stroke={p.line} />
+                <Tooltip cursor={{ fill: "transparent" }} />
+                {MEASURES.map((m) => (
+                  <Bar key={m.key} dataKey={m.key} name={m.label} fill={colour[m.key]} radius={[3, 3, 0, 0]}>
+                    <LabelList dataKey={m.key} position="top" style={{ fontSize: 9, fill: p.ink }} formatter={(v: any) => (v ? v : "")} />
+                  </Bar>
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </SheetPanel>
+
+        <SheetPanel p={p}>
+          <SheetPanelTitle p={p}>By Contract</SheetPanelTitle>
+          <SheetLegend p={p} items={legend} />
+          {byContract.length === 0 ? (
+            <p className="text-xs text-center py-16" style={{ color: p.muted }}>
+              Nothing closed, SC'd or paid this week.
+            </p>
+          ) : (
+            <div style={{ height: 260 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={byContract} margin={{ top: 16, right: 8, left: -18, bottom: 0 }}>
+                  <CartesianGrid stroke={p.line} vertical={false} />
+                  <XAxis dataKey="name" tick={axis} stroke={p.line} interval={0} />
+                  <YAxis allowDecimals={false} tick={axis} stroke={p.line} />
+                  <Tooltip
+                    cursor={{ fill: "transparent" }}
+                    labelFormatter={(_, items) =>
+                      (items?.[0]?.payload as { fullName?: string })?.fullName ?? ""
+                    }
+                  />
+                  {MEASURES.map((m) => (
+                    <Bar key={m.key} dataKey={m.key} name={m.label} fill={colour[m.key]} radius={[3, 3, 0, 0]}>
+                      <LabelList dataKey={m.key} position="top" style={{ fontSize: 9, fill: p.ink }} formatter={(v: any) => (v ? v : "")} />
+                    </Bar>
+                  ))}
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </SheetPanel>
+      </div>
+
+      <SheetPanel p={p}>
+        <SheetPanelTitle p={p}>Per Contract</SheetPanelTitle>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs border-collapse" style={{ color: p.ink }}>
+            <thead>
+              <tr style={{ color: p.muted }}>
+                <th className="text-left px-2 py-1.5 font-semibold" style={{ borderBottom: `1px solid ${p.line}` }}>Contract</th>
+                {MEASURES.map((m) => (
+                  <th key={m.key} colSpan={2} className="text-center px-2 py-1.5 font-semibold" style={{ borderBottom: `1px solid ${p.line}` }}>
+                    {m.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {w.rows.map((r) => (
+                <tr key={r.contractId}>
+                  <td className="px-2 py-1.5" style={{ borderBottom: `1px solid ${p.line}` }}>
+                    <Link href={`/contracts/${r.contractId}`} className="hover:underline">
+                      {r.description || r.ctrNumber || `#${r.contractId}`}
+                    </Link>
+                  </td>
+                  {MEASURES.map((m) => (
+                    <FragmentCells key={m.key} count={r[m.count]} amount={r[m.amount]} line={p.line} muted={p.muted} />
+                  ))}
+                </tr>
+              ))}
+              <tr className="font-bold">
+                <td className="px-2 py-1.5">Total</td>
+                {MEASURES.map((m) => (
+                  <FragmentCells key={m.key} count={w.totals[m.count]} amount={w.totals[m.amount]} line="transparent" muted={p.muted} />
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p className="text-[10px] mt-2" style={{ color: p.muted }}>
+          Paid counts SRFs marked Received Payment during the week; payments
+          recorded before 25 Sep 2026 carry no date and are not counted.
+        </p>
+      </SheetPanel>
+    </div>
+  );
+}
+
+function FragmentCells({
+  count,
+  amount,
+  line,
+  muted,
+}: {
+  count: number;
+  amount: number;
+  line: string;
+  muted: string;
+}) {
+  return (
+    <>
+      <td className="px-2 py-1.5 text-center tabular-nums" style={{ borderBottom: `1px solid ${line}`, color: count ? undefined : muted }}>
+        {count}
+      </td>
+      <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderBottom: `1px solid ${line}`, color: amount ? undefined : muted }}>
+        {amount ? money(amount) : "—"}
+      </td>
+    </>
+  );
+}
+
+/* ── Page 3 on screen ─────────────────────────────────────────────────── */
+
+function PendingPoPanel({
+  data,
+  p,
+}: {
+  data: { today: string; horizon: string; rows: PendingPoRow[] };
+  p: SheetPalette;
+}) {
+  return (
+    <SheetPanel p={p}>
+      <SheetPanelTitle p={p}>
+        Pending PO ({data.rows.length}) — job ongoing or starting by{" "}
+        {dayLabel(data.horizon)}
+      </SheetPanelTitle>
+      {data.rows.length === 0 ? (
+        <p className="text-xs text-center py-10" style={{ color: p.muted }}>
+          Every running or upcoming SRF has a PO.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs border-collapse" style={{ color: p.ink }}>
+            <thead>
+              <tr style={{ color: p.muted }}>
+                {["Contract", "SRF Ref", "Description", "Section", "Quotation", "Start", "End", "Status"].map((h) => (
+                  <th key={h} className="text-left px-2 py-1.5 font-semibold whitespace-nowrap" style={{ borderBottom: `1px solid ${p.line}` }}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="px-2 py-1.5 max-w-[220px] truncate" style={{ borderBottom: `1px solid ${p.line}`, color: p.muted }} title={r.contractTitle}>
+                    {r.contractTitle}
+                  </td>
+                  <td className="px-2 py-1.5 whitespace-nowrap font-semibold" style={{ borderBottom: `1px solid ${p.line}`, color: p.teal }}>
+                    <Link href={`/contracts/${r.id}/edit`} className="hover:underline">
+                      {r.srfReference || `#${r.id}`}
+                    </Link>
+                  </td>
+                  <td className="px-2 py-1.5 max-w-[360px] truncate" style={{ borderBottom: `1px solid ${p.line}` }} title={r.description ?? ""}>
+                    {r.description || "—"}
+                  </td>
+                  <td className="px-2 py-1.5" style={{ borderBottom: `1px solid ${p.line}`, color: p.muted }}>
+                    {r.sectionFreeText || "—"}
+                  </td>
+                  <td className="px-2 py-1.5 whitespace-nowrap" style={{ borderBottom: `1px solid ${p.line}` }}>
+                    {r.quotationNo || "—"}
+                    {r.quotationValue != null && (
+                      <span style={{ color: p.muted }}> · {money(r.quotationValue)}</span>
+                    )}
+                  </td>
+                  <td className="px-2 py-1.5 whitespace-nowrap" style={{ borderBottom: `1px solid ${p.line}` }}>
+                    {r.dateStart ? dayLabel(r.dateStart) : "—"}
+                  </td>
+                  <td className="px-2 py-1.5 whitespace-nowrap" style={{ borderBottom: `1px solid ${p.line}` }}>
+                    {r.dateEnd ? dayLabel(r.dateEnd) : "—"}
+                  </td>
+                  <td className="px-2 py-1.5 whitespace-nowrap font-semibold" style={{ borderBottom: `1px solid ${p.line}`, color: r.status === "Ongoing" ? "#F59E0B" : p.teal }}>
+                    {r.status === "Ongoing"
+                      ? "Ongoing"
+                      : `Starts in ${r.daysToStart} day${r.daysToStart === 1 ? "" : "s"}`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-[10px] mt-2 flex items-center gap-1" style={{ color: p.muted }}>
+        <CalendarRange className="w-3 h-3" /> SRFs with no PO No., not closed or
+        cancelled, whose job has started and is not completed (no start date
+        counts as started) or starts within five days.
+      </p>
+    </SheetPanel>
+  );
+}
+
+/* ── Pages 2 and 3 as exported sheets ─────────────────────────────────── */
+
+const darkCell: React.CSSProperties = {
+  padding: "0 6px",
+  height: 20,
+  borderBottom: `1px solid ${LINE}`,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  fontSize: 9,
+};
+const darkHead: React.CSSProperties = {
+  ...darkCell,
+  height: 22,
+  fontWeight: 700,
+  color: DARK_MUTED,
+  textAlign: "left",
+  background: "#0E1415",
+};
+const DARK_RAMP = { closed: "#0B6B55", sc: TEAL, paid: "#A7EBDC" } as const;
+
+function WeeklySheet({ w, weekText }: { w: WeeklyProgress; weekText: string }) {
+  const today = new Date().toLocaleDateString("en-GB");
+  const daily = w.daily.map((d) => ({ ...d, label: weekdayLabel(d.date) }));
+  const byContract = w.rows
+    .filter((r) => r.closureCount + r.scCount + r.paidCount > 0)
+    .map((r) => ({
+      name: contractCode(r),
+    fullName: r.description || r.ctrNumber || `#${r.contractId}`,
+      closed: r.closureCount,
+      sc: r.scCount,
+      paid: r.paidCount,
+    }));
+  const axis = { fontSize: 8.5, fill: DARK_MUTED } as const;
+  const bars = MEASURES.map((m) => (
+    <Bar key={m.key} dataKey={m.key} name={m.label} fill={DARK_RAMP[m.key]} isAnimationActive={false} radius={[3, 3, 0, 0]}>
+      <LabelList dataKey={m.key} position="top" style={{ fontSize: 8, fill: INK }} formatter={(v: any) => (v ? v : "")} />
+    </Bar>
+  ));
+  const legend = (
+    <div style={{ display: "flex", justifyContent: "center", gap: 12, fontSize: 9, color: DARK_MUTED }}>
+      {MEASURES.map((m) => (
+        <span key={m.key} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <span style={{ width: 8, height: 8, borderRadius: 2, background: DARK_RAMP[m.key] }} />
+          {m.label}
+        </span>
+      ))}
+    </div>
+  );
+  const chartW = (CANVAS_W - 16 - 6) / 2 - 16;
+
+  return (
+    <Sheet today={today} subject={`WEEKLY SUMMARY · ${weekText.toUpperCase()}`}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+        {MEASURES.map((m) => (
+          <Panel key={m.key} style={{ textAlign: "center", padding: "10px 8px" }}>
+            <p style={{ fontSize: 10, color: TEAL, fontWeight: 700, margin: 0 }}>
+              {m.label.toUpperCase()} THIS WEEK
+            </p>
+            <p style={{ fontSize: 22, fontWeight: 800, margin: "2px 0 0" }}>
+              {w.totals[m.count]}{" "}
+              <span style={{ fontSize: 11, color: DARK_MUTED, fontWeight: 600 }}>SRF</span>
+            </p>
+            <p style={{ fontSize: 12, fontWeight: 700, margin: 0, color: DARK_MUTED }}>
+              {darkMoney(w.totals[m.amount])}
+            </p>
+          </Panel>
+        ))}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+        <Panel>
+          <PanelTitle>By Day (Saturday – Friday)</PanelTitle>
+          {legend}
+          <BarChart width={chartW} height={230} data={daily} margin={{ top: 14, right: 6, left: -22, bottom: 0 }}>
+            <CartesianGrid stroke={LINE} vertical={false} />
+            <XAxis dataKey="label" tick={axis} stroke={LINE} />
+            <YAxis allowDecimals={false} tick={axis} stroke={LINE} />
+            {bars}
+          </BarChart>
+        </Panel>
+        <Panel>
+          <PanelTitle>By Contract</PanelTitle>
+          {legend}
+          {byContract.length === 0 ? (
+            <p style={{ fontSize: 10, color: DARK_MUTED, textAlign: "center", paddingTop: 90 }}>
+              Nothing closed, SC'd or paid this week.
+            </p>
+          ) : (
+            <BarChart width={chartW} height={230} data={byContract} margin={{ top: 14, right: 6, left: -22, bottom: 0 }}>
+              <CartesianGrid stroke={LINE} vertical={false} />
+              <XAxis dataKey="name" tick={axis} stroke={LINE} interval={0} />
+              <YAxis allowDecimals={false} tick={axis} stroke={LINE} />
+              {bars}
+            </BarChart>
+          )}
+        </Panel>
+      </div>
+      <Panel style={{ flex: 1, minHeight: 0 }}>
+        <PanelTitle>Per Contract</PanelTitle>
+        <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", color: INK }}>
+          <colgroup>
+            <col />
+            {MEASURES.flatMap((m) => [<col key={`${m.key}c`} style={{ width: 56 }} />, <col key={`${m.key}a`} style={{ width: 104 }} />])}
+          </colgroup>
+          <thead>
+            <tr>
+              <th style={darkHead}>Contract</th>
+              {MEASURES.map((m) => (
+                <th key={m.key} colSpan={2} style={{ ...darkHead, textAlign: "center" }}>{m.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {w.rows
+              .filter((r) => r.closureCount + r.scCount + r.paidCount > 0)
+              .slice(0, 9)
+              .map((r) => (
+                <tr key={r.contractId}>
+                  <td style={{ ...darkCell, color: DARK_MUTED }}>{r.description || r.ctrNumber}</td>
+                  {MEASURES.map((m) => [
+                    <td key={`${m.key}c`} style={{ ...darkCell, textAlign: "center" }}>{r[m.count]}</td>,
+                    <td key={`${m.key}a`} style={{ ...darkCell, textAlign: "right" }}>{r[m.amount] ? darkMoney(r[m.amount]) : "—"}</td>,
+                  ])}
+                </tr>
+              ))}
+            <tr>
+              <td style={{ ...darkCell, fontWeight: 800, color: TEAL, borderBottom: "none" }}>Total</td>
+              {MEASURES.map((m) => [
+                <td key={`${m.key}c`} style={{ ...darkCell, textAlign: "center", fontWeight: 800, borderBottom: "none" }}>{w.totals[m.count]}</td>,
+                <td key={`${m.key}a`} style={{ ...darkCell, textAlign: "right", fontWeight: 800, borderBottom: "none" }}>{darkMoney(w.totals[m.amount])}</td>,
+              ])}
+            </tr>
+          </tbody>
+        </table>
+      </Panel>
+    </Sheet>
+  );
+}
+
+function pendingPoSheets(data: {
+  today: string;
+  horizon: string;
+  rows: PendingPoRow[];
+}): React.ReactNode[] {
+  const today = new Date().toLocaleDateString("en-GB");
+  const pages: PendingPoRow[][] = [];
+  for (let i = 0; i < data.rows.length; i += PENDING_PO_ROWS_PER_SHEET)
+    pages.push(data.rows.slice(i, i + PENDING_PO_ROWS_PER_SHEET));
+  if (pages.length === 0) pages.push([]);
+  return pages.map((page, i) => (
+    <Sheet key={`pending-po-${i}`} today={today} subject="PENDING PO">
+      <Panel style={{ flex: 1, minHeight: 0 }}>
+        <PanelTitle>
+          {`Pending PO (${data.rows.length}) — job ongoing or starting by ${dayLabel(data.horizon)}`}
+          {pages.length > 1 ? ` — page ${i + 1} of ${pages.length}` : ""}
+        </PanelTitle>
+        {page.length === 0 ? (
+          <p style={{ fontSize: 11, color: DARK_MUTED, textAlign: "center", paddingTop: 40 }}>
+            Every running or upcoming SRF has a PO.
+          </p>
+        ) : (
+          <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", color: INK, marginTop: 4 }}>
+            <colgroup>
+              <col style={{ width: 190 }} />
+              <col style={{ width: 96 }} />
+              <col />
+              <col style={{ width: 92 }} />
+              <col style={{ width: 110 }} />
+              <col style={{ width: 74 }} />
+              <col style={{ width: 74 }} />
+              <col style={{ width: 90 }} />
+            </colgroup>
+            <thead>
+              <tr>
+                {["Contract", "SRF Ref", "Description", "Section", "Quotation", "Start", "End", "Status"].map((h) => (
+                  <th key={h} style={darkHead}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {page.map((r) => (
+                <tr key={r.id}>
+                  <td style={{ ...darkCell, color: DARK_MUTED }}>{r.contractTitle}</td>
+                  <td style={{ ...darkCell, color: TEAL, fontWeight: 700 }}>{r.srfReference ?? "—"}</td>
+                  <td style={darkCell}>{r.description ?? "—"}</td>
+                  <td style={{ ...darkCell, color: DARK_MUTED }}>{r.sectionFreeText ?? "—"}</td>
+                  <td style={darkCell}>{r.quotationNo ?? "—"}</td>
+                  <td style={darkCell}>{r.dateStart ? new Date(r.dateStart).toLocaleDateString("en-GB") : "—"}</td>
+                  <td style={darkCell}>{r.dateEnd ? new Date(r.dateEnd).toLocaleDateString("en-GB") : "—"}</td>
+                  <td style={{ ...darkCell, fontWeight: 700, color: r.status === "Ongoing" ? "#F59E0B" : TEAL }}>
+                    {r.status === "Ongoing" ? "Ongoing" : `Starts in ${r.daysToStart}d`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Panel>
+    </Sheet>
+  ));
+}
+
+/* ── Page 4: next month's PO / SRF for active manpower ────────────────── */
+
+const monthText = (ym: string) =>
+  new Date(ym + "-01T00:00:00").toLocaleDateString("en-MY", {
+    month: "long",
+    year: "numeric",
+  });
+
+function shiftMonth(ym: string, delta: number): string {
+  const [y, m] = ym.split("-").map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/** The three states a person can be in for the month, in chart order. */
+const COVERAGE = [
+  { key: "withPo", label: "With PO" },
+  { key: "srfNoPo", label: "SRF, no PO" },
+  { key: "noSrf", label: "No SRF" },
+] as const;
+
+function NextMonthPoPanel({
+  data,
+  p,
+  onMonth,
+}: {
+  data: NextMonthPo;
+  p: SheetPalette;
+  onMonth: (delta: number) => void;
+}) {
+  const colour = { withPo: p.teal, srfNoPo: "#F59E0B", noSrf: "#EF4444" } as const;
+  const axis = { fontSize: 10, fill: p.muted } as const;
+  const t = data.totals;
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <button
+          className="p-1 rounded border hover:bg-muted/50"
+          style={{ borderColor: BORDER }}
+          onClick={() => onMonth(-1)}
+          title="Previous month"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" style={{ color: TEXT }} />
+        </button>
+        <span className="text-sm font-semibold" style={{ color: TEXT }}>
+          {monthText(data.month)}
+        </span>
+        <button
+          className="p-1 rounded border hover:bg-muted/50"
+          style={{ borderColor: BORDER }}
+          onClick={() => onMonth(1)}
+          title="Next month"
+        >
+          <ChevronRight className="w-3.5 h-3.5" style={{ color: TEXT }} />
+        </button>
+        <span className="text-[11px]" style={{ color: MUTED }}>
+          {t.active} active manpower · {t.withPo} with PO · {t.srfNoPo} SRF
+          without PO · {t.noSrf} without SRF
+        </span>
+      </div>
+
+      <SheetPanel p={p}>
+        <SheetPanelTitle p={p}>
+          PO coverage for {monthText(data.month)} — active manpower per contract
+        </SheetPanelTitle>
+        <SheetLegend
+          p={p}
+          items={COVERAGE.map((c) => ({ name: c.label, colour: colour[c.key] }))}
+        />
+        {data.byContract.length === 0 ? (
+          <p className="text-xs text-center py-16" style={{ color: p.muted }}>
+            No active manpower on the selected contracts.
+          </p>
+        ) : (
+          <div style={{ height: 280 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={data.byContract} margin={{ top: 16, right: 8, left: -18, bottom: 0 }}>
+                <CartesianGrid stroke={p.line} vertical={false} />
+                <XAxis dataKey="code" tick={axis} stroke={p.line} interval={0} />
+                <YAxis allowDecimals={false} tick={axis} stroke={p.line} />
+                <Tooltip
+                  cursor={{ fill: "transparent" }}
+                  labelFormatter={(_, items) =>
+                    (items?.[0]?.payload as { title?: string })?.title ?? ""
+                  }
+                />
+                {COVERAGE.map((c, i) => (
+                  <Bar
+                    key={c.key}
+                    dataKey={c.key}
+                    name={c.label}
+                    stackId="cover"
+                    fill={colour[c.key]}
+                    radius={i === COVERAGE.length - 1 ? [3, 3, 0, 0] : undefined}
+                  >
+                    <LabelList dataKey={c.key} position="center" style={{ fontSize: 9, fill: "#fff", fontWeight: 700 }} formatter={(v: any) => (v ? v : "")} />
+                  </Bar>
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </SheetPanel>
+
+      <SheetPanel p={p}>
+        <SheetPanelTitle p={p}>
+          Without PO for {monthText(data.month)} ({data.missing.length})
+        </SheetPanelTitle>
+        {data.missing.length === 0 ? (
+          <p className="text-xs text-center py-10" style={{ color: p.muted }}>
+            Every active manpower has a PO for the month.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs border-collapse" style={{ color: p.ink }}>
+              <thead>
+                <tr style={{ color: p.muted }}>
+                  {["Contract", "Name", "Position", "SRF", "Status"].map((h) => (
+                    <th key={h} className="text-left px-2 py-1.5 font-semibold" style={{ borderBottom: `1px solid ${p.line}` }}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {data.missing.map((m) => (
+                  <tr key={m.manpowerId}>
+                    <td className="px-2 py-1.5 font-semibold" style={{ borderBottom: `1px solid ${p.line}` }} title={m.contractTitle}>
+                      {m.contractCode}
+                    </td>
+                    <td className="px-2 py-1.5" style={{ borderBottom: `1px solid ${p.line}` }}>
+                      {m.name || "—"}
+                    </td>
+                    <td className="px-2 py-1.5" style={{ borderBottom: `1px solid ${p.line}`, color: p.muted }}>
+                      {m.position}
+                    </td>
+                    <td className="px-2 py-1.5" style={{ borderBottom: `1px solid ${p.line}` }}>
+                      {m.srfs.length === 0
+                        ? "—"
+                        : m.srfs.map((s, i) => (
+                            <span key={s.id}>
+                              {i > 0 && ", "}
+                              <Link href={`/contracts/${s.id}/edit`} className="hover:underline" style={{ color: p.teal }}>
+                                {s.srfReference || `#${s.id}`}
+                              </Link>
+                            </span>
+                          ))}
+                    </td>
+                    <td className="px-2 py-1.5 font-semibold whitespace-nowrap" style={{ borderBottom: `1px solid ${p.line}`, color: m.status === "No SRF" ? "#EF4444" : "#F59E0B" }}>
+                      {m.status}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="text-[10px] mt-2" style={{ color: p.muted }}>
+          Same rule as the contract PO/SRF Tracker: a person is covered when a
+          Monthly Manpower SRF dated in the month lists them by name; it has a
+          PO when that SRF has a PO No.
+        </p>
+      </SheetPanel>
+    </div>
+  );
+}
+
+/** Missing-PO rows per exported sheet: the first sheet also carries the chart. */
+const NEXT_PO_ROWS_FIRST = 12;
+const NEXT_PO_ROWS_MORE = 26;
+
+function nextMonthPoSheets(data: NextMonthPo): React.ReactNode[] {
+  const today = new Date().toLocaleDateString("en-GB");
+  const colour = { withPo: TEAL, srfNoPo: "#F59E0B", noSrf: "#EF4444" } as const;
+  const axis = { fontSize: 8.5, fill: DARK_MUTED } as const;
+  const pages: NextMonthPo["missing"][] = [data.missing.slice(0, NEXT_PO_ROWS_FIRST)];
+  for (let i = NEXT_PO_ROWS_FIRST; i < data.missing.length; i += NEXT_PO_ROWS_MORE)
+    pages.push(data.missing.slice(i, i + NEXT_PO_ROWS_MORE));
+  const subject = `NEXT MONTH PO · ${monthText(data.month).toUpperCase()}`;
+  const t = data.totals;
+
+  const table = (rows: NextMonthPo["missing"]) => (
+    <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", color: INK, marginTop: 4 }}>
+      <colgroup>
+        <col style={{ width: 70 }} />
+        <col />
+        <col style={{ width: 240 }} />
+        <col style={{ width: 200 }} />
+        <col style={{ width: 90 }} />
+      </colgroup>
+      <thead>
+        <tr>
+          {["Contract", "Name", "Position", "SRF", "Status"].map((h) => (
+            <th key={h} style={darkHead}>{h}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((m) => (
+          <tr key={m.manpowerId}>
+            <td style={{ ...darkCell, fontWeight: 700 }}>{m.contractCode}</td>
+            <td style={darkCell}>{m.name || "—"}</td>
+            <td style={{ ...darkCell, color: DARK_MUTED }}>{m.position}</td>
+            <td style={{ ...darkCell, color: TEAL }}>
+              {m.srfs.map((s) => s.srfReference || `#${s.id}`).join(", ") || "—"}
+            </td>
+            <td style={{ ...darkCell, fontWeight: 700, color: m.status === "No SRF" ? "#EF4444" : "#F59E0B" }}>
+              {m.status}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+
+  return pages.map((rows, i) => (
+    <Sheet key={`next-po-${i}`} today={today} subject={subject}>
+      {i === 0 && (
+        <>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+            {[
+              { label: "ACTIVE MANPOWER", value: t.active, colour: INK },
+              { label: "WITH PO", value: t.withPo, colour: TEAL },
+              { label: "SRF, NO PO", value: t.srfNoPo, colour: "#F59E0B" },
+              { label: "NO SRF", value: t.noSrf, colour: "#EF4444" },
+            ].map((k) => (
+              <Panel key={k.label} style={{ textAlign: "center", padding: "8px" }}>
+                <p style={{ fontSize: 10, color: TEAL, fontWeight: 700, margin: 0 }}>{k.label}</p>
+                <p style={{ fontSize: 22, fontWeight: 800, margin: "2px 0 0", color: k.colour }}>{k.value}</p>
+              </Panel>
+            ))}
+          </div>
+          <Panel>
+            <PanelTitle>PO coverage per contract — {monthText(data.month)}</PanelTitle>
+            <div style={{ display: "flex", justifyContent: "center", gap: 12, fontSize: 9, color: DARK_MUTED }}>
+              {COVERAGE.map((c) => (
+                <span key={c.key} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 2, background: colour[c.key] }} />
+                  {c.label}
+                </span>
+              ))}
+            </div>
+            <BarChart width={CANVAS_W - 16 - 16} height={220} data={data.byContract} margin={{ top: 14, right: 6, left: -22, bottom: 0 }}>
+              <CartesianGrid stroke={LINE} vertical={false} />
+              <XAxis dataKey="code" tick={axis} stroke={LINE} interval={0} />
+              <YAxis allowDecimals={false} tick={axis} stroke={LINE} />
+              {COVERAGE.map((c) => (
+                <Bar key={c.key} dataKey={c.key} stackId="cover" fill={colour[c.key]} isAnimationActive={false}>
+                  <LabelList dataKey={c.key} position="center" style={{ fontSize: 8, fill: "#fff", fontWeight: 700 }} formatter={(v: any) => (v ? v : "")} />
+                </Bar>
+              ))}
+            </BarChart>
+          </Panel>
+        </>
+      )}
+      <Panel style={{ flex: 1, minHeight: 0 }}>
+        <PanelTitle>
+          {`Without PO for ${monthText(data.month)} (${data.missing.length})`}
+          {pages.length > 1 ? ` — page ${i + 1} of ${pages.length}` : ""}
+        </PanelTitle>
+        {rows.length === 0 ? (
+          <p style={{ fontSize: 11, color: DARK_MUTED, textAlign: "center", paddingTop: 30 }}>
+            Every active manpower has a PO for the month.
+          </p>
+        ) : (
+          table(rows)
+        )}
+      </Panel>
+    </Sheet>
+  ));
 }

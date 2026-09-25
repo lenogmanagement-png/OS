@@ -622,7 +622,7 @@ export default function ContractAnalysis({
 
     // JCT/CWC & SC Compliance — submitted vs not, using CWC Approval and
     // SC Submission Date as the two closest tracked equivalents.
-    const cwcSubmitted = inScope.filter((r) => r.cwcApproval === "Yes").length;
+    const cwcSubmitted = inScope.filter((r) => (r.cwcApproval === "Yes" || r.cwcApproval === "Approved")).length;
     const cwcNotSubmitted = inScope.length - cwcSubmitted;
     const scSubmitted = inScope.filter((r) => !!r.scSubmissionDate).length;
     const scNotSubmitted = inScope.length - scSubmitted;

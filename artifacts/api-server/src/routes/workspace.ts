@@ -122,8 +122,10 @@ router.get("/workspace/tasks", async (req, res): Promise<void> => {
   }
 
   if (isSuperAdmin) {
+    // "Finalised" is the Fixed SoR MCS stage's waiting-for-approval state.
     const mcsPending = allSrfs.filter(
-      (r) => r.mcsDocStatus === "Pending Approval",
+      (r) =>
+        r.mcsDocStatus === "Pending Approval" || r.mcsDocStatus === "Finalised",
     );
     categories.push({
       key: "mcs_approval",

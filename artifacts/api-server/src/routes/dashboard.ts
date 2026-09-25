@@ -1151,7 +1151,7 @@ export function matchesSlice(
   if (slice.cwc) {
     // Same population as the donut: completed jobs only.
     if (!isJobCompleted(r)) return false;
-    const cwc = r.cwcApproval === "Yes" ? "yes" : "pending";
+    const cwc = (r.cwcApproval === "Yes" || r.cwcApproval === "Approved") ? "yes" : "pending";
     if (cwc !== slice.cwc) return false;
   }
   if (slice.sc) {
@@ -1561,7 +1561,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     // isJobCompleted is the shared rule (Job Completed = Yes, or Submission
     // Status = Complete); on the live data those two agree exactly.
     if (isJobCompleted(r)) {
-      if (r.cwcApproval === "Yes") cwcYes++;
+      if (r.cwcApproval === "Yes" || r.cwcApproval === "Approved") cwcYes++;
       else cwcPending++;
     }
 

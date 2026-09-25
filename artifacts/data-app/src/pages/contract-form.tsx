@@ -2746,6 +2746,10 @@ function Stage5({
 }) {
   const isSupportServices = sorType === "Support Services SoR";
   const isDirectSor = sorType === "Direct SoR";
+  // Fixed SoR's MCS runs through the stage box in the MCS editor (Finalise /
+  // Approve / Revise), which sets MCS status, MCS Approved and CWC itself —
+  // so none of the manual inputs below are shown for it.
+  const isFixedSor = sorType === "Fixed SoR";
   const sorContractId = parentContractId || contractId;
   const { user } = useAuth();
   const { toast } = useToast();
@@ -2797,7 +2801,7 @@ function Stage5({
           {...register("tsFromWorker")}
         />
       </F>
-      {!isSupportServices && (
+      {!isSupportServices && !isFixedSor && (
         <div className="sm:col-span-2">
           <Chk
             label="Manpower Control Sheet Approved"
@@ -2807,7 +2811,7 @@ function Stage5({
           />
         </div>
       )}
-      {!isSupportServices && (
+      {!isSupportServices && !isFixedSor && (
         <Sel
           label="Manpower Control Sheet Doc Status"
           name="mcsDocStatus"
@@ -2815,14 +2819,16 @@ function Stage5({
           control={control}
         />
       )}
-      <Sel
-        label="CWC Approval"
-        name="cwcApproval"
-        options={YES_NO}
-        control={control}
-      />
+      {!isFixedSor && (
+        <Sel
+          label="CWC Approval"
+          name="cwcApproval"
+          options={YES_NO}
+          control={control}
+        />
+      )}
 
-      {!isSupportServices && mcsDocStatus === "Pending Approval" && (
+      {!isSupportServices && !isFixedSor && mcsDocStatus === "Pending Approval" && (
         <div className="sm:col-span-2 flex items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
           <div>
             <p className="text-sm font-medium text-amber-800">
@@ -2877,6 +2883,19 @@ function Stage5({
             srfDateStart={srfDateStart}
             srfDateEnd={srfDateEnd}
             srfType={srfType}
+            // The stage box changes fields this form holds; write back
+            // whichever it reports so the form shows and saves current values.
+            onMcsStageChange={(r) => {
+              const opts = { shouldDirty: false };
+              if ("mcsDocStatus" in r)
+                setValue?.("mcsDocStatus", r.mcsDocStatus ?? "", opts);
+              if ("mcsApproved" in r)
+                setValue?.("mcsApproved", !!r.mcsApproved, opts);
+              if ("cwcApproval" in r)
+                setValue?.("cwcApproval", r.cwcApproval ?? "", opts);
+              if (r.srfSubmission)
+                setValue?.("srfSubmission", r.srfSubmission, opts);
+            }}
           />
         </div>
       )}
@@ -3256,6 +3275,8 @@ function Stage6({
               setValue("invoiceAmount", r.invoiceAmount, opts);
               setValue("invoiceDate", r.invoiceDate ?? "", opts);
               setValue("invoiceNo", r.invoiceNo ?? "", opts);
+              if (r.srfSubmission)
+                setValue("srfSubmission", r.srfSubmission, opts);
             }}
           />
         )}

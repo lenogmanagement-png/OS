@@ -711,7 +711,7 @@ export function ContractAnalysisDashboardOverview({
   }, [records]);
 
   const cwcStatusData = useMemo(() => {
-    const yes = records.filter((r) => r.cwcApproval === "Yes").length;
+    const yes = records.filter((r) => (r.cwcApproval === "Yes" || r.cwcApproval === "Approved")).length;
     const pending = records.length - yes;
     return [
       { name: "Yes", value: yes, color: "#2dd4bf" },

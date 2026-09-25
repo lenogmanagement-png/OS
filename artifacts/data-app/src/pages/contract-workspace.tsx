@@ -903,6 +903,7 @@ export default function ContractWorkspace() {
                 ) : (
                   <SrfList
                     records={(children.data ?? []) as SrfChildRecord[]}
+                    sorType={c.sorType}
                     onRowClick={(rowId) => openSrf(rowId)}
                     // `sections` is the old text[] column, superseded by
                     // sectionsV2 ({ name, ctrCode }[]) and left unused — reading

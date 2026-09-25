@@ -69,6 +69,7 @@ import McsPayrollImportDialog, {
 } from "@/components/mcs-payroll-import-dialog";
 import lenogHeader from "@/assets/lenog-header.jpg";
 import lenogStamp from "@/assets/contractor-stamp.png";
+import { McsStageBox, useMcsStage, mcsStageKey } from "@/components/mcs-stage-box";
 
 // Vite-friendly worker setup — bundles pdf.js's worker as its own asset
 // rather than needing it hosted separately.
@@ -974,6 +975,7 @@ export default function MCSEditor({
   srfDateEnd,
   srfType,
   defaultTab = "upload",
+  onMcsStageChange,
 }: {
   contractId?: number;
   sorContractId?: number;
@@ -986,6 +988,13 @@ export default function MCSEditor({
   srfDateEnd?: string | null;
   srfType?: string | null;
   defaultTab?: "upload" | "mcs";
+  /** Fixed SoR stage box changes the SRF's MCS status / CWC; see McsStageBox. */
+  onMcsStageChange?: (r: {
+    mcsDocStatus?: string | null;
+    mcsApproved?: boolean;
+    cwcApproval?: string | null;
+    srfSubmission?: string | null;
+  }) => void;
 }) {
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
@@ -1118,6 +1127,15 @@ export default function MCSEditor({
     srfType ?? ((srfRecord?.["type"] ?? null) as string | null);
   const effectiveSorType =
     sorType ?? ((parentRecord?.["sorType"] ?? null) as string | null);
+
+  // Fixed SoR runs the MCS through the stage box (Finalise / Approve /
+  // Revise). Once approved, every sheet of the SRF is locked — the server
+  // refuses changes (lib/mcsStage.ts) and the controls below are disabled.
+  const usesMcsStage = effectiveSorType === "Fixed SoR" && !!contractId;
+  const { data: mcsStage } = useMcsStage(contractId, usesMcsStage);
+  const mcsLocked = usesMcsStage && mcsStage?.status === "Approved";
+  const mcsLockedRef = useRef(false);
+  mcsLockedRef.current = mcsLocked;
 
   /**
    * Monthly Manpower bills the month, so a short day is a fraction of a day.
@@ -2018,6 +2036,13 @@ export default function MCSEditor({
       } else {
         setSignedBy(null);
         applyCostState(null);
+        // A locked (approved) MCS gets no new sheets — just show the month
+        // as empty rather than creating one the server would refuse.
+        if (mcsLockedRef.current) {
+          setSheetId(null);
+          setWorkers(emptyWorkers());
+          return;
+        }
         const cr = await fetch("/api/mcs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2485,6 +2510,13 @@ export default function MCSEditor({
       } else {
         setSignedBy(null);
         applyCostState(null);
+        // A locked (approved) MCS gets no new sheets — just show the month
+        // as empty rather than creating one the server would refuse.
+        if (mcsLockedRef.current) {
+          setSheetId(null);
+          setWorkers(emptyWorkers());
+          return;
+        }
         const cr = await fetch("/api/mcs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2522,17 +2554,29 @@ export default function MCSEditor({
     }
   };
 
-  const saveSheet = async () => {
+  /**
+   * Save the sheet. Resolves true when every write landed — Finalise saves
+   * first and only submits the Final Claim if this succeeded. `quiet` skips
+   * the success toast (Finalise shows its own).
+   */
+  const saveSheet = async (opts?: { quiet?: boolean }): Promise<boolean> => {
+    const failed = async (res: Response) => {
+      if (res.ok) return;
+      const body = await res.json().catch(() => null);
+      throw new Error(body?.error || `Save failed (${res.status})`);
+    };
     setSaving(true);
     try {
       const { id: sid, created } = await ensureSheet();
       if (!created && hasCustomRange) {
         // Persist date range changes on existing sheet
-        await fetch(`/api/mcs/${sid}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ dateFrom, dateTo }),
-        });
+        await failed(
+          await fetch(`/api/mcs/${sid}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ dateFrom, dateTo }),
+          }),
+        );
       }
       for (const [idx, w] of workers.entries()) {
         if (!w.workerName.trim()) continue;
@@ -2544,34 +2588,43 @@ export default function MCSEditor({
           idx,
         );
         if (w.id) {
-          await fetch(`/api/mcs/${sid}/entries/${w.id}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          });
+          await failed(
+            await fetch(`/api/mcs/${sid}/entries/${w.id}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            }),
+          );
         } else {
           const res = await fetch(`/api/mcs/${sid}/entries`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
           });
+          await failed(res);
           const created = await res.json();
           w.id = created.id;
         }
       }
       setWorkers([...workers]);
-      toast({
-        title: "Saved",
-        description: "Manpower Control Sheet saved to database",
-      });
-    } catch {
+      if (!opts?.quiet)
+        toast({
+          title: "Saved",
+          description: "Manpower Control Sheet saved to database",
+        });
+      return true;
+    } catch (err) {
       toast({
         title: "Error",
-        description: "Failed to save",
+        description: err instanceof Error ? err.message : "Failed to save",
         variant: "destructive",
       });
+      return false;
     } finally {
       setSaving(false);
+      // Saving a finalised Fixed SoR MCS sends it back to Draft.
+      if (usesMcsStage && contractId)
+        qc.invalidateQueries({ queryKey: mcsStageKey(contractId) });
     }
   };
 
@@ -2743,8 +2796,8 @@ export default function MCSEditor({
     },
   };
 
-  const acceptClaim = async () => {
-    if (!sheetId) return;
+  const acceptClaim = async (): Promise<boolean> => {
+    if (!sheetId) return false;
     setAcceptingClaim(true);
     try {
       // One line per worker per rate variant, including zero-count ones —
@@ -2805,9 +2858,12 @@ export default function MCSEditor({
         });
       }
       toast({
-        title: "Final Claim accepted",
-        description: `RM ${claimTotal.toLocaleString("en-MY", { minimumFractionDigits: 2 })} now reflected in Stage 5, invoice line items synced`,
+        title: usesMcsStage ? "Manpower Control Sheet finalised" : "Final Claim accepted",
+        description: usesMcsStage
+          ? `Final Claim RM ${claimTotal.toLocaleString("en-MY", { minimumFractionDigits: 2 })} saved. Approve it to lock the sheet and release it to the invoice.`
+          : `RM ${claimTotal.toLocaleString("en-MY", { minimumFractionDigits: 2 })} now reflected in Stage 5. The invoice takes it through Import once approved.`,
       });
+      return true;
     } catch (err) {
       toast({
         title: "Error",
@@ -2815,6 +2871,7 @@ export default function MCSEditor({
           err instanceof Error ? err.message : "Failed to accept Final Claim",
         variant: "destructive",
       });
+      return false;
     } finally {
       setAcceptingClaim(false);
     }
@@ -3910,11 +3967,17 @@ export default function MCSEditor({
               <Button
                 variant="outline"
                 onClick={openVerifiedPicker}
+                disabled={mcsLocked}
                 className="gap-2"
               >
                 <FileCheck className="w-4 h-4" /> Add from Verified Timesheet
               </Button>
-              <Button variant="outline" onClick={addPage} className="gap-2">
+              <Button
+                variant="outline"
+                onClick={addPage}
+                disabled={mcsLocked}
+                className="gap-2"
+              >
                 <Plus className="w-4 h-4" /> Add Page
               </Button>
               {!sorContractId && signControl("default")}
@@ -3935,8 +3998,8 @@ export default function MCSEditor({
                 <Printer className="w-4 h-4" /> Print / Save PDF
               </Button>
               <Button
-                onClick={saveSheet}
-                disabled={saving}
+                onClick={() => saveSheet()}
+                disabled={saving || mcsLocked}
                 className="bg-primary text-primary-foreground hover:bg-primary/90 gap-2"
               >
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : null}{" "}
@@ -3945,7 +4008,7 @@ export default function MCSEditor({
               <Button
                 variant="destructive"
                 onClick={clearSheet}
-                disabled={saving || !sheetId}
+                disabled={saving || !sheetId || mcsLocked}
                 className="gap-2"
               >
                 {saving ? (
@@ -3961,6 +4024,10 @@ export default function MCSEditor({
                 The sheet scrolls inside its own box so the toolbar above it
                 stays reachable; print has to undo that, or everything past
                 the visible window would be clipped off the paper. */}
+            {/* A Fixed SoR MCS that is approved is locked: a disabled fieldset
+                disables every input, select and button in the sheet at once.
+                display:contents keeps it out of the layout. */}
+            <fieldset disabled={mcsLocked} className="contents">
             <div className="max-h-[75vh] overflow-auto overscroll-contain print:max-h-none print:overflow-visible">
             <div className="mcs-print-area">
               {Array.from({ length: pageCount }, (_, pageIdx) => {
@@ -4794,6 +4861,7 @@ export default function MCSEditor({
               })}
             </div>
             </div>
+            </fieldset>
 
             {/* Claim Summary — cross-referenced with Schedule of Rates */}
             {sorContractId ? (
@@ -5195,6 +5263,34 @@ export default function MCSEditor({
                       </div>
                     )}
 
+                    {usesMcsStage && mcsStage && contractId ? (
+                      // Fixed SoR: Finalise / Approve / Revise replace the
+                      // single Accept Final Claim button.
+                      <div className="mt-2 space-y-2">
+                        <div className="flex items-center justify-end">
+                          {signControl("sm")}
+                        </div>
+                        <McsStageBox
+                          srfId={contractId}
+                          stage={mcsStage}
+                          canFinalise={
+                            !mcsLocked && !!sheetId && claimRows.length > 0
+                          }
+                          finaliseHint={
+                            !sheetId
+                              ? "Load the sheet for the month to finalise it."
+                              : claimRows.length === 0
+                                ? "The Final Claim has no lines yet — fill in the sheet first."
+                                : undefined
+                          }
+                          onFinalise={async () =>
+                            (await saveSheet({ quiet: true })) &&
+                            (await acceptClaim())
+                          }
+                          onRecord={(r) => onMcsStageChange?.(r)}
+                        />
+                      </div>
+                    ) : (
                     <div className="flex items-center justify-end mt-2 gap-2">
                       <div className="flex items-center gap-2 shrink-0">
                         {signControl("sm")}
@@ -5215,6 +5311,7 @@ export default function MCSEditor({
                         </Button>
                       </div>
                     </div>
+                    )}
                   </div>
                 )}
               </div>

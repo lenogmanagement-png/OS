@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { createContext, useContext, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -73,8 +73,8 @@ import {
  * no zoom and no risk of a second page: a canvas that has to be scaled is a
  * canvas whose charts measure themselves against the wrong width.
  */
-const CANVAS_W = 1096;
-const CANVAS_H = 756;
+export const CANVAS_W = 1096;
+export const CANVAS_H = 756;
 
 /**
  * What the bottom row has left after everything above it.
@@ -96,11 +96,11 @@ const BOTTOM_CHART_H = 226;
 
 /* ── The deck's palette. Fixed hexes, not tokens: this sheet is dark whatever
       theme the app is in, and prints that way. ────────────────────────────── */
-const PAGE = "#0A0E0F";
-const PANEL = "#131A1B";
-const LINE = "#22302F";
+export const PAGE = "#0A0E0F";
+export const PANEL = "#131A1B";
+export const LINE = "#22302F";
 /** The mark's green, lifted for a black ground. */
-const TEAL = "#19C7A5";
+export const TEAL = "#19C7A5";
 /**
  * The four stages money passes through, in the order it passes them.
  *
@@ -281,8 +281,8 @@ function greenRamp(n: number): string[] {
     mixHex(RING_DEEP, RING_PALE, (i / (n - 1)) * 0.92),
   );
 }
-const INK = "#FFFFFF";
-const MUTED = "#8FA3A2";
+export const INK = "#FFFFFF";
+export const MUTED = "#8FA3A2";
 /** SC Count on page one: the middle step of the ramp. */
 const SC_BAR = greenRamp(3)[1];
 
@@ -365,7 +365,7 @@ const PENDING_ROWS_PER_SHEET = 26;
 const SECTION_BARS_H = 300;
 const SECTION_MONTHLY_PANEL_H = 350;
 
-const MYR = (n: number | null | undefined) => {
+export const MYR = (n: number | null | undefined) => {
   if (n == null) return "—";
   if (Math.abs(n) >= 1_000_000) return `RM${(n / 1_000_000).toFixed(2)}M`;
   if (Math.abs(n) >= 1_000) return `RM${(n / 1_000).toFixed(2)}K`;
@@ -479,7 +479,7 @@ function DarkSectionBars({
   );
 }
 
-function Panel({
+export function Panel({
   children,
   style,
 }: {
@@ -502,7 +502,7 @@ function Panel({
   );
 }
 
-function PanelTitle({ children }: { children: React.ReactNode }) {
+export function PanelTitle({ children }: { children: React.ReactNode }) {
   return (
     <p
       style={{
@@ -722,7 +722,7 @@ function Donut({
  * paper: a white hairline prints the same on every device, while a soft shadow
  * is the first thing a printer's own ink-saving drops.
  */
-function Kpi({
+export function Kpi({
   label,
   value,
   icon: Icon,
@@ -858,7 +858,17 @@ function MoneyCard({
  * mark, the title, the date chip and the scope line are the export's identity
  * and there is no version of this document where they differ between pages.
  */
-function Sheet({
+/**
+ * What every sheet's masthead says, set once for a whole report. The
+ * Commercial Summary report keeps the defaults; the Weekly Contract Progress
+ * Update names itself and lists the contracts it covers.
+ */
+const SheetHeaderContext = createContext<{
+  headline: string;
+  contracts: string[];
+}>({ headline: "COMMERCIAL SUMMARY DASHBOARD", contracts: [] });
+
+export function Sheet({
   title,
   today,
   subject = "DOCUMENT STATUS",
@@ -870,6 +880,13 @@ function Sheet({
   subject?: string;
   children: React.ReactNode;
 }) {
+  const header = useContext(SheetHeaderContext);
+  // The scope line: the selected contracts, listed, when the report names
+  // them; otherwise the single title, or all contracts.
+  const scope =
+    header.contracts.length > 0
+      ? header.contracts.join("  ·  ")
+      : (title ?? "ALL CONTRACTS");
   return (
     <div
       className="dark-sheet"
@@ -930,7 +947,7 @@ function Sheet({
             flex: 1,
           }}
         >
-          COMMERCIAL SUMMARY DASHBOARD
+          {header.headline}
         </h1>
         {/* The date, boxed, so the right end of the masthead has the same
             weight as the mark on the left and the title stays centred between
@@ -958,12 +975,18 @@ function Sheet({
           border: `1px solid ${LINE}`,
           borderRadius: 8,
           padding: "5px 12px",
-          fontSize: 11.5,
+          fontSize: header.contracts.length > 2 ? 10 : 11.5,
           fontWeight: 700,
           color: TEAL,
+          lineHeight: 1.35,
         }}
       >
-        {(title ?? "ALL CONTRACTS").toUpperCase()} — {subject}
+        {header.contracts.length > 1 && (
+          <span style={{ color: MUTED }}>
+            {header.contracts.length} CONTRACTS:{" "}
+          </span>
+        )}
+        {scope.toUpperCase()} — {subject}
       </div>
 
       {children}
@@ -978,7 +1001,31 @@ export function CommercialDarkReport({
   title,
   open,
   onOpenChange,
+  headline,
+  contractNames,
+  sheets = ["one", "two", "three", "pending"],
+  extraSheets,
+  description,
+  sheetOneSubject,
+  extraSheetsFirst = false,
+  trailingSheets,
 }: {
+  /** Sheets placed after everything else, whichever way extraSheets goes. */
+  trailingSheets?: React.ReactNode[];
+  /** Put `extraSheets` before the dashboard's own sheets instead of after. */
+  extraSheetsFirst?: boolean;
+  /** The first sheet's subject line; defaults to DOCUMENT STATUS. */
+  sheetOneSubject?: string;
+  /** Masthead title; defaults to COMMERCIAL SUMMARY DASHBOARD. */
+  headline?: string;
+  /** Contracts listed in every sheet's header line. */
+  contractNames?: string[];
+  /** Which of the dashboard's own sheets to include, in their usual order. */
+  sheets?: ("one" | "two" | "three" | "pending")[];
+  /** Further sheets (built from the exported <Sheet>), after the chosen ones. */
+  extraSheets?: React.ReactNode[];
+  /** The dialog's description line. */
+  description?: string;
   /** The dashboard's live filters, passed straight to the same endpoint. */
   filters?: {
     contractId?: string;
@@ -1149,7 +1196,7 @@ export function CommercialDarkReport({
   const axis = { fontSize: 8.5, fill: MUTED } as const;
 
   const sheetOne = d ? (
-    <Sheet title={title} today={today}>
+    <Sheet title={title} today={today} subject={sheetOneSubject}>
       {/* The money, across the top.
       
           It stood in a left rail, which cost the charts a sixth of the sheet's
@@ -2003,16 +2050,34 @@ export function CommercialDarkReport({
       ))
     : [];
 
+  const chosenOne = sheets.includes("one") ? sheetOne : null;
+  const chosenTwo = sheets.includes("two") ? sheetTwo : null;
+  const chosenThree = sheets.includes("three") ? sheetThree : null;
+  const chosenPending = sheets.includes("pending") ? pendingSheets : [];
+  const extras = extraSheets ?? [];
   const sheetCount =
-    (sheetOne ? 1 : 0) + (sheetTwo ? 1 : 0) + (sheetThree ? 1 : 0) + pendingSheets.length;
+    (chosenOne ? 1 : 0) +
+    (chosenTwo ? 1 : 0) +
+    (chosenThree ? 1 : 0) +
+    chosenPending.length +
+    extras.length +
+    (trailingSheets?.length ?? 0);
 
   const sheet = (
-    <>
-      {sheetOne}
-      {sheetTwo}
-      {sheetThree}
-      {pendingSheets}
-    </>
+    <SheetHeaderContext.Provider
+      value={{
+        headline: headline ?? "COMMERCIAL SUMMARY DASHBOARD",
+        contracts: contractNames ?? [],
+      }}
+    >
+      {extraSheetsFirst && extras}
+      {chosenOne}
+      {chosenTwo}
+      {chosenThree}
+      {chosenPending}
+      {!extraSheetsFirst && extras}
+      {trailingSheets}
+    </SheetHeaderContext.Provider>
   );
 
   return (
@@ -2027,8 +2092,8 @@ export function CommercialDarkReport({
         <DialogHeader>
           <DialogTitle>Export Report</DialogTitle>
           <DialogDescription>
-            The dashboard as dark landscape sheets. Use "Save as PDF" in the
-            print dialog.
+            {description ??
+              'The dashboard as dark landscape sheets. Use "Save as PDF" in the print dialog.'}
           </DialogDescription>
         </DialogHeader>
 

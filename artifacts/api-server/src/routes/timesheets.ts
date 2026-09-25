@@ -40,6 +40,13 @@ import {
   type Period,
 } from "../lib/timesheetHours";
 
+import {
+  assertMcsEditable,
+  assertSheetEditable,
+  handleMcsLocked,
+  usesMcsStage,
+  MCS_FINALISED,
+} from "../lib/mcsStage";
 const router = Router();
 
 // Maximum number of workers OCR will read out of a single uploaded image.
@@ -643,6 +650,7 @@ router.get("/mcs", async (req, res) => {
 
 router.post("/mcs", async (req, res) => {
   try {
+    await assertMcsEditable(Number((req.body as { contractId?: number })?.contractId) || null);
     const body = req.body as {
       month: number;
       year: number;
@@ -671,6 +679,7 @@ router.post("/mcs", async (req, res) => {
 
     return res.status(201).json(sheet);
   } catch (err: unknown) {
+    if (handleMcsLocked(err, res)) return;
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
@@ -678,6 +687,8 @@ router.post("/mcs", async (req, res) => {
 
 router.patch("/mcs/:sheetId", async (req, res) => {
   try {
+    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     const body = req.body as Record<string, unknown>;
     const updates: Record<string, unknown> = {};
@@ -694,6 +705,7 @@ router.patch("/mcs/:sheetId", async (req, res) => {
       .returning();
     return res.json(updated);
   } catch (err: unknown) {
+    if (handleMcsLocked(err, res)) return;
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
@@ -725,6 +737,8 @@ router.get("/mcs/:sheetId/entries", async (req, res) => {
 
 router.post("/mcs/:sheetId/entries", async (req, res) => {
   try {
+    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     const body = req.body as Record<string, unknown>;
 
@@ -746,6 +760,7 @@ router.post("/mcs/:sheetId/entries", async (req, res) => {
     await recomputeMcsHasOt(sheetId);
     return res.status(201).json(created);
   } catch (err: unknown) {
+    if (handleMcsLocked(err, res)) return;
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
@@ -753,6 +768,8 @@ router.post("/mcs/:sheetId/entries", async (req, res) => {
 
 router.put("/mcs/:sheetId/entries/:entryId", async (req, res) => {
   try {
+    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    await assertSheetEditable(Number(req.params["sheetId"]));
     const entryId = Number(req.params["entryId"]);
     const body = req.body as Record<string, unknown>;
 
@@ -773,6 +790,7 @@ router.put("/mcs/:sheetId/entries/:entryId", async (req, res) => {
     await recomputeMcsHasOt(Number(req.params["sheetId"]));
     return res.json(updated);
   } catch (err: unknown) {
+    if (handleMcsLocked(err, res)) return;
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
@@ -781,6 +799,8 @@ router.put("/mcs/:sheetId/entries/:entryId", async (req, res) => {
 // DELETE a whole sheet + all its entries (user-initiated clear/discard)
 router.delete("/mcs/:sheetId", async (req, res) => {
   try {
+    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     // grab contractId before deleting so we can clear derived fields afterwards
     const [sheet] = await db
@@ -801,6 +821,7 @@ router.delete("/mcs/:sheetId", async (req, res) => {
     }
     return res.json({ success: true });
   } catch (err: unknown) {
+    if (handleMcsLocked(err, res)) return;
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
@@ -811,6 +832,8 @@ router.delete("/mcs/:sheetId", async (req, res) => {
 // signature, and the audit trail it writes is trustworthy.
 router.post("/mcs/:sheetId/sign", async (req, res) => {
   try {
+    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     const user = req.user!;
 
@@ -848,6 +871,7 @@ router.post("/mcs/:sheetId/sign", async (req, res) => {
 
     return res.json(updated);
   } catch (err: unknown) {
+    if (handleMcsLocked(err, res)) return;
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
@@ -858,6 +882,8 @@ router.post("/mcs/:sheetId/sign", async (req, res) => {
 // document, but the signer must be able to undo an accidental press.
 router.delete("/mcs/:sheetId/sign", async (req, res) => {
   try {
+    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     const user = req.user!;
 
@@ -887,6 +913,7 @@ router.delete("/mcs/:sheetId/sign", async (req, res) => {
 
     return res.json(updated);
   } catch (err: unknown) {
+    if (handleMcsLocked(err, res)) return;
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
@@ -894,11 +921,14 @@ router.delete("/mcs/:sheetId/sign", async (req, res) => {
 
 router.delete("/mcs/:sheetId/entries/:entryId", async (req, res) => {
   try {
+    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    await assertSheetEditable(Number(req.params["sheetId"]));
     const entryId = Number(req.params["entryId"]);
     await db.delete(timesheetEntries).where(eq(timesheetEntries.id, entryId));
     await recomputeMcsHasOt(Number(req.params["sheetId"]));
     return res.json({ success: true });
   } catch (err: unknown) {
+    if (handleMcsLocked(err, res)) return;
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
@@ -1558,6 +1588,8 @@ router.post("/mcs/:sheetId/cost/revise", async (req, res) => {
 // jobCompletionLines for the invoice stage's Import button to copy later.
 router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
   try {
+    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     const body = req.body as Record<string, unknown>;
     const rawValue = body["value"];
@@ -1575,6 +1607,12 @@ router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
     if (!sheet?.contractId)
       return res.status(404).json({ error: "Sheet not found" });
 
+    const [srf] = await db
+      .select()
+      .from(contractsTable)
+      .where(eq(contractsTable.id, sheet.contractId));
+    const fixedSor = !!srf && (await usesMcsStage(srf));
+
     // The accepted cost does not conflict with this. The Final Claim prices
     // the client's invoice from the Schedule of Rates; the cost estimate is
     // what the work costs us, and lands on the contract's Cost field instead.
@@ -1584,7 +1622,9 @@ router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
       .update(contractsTable)
       .set({
         mcsClaimValue: value.toFixed(2),
-        mcsDocStatus: "Pending Approval",
+        // Fixed SoR: this is the stage box's Finalise. Other types keep the
+        // super-admin review ("Pending Approval").
+        mcsDocStatus: fixedSor ? MCS_FINALISED : "Pending Approval",
       })
       .where(eq(contractsTable.id, sheet.contractId))
       .returning({ mcsClaimValue: contractsTable.mcsClaimValue });
@@ -1623,6 +1663,7 @@ router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
 
     return res.json({ mcsClaimValue: updated?.mcsClaimValue ?? null });
   } catch (err: unknown) {
+    if (handleMcsLocked(err, res)) return;
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }

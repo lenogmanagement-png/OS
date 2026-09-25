@@ -889,7 +889,7 @@ function SCurvePanel({
   );
 }
 
-function MultiSelectFilter({
+export function MultiSelectFilter({
   label,
   placeholder,
   options,
@@ -995,9 +995,19 @@ function MultiSelectFilter({
 export function CommercialDashboard({
   lockedContractId,
   embedded = false,
+  overviewOnly = false,
+  contractIds,
 }: {
   lockedContractId?: number;
   embedded?: boolean;
+  /**
+   * Just the Overview tab's panels — no title box, filters or tab strip.
+   * The Weekly Contract Progress Update's "Overall Summary" is this, so the
+   * two can never drift apart.
+   */
+  overviewOnly?: boolean;
+  /** Contracts chosen by the host page, in place of this page's own picker. */
+  contractIds?: string[];
 }) {
   const [, navigate] = useLocation();
   const contractPinned = lockedContractId != null;
@@ -1023,7 +1033,7 @@ export function CommercialDashboard({
   // and an old saved link both keep working.
   const contractId = contractPinned
     ? String(lockedContractId)
-    : pickedContractIds.join(",");
+    : (contractIds ?? pickedContractIds).join(",");
   const sectionName = sectionNames.join(",");
 
   // A section picked under the previous contract is meaningless under the
@@ -1290,6 +1300,8 @@ export function CommercialDashboard({
           embedded ? "space-y-4" : "max-w-[1900px] mx-auto p-5 space-y-4"
         }
       >
+        {!overviewOnly && (
+        <>
         {/* The title box, embedded or not.
         
             It used to be dropped inside a contract's workspace, on the
@@ -1490,6 +1502,9 @@ export function CommercialDashboard({
           </div>
         </div>
 
+        </>
+        )}
+
         {summary.isError ? (
           <div className="py-16 text-center space-y-2">
             <p
@@ -1524,6 +1539,7 @@ export function CommercialDashboard({
                 panel and gives each its own sheet, so what is a click on
                 screen is a page on paper and the two can never disagree about
                 where one section ends. */}
+            {!overviewOnly && (
             <TabsList className="h-9">
               <TabsTrigger value="overview" className="text-xs px-3">
                 Overview
@@ -1538,6 +1554,7 @@ export function CommercialDashboard({
                 Pending SC
               </TabsTrigger>
             </TabsList>
+            )}
 
             {/* Page one of the export, live.
             
