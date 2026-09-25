@@ -267,10 +267,14 @@ export function deleteClaimLine(lineId: number) {
   return request<void>(`/api/support-services-claim/${lineId}`, { method: "DELETE" });
 }
 
-/** Writes the claim to the invoice **and approves the claim**, locking it. */
+/**
+ * Approves the claim, locking it. Despite the name (kept to match the route)
+ * it no longer writes the invoice: the invoice takes the claim through
+ * Import in the invoice stage.
+ */
 export function syncClaimToInvoice(contractId: number) {
   return request<{
-    invoiceAmount: number;
+    claimTotal: number;
     lines: number;
     claimStatus: string;
     claimRevision: number;

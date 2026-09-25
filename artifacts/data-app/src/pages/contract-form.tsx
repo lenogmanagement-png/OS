@@ -1,6 +1,7 @@
 import { useEffect, useRef, useMemo, useState, useCallback } from "react";
 import { useParams, useLocation, useSearch } from "wouter";
 import { useForm, Controller, useFieldArray, useWatch } from "react-hook-form";
+import { InvoiceStageBox } from "@/components/invoice-stage-box";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -3100,13 +3101,15 @@ function Stage6({
   const sorContractId = parentContractId || contractId;
   const { user } = useAuth();
   const { toast } = useToast();
-  const [busy, setBusy] = useState<string | null>(null);
   const canAmend = canAmendContract(user);
   const isSupportServices = sorType === "Support Services SoR";
   const status = invoiceStatus || "Draft";
   const revision = invoiceRevision || 0;
-  const locked = status === "Approved" && !canAmend;
-  const nameLocked = !!invoiceNo && !canAmend;
+  // Finalise and Approve both lock the invoice, for everyone; Revise is the
+  // way back in (the server enforces the same).
+  const locked = status !== "Draft";
+  const nameLocked = locked || (!!invoiceNo && !canAmend);
+  const invoiceAmount = useWatch({ control, name: "invoiceAmount" as any });
   const { presenting } = usePresentationMode();
   const fmt = (n: number | null, pct?: boolean) =>
     n == null
@@ -3119,165 +3122,10 @@ function Stage6({
             maximumFractionDigits: 2,
           });
 
-  // Invoice Amount follows the Manpower Control Sheet's Final Claim Amount
-  // for every contract type that actually has an MCS. Support Services
-  // contracts don't — there's no MCS at all for them — so this sync is
-  // skipped and Invoice Amount becomes a normal manual field for them
-  // instead (see the field itself, further down).
-  useEffect(() => {
-    if (!setValue || isSupportServices) return;
-    if (mcsClaimValue == null) return;
-    setValue("invoiceAmount", mcsClaimValue, { shouldDirty: false });
-  }, [mcsClaimValue, setValue, isSupportServices]);
-
-  // The invoice is effectively "drafted" the moment there's an actual
-  // amount to invoice — stamp today's date at that point, same as the
-  // Quotation Date auto-fill in Stage 2. Never overwrites an existing date.
-  // Also skipped for Support Services, same reasoning as above.
-  useEffect(() => {
-    if (!setValue || isSupportServices) return;
-    if (invoiceDate) return;
-    if (mcsClaimValue == null) return;
-    setValue("invoiceDate", new Date().toISOString().split("T")[0], {
-      shouldDirty: false,
-    });
-  }, [mcsClaimValue, invoiceDate, setValue, isSupportServices]);
-
-  async function runAction(
-    action: "invoice-finalise" | "invoice-approve" | "invoice-revision",
-    successMsg: string,
-    reason?: string,
-  ) {
-    if (!id) return;
-    setBusy(action);
-    try {
-      const res = await fetch(`/api/contracts/${id}/${action}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(reason ? { reason } : {}),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body?.error || "Action failed");
-      setValue?.("invoiceStatus", body.invoiceStatus, { shouldDirty: false });
-      setValue?.("invoiceRevision", body.invoiceRevision, {
-        shouldDirty: false,
-      });
-      setValue?.("invoiceRevisionHistory", body.invoiceRevisionHistory ?? [], {
-        shouldDirty: false,
-      });
-      toast({ title: successMsg });
-    } catch (err) {
-      toast({
-        title: "Action failed",
-        description: err instanceof Error ? err.message : undefined,
-        variant: "destructive",
-      });
-    } finally {
-      setBusy(null);
-    }
-  }
-
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2">
-          <span
-            className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-1 rounded-full border ${QUOTATION_STATUS_COLORS[status] || QUOTATION_STATUS_COLORS.Draft}`}
-          >
-            {status}
-          </span>
-          {revision > 0 && (
-            <span className="text-[10px] text-muted-foreground">
-              Revision R{revision}
-            </span>
-          )}
-          {locked && (
-            <span className="text-[11px] text-muted-foreground">
-              This invoice is approved and locked — start a revision to change
-              it.
-            </span>
-          )}
-        </div>
-        {id && (
-          <div className="flex items-center gap-2">
-            {status === "Draft" && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={busy !== null}
-                onClick={() =>
-                  runAction("invoice-finalise", "Invoice finalised")
-                }
-              >
-                {busy === "invoice-finalise" ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                ) : null}
-                Finalise Invoice
-              </Button>
-            )}
-            {id && (
-              <DocumentApprovalBar
-                contractId={id}
-                kind="invoice"
-                showRevise={false}
-              />
-            )}
-            {status === "Finalised" && (
-              <Button
-                type="button"
-                size="sm"
-                className="bg-emerald-600 hover:bg-emerald-700"
-                disabled={busy !== null}
-                onClick={() => runAction("invoice-approve", "Invoice approved")}
-              >
-                {busy === "invoice-approve" ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                ) : (
-                  <Check className="w-3.5 h-3.5 mr-1.5" />
-                )}
-                Approve Invoice
-              </Button>
-            )}
-            {status === "Approved" && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={busy !== null}
-                onClick={() => {
-                  const why = prompt(
-                    `Why is this invoice being revised?\n\nR${revision} is archived exactly as approved and stays viewable; the invoice reopens as R${revision + 1}.`,
-                  );
-                  if (why && why.trim().length >= 3)
-                    runAction(
-                      "invoice-revision",
-                      `Revision R${revision + 1} started`,
-                      why.trim(),
-                    );
-                  else if (why !== null)
-                    toast({
-                      title: "A reason is required",
-                      description: "Say what is changing, in a few words at least.",
-                      variant: "destructive",
-                    });
-                }}
-              >
-                {busy === "invoice-revision" ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                ) : null}
-                Revision
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* The "Invoice Approved" checkbox was here. Approving is now a single
-          act — the Approve Invoice button under the Invoice Line Items table —
-          which sets the same `invoiceApproved` column and locks the invoice.
-          A checkbox that could be ticked without approving, or unticked after
-          approving, was a second answer to the same question. */}
+      {/* Import / Finalise / Approve / Revise live in the InvoiceStageBox
+          above Our Invoice No — the one place the invoice's status moves. */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {/* The cost inputs themselves — hidden, not just disabled, while
             presenting to a client: an empty box labelled "Cost" still says
@@ -3388,6 +3236,29 @@ function Stage6({
             </div>
           ))}
         </div>
+        {id && (
+          <InvoiceStageBox
+            contractId={id}
+            currentFields={() => ({
+              invoiceNo: invoiceNo ?? null,
+              invoiceDate: invoiceDate ?? null,
+            })}
+            onRecord={(r) => {
+              if (!setValue) return;
+              const opts = { shouldDirty: false };
+              setValue("invoiceStatus", r.invoiceStatus, opts);
+              setValue("invoiceRevision", r.invoiceRevision, opts);
+              setValue(
+                "invoiceRevisionHistory",
+                r.invoiceRevisionHistory ?? [],
+                opts,
+              );
+              setValue("invoiceAmount", r.invoiceAmount, opts);
+              setValue("invoiceDate", r.invoiceDate ?? "", opts);
+              setValue("invoiceNo", r.invoiceNo ?? "", opts);
+            }}
+          />
+        )}
         {nameLocked ? (
           <F label="Our Invoice No">
             <Input
@@ -3397,8 +3268,9 @@ function Stage6({
               disabled
             />
             <p className="text-[11px] text-muted-foreground mt-1">
-              Locked once set — only a super admin can change the invoice
-              number.
+              {locked
+                ? "Locked with the invoice — Revise to change it."
+                : "Locked once set — only a super admin can change the invoice number."}
             </p>
           </F>
         ) : (
@@ -3419,35 +3291,23 @@ function Stage6({
         </F>
         <div className="sm:col-span-2">
           <F label="Invoice Amount (MYR)">
-            {isSupportServices ? (
-              <Input
-                className="h-9 text-sm"
-                type="number"
-                step="0.01"
-                disabled={locked}
-                placeholder="0.00"
-                {...register("invoiceAmount")}
-              />
-            ) : (
-              <Input
-                className="h-9 text-sm bg-muted/50 cursor-not-allowed"
-                value={
-                  mcsClaimValue != null
-                    ? mcsClaimValue.toLocaleString("en-MY", {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })
-                    : ""
-                }
-                placeholder="0.00"
-                readOnly
-                disabled
-              />
-            )}
+            <Input
+              className="h-9 text-sm bg-muted/50 cursor-not-allowed"
+              value={
+                invoiceAmount != null && invoiceAmount !== ""
+                  ? Number(invoiceAmount).toLocaleString("en-MY", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })
+                  : ""
+              }
+              placeholder="0.00"
+              readOnly
+              disabled
+            />
             <p className="text-[11px] text-muted-foreground mt-1">
-              {isSupportServices
-                ? "Entered manually for Support Services — there's no Manpower Control Sheet to follow."
-                : "Locked — always follows the Manpower Control Sheet's Final Claim Amount."}
+              The total of the invoice line items, set by Import from the job
+              completion document.
             </p>
           </F>
         </div>
@@ -4423,19 +4283,8 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     ? (supportServicesClaim?.total ?? null)
     : null;
 
-  // Invoice Amount follows the claim, exactly as it follows the MCS Final
-  // Claim elsewhere. Never overwrites a figure someone typed higher than
-  // nothing — it only writes when the claim actually has a total.
-  useEffect(() => {
-    if (!isSupportServicesRecord) return;
-    if (supportServicesClaimTotal == null) return;
-    setValue("invoiceAmount", supportServicesClaimTotal, { shouldDirty: false });
-    if (!vals.invoiceDate && supportServicesClaimTotal > 0) {
-      setValue("invoiceDate", new Date().toISOString().split("T")[0], {
-        shouldDirty: false,
-      });
-    }
-  }, [isSupportServicesRecord, supportServicesClaimTotal, setValue, vals.invoiceDate]);
+  // Invoice Amount used to follow the claim total here. It no longer does:
+  // the invoice takes the claim only through Import in the invoice stage.
 
   // Final Claim Amount follows the job completion claim as well.
   //

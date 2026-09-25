@@ -561,13 +561,34 @@ router.delete("/support-services-claim/:lineId", async (req, res): Promise<void>
 });
 
 /**
- * Push the claim into the invoice.
+ * The Support Services claim as invoice line items, for the invoice stage's
+ * Import button (POST /contracts/:id/invoice-import). Read live from the
+ * claim — by the time Import is allowed the claim is approved, and an
+ * approved claim is locked, so there is nothing for it to drift from.
+ */
+export async function supportServicesInvoiceLines(contractId: number) {
+  const lines = await readClaim(contractId);
+  return lines.map((l) => ({
+    workerName: l.workerName ?? "",
+    rateType: l.rateType,
+    parentPosition: l.parentPosition,
+    itemCode: l.itemCode ?? null,
+    qty: 1,
+    uom: "Pax",
+    duration: l.unitQty,
+    durationUnit: l.durationUnit ?? "",
+    unitPrice: l.unitPrice,
+    totalAmount: l.totalPrice,
+  }));
+}
+
+/**
+ * "Approve Payroll Summary" — closes the claim.
  *
- * Deliberately an explicit action rather than a live mirror: the invoice is
- * a document someone finalises, and it must not shift under them while
- * quantities are being typed. Mirrors the MCS accept-claim path for every
- * other SoR type — same invoice-line shape, same `isManuallyEdited`
- * protection, same refusal once the invoice is Approved.
+ * This used to also push the claim into the invoice. It no longer writes the
+ * invoice at all: the invoice takes the claim only when someone clicks
+ * Import in the invoice stage, after the claim is approved. The route keeps
+ * its old path so the button needs no change.
  */
 router.post("/contracts/:id/support-services-claim/sync-invoice", async (req, res): Promise<void> => {
   const id = Number(req.params.id);
@@ -579,116 +600,22 @@ router.post("/contracts/:id/support-services-claim/sync-invoice", async (req, re
   const contract = await loadSupportServicesContract(id, res);
   if (!contract) return;
 
-  // Only the invoice's lock applies. This reads the claim and writes invoice
-  // lines — it does not change the claim — so an approved claim being pushed
-  // to an invoice is the correct order of events, not something to prevent.
-  // The super-admin bypass is gone: an approved invoice a super admin can
-  // quietly rewrite is not an approved invoice.
-  try {
-    await assertUnlocked(id, "invoice");
-  } catch (err) {
-    if (handleLocked(err, res)) return;
-    throw err;
-  }
-
   const lines = await readClaim(id);
   if (lines.length === 0) {
-    res.status(400).json({ error: "There is nothing on the claim to invoice." });
+    res.status(400).json({ error: "There is nothing on the claim to approve." });
     return;
   }
+  const claimTotal = lines.reduce((s, l) => s + (Number(l.totalPrice) || 0), 0);
 
-  const existing = await db
-    .select()
-    .from(manpowerProposalsTable)
-    .where(
-      and(
-        eq(manpowerProposalsTable.contractId, id),
-        eq(manpowerProposalsTable.category, "invoice"),
-      ),
-    );
-  const byKey = new Map(
-    existing.map((r) => [`${r.workerName ?? ""}::${r.rateType ?? ""}`, r]),
-  );
-
-  const seen = new Set<string>();
-  for (const l of lines) {
-    const key = `${l.workerName ?? ""}::${l.rateType}`;
-    seen.add(key);
-    const match = byKey.get(key);
-    const values = {
-      parentPosition: l.parentPosition,
-      itemCode: l.itemCode ?? null,
-      qty: "1",
-      uom: "Pax",
-      duration: l.unitQty.toFixed(2),
-      durationUnit: l.durationUnit ?? "",
-      unitPrice: l.unitPrice.toFixed(2),
-      totalAmount: l.totalPrice.toFixed(2),
-      position: l.parentPosition,
-      contractItem: l.parentPosition,
-      contractItemRate: l.unitPrice.toFixed(2),
-    };
-    if (match) {
-      if (match.isManuallyEdited) continue; // protected, same as the MCS sync
-      await db
-        .update(manpowerProposalsTable)
-        .set(values)
-        .where(eq(manpowerProposalsTable.id, match.id));
-    } else {
-      await db.insert(manpowerProposalsTable).values({
-        contractId: id,
-        category: "invoice",
-        workerName: l.workerName ?? "",
-        rateType: l.rateType,
-        isManuallyEdited: false,
-        ...values,
-      });
-    }
-  }
-
-  // Auto-synced rows with no matching claim line are stale; hand-edited ones
-  // are the user's and stay.
-  for (const row of existing) {
-    const key = `${row.workerName ?? ""}::${row.rateType ?? ""}`;
-    if (!seen.has(key) && !row.isManuallyEdited) {
-      await db
-        .delete(manpowerProposalsTable)
-        .where(eq(manpowerProposalsTable.id, row.id));
-    }
-  }
-
-  // Invoice Amount is the sum of the invoice lines that now exist, not of
-  // the claim — a protected hand-edited line must count at its own figure.
-  const finalLines = await db
-    .select()
-    .from(manpowerProposalsTable)
-    .where(
-      and(
-        eq(manpowerProposalsTable.contractId, id),
-        eq(manpowerProposalsTable.category, "invoice"),
-      ),
-    );
-  const invoiceAmount = finalLines.reduce((s, r) => s + num(r.totalAmount), 0);
-
-  // Approving the Payroll Summary is what closes the claim. It is the last
-  // act on the claim screen — the figures have been checked, the payroll
-  // report reconciles, and the lines have just been written to the invoice —
-  // so the claim locks here rather than behind a second button that someone
-  // would have to remember to press.
   const [updated] = await db
     .update(contractsTable)
-    .set({
-      invoiceAmount: invoiceAmount.toFixed(2),
-      invoiceDate: contract.invoiceDate ?? new Date().toISOString().split("T")[0],
-      claimStatus: "Approved",
-      updatedAt: new Date(),
-    })
+    .set({ claimStatus: "Approved", updatedAt: new Date() })
     .where(eq(contractsTable.id, id))
     .returning();
 
   res.json({
-    invoiceAmount: parseFloat(invoiceAmount.toFixed(2)),
-    lines: finalLines.length,
+    claimTotal: parseFloat(claimTotal.toFixed(2)),
+    lines: lines.length,
     claimStatus: updated.claimStatus,
     claimRevision: updated.claimRevision,
   });

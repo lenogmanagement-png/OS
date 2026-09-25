@@ -167,6 +167,10 @@ export type ChildRecord = {
   invoiceAmount: number | null;
   /** The figure last approved on the invoice; see the SrfList swap below. */
   approvedInvoiceAmount?: number | null;
+  invoiceStatus?: string | null;
+  invoiceRevision?: number | null;
+  /** Derived in SrfList: an approved invoice reopened by Revise. */
+  invoicePendingRevision?: boolean;
   srfClosureDate: string | null;
   scSubmissionDate: string | null;
   /** Derived here, not stored — see floatingDaysOf. */
@@ -515,6 +519,10 @@ const EditableCellContent = memo(function EditableCellContent({
       col.key === "profit" ||
       col.key === "invoiceAmount"
         ? MYR(value as number | null)
+        : col.key === "invoiceDate" &&
+            typeof value === "string" &&
+            /^\d{4}-\d{2}-\d{2}$/.test(value)
+          ? value.split("-").reverse().join("/")
         : col.key === "floatingDays"
           ? value == null
             ? "—"
@@ -524,8 +532,10 @@ const EditableCellContent = memo(function EditableCellContent({
       <div
         className={`px-2 ${py} text-muted-foreground ${alignClass}`}
         title={
-          col.key === "invoiceAmount"
-            ? "The approved invoice value. It updates when the invoice is finalised and approved in the SRF."
+          col.key === "invoiceAmount" ||
+          col.key === "invoiceNo" ||
+          col.key === "invoiceDate"
+            ? "Shown once the invoice is approved in the SRF's invoice stage."
             : "Auto-calculated, not directly editable"
         }
       >
@@ -659,6 +669,21 @@ const EditableCellContent = memo(function EditableCellContent({
     />
   );
 });
+
+/**
+ * What a cell shows for a field. Only differs from the stored value for the
+ * Invoice Date of an invoice under revision, which reads "Pending Revision"
+ * (the date itself is withdrawn — see SrfList — so date filters and sorting
+ * never see the text).
+ */
+function cellValue(
+  row: ChildRecord,
+  key: keyof ChildRecord,
+): string | number | null {
+  if (key === "invoiceDate" && row.invoicePendingRevision)
+    return "Pending Revision";
+  return row[key] as string | number | null;
+}
 
 /* ── "Cancelled" badge — lives on the SRF Submission Status cell, since
    that's where the record's closing state is read. ────────────────── */
@@ -795,7 +820,7 @@ function GroupedCell({
               <EditableCellContent
                 id={row.id}
                 field={k as keyof ChildRecord}
-                value={row[k as keyof ChildRecord] as string | number | null}
+                value={cellValue(row, k as keyof ChildRecord)}
                 col={col}
                 saving={savingField === k}
                 onSave={onSave}
@@ -1058,7 +1083,7 @@ const ClassicRow = memo(function ClassicRow({
           key={String(col.key)}
           id={row.id}
           field={col.key}
-          value={row[col.key] as string | number | null}
+          value={cellValue(row, col.key)}
           col={col}
           saving={savingField === String(col.key)}
           onSave={onSave}
@@ -1088,7 +1113,7 @@ const ClassicRow = memo(function ClassicRow({
           key={String(col.key)}
           id={row.id}
           field={col.key}
-          value={row[col.key] as string | number | null}
+          value={cellValue(row, col.key)}
           col={col}
           saving={savingField === String(col.key)}
           onSave={onSave}
@@ -1197,7 +1222,7 @@ const SrfRow = memo(function SrfRow({
               key={k}
               id={row.id}
               field={k as keyof ChildRecord}
-              value={row[k as keyof ChildRecord] as string | number | null}
+              value={cellValue(row, k as keyof ChildRecord)}
               col={col}
               saving={savingField === k}
               onSave={onSave}
@@ -1306,8 +1331,10 @@ function buildColumns(
       options: SRF_STATUSES,
       colorMap: SRF_SUBMISSION_COLORS,
     },
-    { key: "invoiceNo", label: "Our Invoice No.", type: "text" },
-    { key: "invoiceDate", label: "Invoice Date", type: "date" },
+    // Read-only: shown once the invoice is approved (see SrfList); set
+    // through the invoice stage in the SRF form.
+    { key: "invoiceNo", label: "Our Invoice No.", type: "readonly" },
+    { key: "invoiceDate", label: "Invoice Date", type: "readonly" },
     {
       // Read-only: the approved invoice value (see SrfList). It changes
       // through the invoice's Finalise / Approve buttons in the SRF form.
@@ -1742,18 +1769,30 @@ export default function SrfList({
   onSaved?: () => void;
 }) {
   const { toast } = useToast();
-  // The list's Invoice Amount is the *approved* invoice value, which only
-  // moves when someone clicks Approve Invoice (or amends an approved one) —
-  // not the working amount, which follows the MCS / job completion claim as
-  // soon as that is accepted. Swapped in once here so every cell, filter,
-  // total and the Excel export agree. The column is read-only, so nothing
-  // in the list ever saves this value back as the working amount.
+  // The list shows an SRF's invoice — number, date and amount — only once
+  // the invoice is approved, and the amount is the approved figure. While an
+  // approved invoice is being revised all three are withdrawn and the date
+  // reads "Pending Revision" until the revision is approved. Records from
+  // before this workflow, never approved but carrying an invoice value that
+  // was kept when the rule arrived (approvedInvoiceAmount backfilled), still
+  // show theirs. Swapped in once here so every cell, filter, total and the
+  // Excel export agree; the three columns are read-only, so nothing in the
+  // list saves these display values back.
   const records = useMemo(
     () =>
-      incomingRecords.map((r) => ({
-        ...r,
-        invoiceAmount: r.approvedInvoiceAmount ?? null,
-      })),
+      incomingRecords.map((r) => {
+        const approved = r.invoiceStatus === "Approved";
+        const pendingRevision = !approved && (r.invoiceRevision ?? 0) > 0;
+        const show =
+          approved || (!pendingRevision && r.approvedInvoiceAmount != null);
+        return {
+          ...r,
+          invoiceNo: show ? r.invoiceNo : null,
+          invoiceDate: show ? r.invoiceDate : null,
+          invoiceAmount: show ? (r.approvedInvoiceAmount ?? null) : null,
+          invoicePendingRevision: pendingRevision,
+        };
+      }),
     [incomingRecords],
   );
   const [globalSearch, setGlobalSearch] = useState("");

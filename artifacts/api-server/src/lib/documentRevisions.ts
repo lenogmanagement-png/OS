@@ -334,11 +334,28 @@ export function handleLocked(err: unknown, res: { status: (n: number) => { json:
   return true;
 }
 
-/** The lock that applies to a proposal row, which is a quotation or invoice line. */
+/**
+ * The lock that applies to a proposal row, which is a quotation or invoice line.
+ *
+ * Invoice lines are never written by hand: they are an exact copy of the job
+ * completion document, put there only by the invoice stage's Import (POST
+ * /contracts/:id/invoice-import). So any manual create/edit/delete of one is
+ * refused whatever the invoice's status, answered like a lock (423).
+ */
 export async function assertProposalUnlocked(
   contractId: number,
   category: string | null | undefined,
 ): Promise<void> {
-  const kind = category === "invoice" ? "invoice" : "quotation";
-  await assertUnlocked(contractId, kind);
+  if (category === "invoice") {
+    // An approved invoice still answers with its normal lock message.
+    const contract = await assertUnlocked(contractId, "invoice");
+    const err = new DocumentLockedError(
+      "invoice",
+      revisionOf(contract, "invoice"),
+    );
+    err.message =
+      "Invoice line items are an exact copy of the job completion document. Correct the job completion document, then use Import in the invoice stage.";
+    throw err;
+  }
+  await assertUnlocked(contractId, "quotation");
 }

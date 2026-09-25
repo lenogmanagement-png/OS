@@ -17,6 +17,7 @@ import {
   contractsTable,
   activityLogTable,
   srfManpowerTable,
+  manpowerProposalsTable,
 } from "@workspace/db";
 import {
   CreateContractBody,
@@ -41,6 +42,7 @@ import {
   isLockedByOther,
 } from "../realtime";
 import { isPaid } from "./dashboard";
+import { supportServicesInvoiceLines } from "./supportServicesClaims";
 import { isJobCompleted, hasStarted } from "../lib/srfRules";
 
 const router: IRouter = Router();
@@ -626,7 +628,33 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
   // revision (which bumps the revision number) or an amend by someone with
   // contract management access.
   const QUOTATION_LOCKED_FIELDS = ["quotationValue", "quotationDate"];
-  const INVOICE_LOCKED_FIELDS = ["invoiceAmount", "invoiceDate"];
+  // Invoice Amount is set only by the invoice's Import step (the total of
+  // the imported line items), never typed — so it is dropped from every
+  // update rather than trusted from the form, which still sends it back.
+  delete patch["invoiceAmount"];
+  // A Finalised or Approved invoice is locked for everyone; Revise is the
+  // way to reopen it. Compared by value so a form that merely sends the
+  // unchanged fields back can still save the rest of the SRF.
+  if (
+    existing.invoiceStatus === "Finalised" ||
+    existing.invoiceStatus === "Approved"
+  ) {
+    const changed = (["invoiceNo", "invoiceDate"] as const).filter(
+      (f) =>
+        f in patch &&
+        String(patch[f] ?? "").trim() !== String(existing[f] ?? "").trim(),
+    );
+    if (changed.length > 0) {
+      res.status(403).json({
+        error: `This invoice is ${existing.invoiceStatus.toLowerCase()} and locked. ${
+          existing.invoiceStatus === "Approved"
+            ? "Revise it to make changes."
+            : "Approve it, then revise it to make changes."
+        }`,
+      });
+      return;
+    }
+  }
   if (!canAmend) {
     // The quotation/invoice number's base name is locked the moment it's
     // first set, independent of approval status.
@@ -662,16 +690,6 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
       });
       return;
     }
-    if (
-      existing.invoiceStatus === "Approved" &&
-      INVOICE_LOCKED_FIELDS.some((f) => f in patch)
-    ) {
-      res.status(403).json({
-        error:
-          "This invoice is approved and locked. Start a new revision to change its value, or ask someone with contract management access to amend it.",
-      });
-      return;
-    }
   }
 
   // Editing the quotation's value after Finance rejected it during review
@@ -695,13 +713,6 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     patch["quotationDate"] = todayStr();
   } else if ("quotationDate" in patch && !canAmend) {
     delete patch["quotationDate"]; // only someone with contract management access may set this manually
-  }
-
-  // Changing the amount on an already-approved invoice (an amend, which only
-  // someone with contract management access gets past the lock above) is
-  // itself an invoice update, so the SRF list's approved figure follows it.
-  if (existing.invoiceStatus === "Approved" && "invoiceAmount" in patch) {
-    patch["approvedInvoiceAmount"] = patch["invoiceAmount"];
   }
 
   const next = { ...existing, ...patch } as typeof contractsTable.$inferSelect;
@@ -1265,35 +1276,232 @@ router.delete(
   },
 );
 
-// ── Invoice workflow — mirrors the quotation workflow above ──
+// ── Invoice workflow: Import → Finalise → Approve → (Revise) ──
+//
+// The invoice no longer follows the job completion document on its own.
+// Accepting an MCS Final Claim or approving a Support Services claim leaves
+// the invoice untouched; it takes the job completion's line items only when
+// someone clicks Import, and only once that document is approved. Import
+// replaces every invoice line with an exact copy (the lines are not edited
+// by hand) and sets Invoice Amount to their total. Finalise and Approve lock
+// it; Revise (after Approve, with a reason) reopens it and clears the import
+// so the next revision starts from Import again.
+
+type ContractRow = typeof contractsTable.$inferSelect;
+
+/** Whether this SRF's job completion document is approved, and its name. */
+async function jobCompletionState(row: ContractRow) {
+  let sorType: string | null = row.sorType ?? null;
+  if (row.parentContractId) {
+    const [parent] = await db
+      .select({ sorType: contractsTable.sorType })
+      .from(contractsTable)
+      .where(eq(contractsTable.id, row.parentContractId));
+    sorType = parent?.sorType ?? sorType;
+  }
+  const isSupportServices = sorType === "Support Services SoR";
+  return {
+    isSupportServices,
+    label: isSupportServices
+      ? "Job Completion Claim"
+      : "Manpower Control Sheet",
+    approved: isSupportServices
+      ? row.claimStatus === "Approved"
+      : row.mcsDocStatus === "Approved",
+  };
+}
+
+async function loadSrf(id: number, res: import("express").Response) {
+  if (isNaN(id)) {
+    res.status(400).json({ error: "Invalid contract id" });
+    return null;
+  }
+  const [row] = await db
+    .select()
+    .from(contractsTable)
+    .where(eq(contractsTable.id, id));
+  if (!row) {
+    res.status(404).json({ error: "Contract not found" });
+    return null;
+  }
+  return row;
+}
+
+/** Everything the invoice stage box needs to draw its four buttons. */
+router.get(
+  "/contracts/:id/invoice-stage",
+  async (req, res): Promise<void> => {
+    const row = await loadSrf(parseInt(req.params["id"] as string, 10), res);
+    if (!row) return;
+    const jc = await jobCompletionState(row);
+    res.json({
+      invoiceStatus: row.invoiceStatus || "Draft",
+      invoiceRevision: row.invoiceRevision ?? 0,
+      importedAt: row.invoiceImportedAt,
+      jobCompletion: { label: jc.label, approved: jc.approved },
+    });
+  },
+);
+
+/**
+ * The accepted MCS Final Claim's line items (Fixed / Direct SoR), for the
+ * Job Completion Ticket to print. The ticket used to read them off the
+ * invoice, which no longer holds them until Import.
+ */
+router.get(
+  "/contracts/:id/job-completion-lines",
+  async (req, res): Promise<void> => {
+    const row = await loadSrf(parseInt(req.params["id"] as string, 10), res);
+    if (!row) return;
+    res.json(
+      (row.jobCompletionLines ?? []).map((l) => ({
+        ...l,
+        position: l.parentPosition,
+        totalAmount: +(l.qty * l.duration * l.unitPrice).toFixed(2),
+      })),
+    );
+  },
+);
+
+router.post(
+  "/contracts/:id/invoice-import",
+  async (req, res): Promise<void> => {
+    const row = await loadSrf(parseInt(req.params["id"] as string, 10), res);
+    if (!row) return;
+    if ((row.invoiceStatus || "Draft") !== "Draft") {
+      res.status(400).json({
+        error: `This invoice is ${row.invoiceStatus}. Start a revision to import again.`,
+      });
+      return;
+    }
+    const jc = await jobCompletionState(row);
+    if (!jc.approved) {
+      res.status(400).json({
+        error: `The ${jc.label} must be approved before it can be imported into the invoice.`,
+      });
+      return;
+    }
+
+    const lines = jc.isSupportServices
+      ? await supportServicesInvoiceLines(row.id)
+      : (row.jobCompletionLines ?? []).map((l) => ({
+          ...l,
+          totalAmount: l.qty * l.duration * l.unitPrice,
+        }));
+    if (lines.length === 0) {
+      res.status(400).json({
+        error: jc.isSupportServices
+          ? "There is nothing on the job completion claim to import."
+          : "No line items are stored for this Manpower Control Sheet's Final Claim. Accept the Final Claim again in the MCS, have it approved, then import.",
+      });
+      return;
+    }
+    const total = lines.reduce((t, l) => t + (Number(l.totalAmount) || 0), 0);
+
+    const updated = await db.transaction(async (tx) => {
+      // Replace, not merge: the invoice is an exact copy of the job
+      // completion document as it stands at import.
+      await tx
+        .delete(manpowerProposalsTable)
+        .where(
+          and(
+            eq(manpowerProposalsTable.contractId, row.id),
+            eq(manpowerProposalsTable.category, "invoice"),
+          ),
+        );
+      await tx.insert(manpowerProposalsTable).values(
+        lines.map((l) => ({
+          contractId: row.id,
+          category: "invoice",
+          workerName: l.workerName,
+          parentPosition: l.parentPosition,
+          itemCode: l.itemCode ?? null,
+          rateType: l.rateType,
+          qty: String(l.qty),
+          uom: l.uom,
+          duration: String(l.duration),
+          durationUnit: l.durationUnit,
+          unitPrice: String(l.unitPrice),
+          totalAmount: (Number(l.totalAmount) || 0).toFixed(2),
+          isManuallyEdited: false,
+          position: l.parentPosition,
+          contractItem: l.parentPosition,
+          contractItemRate: String(l.unitPrice),
+        })),
+      );
+      const [u] = await tx
+        .update(contractsTable)
+        .set({
+          invoiceAmount: total.toFixed(2),
+          invoiceDate: row.invoiceDate || todayStr(),
+          invoiceImportedAt: new Date(),
+        })
+        .where(eq(contractsTable.id, row.id))
+        .returning();
+      return u;
+    });
+
+    await logActivity({
+      entityType: "srf",
+      entityId: updated.id,
+      entityLabel: labelOf(updated),
+      action: "updated",
+      summary: `Invoice line items imported from the ${jc.label} for ${labelOf(updated)} (${lines.length} lines, MYR ${total.toFixed(2)})`,
+    });
+    res.json(computeFields(updated));
+  },
+);
 
 router.post(
   "/contracts/:id/invoice-finalise",
   async (req, res): Promise<void> => {
-    const id = parseInt(req.params["id"] as string, 10);
-    if (isNaN(id)) {
-      res.status(400).json({ error: "Invalid contract id" });
-      return;
-    }
-    const [existing] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "Contract not found" });
-      return;
-    }
-    if (!existing.invoiceNo || !existing.invoiceAmount) {
+    const existing = await loadSrf(
+      parseInt(req.params["id"] as string, 10),
+      res,
+    );
+    if (!existing) return;
+    if ((existing.invoiceStatus || "Draft") !== "Draft") {
       res.status(400).json({
-        error: "Invoice No and Amount are required before finalising",
+        error: `This invoice is already ${existing.invoiceStatus}.`,
+      });
+      return;
+    }
+    if (!existing.invoiceImportedAt) {
+      res.status(400).json({
+        error: "Import the line items from the job completion document first.",
+      });
+      return;
+    }
+    // Invoice No and Date sit below the stage box and may not have been
+    // saved yet, so Finalise takes what is on screen and saves it with the
+    // status — otherwise it would fail on an Invoice No the user can see.
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const invoiceNo =
+      typeof body["invoiceNo"] === "string" && body["invoiceNo"].trim()
+        ? body["invoiceNo"].trim()
+        : existing.invoiceNo;
+    const invoiceDate =
+      typeof body["invoiceDate"] === "string" && body["invoiceDate"].trim()
+        ? body["invoiceDate"].trim()
+        : existing.invoiceDate;
+    if (!invoiceNo || !existing.invoiceAmount) {
+      res.status(400).json({
+        error: "Our Invoice No is required before finalising.",
       });
       return;
     }
     const [row] = await db
       .update(contractsTable)
-      .set({ invoiceStatus: "Finalised" })
-      .where(eq(contractsTable.id, id))
+      .set({ invoiceStatus: "Finalised", invoiceNo, invoiceDate })
+      .where(eq(contractsTable.id, existing.id))
       .returning();
+    await logActivity({
+      entityType: "srf",
+      entityId: row.id,
+      entityLabel: labelOf(row),
+      action: "updated",
+      summary: `Invoice finalised for ${labelOf(row)}`,
+    });
     res.json(computeFields(row));
   },
 );
@@ -1301,29 +1509,20 @@ router.post(
 router.post(
   "/contracts/:id/invoice-approve",
   async (req, res): Promise<void> => {
-    const id = parseInt(req.params["id"] as string, 10);
-    if (isNaN(id)) {
-      res.status(400).json({ error: "Invalid contract id" });
-      return;
-    }
-    const [existing] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "Contract not found" });
-      return;
-    }
-    if (existing.invoiceStatus === "Approved") {
+    const existing = await loadSrf(
+      parseInt(req.params["id"] as string, 10),
+      res,
+    );
+    if (!existing) return;
+    if (existing.invoiceStatus !== "Finalised") {
       res.status(400).json({
-        error: `This invoice is already approved (R${existing.invoiceRevision}). Start a revision to change it.`,
+        error:
+          existing.invoiceStatus === "Approved"
+            ? `This invoice is already approved (R${existing.invoiceRevision}). Start a revision to change it.`
+            : "Finalise the invoice before approving it.",
       });
       return;
     }
-    // Approving straight from Draft is allowed. The Approve button now sits
-    // under the Invoice Line Items table and is the single act that closes
-    // the invoice, so requiring a separate Finalise first would leave a step
-    // with no button behind it.
     const [row] = await db
       .update(contractsTable)
       .set({
@@ -1331,13 +1530,11 @@ router.post(
         // Freezes the approved figure for the SRF list; see the schema note
         // on approvedInvoiceAmount.
         approvedInvoiceAmount: existing.invoiceAmount,
-        // The "Invoice Approved" checkbox that used to set this is gone —
-        // approving is what marks the stage complete now. Kept in step so
-        // the SRF stage logic and the contract analysis page, which both read
-        // this column, do not go stale.
+        // Kept in step for the SRF stage logic and contract analysis page,
+        // which read this column.
         invoiceApproved: true,
       })
-      .where(eq(contractsTable.id, id))
+      .where(eq(contractsTable.id, existing.id))
       .returning();
     await logActivity({
       entityType: "srf",
@@ -1370,6 +1567,12 @@ router.post(
       res.status(404).json({ error: "Contract not found" });
       return;
     }
+    if (existing.invoiceStatus !== "Approved") {
+      res.status(400).json({
+        error: "Only an approved invoice can be revised.",
+      });
+      return;
+    }
     const reason = String((req.body ?? {})["reason"] ?? "").trim();
     if (reason.length < 3) {
       res.status(400).json({ error: "A reason for the revision is required." });
@@ -1389,6 +1592,14 @@ router.post(
         : null,
     });
 
+    // The next revision starts again from Import. The old lines stay on
+    // screen until then; Import replaces them.
+    const [cleared] = await db
+      .update(contractsTable)
+      .set({ invoiceImportedAt: null })
+      .where(eq(contractsTable.id, row.id))
+      .returning();
+
     await logActivity({
       entityType: "srf",
       entityId: row.id,
@@ -1396,7 +1607,7 @@ router.post(
       action: "updated",
       summary: `Invoice revision R${row.invoiceRevision} started for ${labelOf(row)}`,
     });
-    res.json(computeFields(row));
+    res.json(computeFields(cleared ?? row));
   },
 );
 

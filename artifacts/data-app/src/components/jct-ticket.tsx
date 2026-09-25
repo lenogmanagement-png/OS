@@ -241,10 +241,24 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
     }
   };
 
-  // The accepted Final Claim, as the invoice line items it was synced into —
-  // one row per Direct SoR rate line, which is exactly what the ticket's
-  // work summary lists.
-  const { data: proposals } = useGetProposalsByContract(
+  // The accepted Final Claim's line items — one row per Direct SoR rate line,
+  // which is exactly what the ticket's work summary lists. Kept on the SRF
+  // since the invoice stopped taking them automatically (it only gets them
+  // through Import); SRFs accepted before that have none stored, so they
+  // fall back to the invoice lines the old sync wrote.
+  const { data: jobCompletionLines } = useQuery<ProposalRow[]>({
+    queryKey: ["job-completion-lines", c.contractId],
+    enabled: !!c.contractId,
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/contracts/${c.contractId}/job-completion-lines`,
+        { credentials: "include" },
+      );
+      if (!res.ok) return [];
+      return res.json();
+    },
+  });
+  const { data: invoiceLines } = useGetProposalsByContract(
     c.contractId as number,
     { category: "invoice" },
     {
@@ -271,6 +285,10 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
   // otherwise repeat the description down the whole ticket. A line label is
   // qualified with its position only when the same label appears under more
   // than one position, so a single-position claim stays plainly readable.
+  const proposals =
+    jobCompletionLines && jobCompletionLines.length > 0
+      ? jobCompletionLines
+      : invoiceLines;
   const summaryRows = useMemo(() => {
     const rows = (proposals ?? []) as ProposalRow[];
     const grouped = new Map<

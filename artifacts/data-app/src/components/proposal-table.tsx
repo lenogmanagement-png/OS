@@ -656,6 +656,14 @@ export default function ProposalTable({
     queryFn: () => getDocumentState(contractId, variant),
   });
   const locked = documentState.data?.locked ?? false;
+  // Invoice lines are an exact copy of the job completion document, put
+  // there only by Import in the invoice stage box — never added, edited or
+  // deleted here (the server refuses it too).
+  const importOnly = variant === "invoice";
+  const readOnly = locked || importOnly;
+  const readOnlyTitle = importOnly
+    ? "Imported from the job completion document — correct it there and Import again"
+    : "Approved and locked — click Revise to reopen it";
 
   /**
    * Approve the invoice. Goes straight from Draft — this button is the whole
@@ -1411,7 +1419,9 @@ export default function ProposalTable({
             showRevise={false}
           />
         </div>
-        <div className="flex items-center gap-2">
+        <div
+          className={`flex items-center gap-2 ${importOnly ? "hidden" : ""}`}
+        >
           {isSupportServices ? (
             <>
               <SearchableSelect
@@ -1501,7 +1511,7 @@ export default function ProposalTable({
           </h4>
           <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
             {variant === "invoice"
-              ? "Invoice line items are shared from the parent contract's quotation."
+              ? "Use Import in the Invoice Stage above once the job completion document is approved."
               : "Pick a position from the Schedule of Rates to auto-generate all rate variants."}
           </p>
         </div>
@@ -1551,6 +1561,7 @@ export default function ProposalTable({
                       {parent}
                     </td>
                     <td className="px-3 py-1">
+                      {!importOnly && (
                       <Button
                         type="button"
                         size="sm"
@@ -1562,6 +1573,7 @@ export default function ProposalTable({
                       >
                         <Trash2 className="w-3.5 h-3.5 text-red-500" />
                       </Button>
+                      )}
                     </td>
                   </tr>
                   {rows.map((row: any, idx: number) => (
@@ -1714,9 +1726,9 @@ export default function ProposalTable({
                               !row.isManuallyEdited && (
                                 <span
                                   className="ml-1.5 text-[9px] px-1 py-0.5 rounded bg-sky-100 text-sky-700 align-middle"
-                                  title="Synced from the MCS Final Claim — editing this line will stop it from following future updates"
+                                  title="Imported from the job completion document"
                                 >
-                                  Auto (MCS)
+                                  Imported
                                 </span>
                               )}
                           </td>
@@ -1737,18 +1749,14 @@ export default function ProposalTable({
                             ) : (
                               <span
                                 className={
-                                  locked
-                                    ? "rounded px-1.5 py-0.5 inline-block tabular-nums cursor-not-allowed opacity-60"
+                                  readOnly
+                                    ? `rounded px-1.5 py-0.5 inline-block tabular-nums ${importOnly ? "" : "cursor-not-allowed opacity-60"}`
                                     : "cursor-pointer hover:bg-primary/10 rounded px-1.5 py-0.5 inline-block tabular-nums"
                                 }
                                 onClick={() => {
-                                  if (!locked) startQtyEdit(row);
+                                  if (!readOnly) startQtyEdit(row);
                                 }}
-                                title={
-                                  locked
-                                    ? "Approved and locked — click Revise to reopen it"
-                                    : "Click to edit qty"
-                                }
+                                title={readOnly ? readOnlyTitle : "Click to edit qty"}
                               >
                                 {numCell(row.qty)}
                               </span>
@@ -1775,16 +1783,16 @@ export default function ProposalTable({
                               <div className="flex items-center justify-center gap-1">
                                 <span
                                   className={
-                                    locked
-                                      ? "rounded px-1.5 py-0.5 inline-block tabular-nums cursor-not-allowed opacity-60"
+                                    readOnly
+                                      ? `rounded px-1.5 py-0.5 inline-block tabular-nums ${importOnly ? "" : "cursor-not-allowed opacity-60"}`
                                       : "cursor-pointer hover:bg-primary/10 rounded px-1.5 py-0.5 inline-block tabular-nums"
                                   }
                                   onClick={() => {
-                                    if (!locked) startDurEdit(row);
+                                    if (!readOnly) startDurEdit(row);
                                   }}
                                   title={
-                                    locked
-                                      ? "Approved and locked — click Revise to reopen it"
+                                    readOnly
+                                      ? readOnlyTitle
                                       : `Click to edit ${durationLabel.toLowerCase()}`
                                   }
                                 >
@@ -1792,7 +1800,8 @@ export default function ProposalTable({
                                     ? `${numCell(row.duration)} ${unitOf(row)}`
                                     : "—"}
                                 </span>
-                                {(row.rateType === "Normal OT Hours" ||
+                                {!importOnly &&
+                                  (row.rateType === "Normal OT Hours" ||
                                   row.rateType === "Sun/PH OT Hours") && (
                                   <OtCalculatorButton
                                     row={row}
@@ -1839,7 +1848,7 @@ export default function ProposalTable({
                             {numCell(row.totalAmount)}
                           </td>
                           <td className="px-3 py-1.5">
-                            <div className="flex gap-1">
+                            <div className={`flex gap-1 ${importOnly ? "hidden" : ""}`}>
                               <Button
                                 type="button"
                                 size="sm"
@@ -1985,7 +1994,7 @@ export default function ProposalTable({
                       </td>
                     </tr>
                   )}
-                  {addingLineFor !== parent && (
+                  {!importOnly && addingLineFor !== parent && (
                     <tr className="border-b border-border/60">
                       <td className="px-3 py-1" colSpan={9}>
                         <button
@@ -2007,43 +2016,6 @@ export default function ProposalTable({
         </div>
       )}
 
-      {/*
-        Approving the invoice is one act at the foot of the table it applies
-        to, not a checkbox in a form section further down the page. The
-        checkbox that used to mark the stage complete is gone; this sets the
-        same column, so the stage logic and the contract analysis page still
-        agree with it.
-      */}
-      {variant === "invoice" && (
-        <div className="border-t bg-muted/30 px-4 py-3 flex flex-wrap items-center justify-end gap-3">
-          {locked ? (
-            <span className="text-xs text-muted-foreground">
-              Invoice R{documentState.data?.revision ?? 0} is approved and
-              locked. Use Revise above to reopen it.
-            </span>
-          ) : (
-            <>
-              <span className="text-xs text-muted-foreground">
-                Approving locks these lines. Reopening needs a revision, with a
-                reason.
-              </span>
-              <Button
-                size="sm"
-                className="h-8 gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700"
-                disabled={data.length === 0 || approveInvoice.isPending}
-                onClick={() => approveInvoice.mutate()}
-              >
-                {approveInvoice.isPending ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                )}
-                Approve Invoice
-              </Button>
-            </>
-          )}
-        </div>
-      )}
     </div>
   );
 }

@@ -266,11 +266,10 @@ function ClaimCalculatorButton({
  * Stage 4 job completion claim for Support Services SoR contracts.
  *
  * Every other SoR type gets here through the Manpower Control Sheet, whose
- * Final Claim populates the invoice lines. Support Services has no MCS, so
- * this table is that source: prefilled from what was quoted (position and
- * contract rate), quantities filled in here, and pushed to the invoice as an
- * explicit action rather than a live mirror — an invoice must not move while
- * someone is typing into it.
+ * Final Claim is the job completion document. Support Services has no MCS,
+ * so this table is that document: prefilled from what was quoted (position
+ * and contract rate), quantities filled in here. Once approved, the invoice
+ * takes it through Import in the invoice stage — never automatically.
  */
 export function SupportServicesClaim({
   contractId,
@@ -390,11 +389,11 @@ export function SupportServicesClaim({
       qc.invalidateQueries();
       toast({
         title: "Payroll summary approved — claim locked",
-        description: `${r.lines} invoice line${r.lines === 1 ? "" : "s"}, MYR ${money(r.invoiceAmount)}. Click Revise to reopen the claim.`,
+        description: `${r.lines} line${r.lines === 1 ? "" : "s"}, MYR ${money(r.claimTotal)}. Import it from the invoice stage. Click Revise to reopen the claim.`,
       });
     },
     onError: (e: unknown) =>
-      toast({ title: "Could not update the invoice", description: reason(e), variant: "destructive" }),
+      toast({ title: "Could not approve the payroll summary", description: reason(e), variant: "destructive" }),
   });
 
   const lines = data?.lines ?? [];
@@ -771,13 +770,11 @@ export function SupportServicesClaim({
                         type="button"
                         size="sm"
                         className="h-7 gap-1.5 text-xs print:hidden"
-                        disabled={sync.isPending || locked || invoiceIsLocked}
+                        disabled={sync.isPending || locked}
                         title={
                           locked
                             ? "This claim is approved and locked — click Revise to reopen it"
-                            : invoiceIsLocked
-                              ? "The invoice is approved and locked — revise it to change it"
-                              : "Write these lines to the invoice and approve the claim, locking it"
+                            : "Approve the claim, locking it. The invoice takes it through Import in the invoice stage."
                         }
                         onClick={() => sync.mutate()}
                       >

@@ -139,6 +139,29 @@ export const contractsTable = pgTable("contracts", {
       }[]
     | null
   >(),
+  // When the invoice's line items were last imported from the job completion
+  // document (the "Import" step of the invoice stage box). Null means not
+  // imported in the current revision: starting an invoice revision clears it,
+  // which is what unlocks Import again. Finalise requires it.
+  invoiceImportedAt: timestamp("invoice_imported_at", { withTimezone: true }),
+  // The accepted MCS Final Claim's per-worker line items, kept here for the
+  // invoice's Import step instead of being written straight into the invoice
+  // (Fixed SoR and Direct SoR). Set by POST /mcs/:sheetId/accept-claim. The
+  // Support Services claim needs no copy: Import reads its lines live.
+  jobCompletionLines: jsonb("job_completion_lines").$type<
+    | {
+        workerName: string;
+        parentPosition: string;
+        itemCode: string | null;
+        rateType: string;
+        qty: number;
+        uom: string;
+        duration: number;
+        durationUnit: string;
+        unitPrice: number;
+      }[]
+    | null
+  >(),
   // Job completion claim approval. The claim is a document in its own right —
   // it can be settled before an invoice is even raised — so it carries its own
   // status rather than borrowing the invoice's. "Draft" | "Approved"; approved
@@ -289,11 +312,11 @@ export const contractsTable = pgTable("contracts", {
   invoiceAmount: numeric("invoice_amount", { precision: 18, scale: 2 }),
   // The Invoice Amount as it stood when the invoice was last approved — what
   // the SRF list shows as the SRF's invoice value. `invoiceAmount` is the
-  // working figure: it follows the MCS Final Claim / Support Services claim
-  // as soon as that is accepted, before anyone has finalised or approved an
-  // invoice. Only POST /invoice-approve writes this, so the list moves when
-  // the invoice does. Starting a revision leaves it at the last approved
-  // figure until the revision is approved in turn. Backfilled once from
+  // working figure, set by the invoice stage's Import (the total of the
+  // imported line items) before anyone has finalised or approved it. Only
+  // POST /invoice-approve writes this, so the list moves when the invoice
+  // does. Starting a revision leaves it at the last approved figure until
+  // the revision is approved in turn. Backfilled once from
   // `invoiceAmount` when added (2026-09-25) so existing SRFs kept their value.
   approvedInvoiceAmount: numeric("approved_invoice_amount", {
     precision: 18,
