@@ -348,6 +348,7 @@ type PendingScRow = {
   description: string | null;
   sectionFreeText: string | null;
   invoiceDate: string | null;
+  srfClosureDate: string | null;
   daysWaiting: number | null;
   invoiceAmount: number;
   contractTitle: string;
@@ -1880,10 +1881,25 @@ export function CommercialDarkReport({
 
   /**
    * The Pending SC list, as many sheets as it takes at PENDING_ROWS_PER_SHEET
-   * a page — a list is only useful whole. Longest-waiting first, the order
-   * the endpoint returns. Left off entirely when nothing is pending.
+   * a page — a list is only useful whole. Ordered as described at the sort
+   * below. Left off entirely when nothing is pending.
    */
-  const pendingRows = pendingSc.data ?? [];
+  // Grouped by contract (only matters when the report covers more than one),
+  // then by closure date, earliest first. SRFs without a closure date follow
+  // the dated ones within their contract, oldest invoice first — the order
+  // the endpoint itself uses. The dashboard page's own table keeps the
+  // endpoint's order; this sort is the report's alone.
+  const pendingRows = [...(pendingSc.data ?? [])].sort((a, b) => {
+    const byContract = a.contractTitle.localeCompare(b.contractTitle);
+    if (byContract !== 0) return byContract;
+    const ta = a.srfClosureDate ? new Date(a.srfClosureDate).getTime() : NaN;
+    const tb = b.srfClosureDate ? new Date(b.srfClosureDate).getTime() : NaN;
+    const hasA = !isNaN(ta);
+    const hasB = !isNaN(tb);
+    if (hasA !== hasB) return hasA ? -1 : 1;
+    if (hasA && ta !== tb) return ta - tb;
+    return (b.daysWaiting ?? -1) - (a.daysWaiting ?? -1);
+  });
   const pendingPages: PendingScRow[][] = [];
   for (let i = 0; i < pendingRows.length; i += PENDING_ROWS_PER_SHEET)
     pendingPages.push(pendingRows.slice(i, i + PENDING_ROWS_PER_SHEET));
@@ -1929,6 +1945,7 @@ export function CommercialDarkReport({
                 <col style={{ width: 92 }} />
                 <col style={{ width: 104 }} />
                 <col style={{ width: 74 }} />
+                <col style={{ width: 74 }} />
                 <col style={{ width: 54 }} />
                 <col style={{ width: 100 }} />
               </colgroup>
@@ -1940,6 +1957,7 @@ export function CommercialDarkReport({
                   <th style={head}>Section</th>
                   <th style={head}>Invoice No</th>
                   <th style={{ ...head, textAlign: "center" }}>Invoice Date</th>
+                  <th style={{ ...head, textAlign: "center" }}>Closure Date</th>
                   <th style={{ ...head, textAlign: "center" }}>Waiting</th>
                   <th style={{ ...head, textAlign: "right" }}>Invoice Amount</th>
                 </tr>
@@ -1956,6 +1974,11 @@ export function CommercialDarkReport({
                       {r.invoiceDate ? new Date(r.invoiceDate).toLocaleDateString("en-GB") : "—"}
                     </td>
                     <td style={{ ...cell, color: MUTED, textAlign: "center" }}>
+                      {r.srfClosureDate && !isNaN(new Date(r.srfClosureDate).getTime())
+                        ? new Date(r.srfClosureDate).toLocaleDateString("en-GB")
+                        : (r.srfClosureDate ?? "—")}
+                    </td>
+                    <td style={{ ...cell, color: MUTED, textAlign: "center" }}>
                       {r.daysWaiting != null ? `${r.daysWaiting}d` : "—"}
                     </td>
                     <td style={{ ...cell, textAlign: "right", fontWeight: 700 }}>
@@ -1965,7 +1988,7 @@ export function CommercialDarkReport({
                 ))}
                 {p === pendingPages.length - 1 && (
                   <tr>
-                    <td colSpan={7} style={{ ...cell, borderBottom: "none", textAlign: "right", fontWeight: 700, color: TEAL }}>
+                    <td colSpan={8} style={{ ...cell, borderBottom: "none", textAlign: "right", fontWeight: 700, color: TEAL }}>
                       Total
                     </td>
                     <td style={{ ...cell, borderBottom: "none", textAlign: "right", fontWeight: 800 }}>

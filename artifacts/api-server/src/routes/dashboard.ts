@@ -946,6 +946,9 @@ router.get("/dashboard/pending-sc", async (req, res): Promise<void> => {
         // is null by definition here, and the invoice is the document the
         // confirmation is owed against.
         invoiceDate: r.invoiceDate,
+        // When the SRF was closed — shown beside the invoice date in the
+        // generated report's Pending Service Confirmation list.
+        srfClosureDate: r.srfClosureDate?.trim() || null,
         daysWaiting,
         invoiceAmount,
         contractTitle: contractTitleFor(r),
