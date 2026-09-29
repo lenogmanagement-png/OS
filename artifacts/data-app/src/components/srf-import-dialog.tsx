@@ -352,6 +352,9 @@ export function SrfImportDialog({
           erpDate: row.erpDate || null,
           paymentStatus: row.paymentStatus || null,
           cancelled: false,
+          // Under a Fixed SoR contract the server takes the sheet's invoice
+          // as approved and closes the SRF on the invoice date.
+          imported: true,
         } as any);
         ok++;
       } catch (err) {

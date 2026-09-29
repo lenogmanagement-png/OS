@@ -30,6 +30,16 @@ import type { ChildRecord, ColumnDef } from "@/components/srf-list";
  */
 const IDENTITY_FIELDS = new Set(["quotationNo", "poNo", "invoiceNo", "description"]);
 
+/**
+ * One value for every row, or a value worked out per row. A per-row value
+ * returns `undefined` when that row has nothing to take it from.
+ */
+export type BulkValue =
+  | string
+  | number
+  | null
+  | ((row: ChildRecord) => string | number | null | undefined);
+
 export type BulkResult = {
   ok: number;
   failures: { ref: string; error: string }[];
@@ -40,6 +50,7 @@ export type BulkResult = {
 export default function SrfBulkUpdateDialog({
   open,
   onOpenChange,
+  sorType,
   columns,
   selectedRows,
   lockedIds,
@@ -48,6 +59,8 @@ export default function SrfBulkUpdateDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The parent contract's SoR — gates Fixed-SoR-only options. */
+  sorType?: string | null;
   /** Editable columns only — the parent filters `readonly` out. */
   columns: ColumnDef[];
   selectedRows: ChildRecord[];
@@ -55,12 +68,15 @@ export default function SrfBulkUpdateDialog({
   progress: { done: number; total: number } | null;
   onApply: (
     field: keyof ChildRecord,
-    value: string | number | null,
+    value: BulkValue,
   ) => Promise<BulkResult>;
 }) {
   const [fieldKey, setFieldKey] = useState<string>("");
   const [raw, setRaw] = useState("");
   const [clearValue, setClearValue] = useState(false);
+  // Fixed SoR only: set each SRF's Closure Date to its own Invoice Date
+  // instead of one typed date.
+  const [followInvoice, setFollowInvoice] = useState(false);
   const [result, setResult] = useState<BulkResult | null>(null);
 
   const col = useMemo(
@@ -75,6 +91,7 @@ export default function SrfBulkUpdateDialog({
     setFieldKey("");
     setRaw("");
     setClearValue(false);
+    setFollowInvoice(false);
     setResult(null);
   }, [open]);
 
@@ -83,7 +100,17 @@ export default function SrfBulkUpdateDialog({
   useEffect(() => {
     setRaw("");
     setClearValue(false);
+    setFollowInvoice(false);
   }, [fieldKey]);
+
+  const canFollowInvoice =
+    sorType === "Fixed SoR" && fieldKey === "srfClosureDate";
+  const followingInvoice = canFollowInvoice && followInvoice;
+  // The list shows an invoice date only once the invoice is approved, so
+  // that is the date followed; rows without one are reported, not blanked.
+  const noInvoiceDateCount = followingInvoice
+    ? selectedRows.filter((r) => !lockedIds.has(r.id) && !r.invoiceDate).length
+    : 0;
 
   const lockedCount = selectedRows.filter((r) => lockedIds.has(r.id)).length;
   const targetCount = selectedRows.length - lockedCount;
@@ -97,8 +124,10 @@ export default function SrfBulkUpdateDialog({
 
   // Mirrors EditableCellContent's commitText — percentages are typed as
   // whole numbers and stored as decimals, blanks become null.
-  const toPayload = (): { value: string | number | null } | { error: string } => {
+  const toPayload = (): { value: BulkValue } | { error: string } => {
     if (!col) return { error: "Pick a column first." };
+    if (followingInvoice)
+      return { value: (r) => (r.invoiceDate ? r.invoiceDate : undefined) };
     if (clearValue) return { value: null };
     const text = raw.trim();
     if (text === "")
@@ -224,16 +253,31 @@ export default function SrfBulkUpdateDialog({
                           ? "number"
                           : "text"
                     }
-                    value={raw}
-                    disabled={clearValue}
+                    value={followingInvoice ? "" : raw}
+                    disabled={clearValue || followingInvoice}
                     onChange={(e) => setRaw(e.target.value)}
                     className="h-9"
                   />
                 )}
+                {canFollowInvoice && (
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground pt-1 cursor-pointer">
+                    <Checkbox
+                      checked={followInvoice}
+                      onCheckedChange={(v) => {
+                        setFollowInvoice(v === true);
+                        if (v === true) setClearValue(false);
+                      }}
+                    />
+                    Follow each SRF's Invoice Date
+                  </label>
+                )}
                 <label className="flex items-center gap-2 text-xs text-muted-foreground pt-1 cursor-pointer">
                   <Checkbox
                     checked={clearValue}
-                    onCheckedChange={(v) => setClearValue(v === true)}
+                    onCheckedChange={(v) => {
+                      setClearValue(v === true);
+                      if (v === true) setFollowInvoice(false);
+                    }}
                   />
                   Clear the column (set it empty on every selected SRF)
                 </label>
@@ -255,6 +299,13 @@ export default function SrfBulkUpdateDialog({
               {targetCount} SRF{targetCount === 1 ? "" : "s"} will be updated
               {cancelledCount > 0 && (
                 <span> — {cancelledCount} of them cancelled</span>
+              )}
+              {noInvoiceDateCount > 0 && (
+                <span className="text-amber-700 dark:text-amber-300">
+                  {" "}
+                  — {noInvoiceDateCount} ha{noInvoiceDateCount === 1 ? "s" : "ve"}{" "}
+                  no approved invoice date and will be skipped
+                </span>
               )}
               {lockedCount > 0 && (
                 <span className="text-amber-700 dark:text-amber-300">

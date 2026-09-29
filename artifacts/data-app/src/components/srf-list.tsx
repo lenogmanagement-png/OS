@@ -59,6 +59,7 @@ import { useAuth } from "@/components/auth-provider";
 import { isJobCompleted } from "@/lib/srf-stages";
 import { DateTreeFilter } from "@/components/date-tree-filter";
 import SrfBulkUpdateDialog, {
+  type BulkValue,
   type BulkResult,
 } from "@/components/srf-bulk-update-dialog";
 import { ValueListFilter } from "@/components/value-list-filter";
@@ -2470,7 +2471,7 @@ export default function SrfList({
   const runBulkUpdate = useCallback(
     async (
       field: keyof ChildRecord,
-      value: string | number | boolean | null,
+      value: BulkValue | boolean,
     ): Promise<BulkResult> => {
       const targets = selectedRows.filter((r) => !lockedRows.has(r.id));
       const skippedLocked = selectedRows.length - targets.length;
@@ -2484,7 +2485,14 @@ export default function SrfList({
       const worker = async () => {
         while (cursor < targets.length) {
           const row = targets[cursor++];
-          const res = await handleSave(row.id, field, value, { silent: true });
+          // A per-row value (e.g. closure date = that SRF's invoice date)
+          // resolves here; `undefined` means the row has nothing to take it
+          // from, and is reported rather than blanked.
+          const v = typeof value === "function" ? value(row) : value;
+          const res =
+            v === undefined
+              ? { ok: false, error: "No invoice date to follow" }
+              : await handleSave(row.id, field, v, { silent: true });
           if (res.ok) succeeded.push(row.id);
           else
             failures.push({
@@ -3049,6 +3057,7 @@ export default function SrfList({
 
       <SrfBulkUpdateDialog
         open={bulkOpen}
+        sorType={sorType}
         onOpenChange={setBulkOpen}
         columns={bulkColumns}
         selectedRows={selectedRows}

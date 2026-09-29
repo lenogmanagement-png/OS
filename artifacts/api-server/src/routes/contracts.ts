@@ -509,12 +509,44 @@ router.post("/contracts", async (req, res): Promise<void> => {
     }
     req.body.runningNumber = String(maxWhole + 1);
   }
+  // Set only by the SRF spreadsheet importer. Read before parsing, which
+  // strips keys the spec doesn't declare.
+  const imported = req.body.imported === true;
   const parsed = CreateContractBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
   const body = parsed.data as Record<string, unknown>;
+  // An imported SRF under a Fixed SoR contract is a record of work already
+  // invoiced, so the invoice in the sheet is taken as approved — the same
+  // columns POST /invoice-approve sets — and shows in the SRF list straight
+  // away instead of waiting on a Finalise/Approve nobody will ever do. Its
+  // closure date follows the invoice date. Needs a number and an amount,
+  // the same minimum Finalise asks for.
+  if (imported && body["parentContractId"]) {
+    const [parent] = await db
+      .select({ sorType: contractsTable.sorType })
+      .from(contractsTable)
+      .where(eq(contractsTable.id, Number(body["parentContractId"])));
+    if (
+      parent?.sorType === "Fixed SoR" &&
+      body["invoiceNo"] &&
+      body["invoiceAmount"] != null
+    ) {
+      body["invoiceStatus"] = "Approved";
+      body["approvedInvoiceAmount"] = body["invoiceAmount"];
+      body["invoiceApproved"] = true;
+      if (
+        !["Signed", "Complete", "Cancelled"].includes(
+          String(body["srfSubmission"] ?? "").trim(),
+        )
+      ) {
+        body["srfSubmission"] = "Invoiced";
+      }
+      if (body["invoiceDate"]) body["srfClosureDate"] = body["invoiceDate"];
+    }
+  }
   // Misc cost runs at a standing 10% unless someone says otherwise. Applied
   // here as well as on the column so it holds on a database that has not had
   // the new default pushed yet, and so an SRF created by any route — the

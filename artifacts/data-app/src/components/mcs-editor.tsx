@@ -1174,6 +1174,16 @@ export default function MCSEditor({
    */
   const showPayrollImport =
     isMonthlyManpower && effectiveSorType !== "Support Services SoR";
+  /**
+   * Whether the final claim bills days at all.
+   *
+   * A Monthly Manpower SRF is billed by the month plus its overtime, so the
+   * day rate — and the normal-hour rate that stands in for part of a day — is
+   * always 0 there: the only counts that move the claim are the months and
+   * the OT hours. Support Services SoR is excluded; its claim is its own.
+   */
+  const monthlyClaimOnly =
+    isMonthlyManpower && effectiveSorType !== "Support Services SoR";
   /** Either costing route — what makes the Total Cost column and Accept show. */
   const showCostEstimate = showCostCalculator || showPayrollImport;
   // Which worker's calculator is open, and the rate each worker is costed at.
@@ -1379,7 +1389,14 @@ export default function MCSEditor({
           // start at 1 for any line that carries a rate, the same default the
           // fixed path uses for its "Month" row, and are editable per line.
           subRows = (directItem?.lines ?? []).map((line) => {
-            const rateNum = num(line.rate);
+            // Direct SoR lines are free text, so a day line is recognised by
+            // its unit or label ("RM/Day", "Daily Rate") — word-bounded so
+            // "Sunday" OT is not caught — and zeroed on a monthly claim.
+            const isDayLine =
+              /\b(day|days|daily)\b/i.test(`${line.unit ?? ""} ${line.label}`) &&
+              !/\bOT\b|overtime/i.test(line.label);
+            const rateNum =
+              monthlyClaimOnly && isDayLine ? 0 : num(line.rate);
             const key = `${idx}-d${line.id}`;
             const count =
               key in claimOverrides
@@ -1399,8 +1416,9 @@ export default function MCSEditor({
             };
           });
         } else {
-          const dn = num(sor?.dailyNormal);
-          const hn = num(sor?.hourlyNormal);
+          // Zero rates also hide the Normal Days / Normal Hours rows below.
+          const dn = monthlyClaimOnly ? 0 : num(sor?.dailyNormal);
+          const hn = monthlyClaimOnly ? 0 : num(sor?.hourlyNormal);
           const otn = num(sor?.otHourlyNormal);
           const ots = num(sor?.otHourlySunday);
           const mn = num(sor?.monthlyRate);
@@ -1475,6 +1493,7 @@ export default function MCSEditor({
     positionOptions,
     isDirectSor,
     isMonthlyManpower,
+    monthlyClaimOnly,
     claimOverrides,
   ]);
 
