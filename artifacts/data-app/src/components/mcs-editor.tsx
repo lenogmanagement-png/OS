@@ -1416,8 +1416,12 @@ export default function MCSEditor({
             };
           });
         } else {
-          // Zero rates also hide the Normal Days / Normal Hours rows below.
+          // Zero rates hide their rows below — except the day rate on a
+          // monthly claim: the invoice still lists the position's Daily
+          // Normal line, at RM0.00, so the client sees it was not charged.
           const dn = monthlyClaimOnly ? 0 : num(sor?.dailyNormal);
+          const showZeroDayRate =
+            monthlyClaimOnly && num(sor?.dailyNormal) > 0;
           const hn = monthlyClaimOnly ? 0 : num(sor?.hourlyNormal);
           const otn = num(sor?.otHourlyNormal);
           const ots = num(sor?.otHourlySunday);
@@ -1455,7 +1459,7 @@ export default function MCSEditor({
             "Sun/PH OT Hours",
           ].map((label, i) => ({
             label,
-            rate: money(rates[i]),
+            rate: i === 1 && showZeroDayRate ? "RM0.00" : money(rates[i]),
             rateNum: rates[i],
             count: counts[i],
             value: round2(counts[i] * rates[i]),

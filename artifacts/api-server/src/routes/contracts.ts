@@ -48,7 +48,11 @@ import {
   isMcsFinalised,
   MCS_APPROVED,
 } from "../lib/mcsStage";
-import { isJobCompleted, hasStarted } from "../lib/srfRules";
+import {
+  isJobCompleted,
+  hasStarted,
+  isWithinJobPeriod,
+} from "../lib/srfRules";
 
 const router: IRouter = Router();
 
@@ -255,11 +259,14 @@ router.get("/contracts", async (req, res): Promise<void> => {
       // Same rule used everywhere else for "is this SRF actually done" — see srf-stages.ts's isFullyComplete.
       const isClosed = child.srfSubmission === "Complete";
       if (isClosed) entry.closed += 1;
-      else entry.ongoing += 1;
+      // Ongoing is read off the dates alone: past its start date and not yet
+      // past its end date, whatever its submission status. Cancelled SRFs
+      // were already skipped above.
+      if (isWithinJobPeriod(child)) entry.ongoing += 1;
       // Same paid rule as the Commercial Summary Dashboard, so the card and
       // the dashboard agree on legacy "Paid" rows as well as "Received Payment".
       // Same rule as the dashboard's "Not Started" slice: still open, job not
-      // done, and the start date is in the future. A subset of `ongoing`.
+      // done, and the start date is in the future.
       if (!isClosed && !isJobCompleted(child) && !hasStarted(child))
         entry.yetToStart += 1;
       if (isPaid(child)) {

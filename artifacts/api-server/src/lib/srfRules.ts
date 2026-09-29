@@ -41,3 +41,19 @@ export function hasStarted(
   if (!start) return true;
   return start <= today;
 }
+
+/**
+ * Whether an SRF is inside its job window today: started, and its end date
+ * not yet passed. The end date itself still counts, the same inclusive
+ * reading as `hasStarted`. A blank end date has nothing to say the job is
+ * over, so it counts as still running, the way a blank start counts as
+ * started.
+ */
+export function isWithinJobPeriod(
+  row: { dateStart?: string | null; dateEnd?: string | null },
+  today: string = new Date().toISOString().slice(0, 10),
+): boolean {
+  if (!hasStarted(row, today)) return false;
+  const end = row.dateEnd?.trim();
+  return !end || end >= today;
+}
