@@ -24,6 +24,7 @@ const STEP_LABELS: Record<PotentialManpowerStep, string> = {
   documentSubmission: "Document Submission",
   applicationForm: "Application Form",
   offerLetter: "Offer Letter",
+  onboardStatus: "Onboard Status",
   confirmation: "Confirmation",
 };
 const TEXT_FIELDS = {

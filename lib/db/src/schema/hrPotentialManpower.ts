@@ -16,6 +16,7 @@ export const POTENTIAL_MANPOWER_STEPS = {
   documentSubmission: ["Pending", "Partially Submitted", "Complete"],
   applicationForm: ["Pending", "Sent to Candidate", "Received"],
   offerLetter: ["Pending", "Issued", "Signed", "Declined"],
+  onboardStatus: ["Pending", "In Progress", "Completed"],
   confirmation: ["Pending", "Confirmed", "Withdrawn"],
 } as const;
 
@@ -57,6 +58,8 @@ export const hrPotentialManpowerTable = pgTable("hr_potential_manpower", {
   documentSubmission: text("document_submission").notNull().default("Pending"),
   applicationForm: text("application_form").notNull().default("Pending"),
   offerLetter: text("offer_letter").notNull().default("Pending"),
+  /** Added 2026-10-06, after the other steps; defaulted, so additive. */
+  onboardStatus: text("onboard_status").notNull().default("Pending"),
   confirmation: text("confirmation").notNull().default("Pending"),
 
   remark: text("remark"),

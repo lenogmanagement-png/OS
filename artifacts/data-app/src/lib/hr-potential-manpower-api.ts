@@ -17,6 +17,7 @@ export const POTENTIAL_STEPS = {
   documentSubmission: ["Pending", "Partially Submitted", "Complete"],
   applicationForm: ["Pending", "Sent to Candidate", "Received"],
   offerLetter: ["Pending", "Issued", "Signed", "Declined"],
+  onboardStatus: ["Pending", "In Progress", "Completed"],
   confirmation: ["Pending", "Confirmed", "Withdrawn"],
 } as const;
 
@@ -27,11 +28,12 @@ export const STEP_LABELS: Record<PotentialStep, string> = {
   documentSubmission: "Document Submission",
   applicationForm: "Application Form",
   offerLetter: "Offer Letter",
+  onboardStatus: "Onboard Status",
   confirmation: "Confirmation",
 };
 
 /**
- * The status that means a step is done. The four before Confirmation all at
+ * The status that means a step is done. Every step before Confirmation at
  * done is what "ready to confirm" means; confirming before then is allowed,
  * but the page says which steps are still open.
  */
@@ -40,6 +42,7 @@ export const STEP_DONE: Record<Exclude<PotentialStep, "confirmation">, string> =
   documentSubmission: "Complete",
   applicationForm: "Received",
   offerLetter: "Signed",
+  onboardStatus: "Completed",
 };
 
 export interface PotentialManpower {
@@ -61,6 +64,7 @@ export interface PotentialManpower {
   documentSubmission: string;
   applicationForm: string;
   offerLetter: string;
+  onboardStatus: string;
   confirmation: string;
   remark: string | null;
   /** The worker confirmation created on the contract. */

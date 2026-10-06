@@ -59,7 +59,7 @@ import {
 
 /**
  * Potential Manpower — people being brought on who are not on a contract yet,
- * and where each stands across the five onboarding steps. Same table style as
+ * and where each stands across the onboarding steps. Same table style as
  * the Overall Manpower Database (components/register-table), edited in place.
  *
  * Setting Confirmation to "Confirmed" is the onboarding: after a confirm step
@@ -79,10 +79,12 @@ const STATUS_TONE: Record<string, string> = {
   "Partially Submitted": STATUS_TONES.yellow,
   "Sent to Candidate": STATUS_TONES.yellow,
   Issued: STATUS_TONES.yellow,
+  "In Progress": STATUS_TONES.yellow,
   Approved: STATUS_TONES.green,
   Complete: STATUS_TONES.green,
   Received: STATUS_TONES.green,
   Signed: STATUS_TONES.green,
+  Completed: STATUS_TONES.green,
   Confirmed: STATUS_TONES.green,
   Rejected: STATUS_TONES.red,
   Declined: STATUS_TONES.red,
@@ -98,7 +100,7 @@ type Row = PotentialManpower & {
   /** CTR number · plant · sub location — the Contract No. column and the tooltip. */
   contractCode: string;
   onboarded: boolean;
-  /** The four steps before Confirmation still short of done. */
+  /** The steps before Confirmation still short of done. */
   openSteps: string[];
 };
 
@@ -118,7 +120,7 @@ const CARDS: RegisterCard<Row>[] = [
   {
     key: "ready",
     label: "Ready to Confirm",
-    hint: "Client approved, documents complete, form received and offer signed — waiting on Confirmation",
+    hint: "Client approved, documents complete, form received, offer signed and onboarding completed — waiting on Confirmation",
     accent: "bg-yellow-400",
     tone: "text-yellow-700 dark:text-yellow-300",
     test: isReady,
@@ -450,6 +452,7 @@ export default function HrPotentialManpower() {
       stepColumn("documentSubmission"),
       stepColumn("applicationForm"),
       stepColumn("offerLetter"),
+      stepColumn("onboardStatus"),
       {
         key: "confirmation",
         label: STEP_LABELS.confirmation,
