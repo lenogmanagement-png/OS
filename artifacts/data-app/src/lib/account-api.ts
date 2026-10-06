@@ -115,7 +115,7 @@ export async function deleteMySignature(): Promise<void> {
 export const MODULE_LABELS: Record<ModuleKey, string> = {
   contract_management: "Contract Management",
   hrms: "HRMS",
-  hr_administration: "HR Administration",
+  hr_administration: "HR Contract Administration",
   hse: "HSE MS",
   system: "System",
   oebt: "OEBT",

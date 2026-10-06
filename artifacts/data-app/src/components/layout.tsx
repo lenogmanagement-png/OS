@@ -50,6 +50,8 @@ import {
   MapPin,
   CalendarRange,
   Home,
+  Database,
+  UserPlus,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { fetchSsoConfig } from "@/lib/auth-api";
@@ -162,35 +164,37 @@ const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
 ];
 
 /**
- * Was its own top-level module ("HR Administration") until it moved under
- * Contract Management, where the work it covers actually sits.
+ * HR Contract Administration — a module in its own right, at the same level
+ * as Contract Management, gated on `hr_administration`.
  *
- * Down to a single item since the Manpower self-service portal was retired:
- * Manpower Accounts, Leave Cancellations and OT Cancellations all
- * administered that portal's accounts and requests, and went with it. Left as
- * a group rather than flattened into a leaf because the module is expected to
- * gain more HR documents alongside the offer letter.
- *
- * The `hr_administration` module gate still applies — see where this is
- * appended in the Layout below, not here.
+ * It spent 2026-08-17 to 2026-10-06 as a sub-group inside Contract Management
+ * and came back out on request. Being its own section also means someone
+ * granted this module without Contract Management now sees it in the nav;
+ * while nested, it was hidden along with the module that held it, though the
+ * pages were reachable by URL all along.
  */
-const HR_CONTRACT_ADMINISTRATION: NavItem = {
-  href: "",
-  label: "HR Contract Administration",
-  icon: HardHat,
-  items: [
-    {
-      href: "/admin/offer-letters",
-      label: "Offer Letter Register",
-      icon: FileSignature,
-    },
-    {
-      href: "/admin/payroll-summary",
-      label: "Payroll Summary",
-      icon: Wallet,
-    },
-  ],
-};
+const HR_CONTRACT_ADMINISTRATION_ITEMS: NavItem[] = [
+  {
+    href: "/admin/manpower-database",
+    label: "Overall Manpower Database",
+    icon: Database,
+  },
+  {
+    href: "/admin/potential-manpower",
+    label: "Potential Manpower",
+    icon: UserPlus,
+  },
+  {
+    href: "/admin/offer-letters",
+    label: "Offer Letter Register",
+    icon: FileSignature,
+  },
+  {
+    href: "/admin/payroll-summary",
+    label: "Payroll Summary",
+    icon: Wallet,
+  },
+];
 
 /**
  * OEBT — Operational Excellence & Business Transformation. A module in its
@@ -657,15 +661,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
   });
   const dueTaskCount =
     taskData?.categories?.reduce((s, c) => s + c.count, 0) ?? 0;
-  const contractManagementItems = [
-    ...CONTRACT_MANAGEMENT_ITEMS.map((item) =>
-      item.href === "/" ? { ...item, badge: dueTaskCount } : item,
-    ),
-    // Appended rather than declared in the constant so it keeps its own
-    // permission: moving it under Contract Management must not hand it to
-    // everyone who can see contracts.
-    ...(canSeeHrAdministration ? [HR_CONTRACT_ADMINISTRATION] : []),
-  ];
+  const contractManagementItems = CONTRACT_MANAGEMENT_ITEMS.map((item) =>
+    item.href === "/" ? { ...item, badge: dueTaskCount } : item,
+  );
 
   // Declared as data rather than inline JSX so the accordion below can find
   // which module holds the current page without duplicating the list.
@@ -682,6 +680,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
       items: contractManagementItems,
       variant: "card",
       visible: canSeeContractManagement,
+    },
+    {
+      label: "HR Contract Administration",
+      icon: HardHat,
+      items: HR_CONTRACT_ADMINISTRATION_ITEMS,
+      variant: "card",
+      visible: canSeeHrAdministration,
     },
     {
       label: "OEBT",

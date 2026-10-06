@@ -28,6 +28,25 @@ function computeManpower(
   row: typeof manpowerTable.$inferSelect,
   linked?: LinkedIdentity,
 ) {
+  return {
+    ...row,
+    ...manpowerIdentity(row.nric, linked),
+    contractItemRate: toNumOrNull(row.contractItemRate),
+    claimMarkup: toNumOrNull(row.claimMarkup),
+    salary: toNumOrNull(row.salary),
+    basicCosting: toNumOrNull(row.basicCosting),
+    profitMargin: toNumOrNull(row.profitMargin),
+  };
+}
+
+/**
+ * The NRIC and age a manpower row shows. Exported so the HR Overall Manpower
+ * Database reads a worker's IC exactly as their contract's list does.
+ */
+export function manpowerIdentity(
+  ownNric: string | null,
+  linked?: LinkedIdentity,
+): { nric: string | null; age: number | null } {
   // The same IC gets recorded in three different places, and the NRIC / Age
   // column has to show it wherever the user actually typed it:
   //   1. `manpower.nric` — the column the Active Manpower row edits directly.
@@ -37,28 +56,18 @@ function computeManpower(
   //   3. `manpower_personal_details.ic_passport_no` — the Personal Details
   //      dialog's "IC / Passport No" field.
   // Own value first so an edit made here always wins over an inherited one.
-  const nric = firstFilled(
-    row.nric,
-    linked?.employeeNric,
-    linked?.icPassportNo,
-  );
+  const nric = firstFilled(ownNric, linked?.employeeNric, linked?.icPassportNo);
   return {
-    ...row,
     nric,
     // Derived on every read, never stored — see ageFromNric. A linked
     // employee has a real date of birth, which beats guessing the century
     // from an IC, so it is only used when the IC can't be read (a passport
     // number, for instance).
     age: ageFromNric(nric) ?? ageFrom(linked?.employeeDob ?? null),
-    contractItemRate: toNumOrNull(row.contractItemRate),
-    claimMarkup: toNumOrNull(row.claimMarkup),
-    salary: toNumOrNull(row.salary),
-    basicCosting: toNumOrNull(row.basicCosting),
-    profitMargin: toNumOrNull(row.profitMargin),
   };
 }
 
-type LinkedIdentity = {
+export type LinkedIdentity = {
   employeeNric: string | null;
   employeeDob: string | null;
   icPassportNo: string | null;
@@ -75,9 +84,12 @@ const firstFilled = (...vals: (string | null | undefined)[]): string | null => {
  * Deliberately narrow: `manpower_personal_details` holds bank details and
  * emergency contacts that the Active Manpower list has no business fetching
  * (see the comment on that table), so only the one IC column is read.
+ *
+ * Without a contract id it covers every contract — the HR Overall Manpower
+ * Database's case.
  */
-async function linkedIdentities(
-  contractId: number,
+export async function linkedIdentities(
+  contractId?: number,
 ): Promise<Map<number, LinkedIdentity>> {
   const rows = await db
     .select({
@@ -92,7 +104,9 @@ async function linkedIdentities(
       manpowerPersonalDetailsTable,
       eq(manpowerPersonalDetailsTable.manpowerId, manpowerTable.id),
     )
-    .where(eq(manpowerTable.contractId, contractId));
+    .where(
+      contractId == null ? undefined : eq(manpowerTable.contractId, contractId),
+    );
 
   return new Map(
     rows.map((r) => [

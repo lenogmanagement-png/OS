@@ -74,7 +74,7 @@ export function GlobalSearch() {
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
+      if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         setOpen((o) => !o);
       }
@@ -146,7 +146,7 @@ export function GlobalSearch() {
         <Search className="w-4 h-4 shrink-0" />
         <span className="truncate">Search anything…</span>
         <kbd className="ml-auto shrink-0 text-[10px] font-mono bg-background rounded px-1.5 py-0.5 text-muted-foreground border border-border">
-          ⌘K
+          Ctrl K
         </kbd>
       </button>
 

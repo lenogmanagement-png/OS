@@ -22,6 +22,8 @@ import AdminProcessOwnership from "@/pages/admin-process-ownership";
 import AccountProfilePage from "@/pages/account-profile";
 import OfferLetters from "@/pages/offer-letters";
 import HrPayrollSummary from "@/pages/hr-payroll-summary";
+import HrManpowerDatabase from "@/pages/hr-manpower-database";
+import HrPotentialManpower from "@/pages/hr-potential-manpower";
 import OebtImprovement from "@/pages/oebt-improvement";
 import OebtCapa from "@/pages/oebt-capa";
 import OebtClientFeedback from "@/pages/oebt-client-feedback";
@@ -208,6 +210,16 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/admin/payroll-summary/:year/:month/:contract">
           <ModuleRoute moduleKey="hr_administration" component={HrPayrollSummary} />
+        </Route>
+        {/* Overall Manpower Database — every contract's Active Manpower in
+            one read-only list, on the same module gate as its siblings. */}
+        <Route path="/admin/manpower-database">
+          <ModuleRoute moduleKey="hr_administration" component={HrManpowerDatabase} />
+        </Route>
+        {/* Potential Manpower — candidates not yet onboarded; confirming one
+            adds them to their contract. Same module gate. */}
+        <Route path="/admin/potential-manpower">
+          <ModuleRoute moduleKey="hr_administration" component={HrPotentialManpower} />
         </Route>
         {/* OEBT — a module of its own, gated on requireModule("oebt") the
             same way the server gates both routers. */}

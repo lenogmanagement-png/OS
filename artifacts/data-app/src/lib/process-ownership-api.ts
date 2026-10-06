@@ -29,7 +29,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   contract_management: "Contract Management",
   hse: "HSE",
   system: "System",
-  hr_administration: "HR Administration",
+  hr_administration: "HR Contract Administration",
   hrms: "HRMS",
   oebt: "OEBT",
   facility_management: "Facility Management",
