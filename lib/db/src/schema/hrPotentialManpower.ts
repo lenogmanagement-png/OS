@@ -30,7 +30,7 @@ export type PotentialManpowerStep = keyof typeof POTENTIAL_MANPOWER_STEPS;
  * onboarding itself: the server creates the `manpower` row on `contractId`
  * — which is what puts them on that contract's Active Manpower list and in
  * the Overall Manpower Database — and records it in `manpowerId`. From then
- * on the worker is edited on the contract; this row keeps only its remark
+ * on the worker is edited on the contract; this row keeps its PIC and remark
  * editable, as the record of how they were brought on.
  *
  * Purely additive: a table of its own, nothing on `manpower` changes.
@@ -53,6 +53,7 @@ export const hrPotentialManpowerTable = pgTable("hr_potential_manpower", {
    * copies it into. Added after the table was created; nullable, so additive.
    */
   salary: numeric("salary", { precision: 18, scale: 2 }),
+  pic: text("pic"),
 
   clientConfirmation: text("client_confirmation").notNull().default("Not Submitted"),
   documentSubmission: text("document_submission").notNull().default("Pending"),

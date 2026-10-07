@@ -66,7 +66,7 @@ import {
  * that says exactly what will happen, the server adds them to their
  * contract's Active Manpower list, which is also what puts them in the
  * Overall Manpower Database. From then on the row is the record of how they
- * were brought on — only its remark still changes.
+ * were brought on — its PIC and remark still change.
  */
 
 const QUERY_KEY = ["hr-potential-manpower"];
@@ -385,6 +385,22 @@ export default function HrPotentialManpower() {
           ),
       },
       {
+        key: "pic",
+        label: "PIC",
+        get: (r) => r.pic ?? "",
+        left: true,
+        width: "min-w-[150px]",
+        cell: (r) => (
+          <EditableTextCell
+            value={r.pic}
+            onCommit={(next) => update(r.id, { pic: next })}
+            disabled={!canWrite}
+            placeholder={canWrite ? "Enter PIC…" : ""}
+            minWidth="min-w-[150px]"
+          />
+        ),
+      },
+      {
         key: "contract",
         label: "Contract",
         // The description, as asked; the code stays on hover and in Contract No.
@@ -675,7 +691,7 @@ export default function HrPotentialManpower() {
   );
 }
 
-const EMPTY_FORM = { name: "", nric: "", phone: "", position: "", salary: "", contractId: "", expectedStartDate: "" };
+const EMPTY_FORM = { name: "", nric: "", phone: "", position: "", salary: "", pic: "", contractId: "", expectedStartDate: "" };
 
 function AddCandidateDialog({
   open,
@@ -711,6 +727,7 @@ function AddCandidateDialog({
         phone: form.phone,
         position: form.position,
         salary: form.salary,
+        pic: form.pic,
         contractId: form.contractId ? Number(form.contractId) : null,
         expectedStartDate: form.expectedStartDate || null,
       });
@@ -771,6 +788,10 @@ function AddCandidateDialog({
                   onChange={set("salary")}
                 />
               </div>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="pm-pic">PIC</Label>
+              <Input id="pm-pic" value={form.pic} onChange={set("pic")} maxLength={200} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="pm-contract">Contract</Label>

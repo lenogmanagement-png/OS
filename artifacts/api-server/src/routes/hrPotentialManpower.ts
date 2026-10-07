@@ -32,6 +32,7 @@ const TEXT_FIELDS = {
   nric: { label: "NRIC", max: 50 },
   phone: { label: "Phone", max: 50 },
   position: { label: "Position", max: 200 },
+  pic: { label: "PIC", max: 200 },
   remark: { label: "Remark", max: 2000 },
 } as const;
 type TextField = keyof typeof TEXT_FIELDS;
@@ -241,7 +242,7 @@ router.post("/hr/potential-manpower", async (req, res): Promise<void> => {
  * as theirs), carries the phone number into the worker's personal details,
  * and links the two. It is one
  * way. Once a worker exists they are edited — or removed — on the contract,
- * so a confirmed candidate refuses every change but its remark.
+ * so a confirmed candidate refuses every change but its PIC and remark.
  *
  * HR confirming is deliberately allowed to add a worker to a contract even
  * though `POST /contracts/:id/manpower` is contract-super-admin only: that is
@@ -272,7 +273,7 @@ router.patch("/hr/potential-manpower/:id", async (req, res): Promise<void> => {
 
   if (existing.confirmation === "Confirmed") {
     const blocked = (Object.keys(changes) as (keyof Changes)[]).filter(
-      (k) => k !== "remark" && changes[k] !== existing[k],
+      (k) => k !== "pic" && k !== "remark" && changes[k] !== existing[k],
     );
     if (blocked.length > 0) {
       res.status(409).json({

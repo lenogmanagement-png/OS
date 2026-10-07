@@ -60,6 +60,7 @@ export interface PotentialManpower {
    * a person types — "3,500" or "RM 3500".
    */
   salary: string | null;
+  pic: string | null;
   clientConfirmation: string;
   documentSubmission: string;
   applicationForm: string;
@@ -99,6 +100,7 @@ export type PotentialChanges = Partial<
     | "contractId"
     | "expectedStartDate"
     | "salary"
+    | "pic"
     | "remark"
     | PotentialStep
   >
