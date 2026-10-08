@@ -43,7 +43,7 @@ export type BulkValue =
 export type BulkResult = {
   ok: number;
   failures: { ref: string; error: string }[];
-  /** Rows dropped because someone else had the record open. */
+  /** Rows dropped because they are cancelled or open by someone else. */
   skippedLocked: number;
 };
 
@@ -109,16 +109,18 @@ export default function SrfBulkUpdateDialog({
   // The list shows an invoice date only once the invoice is approved, so
   // that is the date followed; rows without one are reported, not blanked.
   const noInvoiceDateCount = followingInvoice
-    ? selectedRows.filter((r) => !lockedIds.has(r.id) && !r.invoiceDate).length
+    ? selectedRows.filter(
+        (r) => !r.cancelled && !lockedIds.has(r.id) && !r.invoiceDate,
+      ).length
     : 0;
 
-  const lockedCount = selectedRows.filter((r) => lockedIds.has(r.id)).length;
+  const lockedCount = selectedRows.filter(
+    (r) => r.cancelled || lockedIds.has(r.id),
+  ).length;
   const targetCount = selectedRows.length - lockedCount;
-  // Cancelled SRFs are still real rows and can legitimately be corrected,
-  // so they aren't excluded — but sweeping one up by accident via
-  // "select all" is easy, so the count is said out loud.
-  const cancelledCount = selectedRows.filter(
-    (r) => !lockedIds.has(r.id) && r.cancelled,
+  const cancelledCount = selectedRows.filter((r) => r.cancelled).length;
+  const openElsewhereCount = selectedRows.filter(
+    (r) => !r.cancelled && lockedIds.has(r.id),
   ).length;
   const busy = progress != null;
 
@@ -177,8 +179,9 @@ export default function SrfBulkUpdateDialog({
               <div className="flex items-start gap-2 text-amber-700 dark:text-amber-300">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
                 <span>
-                  {result.skippedLocked} skipped — open by someone else. They
-                  are still selected, so you can retry once the record is free.
+                  {result.skippedLocked} skipped — cancelled or open by someone
+                  else. They are still selected. Restore cancelled SRFs before
+                  editing them, or retry once the record is free.
                 </span>
               </div>
             )}
@@ -298,7 +301,7 @@ export default function SrfBulkUpdateDialog({
             <div className="text-xs text-muted-foreground border-t border-border pt-3">
               {targetCount} SRF{targetCount === 1 ? "" : "s"} will be updated
               {cancelledCount > 0 && (
-                <span> — {cancelledCount} of them cancelled</span>
+                <span> — {cancelledCount} cancelled and will be skipped</span>
               )}
               {noInvoiceDateCount > 0 && (
                 <span className="text-amber-700 dark:text-amber-300">
@@ -307,12 +310,12 @@ export default function SrfBulkUpdateDialog({
                   no approved invoice date and will be skipped
                 </span>
               )}
-              {lockedCount > 0 && (
+              {openElsewhereCount > 0 && (
                 <span className="text-amber-700 dark:text-amber-300">
                   {" "}
-                  — {lockedCount} of the {selectedRows.length} selected{" "}
-                  {lockedCount === 1 ? "is" : "are"} open by someone else and
-                  will be skipped
+                  — {openElsewhereCount} of the {selectedRows.length} selected{" "}
+                  {openElsewhereCount === 1 ? "is" : "are"} open by someone else
+                  and will be skipped
                 </span>
               )}
               .

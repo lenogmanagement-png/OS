@@ -189,6 +189,37 @@ export type ChildRecord = {
   remarkPriority: string | null;
 };
 
+const CANCELLED_VISIBLE_FIELDS = new Set<keyof ChildRecord>([
+  "runningNumber",
+  "srfReference",
+  "description",
+  "type",
+  "srfSubmission",
+]);
+const CANCELLED_LOCK_MESSAGE =
+  "Locked — this SRF is cancelled. Restore it to edit.";
+const CANCELLED_TEXT_COLOR = "text-gray-600 dark:text-gray-400";
+
+// Mask cancelled records for every list consumer without changing the stored
+// details, so Restore brings back the original cells, filters and totals.
+function cancelledDisplayRow(row: ChildRecord): ChildRecord {
+  if (!row.cancelled) return row;
+  return Object.fromEntries(
+    Object.entries(row).map(([key, value]) => [
+      key,
+      key === "id" ||
+      key === "cancelled" ||
+      CANCELLED_VISIBLE_FIELDS.has(key as keyof ChildRecord)
+        ? value
+        : key === "quotationNo"
+          ? ""
+          : key === "invoicePendingRevision"
+            ? false
+            : null,
+    ]),
+  ) as ChildRecord;
+}
+
 /* ── Option lists — kept identical to the SRF form's own dropdowns ──── */
 const JOB_TYPES = [
   "E-Work",
@@ -205,7 +236,13 @@ const TYPES = [
   "Project/Other Services",
 ];
 const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
-const SRF_STATUSES = ["Pending Invoice", "Invoiced", "Signed", "Complete"];
+const SRF_STATUSES = [
+  "Pending Invoice",
+  "Invoiced",
+  "Signed",
+  "Complete",
+  "Cancelled",
+];
 const PAYMENT_STATUSES = ["Processing", "Sent for Payment", "Received Payment"];
 const PRIORITIES = ["None", "Low", "High", "Critical"];
 const YES_NO = ["Yes", "No"];
@@ -309,6 +346,7 @@ const SRF_SUBMISSION_COLORS: Record<string, string> = {
   Invoiced: ORANGE,
   Signed: ORANGE,
   Complete: GREEN,
+  Cancelled: RED,
 };
 const PAYMENT_STATUS_COLORS: Record<string, string> = {
   "Received Payment": GREEN,
@@ -441,6 +479,7 @@ const EditableCellContent = memo(function EditableCellContent({
   saving,
   onSave,
   locked,
+  cancelled,
   compact,
 }: {
   id: number;
@@ -454,6 +493,7 @@ const EditableCellContent = memo(function EditableCellContent({
     value: string | number | null,
   ) => void;
   locked?: boolean;
+  cancelled?: boolean;
   // Grouped cells stack several of these in one td — compact trims the
   // vertical padding so three or four stacked fields don't balloon the
   // row past the fixed height every row now shares (see ROW_HEIGHT).
@@ -517,6 +557,18 @@ const EditableCellContent = memo(function EditableCellContent({
     setLocal(lastSyncedRef.current);
     setConflict(false);
   };
+
+  if (cancelled) {
+    return (
+      <div
+        className={`min-h-5 px-2 ${py} text-[11px] ${alignClass} ${CANCELLED_TEXT_COLOR} ${field === "srfSubmission" ? "bg-red-500/15 border-red-500/30" : ""}`}
+        title={CANCELLED_LOCK_MESSAGE}
+        aria-disabled="true"
+      >
+        {CANCELLED_VISIBLE_FIELDS.has(field) ? (value ?? "") : ""}
+      </div>
+    );
+  }
 
   if (col.type === "readonly") {
     if (col.key === "margin") {
@@ -693,16 +745,6 @@ function cellValue(
   return row[key] as string | number | null;
 }
 
-/* ── "Cancelled" badge — lives on the SRF Submission Status cell, since
-   that's where the record's closing state is read. ────────────────── */
-function CancelledBadge() {
-  return (
-    <span className="shrink-0 text-[8px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-red-600 text-white">
-      Cancelled
-    </span>
-  );
-}
-
 const EditableCell = memo(function EditableCell({
   id,
   field,
@@ -724,14 +766,14 @@ const EditableCell = memo(function EditableCell({
     value: string | number | null,
   ) => void;
   locked?: boolean;
-  // Only the SRF Submission Status cell sets this — it carries the
-  // record's Cancelled badge.
   cancelled?: boolean;
 }) {
   const baseTdClass = `p-0 ${saving ? "opacity-60" : ""} ${locked ? "bg-amber-50/40 dark:bg-amber-400/10" : ""}`;
-  const lockedTitle = locked
-    ? "Locked — someone else has this SRF open"
-    : undefined;
+  const lockedTitle = cancelled
+    ? CANCELLED_LOCK_MESSAGE
+    : locked
+      ? "Locked — someone else has this SRF open"
+      : undefined;
   const content = (
     <EditableCellContent
       id={id}
@@ -741,18 +783,12 @@ const EditableCell = memo(function EditableCell({
       saving={saving}
       onSave={onSave}
       locked={locked}
+      cancelled={cancelled}
     />
   );
   return (
     <td className={baseTdClass} title={lockedTitle}>
-      {cancelled ? (
-        <div className="flex items-center gap-1 pr-1">
-          <div className="flex-1 min-w-0">{content}</div>
-          <CancelledBadge />
-        </div>
-      ) : (
-        content
-      )}
+      {content}
     </td>
   );
 });
@@ -789,7 +825,13 @@ function GroupedCell({
   return (
     <td
       className={`px-0 py-1 align-top ${locked ? "bg-amber-50/40 dark:bg-amber-400/10" : ""}`}
-      title={locked ? "Locked — someone else has this SRF open" : undefined}
+      title={
+        row.cancelled
+          ? CANCELLED_LOCK_MESSAGE
+          : locked
+            ? "Locked — someone else has this SRF open"
+            : undefined
+      }
     >
       <div className="flex flex-col gap-0.5">
         {visibleKeys.map((k) => {
@@ -801,7 +843,7 @@ function GroupedCell({
                 </div>
                 <div
                   onClick={() => onRowClick(row.id)}
-                  className="cursor-pointer text-primary font-medium text-[11px] hover:underline"
+                  className={`cursor-pointer ${row.cancelled ? CANCELLED_TEXT_COLOR : "text-primary"} font-medium text-[11px] hover:underline`}
                   title="Open full record"
                 >
                   {row.srfReference || "—"}
@@ -823,7 +865,6 @@ function GroupedCell({
             <div key={k} className="leading-tight">
               <div className="px-2 text-[8px] font-semibold uppercase tracking-wide text-muted-foreground/70 flex items-center gap-1">
                 {col.label}
-                {k === "srfSubmission" && row.cancelled && <CancelledBadge />}
               </div>
               <EditableCellContent
                 id={row.id}
@@ -833,6 +874,7 @@ function GroupedCell({
                 saving={savingField === k}
                 onSave={onSave}
                 locked={locked}
+                cancelled={!!row.cancelled}
                 compact
               />
             </div>
@@ -854,6 +896,7 @@ function DescriptionCell({
   saving,
   onSave,
   locked,
+  cancelled,
   colSpan,
 }: {
   id: number;
@@ -865,6 +908,7 @@ function DescriptionCell({
     value: string | number | null,
   ) => void;
   locked?: boolean;
+  cancelled?: boolean;
   colSpan: number;
 }) {
   const [local, setLocal] = useState(value ?? "");
@@ -875,7 +919,7 @@ function DescriptionCell({
       className={`px-0 align-top border border-border ${saving ? "opacity-60" : ""} ${locked ? "bg-amber-50/40 dark:bg-amber-400/10" : ""}`}
     >
       <textarea
-        value={local}
+        value={cancelled ? (value ?? "") : local}
         onChange={(e) => setLocal(e.target.value)}
         onBlur={() => {
           const trimmed = local.trim();
@@ -883,9 +927,10 @@ function DescriptionCell({
             onSave(id, "description", trimmed || null);
           }
         }}
-        disabled={saving || locked}
+        disabled={saving || locked || cancelled}
+        title={cancelled ? CANCELLED_LOCK_MESSAGE : undefined}
         rows={1}
-        className="w-full h-full px-1 py-0 bg-transparent outline-none text-[11px] resize-none hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 leading-tight block"
+        className={`w-full h-full px-1 py-0 bg-transparent outline-none text-[11px] resize-none hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 leading-tight block ${cancelled ? CANCELLED_TEXT_COLOR : ""}`}
         placeholder="No description"
       />
     </td>
@@ -1077,12 +1122,18 @@ const ClassicRow = memo(function ClassicRow({
             onKeyDown={(e) => {
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
             }}
-            disabled={savingField === "runningNumber" || !!lockedBy}
+            disabled={
+              savingField === "runningNumber" || !!lockedBy || !!row.cancelled
+            }
             title={
-              lockedBy ? "Locked — someone else has this SRF open" : undefined
+              row.cancelled
+                ? CANCELLED_LOCK_MESSAGE
+                : lockedBy
+                  ? "Locked — someone else has this SRF open"
+                  : undefined
             }
             placeholder={String(idx + 1)}
-            className="w-14 px-2 py-2 bg-transparent outline-none text-[11px] text-center hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 text-muted-foreground"
+            className={`w-14 px-2 py-2 bg-transparent outline-none text-[11px] text-center hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 ${row.cancelled ? CANCELLED_TEXT_COLOR : "text-muted-foreground"}`}
           />
         </div>
       </td>
@@ -1096,12 +1147,12 @@ const ClassicRow = memo(function ClassicRow({
           saving={savingField === String(col.key)}
           onSave={onSave}
           locked={!!lockedBy}
-          cancelled={col.key === "srfSubmission" && !!row.cancelled}
+          cancelled={!!row.cancelled}
         />
       ))}
       <td
         onClick={() => onRowClick(row.id)}
-        className="px-2 py-2 text-center font-medium text-primary cursor-pointer hover:underline w-[110px] max-w-[110px]"
+        className={`px-2 py-2 text-center font-medium ${row.cancelled ? CANCELLED_TEXT_COLOR : "text-primary"} cursor-pointer hover:underline w-[110px] max-w-[110px]`}
         title={row.srfReference || "Open full record"}
       >
         <span className="inline-flex items-center max-w-full align-middle">
@@ -1126,7 +1177,7 @@ const ClassicRow = memo(function ClassicRow({
           saving={savingField === String(col.key)}
           onSave={onSave}
           locked={!!lockedBy}
-          cancelled={col.key === "srfSubmission" && !!row.cancelled}
+          cancelled={!!row.cancelled}
         />
       ))}
     </tr>
@@ -1176,6 +1227,7 @@ const SrfRow = memo(function SrfRow({
           saving={savingField === "description"}
           onSave={onSave}
           locked={!!lockedBy}
+          cancelled={!!row.cancelled}
           colSpan={totalCols}
         />
       </tr>
@@ -1199,12 +1251,18 @@ const SrfRow = memo(function SrfRow({
               onKeyDown={(e) => {
                 if (e.key === "Enter") (e.target as HTMLInputElement).blur();
               }}
-              disabled={savingField === "runningNumber" || !!lockedBy}
+              disabled={
+                savingField === "runningNumber" || !!lockedBy || !!row.cancelled
+              }
               title={
-                lockedBy ? "Locked — someone else has this SRF open" : undefined
+                row.cancelled
+                  ? CANCELLED_LOCK_MESSAGE
+                  : lockedBy
+                    ? "Locked — someone else has this SRF open"
+                    : undefined
               }
               placeholder={String(idx + 1)}
-              className="w-14 px-2 py-2 bg-transparent outline-none text-[11px] text-center hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 text-muted-foreground"
+              className={`w-14 px-2 py-2 bg-transparent outline-none text-[11px] text-center hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20 ${row.cancelled ? CANCELLED_TEXT_COLOR : "text-muted-foreground"}`}
             />
           </div>
         </td>
@@ -1235,6 +1293,7 @@ const SrfRow = memo(function SrfRow({
               saving={savingField === k}
               onSave={onSave}
               locked={!!lockedBy}
+              cancelled={!!row.cancelled}
             />
           );
         })}
@@ -1861,9 +1920,20 @@ export default function SrfList({
         const row = overrides[r.id] ? { ...r, ...overrides[r.id] } : r;
         // Derived after the overrides are applied, so an edited closure or
         // SC date moves it immediately rather than after the refetch.
-        return { ...row, floatingDays: floatingDaysOf(row) };
+        return cancelledDisplayRow({
+          ...row,
+          // Cancellation is a lifecycle flag. Show it as the selected
+          // submission status everywhere in this list, including filters
+          // and exports, while keeping the prior status for Restore.
+          srfSubmission: row.cancelled ? "Cancelled" : row.srfSubmission,
+          floatingDays: floatingDaysOf(row),
+        });
       }),
     [records, overrides],
+  );
+  const cancelledIdsRef = useRef(new Set<number>());
+  cancelledIdsRef.current = new Set(
+    rows.filter((row) => row.cancelled).map((row) => row.id),
   );
 
   // Retire optimistic values once the fetched record agrees with them.
@@ -2095,10 +2165,33 @@ export default function SrfList({
       // row, so it asks for the failure back rather than shown.
       opts?: { silent?: boolean },
     ): Promise<{ ok: boolean; error?: string }> => {
+      const updatingCancellation =
+        field === "cancelled" ||
+        (field === "srfSubmission" && value === "Cancelled");
+      if (cancelledIdsRef.current.has(id) && !updatingCancellation) {
+        if (!opts?.silent)
+          toast({
+            title: "SRF is locked",
+            description: CANCELLED_LOCK_MESSAGE,
+            variant: "destructive",
+          });
+        return { ok: false, error: CANCELLED_LOCK_MESSAGE };
+      }
       const cellKey = `${id}:${String(field)}`;
+      // The dropdown uses the same cancellation flag as Cancel SRF and
+      // bulk cancellation. Keep the stored submission status when cancelling
+      // so Restore can bring it back and unlock the row.
+      const patch: Partial<ChildRecord> =
+        field === "srfSubmission"
+          ? value === "Cancelled"
+            ? { cancelled: true }
+            : { srfSubmission: value as string | null, cancelled: false }
+          : { [field]: value };
+      if (patch.cancelled === true) cancelledIdsRef.current.add(id);
+      else if (patch.cancelled === false) cancelledIdsRef.current.delete(id);
       setOverrides((prev) => ({
         ...prev,
-        [id]: { ...prev[id], [field]: value },
+        [id]: { ...prev[id], ...patch },
       }));
       setSavingCell(cellKey);
       setPendingCells((prev) => new Set(prev).add(cellKey));
@@ -2107,7 +2200,7 @@ export default function SrfList({
         return rest;
       }); // clear any prior failure for this cell
       try {
-        await updateContract(id, { [field]: value } as any);
+        await updateContract(id, patch as any);
         setPendingCells((prev) => {
           const next = new Set(prev);
           next.delete(cellKey);
@@ -2336,16 +2429,23 @@ export default function SrfList({
    * on purpose: a second write path would be a second set of rules to
    * keep in sync.
    *
-   * Rows someone else has open are left out entirely rather than sent and
-   * bounced back with a 423.
+   * Cancelled rows are skipped for detail edits. Restore can still change
+   * their cancellation flag. Rows someone else has open are also skipped.
    */
   const runBulkUpdate = useCallback(
     async (
       field: keyof ChildRecord,
       value: BulkValue | boolean,
     ): Promise<BulkResult> => {
-      const targets = selectedRows.filter((r) => !lockedRows.has(r.id));
-      const skippedLocked = selectedRows.length - targets.length;
+      const eligibleRows =
+        field === "cancelled" && typeof value === "boolean"
+          ? selectedRows.filter((r) => !!r.cancelled !== value)
+          : selectedRows;
+      const targets = eligibleRows.filter(
+        (r) =>
+          !lockedRows.has(r.id) && (field === "cancelled" || !r.cancelled),
+      );
+      const skippedLocked = eligibleRows.length - targets.length;
       const failures: { ref: string; error: string }[] = [];
       const succeeded: number[] = [];
       setBulkProgress({ done: 0, total: targets.length });
@@ -2824,6 +2924,9 @@ export default function SrfList({
             size="sm"
             className="h-7 text-xs gap-1.5"
             onClick={() => setBulkOpen(true)}
+            disabled={selectedRows.every(
+              (r) => r.cancelled || lockedRows.has(r.id),
+            )}
           >
             <PencilLine className="w-3.5 h-3.5" /> Bulk update
           </Button>
