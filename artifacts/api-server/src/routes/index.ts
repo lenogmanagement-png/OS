@@ -7,6 +7,7 @@ import accountProfileRouter from "./accountProfile";
 import searchRouter from "./search";
 import contractsRouter from "./contracts";
 import weeklyProgressRouter from "./weeklyProgress";
+import contractAlignmentItemsRouter from "./contractAlignmentItems";
 import dashboardRouter from "./dashboard";
 import attachmentsRouter from "./attachments";
 import timesheetsRouter from "./timesheets";
@@ -39,6 +40,7 @@ import documentRevisionsRouter from "./documentRevisions";
 import oebtImprovementRouter from "./oebtImprovement";
 import oebtCapaRouter from "./oebtCapa";
 import oebtClientFeedbackRouter from "./oebtClientFeedback";
+import oebtWorkloadRouter from "./oebtWorkload";
 import facilityFormsRouter from "./facilityForms";
 import facilityBookingsRouter from "./facilityBookings";
 import statutoryRouter from "./statutory";
@@ -68,10 +70,10 @@ router.use(adminUsersRouter);
 router.use(processOwnershipRouter);
 router.use(accountProfileRouter);
 router.use(searchRouter);
-// Ahead of contractsRouter on purpose: that router owns `/contracts/:id`,
-// which would otherwise swallow `/contracts/weekly-progress` and reject it as
-// a non-numeric id.
+// These named contract routes precede `/contracts/:id`, which would otherwise
+// treat "weekly-progress" or "alignment-meeting-items" as a contract ID.
 router.use(weeklyProgressRouter);
+router.use(contractAlignmentItemsRouter);
 router.use(contractsRouter);
 router.use(dashboardRouter);
 router.use(attachmentsRouter);
@@ -106,6 +108,7 @@ router.use(documentRevisionsRouter);
 router.use(oebtImprovementRouter);
 router.use(oebtCapaRouter);
 router.use(oebtClientFeedbackRouter);
+router.use(oebtWorkloadRouter);
 router.use(facilityFormsRouter);
 router.use(facilityBookingsRouter);
 router.use(statutoryRouter);

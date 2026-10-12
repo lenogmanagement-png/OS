@@ -134,6 +134,11 @@ const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
     label: "Weekly Contract Progress Update",
     icon: CalendarRange,
   },
+  {
+    href: "/alignment-meeting-minute",
+    label: "Alignment Meeting Minute",
+    icon: ClipboardList,
+  },
   { href: "/contact-depository", label: "Contact Depository", icon: Contact },
   {
     href: "",
@@ -207,6 +212,16 @@ const OEBT_ITEMS: NavItem[] = [
     icon: TrendingUp,
   },
   { href: "/oebt/capa", label: "CAPA", icon: ClipboardCheck },
+  {
+    href: "",
+    label: "Workload Tracker",
+    icon: Gauge,
+    items: [
+      { href: "/oebt/workload/dashboard", label: "Workload Dashboard", icon: BarChart3 },
+      { href: "/oebt/workload/update", label: "Update Workload", icon: ClipboardList },
+      { href: "/oebt/workload/calendar", label: "Activity Calendar", icon: CalendarRange },
+    ],
+  },
   {
     // A nested sub-group: the tracker itself is not a page, the two service
     // lines under it are.

@@ -27,6 +27,8 @@ import HrPotentialManpower from "@/pages/hr-potential-manpower";
 import OebtImprovement from "@/pages/oebt-improvement";
 import OebtCapa from "@/pages/oebt-capa";
 import OebtClientFeedback from "@/pages/oebt-client-feedback";
+import OebtWorkloadCalendar from "@/pages/oebt-workload-calendar";
+import OebtWorkloadDashboard, { OebtWorkloadUpdate } from "@/pages/oebt-workload";
 import FacilityEforms from "@/pages/facility-eforms";
 import FacilityBookings from "@/pages/facility-bookings";
 import LoginMonitoring from "@/pages/login-monitoring";
@@ -38,6 +40,7 @@ import ContractDataViewer from "@/pages/contract-data-viewer";
 import ContractForm from "@/pages/contract-form";
 import ContractWorkspace from "@/pages/contract-workspace";
 import ContractWeeklyProgress from "@/pages/contract-weekly-progress";
+import ContractAlignmentMeeting from "@/pages/contract-alignment-meeting";
 import TimesheetMCS from "@/pages/timesheet-mcs";
 import Board from "@/pages/board";
 import ActivityPage from "@/pages/activity";
@@ -143,6 +146,12 @@ function AuthenticatedRouter() {
         <Route path="/dashboard/srfs/:bucket" component={DashboardSrfDrilldown} />
         <Route path="/contracts" component={ContractsList} />
         <Route path="/weekly-progress" component={ContractWeeklyProgress} />
+        <Route path="/alignment-meeting-minute">
+          <ModuleRoute
+            moduleKey="contract_management"
+            component={ContractAlignmentMeeting}
+          />
+        </Route>
         {/* Rendered as children rather than `component`, since ContractForm
             also takes an optional `embed` prop for ContractWorkspace's
             overlay and so no longer matches wouter's RouteComponentProps. */}
@@ -228,6 +237,18 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/oebt/capa">
           <ModuleRoute moduleKey="oebt" component={OebtCapa} />
+        </Route>
+        <Route path="/oebt/workload/dashboard">
+          <ModuleRoute moduleKey="oebt" component={OebtWorkloadDashboard} />
+        </Route>
+        <Route path="/oebt/workload/update">
+          <ModuleRoute moduleKey="oebt" component={OebtWorkloadUpdate} />
+        </Route>
+        <Route path="/oebt/workload/calendar">
+          <ModuleRoute moduleKey="oebt" component={OebtWorkloadCalendar} />
+        </Route>
+        <Route path="/oebt/workload">
+          <Redirect to="/oebt/workload/dashboard" />
         </Route>
         {/* Client Feedback Action Tracker — both service lines are the same
             component, told apart by the :service segment, the same way the
