@@ -13,7 +13,7 @@ export interface AlignmentItemInput {
   actionItem: string;
   description: string;
   status: AlignmentStatus;
-  dueDate: string;
+  dueDate: string | null;
   assignedPersonnel: string;
 }
 
@@ -23,7 +23,11 @@ export interface AlignmentItem extends AlignmentItemInput {
   closedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  isParkingLot: boolean;
+  transferredAt: string | null;
 }
+
+export type AlignmentAgendaInput = Omit<AlignmentItemInput, "status">;
 
 const base = "/api/contracts/alignment-meeting-items";
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -50,3 +54,22 @@ export const updateAlignmentItem = (
     method: "PATCH",
     body: JSON.stringify(value),
   });
+
+export const createAlignmentAgenda = (value: AlignmentAgendaInput) =>
+  request<AlignmentItem>(`${base}/parking-lot`, {
+    method: "POST",
+    body: JSON.stringify(value),
+  });
+export const updateAlignmentAgenda = (
+  id: number,
+  value: AlignmentAgendaInput & { revision: number },
+) =>
+  request<AlignmentItem>(`${base}/parking-lot/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(value),
+  });
+export const transferAlignmentAgendas = () =>
+  request<{ count: number; items: AlignmentItem[] }>(
+    `${base}/parking-lot/transfer`,
+    { method: "POST" },
+  );

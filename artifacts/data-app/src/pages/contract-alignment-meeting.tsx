@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowRightLeft,
   CheckCircle2,
   ClipboardList,
   Loader2,
@@ -29,10 +30,13 @@ import { useCanWrite } from "@/components/module-scope";
 import { useToast } from "@/hooks/use-toast";
 import {
   ALIGNMENT_STATUSES,
+  createAlignmentAgenda,
   createAlignmentItem,
   listAlignmentItems,
   isAlignmentItemClosed,
   updateAlignmentItem,
+  updateAlignmentAgenda,
+  transferAlignmentAgendas,
   type AlignmentItem,
   type AlignmentItemInput,
   type AlignmentStatus,
@@ -46,12 +50,14 @@ const emptyForm = (): AlignmentItemInput => ({
   dueDate: "",
   assignedPersonnel: "",
 });
-const formatDate = (value: string) =>
-  new Date(`${value}T00:00:00`).toLocaleDateString("en-MY", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+const formatDate = (value: string | null) =>
+  value
+    ? new Date(`${value}T00:00:00`).toLocaleDateString("en-MY", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      })
+    : "—";
 const statusStyle: Record<AlignmentStatus, string> = {
   Open: "bg-sky-100 text-sky-800 dark:bg-sky-400/20 dark:text-sky-200",
   "On Hold":
@@ -74,21 +80,27 @@ export default function ContractAlignmentMeeting() {
   );
   const [dateFilter, setDateFilter] = useState<Set<string> | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [agendaForm, setAgendaForm] = useState(false);
   const [editing, setEditing] = useState<AlignmentItem | null>(null);
   const [form, setForm] = useState<AlignmentItemInput>(emptyForm);
   const [formError, setFormError] = useState("");
 
   const all = query.data ?? [];
+  const parkingCount = all.filter((row) => row.isParkingLot).length;
   const openCount = all.filter(
-    (row) => !isAlignmentItemClosed(row.status),
+    (row) => !row.isParkingLot && !isAlignmentItemClosed(row.status),
   ).length;
-  const closedCount = all.length - openCount;
+  const closedCount = all.length - openCount - parkingCount;
+  const parkingTab = tab === "parking";
   const tabRows = useMemo(
     () =>
       (query.data ?? []).filter((row) =>
-        tab === "closed"
-          ? isAlignmentItemClosed(row.status)
-          : !isAlignmentItemClosed(row.status),
+        tab === "parking"
+          ? row.isParkingLot
+          : !row.isParkingLot &&
+            (tab === "closed"
+              ? isAlignmentItemClosed(row.status)
+              : !isAlignmentItemClosed(row.status)),
       ),
     [query.data, tab],
   );
@@ -98,13 +110,13 @@ export default function ContractAlignmentMeeting() {
       (row) =>
         (!statusFilter || statusFilter.has(row.status)) &&
         (!personnelFilter || personnelFilter.has(row.assignedPersonnel)) &&
-        (!dateFilter || dateFilter.has(row.dueDate)) &&
+        (!dateFilter || dateFilter.has(row.dueDate ?? "")) &&
         (!needle ||
           [
             row.actionItem,
             row.description,
             row.status,
-            row.dueDate,
+            row.dueDate ?? "",
             formatDate(row.dueDate),
             row.assignedPersonnel,
           ].some((value) => value.toLowerCase().includes(needle))),
@@ -118,6 +130,9 @@ export default function ContractAlignmentMeeting() {
   const today = new Date().toLocaleDateString("en-CA", {
     timeZone: "Asia/Kuala_Lumpur",
   });
+  const warningDate = new Date(`${today}T00:00:00Z`);
+  warningDate.setUTCDate(warningDate.getUTCDate() + 5);
+  const fiveDaysAhead = warningDate.toISOString().slice(0, 10);
 
   function cacheSaved(saved: AlignmentItem) {
     queryClient.setQueryData<AlignmentItem[]>(QUERY_KEY, (current) =>
@@ -129,19 +144,43 @@ export default function ContractAlignmentMeeting() {
   }
 
   const save = useMutation({
-    mutationFn: (value: AlignmentItemInput) =>
-      editing
+    mutationFn: (value: AlignmentItemInput) => {
+      if (agendaForm) {
+        const { status: _status, ...agenda } = value;
+        return editing
+          ? updateAlignmentAgenda(editing.id, {
+              ...agenda,
+              revision: editing.revision,
+            })
+          : createAlignmentAgenda(agenda);
+      }
+      return editing
         ? updateAlignmentItem(editing.id, {
             ...value,
             revision: editing.revision,
           })
-        : createAlignmentItem(value),
+        : createAlignmentItem(value);
+    },
     onSuccess: (saved) => {
       cacheSaved(saved);
       setDialogOpen(false);
       setStatusFilter(null);
-      setTab(isAlignmentItemClosed(saved.status) ? "closed" : "open");
-      toast({ title: editing ? "Action item updated" : "Action item added" });
+      setTab(
+        saved.isParkingLot
+          ? "parking"
+          : isAlignmentItemClosed(saved.status)
+            ? "closed"
+            : "open",
+      );
+      toast({
+        title: saved.isParkingLot
+          ? editing
+            ? "Agenda updated"
+            : "Agenda added"
+          : editing
+            ? "Action item updated"
+            : "Action item added",
+      });
     },
     onError: (error: Error) => {
       setFormError(error.message);
@@ -178,7 +217,35 @@ export default function ContractAlignmentMeeting() {
     },
   });
 
+  const transfer = useMutation({
+    mutationFn: transferAlignmentAgendas,
+    onSuccess: (result) => {
+      queryClient.setQueryData<AlignmentItem[]>(QUERY_KEY, (current) => {
+        const merged = new Map((current ?? []).map((row) => [row.id, row]));
+        result.items.forEach((row) => merged.set(row.id, row));
+        return [...merged.values()].sort((a, b) => b.id - a.id);
+      });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+      clearFilters();
+      setTab("open");
+      toast({
+        title: result.count
+          ? `${result.count} agenda${result.count === 1 ? "" : "s"} transferred to Open Action Item`
+          : "No parking lot agendas to transfer",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Could not transfer agendas",
+        description: error.message,
+        variant: "destructive",
+      });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    },
+  });
+
   function openForm(row: AlignmentItem | null) {
+    setAgendaForm(row ? row.isParkingLot : parkingTab);
     setEditing(row);
     setForm(
       row
@@ -204,15 +271,14 @@ export default function ContractAlignmentMeeting() {
     };
     if (
       !value.actionItem ||
-      !value.description ||
-      !value.dueDate ||
-      !value.assignedPersonnel
+      (!agendaForm &&
+        (!value.description || !value.dueDate || !value.assignedPersonnel))
     ) {
       setFormError("Please complete all required fields.");
       return;
     }
     setFormError("");
-    save.mutate(value);
+    save.mutate({ ...value, dueDate: value.dueDate || null });
   }
   function clearFilters() {
     setSearch("");
@@ -236,10 +302,11 @@ export default function ContractAlignmentMeeting() {
         </div>
         <Button
           onClick={() => openForm(null)}
-          disabled={!canWrite}
+          disabled={!canWrite || transfer.isPending}
           className="gap-1.5"
         >
-          <Plus className="h-4 w-4" /> Add Action Item
+          <Plus className="h-4 w-4" />{" "}
+          {parkingTab ? "Add Agenda" : "Add Action Item"}
         </Button>
       </div>
 
@@ -252,7 +319,10 @@ export default function ContractAlignmentMeeting() {
         className="border rounded-lg bg-card overflow-hidden"
       >
         <div className="px-3 py-2 border-b">
-          <TabsList aria-label="Action item state">
+          <TabsList
+            aria-label="Alignment meeting records"
+            className="h-auto flex flex-wrap w-fit max-w-full"
+          >
             <TabsTrigger value="open" className="gap-2">
               Open Action Item{" "}
               <span className="text-[11px] tabular-nums">({openCount})</span>
@@ -261,19 +331,55 @@ export default function ContractAlignmentMeeting() {
               Closed Action Item{" "}
               <span className="text-[11px] tabular-nums">({closedCount})</span>
             </TabsTrigger>
+            <TabsTrigger value="parking" className="gap-2">
+              Parking Lot{" "}
+              <span className="text-[11px] tabular-nums">({parkingCount})</span>
+            </TabsTrigger>
           </TabsList>
         </div>
+        {parkingTab && (
+          <div className="px-3 py-3 border-b flex items-center justify-between gap-3 flex-wrap">
+            <p className="text-xs text-muted-foreground">
+              Enter agendas before the meeting. After the meeting, transfer all
+              parking lot agendas to Open Action Item.
+            </p>
+            <Button
+              size="sm"
+              className="gap-1.5"
+              disabled={
+                !canWrite ||
+                transfer.isPending ||
+                query.isPending ||
+                query.isError ||
+                parkingCount === 0
+              }
+              onClick={() => transfer.mutate()}
+              title="Transfer every parking lot agenda, including agendas hidden by search or filters"
+            >
+              {transfer.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ArrowRightLeft className="h-4 w-4" />
+              )}{" "}
+              Transfer Agenda ({parkingCount})
+            </Button>
+          </div>
+        )}
         <div className="px-3 py-2 border-b flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 max-w-md min-w-[200px]">
             <Label htmlFor="alignment-search" className="sr-only">
-              Search action items
+              {parkingTab ? "Search agendas" : "Search action items"}
             </Label>
             <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
             <Input
               id="alignment-search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search action item, description, personnel..."
+              placeholder={
+                parkingTab
+                  ? "Search agenda, description, personnel..."
+                  : "Search action item, description, personnel..."
+              }
               className="h-8 pl-7 pr-8 text-xs"
             />
             {search && (
@@ -297,7 +403,8 @@ export default function ContractAlignmentMeeting() {
             </button>
           )}
           <span className="ml-auto text-xs text-muted-foreground">
-            {rows.length} of {tabRows.length} action items
+            {rows.length} of {tabRows.length}{" "}
+            {parkingTab ? "agendas" : "action items"}
           </span>
         </div>
         <TabsContent value={tab} className="mt-0">
@@ -318,8 +425,9 @@ export default function ContractAlignmentMeeting() {
             <div className="overflow-auto max-h-[calc(100vh-290px)] min-h-[160px]">
               <table className="w-full min-w-[1000px] text-[11px] border-collapse [&_th]:border-r [&_th]:border-border/60 [&_td]:border-r [&_td]:border-border/60">
                 <caption className="sr-only">
-                  {tab === "closed" ? "Closed" : "Open"} alignment meeting
-                  action items
+                  {parkingTab
+                    ? "Parking lot agendas"
+                    : `${tab === "closed" ? "Closed" : "Open"} alignment meeting action items`}
                 </caption>
                 <thead className="sticky top-0 z-20 bg-muted shadow-[0_1px_0_0_hsl(var(--border))]">
                   <tr className="border-b border-border bg-muted [&_th]:px-2 [&_th]:py-2 [&_th]:font-semibold [&_th]:text-muted-foreground">
@@ -330,7 +438,7 @@ export default function ContractAlignmentMeeting() {
                       No
                     </th>
                     <th scope="col" className="text-left w-[22%]">
-                      Action Item
+                      {parkingTab ? "Agenda" : "Action Item"}
                     </th>
                     <th scope="col" className="text-left w-[32%]">
                       Description
@@ -338,12 +446,14 @@ export default function ContractAlignmentMeeting() {
                     <th scope="col" className="w-32">
                       <div className="flex items-center justify-center gap-1">
                         Status{" "}
-                        <ValueListFilter
-                          label="Status"
-                          values={tabRows.map((row) => row.status)}
-                          selected={statusFilter}
-                          onChange={setStatusFilter}
-                        />
+                        {!parkingTab && (
+                          <ValueListFilter
+                            label="Status"
+                            values={tabRows.map((row) => row.status)}
+                            selected={statusFilter}
+                            onChange={setStatusFilter}
+                          />
+                        )}
                       </div>
                     </th>
                     <th scope="col" className="w-32">
@@ -351,7 +461,9 @@ export default function ContractAlignmentMeeting() {
                         Due Date{" "}
                         <DateTreeFilter
                           label="Due Date"
-                          dates={tabRows.map((row) => row.dueDate)}
+                          dates={tabRows
+                            .map((row) => row.dueDate)
+                            .filter((date): date is string => !!date)}
                           selected={dateFilter}
                           onChange={setDateFilter}
                         />
@@ -393,29 +505,46 @@ export default function ContractAlignmentMeeting() {
                         className="px-3 py-10 text-center text-muted-foreground"
                       >
                         {filtersActive
-                          ? "No action items match your search or filters."
-                          : tab === "closed"
-                            ? "No closed action items yet."
-                            : "No open action items yet. Add an action item to record a meeting follow-up."}
+                          ? parkingTab
+                            ? "No agendas match your search or filters."
+                            : "No action items match your search or filters."
+                          : parkingTab
+                            ? "No parking lot agendas yet. Add an agenda before the meeting."
+                            : tab === "closed"
+                              ? "No closed action items yet."
+                              : "No open action items yet. Add an action item to record a meeting follow-up."}
                       </td>
                     </tr>
                   ) : (
                     rows.map((row, index) => {
-                      const overdue =
-                        !isAlignmentItemClosed(row.status) &&
-                        row.dueDate < today;
+                      const activeDueDate =
+                        !row.isParkingLot && !isAlignmentItemClosed(row.status)
+                          ? row.dueDate
+                          : null;
+                      const overdue = !!activeDueDate && activeDueDate < today;
+                      const dueSoon =
+                        !!activeDueDate &&
+                        activeDueDate >= today &&
+                        activeDueDate <= fiveDaysAhead;
                       const tint = overdue
-                        ? "bg-red-50 dark:bg-red-500/10"
-                        : index % 2
-                          ? "bg-muted/25"
-                          : "";
+                        ? "bg-red-100 dark:bg-red-500/20"
+                        : dueSoon
+                          ? "bg-yellow-100 dark:bg-yellow-500/20"
+                          : index % 2
+                            ? "bg-muted/25"
+                            : "";
+                      const hoverTint = overdue
+                        ? "hover:bg-red-100 dark:hover:bg-red-500/20"
+                        : dueSoon
+                          ? "hover:bg-yellow-100 dark:hover:bg-yellow-500/20"
+                          : "hover:bg-muted/20";
                       const busy =
                         changeStatus.isPending &&
                         changeStatus.variables?.row.id === row.id;
                       return (
                         <tr
                           key={row.id}
-                          className={`border-b border-border/60 hover:bg-muted/20 ${tint}`}
+                          className={`border-b border-border/60 ${hoverTint} ${tint}`}
                         >
                           <td className="text-center text-muted-foreground px-2 py-2 sticky left-0 z-10 bg-card">
                             <span
@@ -427,37 +556,50 @@ export default function ContractAlignmentMeeting() {
                             {row.actionItem}
                           </td>
                           <td className="px-2 py-2 align-top whitespace-pre-wrap break-words">
-                            {row.description}
+                            {row.description || "—"}
                           </td>
                           <td className="px-2 py-2 text-center align-top">
-                            <select
-                              aria-label={`Status for ${row.actionItem}`}
-                              value={row.status}
-                              disabled={!canWrite || changeStatus.isPending}
-                              onChange={(event) =>
-                                changeStatus.mutate({
-                                  row,
-                                  status: event.target.value as AlignmentStatus,
-                                })
-                              }
-                              className={`rounded border border-transparent px-1.5 py-0.5 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60 ${statusStyle[row.status]}`}
-                            >
-                              {ALIGNMENT_STATUSES.map((status) => (
-                                <option
-                                  key={status}
-                                  className="bg-background text-foreground"
-                                >
-                                  {status}
-                                </option>
-                              ))}
-                            </select>
+                            {row.isParkingLot ? (
+                              <span className="inline-flex rounded px-1.5 py-0.5 font-medium bg-muted text-muted-foreground">
+                                Parking Lot
+                              </span>
+                            ) : (
+                              <select
+                                aria-label={`Status for ${row.actionItem}`}
+                                value={row.status}
+                                disabled={
+                                  !canWrite ||
+                                  changeStatus.isPending ||
+                                  transfer.isPending
+                                }
+                                onChange={(event) =>
+                                  changeStatus.mutate({
+                                    row,
+                                    status: event.target
+                                      .value as AlignmentStatus,
+                                  })
+                                }
+                                className={`rounded border border-transparent px-1.5 py-0.5 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60 ${statusStyle[row.status]}`}
+                              >
+                                {ALIGNMENT_STATUSES.map((status) => (
+                                  <option
+                                    key={status}
+                                    className="bg-background text-foreground"
+                                  >
+                                    {status}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
                           </td>
                           <td className="px-2 py-2 text-center align-top whitespace-nowrap">
                             <span
                               className={
                                 overdue
                                   ? "text-red-700 dark:text-red-300 font-medium"
-                                  : ""
+                                  : dueSoon
+                                    ? "text-yellow-800 dark:text-yellow-300 font-medium"
+                                    : ""
                               }
                             >
                               {formatDate(row.dueDate)}
@@ -467,9 +609,14 @@ export default function ContractAlignmentMeeting() {
                                 Overdue
                               </span>
                             )}
+                            {dueSoon && (
+                              <span className="block text-[10px] text-yellow-800 dark:text-yellow-300">
+                                Due soon
+                              </span>
+                            )}
                           </td>
                           <td className="px-2 py-2 align-top whitespace-pre-wrap break-words">
-                            {row.assignedPersonnel}
+                            {row.assignedPersonnel || "—"}
                           </td>
                           <td className="px-2 py-1 text-center align-top whitespace-nowrap">
                             <Button
@@ -478,37 +625,47 @@ export default function ContractAlignmentMeeting() {
                               className="h-7 w-7 p-0"
                               aria-label={`Edit ${row.actionItem}`}
                               title="Edit action item"
-                              disabled={!canWrite || changeStatus.isPending}
+                              disabled={
+                                !canWrite ||
+                                changeStatus.isPending ||
+                                transfer.isPending
+                              }
                               onClick={() => openForm(row)}
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 px-1.5 gap-1 text-[11px]"
-                              disabled={!canWrite || changeStatus.isPending}
-                              onClick={() =>
-                                changeStatus.mutate({
-                                  row,
-                                  status: isAlignmentItemClosed(row.status)
-                                    ? "Open"
-                                    : "Closed",
-                                })
-                              }
-                              aria-label={`${isAlignmentItemClosed(row.status) ? "Reopen" : "Close"} ${row.actionItem}`}
-                            >
-                              {busy ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : isAlignmentItemClosed(row.status) ? (
-                                <RotateCcw className="h-3.5 w-3.5" />
-                              ) : (
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                              )}
-                              {isAlignmentItemClosed(row.status)
-                                ? "Reopen"
-                                : "Close"}
-                            </Button>
+                            {!row.isParkingLot && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-1.5 gap-1 text-[11px]"
+                                disabled={
+                                  !canWrite ||
+                                  changeStatus.isPending ||
+                                  transfer.isPending
+                                }
+                                onClick={() =>
+                                  changeStatus.mutate({
+                                    row,
+                                    status: isAlignmentItemClosed(row.status)
+                                      ? "Open"
+                                      : "Closed",
+                                  })
+                                }
+                                aria-label={`${isAlignmentItemClosed(row.status) ? "Reopen" : "Close"} ${row.actionItem}`}
+                              >
+                                {busy ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : isAlignmentItemClosed(row.status) ? (
+                                  <RotateCcw className="h-3.5 w-3.5" />
+                                ) : (
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                )}
+                                {isAlignmentItemClosed(row.status)
+                                  ? "Reopen"
+                                  : "Close"}
+                              </Button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -537,11 +694,18 @@ export default function ContractAlignmentMeeting() {
         <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
-              {editing ? "Edit Action Item" : "Add Action Item"}
+              {agendaForm
+                ? editing
+                  ? "Edit Agenda"
+                  : "Add Agenda"
+                : editing
+                  ? "Edit Action Item"
+                  : "Add Action Item"}
             </DialogTitle>
             <DialogDescription>
-              Record the action, meeting details, assigned personnel, and due
-              date.
+              {agendaForm
+                ? "Enter an agenda for the next meeting. Details, due date, and assigned personnel can be added when known."
+                : "Record the action, meeting details, assigned personnel, and due date."}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={submit} className="space-y-4">
@@ -550,7 +714,9 @@ export default function ContractAlignmentMeeting() {
               className="space-y-4"
             >
               <div className="space-y-1.5">
-                <Label htmlFor="alignment-action">Action Item *</Label>
+                <Label htmlFor="alignment-action">
+                  {agendaForm ? "Agenda *" : "Action Item *"}
+                </Label>
                 <Input
                   id="alignment-action"
                   value={form.actionItem}
@@ -559,58 +725,68 @@ export default function ContractAlignmentMeeting() {
                   }
                   required
                   maxLength={250}
-                  placeholder="What needs to be done?"
+                  placeholder={
+                    agendaForm
+                      ? "What would you like to discuss?"
+                      : "What needs to be done?"
+                  }
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="alignment-description">Description *</Label>
+                <Label htmlFor="alignment-description">
+                  Description{!agendaForm && " *"}
+                </Label>
                 <Textarea
                   id="alignment-description"
                   value={form.description}
                   onChange={(event) =>
                     setForm({ ...form, description: event.target.value })
                   }
-                  required
+                  required={!agendaForm}
                   maxLength={10000}
                   rows={4}
                   placeholder="Meeting discussion, escalation details, and expected outcome"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {!agendaForm && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="alignment-status">Status *</Label>
+                    <select
+                      id="alignment-status"
+                      value={form.status}
+                      onChange={(event) =>
+                        setForm({
+                          ...form,
+                          status: event.target.value as AlignmentStatus,
+                        })
+                      }
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      {ALIGNMENT_STATUSES.map((status) => (
+                        <option key={status}>{status}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="space-y-1.5">
-                  <Label htmlFor="alignment-status">Status *</Label>
-                  <select
-                    id="alignment-status"
-                    value={form.status}
-                    onChange={(event) =>
-                      setForm({
-                        ...form,
-                        status: event.target.value as AlignmentStatus,
-                      })
-                    }
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  >
-                    {ALIGNMENT_STATUSES.map((status) => (
-                      <option key={status}>{status}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="alignment-due-date">Due Date *</Label>
+                  <Label htmlFor="alignment-due-date">
+                    Due Date{!agendaForm && " *"}
+                  </Label>
                   <Input
                     id="alignment-due-date"
                     type="date"
-                    value={form.dueDate}
+                    value={form.dueDate ?? ""}
                     onChange={(event) =>
                       setForm({ ...form, dueDate: event.target.value })
                     }
-                    required
+                    required={!agendaForm}
                   />
                 </div>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="alignment-personnel">
-                  Assigned Personnel *
+                  Assigned Personnel{!agendaForm && " *"}
                 </Label>
                 <Input
                   id="alignment-personnel"
@@ -618,7 +794,7 @@ export default function ContractAlignmentMeeting() {
                   onChange={(event) =>
                     setForm({ ...form, assignedPersonnel: event.target.value })
                   }
-                  required
+                  required={!agendaForm}
                   maxLength={500}
                   placeholder="Name or names of responsible personnel"
                 />
@@ -642,7 +818,11 @@ export default function ContractAlignmentMeeting() {
                 {save.isPending && (
                   <Loader2 className="h-4 w-4 animate-spin mr-2" />
                 )}
-                {editing ? "Save Changes" : "Add Action Item"}
+                {editing
+                  ? "Save Changes"
+                  : agendaForm
+                    ? "Add Agenda"
+                    : "Add Action Item"}
               </Button>
             </DialogFooter>
           </form>
