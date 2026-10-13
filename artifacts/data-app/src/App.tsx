@@ -173,7 +173,9 @@ function AuthenticatedRouter() {
         <Route path="/system/companies">
           <ModuleRoute moduleKey="system" component={SystemCompanies} />
         </Route>
-        <Route path="/timesheet-mcs" component={TimesheetMCS} />
+        <Route path="/timesheet-mcs">
+          <ModuleRoute moduleKey="contract_management" component={TimesheetMCS} />
+        </Route>
         <Route path="/performance" component={Performance} />
         <Route path="/contact-depository" component={ContactDepository} />
         <Route

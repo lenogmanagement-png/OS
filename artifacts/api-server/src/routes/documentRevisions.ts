@@ -18,6 +18,7 @@ import {
   documentRevisionsTable,
 } from "@workspace/db";
 import { requireContractSuperAdmin } from "../middlewares/auth";
+import { sorTypeOf } from "../lib/mcsStage";
 import {
   DOCUMENT_LABEL,
   isLocked,
@@ -149,6 +150,10 @@ router.post(
       });
       return;
     }
+    if ((await sorTypeOf(contract)) !== "Support Services SoR") {
+      res.status(400).json({ error: "Approve this SRF through the MCS stage after finalising every period." });
+      return;
+    }
     if (isLocked(contract, kind)) {
       res.status(400).json({ error: "This claim is already approved." });
       return;
@@ -216,6 +221,10 @@ router.post(
       return;
     }
     const { contract, kind } = found;
+    if (kind === "claim" && (await sorTypeOf(contract)) !== "Support Services SoR") {
+      res.status(400).json({ error: "Start this SRF's revision through the MCS stage." });
+      return;
+    }
     if (!isLocked(contract, kind)) {
       res.status(400).json({
         error: `${DOCUMENT_LABEL[kind]} is not approved, so there is nothing to revise — it can be edited directly.`,

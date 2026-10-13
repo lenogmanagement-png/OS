@@ -1,3 +1,4 @@
+import { usesCustomSor } from "@/lib/sor-types";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useQuery, useQueries } from "@tanstack/react-query";
@@ -583,7 +584,7 @@ function SorTab({
   const path =
     picked?.sorType === "Support Services SoR"
       ? "support-services-sor"
-      : picked?.sorType === "Direct SoR"
+      : usesCustomSor(picked?.sorType)
         ? "direct-sor"
         : "sor";
   const { rows, loading, error } = useScopedRows(path, contracts, selection);
@@ -592,7 +593,7 @@ function SorTab({
       {selection === ALL ? (
         <div className="rounded-lg border p-4 text-sm text-muted-foreground">
           Pick a contract — a contract's rates live in a different table
-          depending on its SoR type (Fixed, Support Services, Direct), so
+          depending on its SoR type (Fixed, Support Services, Direct, Samur), so
           there is no single list to show across all of them.
         </div>
       ) : (

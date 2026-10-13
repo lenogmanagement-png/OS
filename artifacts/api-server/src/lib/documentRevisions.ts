@@ -250,7 +250,7 @@ export async function startRevision(opts: {
   // worse than a little duplication.
   const set: Partial<Contract> =
     kind === "claim"
-      ? { claimStatus: "Draft", claimRevision: revision + 1 }
+      ? { claimStatus: "Draft", claimRevision: revision + 1, mcsDocStatus: null, mcsApproved: false }
       : kind === "quotation"
         ? {
             quotationRevision: revision + 1,
@@ -273,6 +273,7 @@ export async function startRevision(opts: {
         : {
             invoiceRevision: revision + 1,
             invoiceStatus: "Draft",
+            invoiceApproved: false,
             invoiceRevisionHistory: [
               ...(contract.invoiceRevisionHistory ?? []),
               {

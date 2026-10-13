@@ -1,3 +1,4 @@
+import { usesCustomSor } from "@/lib/sor-types";
 import {
   useState,
   useMemo,
@@ -1451,13 +1452,11 @@ function buildColumns(
     },
   ];
   // Fixed SoR: set by the MCS stage box, so shown but not editable here.
-  return mcsStageDriven
-    ? cols.map((c) =>
-        c.key === "mcsDocStatus" || c.key === "cwcApproval"
+  return cols.map((c) =>
+        c.key === "mcsDocStatus" || (mcsStageDriven && c.key === "cwcApproval")
           ? { ...c, type: "readonly" as const }
           : c,
-      )
-    : cols;
+      );
 }
 
 // Maps a field key to its ColumnDef — used by the grouped cells below
@@ -2102,7 +2101,7 @@ export default function SrfList({
         ? sections
         : uniqueValues(records, "section"),
       showParentContract,
-      sorType === "Fixed SoR",
+      sorType === "Fixed SoR" || usesCustomSor(sorType),
     );
     // Dropped from the column set, not just hidden — see CONFIDENTIAL_KEYS.
     // This is what keeps them out of the Columns menu and the export too.

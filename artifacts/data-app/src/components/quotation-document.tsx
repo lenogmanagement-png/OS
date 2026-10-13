@@ -1,3 +1,4 @@
+import { usesCustomSor } from "@/lib/sor-types";
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
 import { printArea } from "@/lib/print-utils";
@@ -103,7 +104,7 @@ export function QuotationDocument({
 
   const rows: ProposalRow[] = proposals ?? [];
   const isSupportServices = sorType === "Support Services SoR";
-  const isDirectSor = sorType === "Direct SoR";
+  const isDirectSor = usesCustomSor(sorType);
 
   // One numbered "ITEM" row per position. For Support Services, grouping
   // also includes the worker (or row id, as a fallback) so two different

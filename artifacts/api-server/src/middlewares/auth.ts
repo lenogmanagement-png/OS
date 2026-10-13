@@ -420,6 +420,7 @@ const VIEW_ONLY_PATH_PREFIXES: [string, ModuleKey][] = [
   ["/proposals", "contract_management"],
   ["/manpower", "contract_management"],
   ["/timesheets", "contract_management"],
+  ["/mcs", "contract_management"],
   ["/transmittals", "contract_management"],
   ["/attachments", "contract_management"],
   ["/signatures", "contract_management"],

@@ -1,3 +1,4 @@
+import { usesCustomSor, SOR_TYPES } from "@/lib/sor-types";
 import { useEffect, useRef, useMemo, useState, useCallback } from "react";
 import { useParams, useLocation, useSearch } from "wouter";
 import { useForm, Controller, useFieldArray, useWatch } from "react-hook-form";
@@ -387,7 +388,7 @@ const TYPES = [
   "Material Supply",
   "Project/Other Services",
 ];
-const SOR_TYPES = ["Fixed SoR", "Support Services SoR", "Direct SoR"];
+
 const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
 const SRF_STATUSES = ["Pending Invoice", "Invoiced", "Signed", "Complete"];
 
@@ -2745,46 +2746,9 @@ function Stage5({
   }[];
 }) {
   const isSupportServices = sorType === "Support Services SoR";
-  const isDirectSor = sorType === "Direct SoR";
-  // Fixed SoR's MCS runs through the stage box in the MCS editor (Finalise /
-  // Approve / Revise), which sets MCS status, MCS Approved and CWC itself —
-  // so none of the manual inputs below are shown for it.
-  const isFixedSor = sorType === "Fixed SoR";
+  const isDirectSor = usesCustomSor(sorType);
   const sorContractId = parentContractId || contractId;
   const { user } = useAuth();
-  const { toast } = useToast();
-  const [approving, setApproving] = useState(false);
-  const canApprove =
-    !isSupportServices &&
-    isContractSuperAdmin(user) &&
-    mcsDocStatus === "Pending Approval";
-
-  async function handleApprove() {
-    if (!id) return;
-    setApproving(true);
-    try {
-      const res = await fetch(`/api/contracts/${id}/mcs-approve`, {
-        method: "POST",
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body?.error || "Failed to approve");
-      setValue?.("mcsDocStatus", "Approved", { shouldDirty: false });
-      setValue?.("mcsApproved", true, { shouldDirty: false });
-      setValue?.("srfSubmission", "Pending Invoice", { shouldDirty: false });
-      toast({
-        title: "Manpower Control Sheet approved",
-        description: "This SRF is now Pending Invoice for the Finance team.",
-      });
-    } catch (err) {
-      toast({
-        title: "Failed to approve",
-        description: err instanceof Error ? err.message : undefined,
-        variant: "destructive",
-      });
-    } finally {
-      setApproving(false);
-    }
-  }
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2801,62 +2765,13 @@ function Stage5({
           {...register("tsFromWorker")}
         />
       </F>
-      {!isSupportServices && !isFixedSor && (
-        <div className="sm:col-span-2">
-          <Chk
-            label="Manpower Control Sheet Approved"
-            name="mcsApproved"
-            control={control}
-            hint="Marks this stage complete"
-          />
-        </div>
-      )}
-      {!isSupportServices && !isFixedSor && (
-        <Sel
-          label="Manpower Control Sheet Doc Status"
-          name="mcsDocStatus"
-          options={MCS_STATUSES}
-          control={control}
-        />
-      )}
-      {!isFixedSor && (
+      {isSupportServices && (
         <Sel
           label="CWC Approval"
           name="cwcApproval"
           options={YES_NO}
           control={control}
         />
-      )}
-
-      {!isSupportServices && !isFixedSor && mcsDocStatus === "Pending Approval" && (
-        <div className="sm:col-span-2 flex items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
-          <div>
-            <p className="text-sm font-medium text-amber-800">
-              Manpower Control Sheet is pending approval
-            </p>
-            <p className="text-xs text-amber-700 mt-0.5">
-              {canApprove
-                ? "Review the sheet below, then approve to move this SRF to Pending Invoice."
-                : "Waiting on a super admin to review and approve."}
-            </p>
-          </div>
-          {canApprove && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleApprove}
-              disabled={approving}
-              className="gap-2 shrink-0 bg-emerald-600 hover:bg-emerald-700"
-            >
-              {approving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Check className="w-4 h-4" />
-              )}
-              {approving ? "Approving…" : "Approve"}
-            </Button>
-          )}
-        </div>
       )}
 
       {/* Direct SoR only, and deliberately above the Manpower Control Sheet:
@@ -3266,6 +3181,7 @@ function Stage6({
               if (!setValue) return;
               const opts = { shouldDirty: false };
               setValue("invoiceStatus", r.invoiceStatus, opts);
+              setValue("invoiceApproved", !!r.invoiceApproved, opts);
               setValue("invoiceRevision", r.invoiceRevision, opts);
               setValue(
                 "invoiceRevisionHistory",
@@ -4087,6 +4003,18 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     if (!isNew) setValue("mcsClaimValue", recordMcsClaim);
   }, [recordMcsClaim, isNew, setValue]);
 
+  useEffect(() => {
+    if (isNew || !record) return;
+    const opts = { shouldDirty: false };
+    setValue("mcsDocStatus", record.mcsDocStatus ?? "", opts);
+    setValue("mcsApproved", !!record.mcsApproved, opts);
+    setValue("invoiceStatus", record.invoiceStatus ?? "Draft", opts);
+    setValue("invoiceApproved", !!record.invoiceApproved, opts);
+    setValue("invoiceRevision", record.invoiceRevision ?? 0, opts);
+    setValue("invoiceRevisionHistory", record.invoiceRevisionHistory ?? [], opts);
+    setValue("invoiceAmount", record.invoiceAmount ?? null, opts);
+  }, [record, isNew, setValue]);
+
   // Note: child SRFs no longer blindly inherit the parent's own CTR Number.
   // Each section/department registered on the parent carries its own CTR
   // Code, and picking a Section in Stage 1 sets the SRF's CTR Code to match
@@ -4280,7 +4208,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     [vals.costListing],
   );
   const costFollowsListing =
-    effectiveSorType === "Direct SoR" && costListingSum != null;
+    usesCustomSor(effectiveSorType) && costListingSum != null;
   useEffect(() => {
     if (!costFollowsListing) return;
     // An accepted MCS cost is a deliberate, revision-controlled decision and
@@ -4938,7 +4866,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                       parentManpower={parentManpower ?? []}
                       manpowerRows={vals.manpowerRows ?? []}
                     />
-                    {effectiveSorType === "Direct SoR" ? (
+                    {usesCustomSor(effectiveSorType) ? (
                       <div className="sm:col-span-2 mt-4">
                         <JCTTicket
                           contract={buildJctRecord(

@@ -2,14 +2,13 @@ import { eq } from "drizzle-orm";
 import { db, contractsTable, mcsSheets } from "@workspace/db";
 
 /**
- * The Fixed SoR Manpower Control Sheet stage: Draft → Finalised → Approved,
+ * The Fixed and Direct SoR Manpower Control Sheet stage: Draft → Finalised → Approved,
  * with Revise reopening an approved MCS as a new revision.
  *
  * Status lives in `contracts.mcsDocStatus` (blank = Draft). Finalise is the
  * MCS editor's Finalise button (POST /mcs/:sheetId/accept-claim); Approve and
- * Revise are POST /contracts/:id/mcs-stage/{approve,revise}. Only Fixed SoR
- * SRFs use it — Direct SoR keeps the super-admin approval banner and Support
- * Services has no MCS — so every rule here is a no-op for other types.
+ * Revise are POST /contracts/:id/mcs-stage/{approve,revise}. Support Services
+ * has its own claim document and does not use these stages.
  *
  * An approved MCS is locked: every route that changes an MCS sheet, its
  * entries or its signature calls `assertMcsEditable` first. A finalised but
@@ -53,13 +52,14 @@ export async function sorTypeOf(
 export async function usesMcsStage(
   row: typeof contractsTable.$inferSelect,
 ): Promise<boolean> {
-  return (await sorTypeOf(row)) === "Fixed SoR";
+  const type = await sorTypeOf(row);
+  return type === "Fixed SoR" || type === "Direct SoR" || type === "Samur SOR";
 }
 
 /**
  * Throw McsLockedError if this SRF's MCS is approved; un-finalise it if it
  * is only finalised. A null contract id (a sheet not tied to an SRF) and
- * any non-Fixed-SoR SRF pass untouched.
+ * a Support Services SRF pass untouched.
  */
 export async function assertMcsEditable(
   contractId: number | null | undefined,
@@ -75,7 +75,7 @@ export async function assertMcsEditable(
   if (isMcsFinalised(row.mcsDocStatus)) {
     await db
       .update(contractsTable)
-      .set({ mcsDocStatus: null })
+      .set({ mcsDocStatus: null, mcsApproved: false, cwcApproval: null })
       .where(eq(contractsTable.id, row.id));
   }
 }
@@ -84,10 +84,15 @@ export async function assertMcsEditable(
 export async function assertSheetEditable(sheetId: number): Promise<void> {
   if (!Number.isFinite(sheetId)) return;
   const [sheet] = await db
-    .select({ contractId: mcsSheets.contractId })
+    .select({ contractId: mcsSheets.contractId, claimSnapshot: mcsSheets.claimSnapshot })
     .from(mcsSheets)
     .where(eq(mcsSheets.id, sheetId));
   await assertMcsEditable(sheet?.contractId);
+  if (sheet?.claimSnapshot && !sheet.claimSnapshot.dirty) {
+    await db.update(mcsSheets)
+      .set({ claimSnapshot: { ...sheet.claimSnapshot, dirty: true } })
+      .where(eq(mcsSheets.id, sheetId));
+  }
 }
 
 /** Answer an McsLockedError as 423, or report it was not one. */

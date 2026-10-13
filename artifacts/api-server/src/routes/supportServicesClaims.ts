@@ -609,7 +609,7 @@ router.post("/contracts/:id/support-services-claim/sync-invoice", async (req, re
 
   const [updated] = await db
     .update(contractsTable)
-    .set({ claimStatus: "Approved", updatedAt: new Date() })
+    .set({ claimStatus: "Approved", mcsDocStatus: "Approved", mcsApproved: true, updatedAt: new Date() })
     .where(eq(contractsTable.id, id))
     .returning();
 

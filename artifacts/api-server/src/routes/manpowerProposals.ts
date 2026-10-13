@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, and } from "drizzle-orm";
 import { assertProposalUnlocked, handleLocked } from "../lib/documentRevisions";
+import { samurHours, samurDaysFromEntry } from "@workspace/db/samur-claims";
 import {
   db,
   manpowerProposalsTable,
@@ -71,7 +72,9 @@ function computeProposal(row: Record<string, any>): Record<string, any> {
     qty: toNum(row.qty),
     duration: toNum(row.duration),
     unitPrice: toNum(row.unitPrice),
-    totalAmount: parseFloat(totalAmount.toFixed(2)),
+    totalAmount: row.category === "invoice" && row.totalAmount != null
+      ? Number(row.totalAmount)
+      : parseFloat(totalAmount.toFixed(2)),
     epfRate: toNum(row.epfRate) ?? epfRate,
     epfAmount: parseFloat(epfAmount.toFixed(2)),
     socsoRate: toNum(row.socsoRate) ?? socsoRate,
@@ -203,15 +206,19 @@ router.get("/contracts/:id/manhours", async (req, res): Promise<void> => {
     if (hours > 0) bySrf.set(srfId, (bySrf.get(srfId) ?? 0) + hours);
   };
 
-  if (parent?.sorType === "Direct SoR") {
+  if (parent?.sorType === "Direct SoR" || parent?.sorType === "Samur SOR") {
     const entries = await db
-      .select({ srfId: contractsTable.id, entry: timesheetEntries })
+      .select({ srfId: contractsTable.id, entry: timesheetEntries, sheet: { month: mcsSheets.month, year: mcsSheets.year, dateFrom: mcsSheets.dateFrom, dateTo: mcsSheets.dateTo } })
       .from(contractsTable)
       .innerJoin(mcsSheets, eq(mcsSheets.contractId, contractsTable.id))
       .innerJoin(timesheetEntries, eq(timesheetEntries.mcsSheetId, mcsSheets.id))
       .where(eq(contractsTable.parentContractId, parentId));
 
-    for (const { srfId, entry } of entries) {
+    for (const { srfId, entry, sheet } of entries) {
+      if (parent.sorType === "Samur SOR") {
+        add(srfId, samurHours(samurDaysFromEntry(entry), sheet).total);
+        continue;
+      }
       let hours = 0;
       for (const [col, value] of Object.entries(entry)) {
         if (!MCS_DAY_COLUMN.test(col)) continue;

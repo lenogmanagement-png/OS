@@ -44,6 +44,8 @@ export const directSorLinesTable = pgTable("direct_sor_lines", {
   itemCode: text("item_code"),
   rate: numeric("rate", { precision: 18, scale: 2 }),
   unit: text("unit"), // user-defined, e.g. "RM/Month", "RM/Trip", "Lump Sum"
+  // Samur SOR only: which plotted MCS hour column this rate bills.
+  mcsHourType: text("mcs_hour_type").$type<"normal" | "ot" | "sun_ph" | "ph" | "total" | null>(),
   sortOrder: integer("sort_order").notNull().default(0),
 
   createdAt: timestamp("created_at", { withTimezone: true })

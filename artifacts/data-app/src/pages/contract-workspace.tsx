@@ -1,3 +1,5 @@
+import { SAMUR_HOUR_SOURCES } from "@workspace/db/samur-claims";
+import { usesCustomSor } from "@/lib/sor-types";
 import { useState, useEffect, useMemo, Fragment } from "react";
 import { createPortal } from "react-dom";
 import { useParams, Link, useLocation, useSearch } from "wouter";
@@ -478,7 +480,7 @@ export default function ContractWorkspace() {
     },
   );
   const isSupportServices = contract?.sorType === "Support Services SoR";
-  const isDirectSor = contract?.sorType === "Direct SoR";
+  const isDirectSor = usesCustomSor(contract?.sorType);
   const { data: supportServicesSor, isLoading: supportServicesSorLoading } =
     useQuery({
       queryKey: ["support-services-sor", id],
@@ -1097,6 +1099,7 @@ export default function ContractWorkspace() {
             />
           ) : isDirectSor ? (
             <DirectSorTable
+              sorType={contract.sorType}
               contractId={id as number}
               data={directSor ?? []}
               isLoading={directSorLoading}
@@ -3407,13 +3410,16 @@ function SupportServicesSorTable({
 
 function DirectSorTable({
   contractId,
+  sorType,
   data,
   isLoading,
 }: {
   contractId: number;
+  sorType?: string | null;
   data: any[];
   isLoading: boolean;
 }) {
+  const isSamur = sorType === "Samur SOR";
   const qc = useQueryClient();
   const { toast } = useToast();
   const { user } = useAuth();
@@ -3425,7 +3431,7 @@ function DirectSorTable({
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [addingLineFor, setAddingLineFor] = useState<number | null>(null);
 
-  const emptyLine = { label: "", itemCode: "", rate: "", unit: "" };
+  const emptyLine = { label: "", itemCode: "", rate: "", unit: isSamur ? "Hours" : "", mcsHourType: "" };
   const [lineForm, setLineForm] = useState<Record<string, string>>(emptyLine);
 
   // One edit session covers both the positions and their rate lines. They
@@ -3455,7 +3461,8 @@ function DirectSorTable({
             label: r.label || "",
             itemCode: r.itemCode || "",
             rate: r.rate != null ? String(r.rate) : "",
-            unit: r.unit || "",
+            unit: isSamur ? "Hours" : r.unit || "",
+            ...(isSamur ? { mcsHourType: r.mcsHourType || "" } : {}),
           },
     save: async (key, f) => {
       const res =
@@ -3472,7 +3479,8 @@ function DirectSorTable({
                 label: f.label,
                 itemCode: f.itemCode || null,
                 rate: f.rate ? Number(f.rate) : null,
-                unit: f.unit || null,
+                unit: isSamur ? "Hours" : f.unit || null,
+                ...(isSamur ? { mcsHourType: f.mcsHourType } : {}),
               }),
             });
       if (!res.ok) {
@@ -3490,6 +3498,7 @@ function DirectSorTable({
       itemCode: "Code",
       rate: "Rate (RM)",
       unit: "Unit",
+      mcsHourType: "MCS hours source",
     },
   });
   const itemRow = (item: any) => ({ ...item, id: -item.id, kind: "item" });
@@ -3562,16 +3571,20 @@ function DirectSorTable({
           label: lineForm.label,
           itemCode: lineForm.itemCode || null,
           rate: lineForm.rate ? Number(lineForm.rate) : null,
-          unit: lineForm.unit || null,
+          unit: isSamur ? "Hours" : lineForm.unit || null,
+          ...(isSamur ? { mcsHourType: lineForm.mcsHourType } : {}),
         }),
       });
-      if (!res.ok) throw new Error("Failed to add line");
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error || "Failed to add rate line");
+      }
       invalidate();
       setLineForm(emptyLine);
       setAddingLineFor(null);
       toast({ title: "Rate line added" });
-    } catch {
-      toast({ title: "Failed to add rate line", variant: "destructive" });
+    } catch (error) {
+      toast({ title: "Failed to add rate line", description: error instanceof Error ? error.message : undefined, variant: "destructive" });
     }
   };
 
@@ -3590,11 +3603,9 @@ function DirectSorTable({
     <div className="bg-card border rounded-lg overflow-hidden">
       <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/30">
         <div>
-          <h3 className="text-sm font-semibold">Direct Schedule of Rate</h3>
+          <h3 className="text-sm font-semibold">{isSamur ? "Samur Schedule of Rate" : "Direct Schedule of Rate"}</h3>
           <p className="text-[11px] text-muted-foreground mt-0.5">
-            Each position has its own list of rate lines — add as many as this
-            contract actually needs, each with its own label, code, rate, and
-            unit.
+            {isSamur ? "Choose an MCS hours source for rates used in the Final Claim. Leave other rates Not assigned; they contribute no claim amount." : "Each position has its own list of rate lines, each with its own label, code, rate, and unit."}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -3750,6 +3761,7 @@ function DirectSorTable({
                             <th className="px-2 py-1.5 text-left font-semibold">
                               Unit
                             </th>
+                            {isSamur && <th className="px-2 py-1.5 text-left font-semibold">MCS hours source</th>}
                             <th className="px-2 py-1.5 w-16"></th>
                           </tr>
                         </thead>
@@ -3770,8 +3782,9 @@ function DirectSorTable({
                                   {gridInput("rate", "0.00", lineEditForm, setLineEditForm, "number", { ...RM, center: true })}
                                 </td>
                                 <td className="p-0">
-                                  {gridInput("unit", "Unit", lineEditForm, setLineEditForm)}
+                                  {isSamur ? <span className="px-2">Hours</span> : gridInput("unit", "Unit", lineEditForm, setLineEditForm)}
                                 </td>
+                                {isSamur && <td className="px-2"><SamurHourSource value={lineEditForm.mcsHourType || ""} onChange={(value) => setLineEditForm((p) => ({ ...p, mcsHourType: value }))} /></td>}
                                 <td className="p-0"></td>
                               </tr>
                             ) : (
@@ -3795,8 +3808,9 @@ function DirectSorTable({
                                   )}
                                 </td>
                                 <td className="px-2 py-1.5 text-muted-foreground">
-                                  {line.unit || "—"}
+                                  {isSamur ? "Hours" : line.unit || "—"}
                                 </td>
+                                {isSamur && <td className="px-2 py-1.5">{SAMUR_HOUR_SOURCES.find((source) => source.value === line.mcsHourType)?.label || "Not assigned"}</td>}
                                 <td className="px-2 py-1.5">
                                   {canEdit && (
                                   <div className="flex items-center gap-1">
@@ -3866,7 +3880,8 @@ function DirectSorTable({
                       <div className="space-y-0.5 w-28">
                         <Label className="text-[10px]">Unit</Label>
                         <Input
-                          value={lineForm.unit}
+                          readOnly={isSamur}
+                          value={isSamur ? "Hours" : lineForm.unit}
                           onChange={(e) =>
                             setLineForm((p) => ({
                               ...p,
@@ -3877,6 +3892,7 @@ function DirectSorTable({
                           className="h-7 text-xs px-2"
                         />
                       </div>
+                      {isSamur && <div className="space-y-0.5 w-40"><Label className="text-[10px]">MCS hours source</Label><SamurHourSource value={lineForm.mcsHourType} onChange={(value) => setLineForm((p) => ({ ...p, mcsHourType: value }))} /></div>}
                       <Button
                         size="sm"
                         className="h-7 text-xs"
@@ -3914,4 +3930,8 @@ function DirectSorTable({
       </div>
     </div>
   );
+}
+
+function SamurHourSource({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return <select aria-label="MCS hours source" value={value} onChange={(event) => onChange(event.target.value)} className="h-7 w-full border rounded bg-background text-xs px-1"><option value="">Not assigned</option>{SAMUR_HOUR_SOURCES.map((source) => <option key={source.value} value={source.value}>{source.label}</option>)}</select>;
 }

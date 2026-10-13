@@ -129,6 +129,8 @@ export type DayHours = {
   timeIn: string | null;
   timeOut: string | null;
   dayType: DayType;
+  /** Separate holiday flag for Samur's PH row, including holidays on Sundays. */
+  isPublicHoliday: boolean;
   /** Clocked span in hours, before lunch. Null where a time is missing. */
   span: number | null;
   /** Span less the lunch break — what gets classified. */
@@ -166,12 +168,14 @@ export function hoursForDay(
   holidays: readonly string[] = LABUAN_PUBLIC_HOLIDAYS,
 ): DayHours {
   const dayType = dayTypeFor(date, holidays);
+  const isPublicHoliday = holidays.includes(isoDate(date));
   const inMins = parseClock(rawIn);
   const outMins = parseClock(rawOut);
   const empty = (issue: DayHours["issue"]): DayHours => ({
     timeIn: inMins == null ? null : hhmm(inMins),
     timeOut: outMins == null ? null : hhmm(outMins),
     dayType,
+    isPublicHoliday,
     span: null,
     worked: null,
     normal: null,
@@ -217,6 +221,7 @@ export function hoursForDay(
     timeIn: hhmm(inMins),
     timeOut: hhmm(outMins),
     dayType,
+    isPublicHoliday,
     span,
     worked,
     // Zero reads as "nothing in this column" everywhere downstream, and the

@@ -76,7 +76,7 @@ export const contractsTable = pgTable("contracts", {
   // original hourly/daily/monthly rate structure; "support_services" uses
   // the Basic Salary / Management Fee / Statutory Contribution structure
   // instead. Only meaningful on the parent contract record.
-  sorType: text("sor_type").notNull().default("Fixed SoR"), // "Fixed SoR" | "Support Services SoR" | "Direct SoR"
+  sorType: text("sor_type").notNull().default("Fixed SoR"), // "Fixed SoR" | "Support Services SoR" | "Direct SoR" | "Samur SOR"
 
   // Quotation
   quotationNo: text("quotation_no").notNull(),
@@ -257,13 +257,13 @@ export const contractsTable = pgTable("contracts", {
 
   // Documentation Status
   // Signed | Pending Approval | Finalised | Approved | [Blank]. For Fixed
-  // SoR it is driven only by the MCS stage box (blank = Draft → Finalised →
+  // and Direct SoR it is driven only by the MCS stage box (blank = Draft → Finalised →
   // Approved; Revise returns it to blank) — see routes/mcsStage.ts.
   mcsDocStatus: text("mcs_doc_status"),
   // Yes | No | Approved. "Approved" is set by approving a Fixed SoR MCS (the
   // stage box) and cleared by revising it; readers treat it like "Yes".
   cwcApproval: text("cwc_approval"),
-  // Fixed SoR MCS revisions: bumped by the stage box's Revise, each with the
+  // Fixed and Direct SoR MCS revisions: bumped by Revise, each with the
   // reason it was reopened.
   mcsRevision: integer("mcs_revision").notNull().default(0),
   mcsRevisionHistory: jsonb("mcs_revision_history").$type<

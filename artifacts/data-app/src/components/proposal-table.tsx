@@ -1,3 +1,4 @@
+import { usesCustomSor } from "@/lib/sor-types";
 import {
   useState,
   useMemo,
@@ -645,7 +646,7 @@ export default function ProposalTable({
     isSupportServices && MONTHLY_MONEY_RATES.includes(row.rateType)
       ? MONTHLY_MONEY_UNIT
       : row.durationUnit || "";
-  const isDirectSor = sorType === "Direct SoR";
+  const isDirectSor = usesCustomSor(sorType);
 
   // Approval lock for whichever document this table is. A submitted quotation
   // and an approved invoice are both read-only until someone starts a

@@ -13,6 +13,8 @@ import {
   signaturesTable,
   manpowerTable,
   hrPayrollSummaryLinesTable,
+  directSorItemsTable,
+  directSorLinesTable,
   type McsCostLine,
   type McsCostEstimate,
   type McsCostRevision,
@@ -45,9 +47,15 @@ import {
   assertSheetEditable,
   handleMcsLocked,
   usesMcsStage,
+  sorTypeOf,
   MCS_FINALISED,
+  McsLockedError,
 } from "../lib/mcsStage";
+import { claimOverridesSchema, parseClaim, combineClaims, claimTotal } from "@workspace/db/mcs-claims";
+import { buildSamurClaim, samurDaysFromEntry } from "@workspace/db/samur-claims";
 const router = Router();
+
+class SamurClaimError extends Error {}
 
 // Maximum number of workers OCR will read out of a single uploaded image.
 // This is a limit on one image, not on the sheet — the editor adds pages on
@@ -616,6 +624,7 @@ router.get("/manpower-timesheets/:periodId/for-mcs", async (req, res) => {
         normalHours: e.normalHours,
         normalOtHours: e.normalOtHours,
         sunPhOtHours: e.sunPhOtHours,
+        isPublicHoliday: e.isPublicHoliday,
       })),
     });
   } catch (err: unknown) {
@@ -687,7 +696,7 @@ router.post("/mcs", async (req, res) => {
 
 router.patch("/mcs/:sheetId", async (req, res) => {
   try {
-    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    // Approved Fixed and Direct SoR MCS records are locked.
     await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     const body = req.body as Record<string, unknown>;
@@ -698,6 +707,13 @@ router.patch("/mcs/:sheetId", async (req, res) => {
       updates.dateTo = body["dateTo"] ? String(body["dateTo"]) : null;
     if (body["title"] !== undefined)
       updates.title = body["title"] ? String(body["title"]) : null;
+    if (body["claimOverrides"] !== undefined) {
+      const overrides = claimOverridesSchema.safeParse(body["claimOverrides"]);
+      if (!overrides.success) {
+        return res.status(400).json({ error: "Claim quantities must be finite, non-negative numbers." });
+      }
+      updates.claimOverrides = overrides.data;
+    }
     const [updated] = await db
       .update(mcsSheets)
       .set(updates)
@@ -737,7 +753,7 @@ router.get("/mcs/:sheetId/entries", async (req, res) => {
 
 router.post("/mcs/:sheetId/entries", async (req, res) => {
   try {
-    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    // Approved Fixed and Direct SoR MCS records are locked.
     await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     const body = req.body as Record<string, unknown>;
@@ -768,7 +784,7 @@ router.post("/mcs/:sheetId/entries", async (req, res) => {
 
 router.put("/mcs/:sheetId/entries/:entryId", async (req, res) => {
   try {
-    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    // Approved Fixed and Direct SoR MCS records are locked.
     await assertSheetEditable(Number(req.params["sheetId"]));
     const entryId = Number(req.params["entryId"]);
     const body = req.body as Record<string, unknown>;
@@ -784,8 +800,9 @@ router.put("/mcs/:sheetId/entries/:entryId", async (req, res) => {
     const [updated] = await db
       .update(timesheetEntries)
       .set(update)
-      .where(eq(timesheetEntries.id, entryId))
+      .where(and(eq(timesheetEntries.id, entryId), eq(timesheetEntries.mcsSheetId, Number(req.params["sheetId"]))))
       .returning();
+    if (!updated) return res.status(404).json({ error: "Entry not found on this sheet" });
 
     await recomputeMcsHasOt(Number(req.params["sheetId"]));
     return res.json(updated);
@@ -799,7 +816,7 @@ router.put("/mcs/:sheetId/entries/:entryId", async (req, res) => {
 // DELETE a whole sheet + all its entries (user-initiated clear/discard)
 router.delete("/mcs/:sheetId", async (req, res) => {
   try {
-    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    // Approved Fixed and Direct SoR MCS records are locked.
     await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     // grab contractId before deleting so we can clear derived fields afterwards
@@ -813,11 +830,20 @@ router.delete("/mcs/:sheetId", async (req, res) => {
       .where(eq(timesheetEntries.mcsSheetId, sheetId));
     await db.delete(mcsSheets).where(eq(mcsSheets.id, sheetId));
     if (contractId) {
-      // clear server-derived fields since the Manpower Control Sheet is gone
+      const remaining = await db.select({ snapshot: mcsSheets.claimSnapshot })
+        .from(mcsSheets).where(eq(mcsSheets.contractId, contractId));
+      const combined = combineClaims(remaining.map((period) => period.snapshot));
       await db
         .update(contractsTable)
-        .set({ mcsClaimValue: null, mcsHasOt: false })
+        .set({
+          mcsClaimValue: combined.lines.length ? combined.value.toFixed(2) : null,
+          jobCompletionLines: combined.lines,
+          mcsDocStatus: null, mcsApproved: false, cwcApproval: null,
+          ...(remaining.length === 0 ? { mcsHasOt: false } : {}),
+        })
         .where(eq(contractsTable.id, contractId));
+      await recomputeMcsHasOt(sheetId, contractId);
+      await syncContractCostFromSheets(contractId);
     }
     return res.json({ success: true });
   } catch (err: unknown) {
@@ -832,7 +858,7 @@ router.delete("/mcs/:sheetId", async (req, res) => {
 // signature, and the audit trail it writes is trustworthy.
 router.post("/mcs/:sheetId/sign", async (req, res) => {
   try {
-    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    // Approved Fixed and Direct SoR MCS records are locked.
     await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     const user = req.user!;
@@ -882,7 +908,7 @@ router.post("/mcs/:sheetId/sign", async (req, res) => {
 // document, but the signer must be able to undo an accidental press.
 router.delete("/mcs/:sheetId/sign", async (req, res) => {
   try {
-    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    // Approved Fixed and Direct SoR MCS records are locked.
     await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     const user = req.user!;
@@ -921,10 +947,13 @@ router.delete("/mcs/:sheetId/sign", async (req, res) => {
 
 router.delete("/mcs/:sheetId/entries/:entryId", async (req, res) => {
   try {
-    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
+    // Approved Fixed and Direct SoR MCS records are locked.
     await assertSheetEditable(Number(req.params["sheetId"]));
     const entryId = Number(req.params["entryId"]);
-    await db.delete(timesheetEntries).where(eq(timesheetEntries.id, entryId));
+    const deleted = await db.delete(timesheetEntries)
+      .where(and(eq(timesheetEntries.id, entryId), eq(timesheetEntries.mcsSheetId, Number(req.params["sheetId"]))))
+      .returning({ id: timesheetEntries.id });
+    if (!deleted.length) return res.status(404).json({ error: "Entry not found on this sheet" });
     await recomputeMcsHasOt(Number(req.params["sheetId"]));
     return res.json({ success: true });
   } catch (err: unknown) {
@@ -1434,6 +1463,7 @@ async function loadSheet(sheetId: number) {
 /** Save the working estimate. Refused once it has been accepted. */
 router.put("/mcs/:sheetId/cost", async (req, res) => {
   try {
+    await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     const sheet = await loadSheet(sheetId);
     if (!sheet) return res.status(404).json({ error: "Sheet not found" });
@@ -1454,6 +1484,7 @@ router.put("/mcs/:sheetId/cost", async (req, res) => {
       .returning();
     return res.json(updated);
   } catch (err: unknown) {
+    if (handleMcsLocked(err, res)) return;
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
@@ -1469,6 +1500,7 @@ router.put("/mcs/:sheetId/cost", async (req, res) => {
  */
 router.post("/mcs/:sheetId/cost/accept", async (req, res) => {
   try {
+    await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     const user = req.user!;
     const sheet = await loadSheet(sheetId);
@@ -1512,6 +1544,7 @@ router.post("/mcs/:sheetId/cost/accept", async (req, res) => {
 
     return res.json(updated);
   } catch (err: unknown) {
+    if (handleMcsLocked(err, res)) return;
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
@@ -1526,6 +1559,7 @@ router.post("/mcs/:sheetId/cost/accept", async (req, res) => {
  */
 router.post("/mcs/:sheetId/cost/revise", async (req, res) => {
   try {
+    await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
     const user = req.user!;
     const reason = String(
@@ -1572,34 +1606,23 @@ router.post("/mcs/:sheetId/cost/revise", async (req, res) => {
 
     return res.json(updated);
   } catch (err: unknown) {
+    if (handleMcsLocked(err, res)) return;
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
 });
 
-// Explicitly accept a reviewed Final Claim total from the MCS "Final Claim"
-// panel and persist it as contracts.mcsClaimValue. This is the ONLY way that
-// field gets set — entry writes no longer auto-recompute it — because the
-// panel supports per-line manual count overrides that only exist in the
-// browser; accepting is how the reviewed number (overrides included) reaches
-// the database. The client sends the total it's showing rather than us
-// recomputing server-side, since the override values were never persisted.
-// It also carries the per-worker breakdown, stored as the SRF's
-// jobCompletionLines for the invoice stage's Import button to copy later.
+// Each period owns a reviewed snapshot. Finalising replaces only that period,
+// then combines all accepted periods into the SRF's job completion document.
 router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
   try {
-    // Fixed SoR: an approved MCS is locked (see lib/mcsStage.ts).
-    await assertSheetEditable(Number(req.params["sheetId"]));
     const sheetId = Number(req.params["sheetId"]);
-    const body = req.body as Record<string, unknown>;
-    const rawValue = body["value"];
-    const value = typeof rawValue === "number" ? rawValue : Number(rawValue);
-    if (!Number.isFinite(value) || value < 0) {
-      return res
-        .status(400)
-        .json({ error: "value must be a non-negative number" });
+    let claim: ReturnType<typeof parseClaim>;
+    try {
+      claim = parseClaim(req.body);
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : "Invalid Final Claim" });
     }
-
     const [sheet] = await db
       .select()
       .from(mcsSheets)
@@ -1607,63 +1630,68 @@ router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
     if (!sheet?.contractId)
       return res.status(404).json({ error: "Sheet not found" });
 
-    const [srf] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, sheet.contractId));
-    const fixedSor = !!srf && (await usesMcsStage(srf));
-
-    // The accepted cost does not conflict with this. The Final Claim prices
-    // the client's invoice from the Schedule of Rates; the cost estimate is
-    // what the work costs us, and lands on the contract's Cost field instead.
-    // The two sit opposite each other in Stage 5 and are meant to differ.
-
-    const [updated] = await db
-      .update(contractsTable)
-      .set({
-        mcsClaimValue: value.toFixed(2),
-        // Fixed SoR: this is the stage box's Finalise. Other types keep the
-        // super-admin review ("Pending Approval").
-        mcsDocStatus: fixedSor ? MCS_FINALISED : "Pending Approval",
-      })
-      .where(eq(contractsTable.id, sheet.contractId))
-      .returning({ mcsClaimValue: contractsTable.mcsClaimValue });
-
-    const rawLines = body["lines"];
-    if (Array.isArray(rawLines)) {
-      const lines: McsSyncLine[] = rawLines
-        .filter(
-          (l): l is Record<string, unknown> => !!l && typeof l === "object",
-        )
-        .map((l) => ({
-          workerName: String(l["workerName"] ?? ""),
-          parentPosition: String(l["parentPosition"] ?? ""),
-          itemCode: l["itemCode"] != null ? String(l["itemCode"]) : null,
-          rateType: String(l["rateType"] ?? ""),
-          qty: Number(l["qty"]) || 0,
-          uom: String(l["uom"] ?? "Pax"),
-          duration: Number(l["duration"]) || 0,
-          durationUnit: String(l["durationUnit"] ?? ""),
-          unitPrice: Number(l["unitPrice"]) || 0,
-        }))
-        .filter((l) => l.workerName.trim() && l.rateType.trim());
-      // Kept for the invoice's Import step, not written into the invoice:
-      // the invoice only takes these lines when someone imports them after
-      // the job completion is approved (POST /contracts/:id/invoice-import).
-      await db
+    const updated = await db.transaction(async (tx) => {
+      // Concurrent finalisations on different periods must not lose a period.
+      const [srf] = await tx.select().from(contractsTable)
+        .where(eq(contractsTable.id, sheet.contractId!)).for("update");
+      if (!srf || !(await usesMcsStage(srf))) throw new Error("This SRF does not use an MCS claim.");
+      if (srf.mcsDocStatus === "Approved") throw new McsLockedError(srf.mcsRevision);
+      if (await sorTypeOf(srf) === "Samur SOR") {
+        try {
+          const [savedSheet] = await tx.select().from(mcsSheets).where(eq(mcsSheets.id, sheetId));
+          const entries = await tx.select().from(timesheetEntries).where(eq(timesheetEntries.mcsSheetId, sheetId)).orderBy(timesheetEntries.id);
+          const items = await tx.select().from(directSorItemsTable).where(eq(directSorItemsTable.contractId, srf.parentContractId ?? srf.id)).orderBy(directSorItemsTable.id);
+          const rateLines = items.length ? await tx.select().from(directSorLinesTable)
+            .where(inArray(directSorLinesTable.directSorItemId, items.map((item) => item.id)))
+            .orderBy(directSorLinesTable.sortOrder, directSorLinesTable.id) : [];
+          const lines = buildSamurClaim(entries.map((entry) => ({
+            workerName: entry.workerName ?? "", position: entry.position,
+            sorItemId: entry.sorItemId, days: samurDaysFromEntry(entry),
+          })), items.map((item) => ({ ...item, lines: rateLines.filter((line) => line.directSorItemId === item.id) })), savedSheet);
+          const value = claimTotal(lines);
+          if (Math.round(claim.value * 100) !== Math.round(value * 100))
+            throw new Error("The saved Samur hours or registered rates changed. Reload the MCS and review its Final Claim before finalising.");
+          claim = { value, lines, claimOverrides: {} };
+        } catch (error) {
+          throw new SamurClaimError(error instanceof Error ? error.message : "Invalid Samur Final Claim");
+        }
+      }
+      await tx.update(mcsSheets).set({
+        claimOverrides: claim.claimOverrides,
+        claimSnapshot: {
+          value: claim.value,
+          lines: claim.lines,
+          acceptedAt: new Date().toISOString(),
+          acceptedByUserId: req.user?.id ?? null,
+          acceptedByName: req.user ? `${req.user.firstName} ${req.user.lastName}`.trim() : null,
+          dirty: false,
+        },
+      }).where(eq(mcsSheets.id, sheetId));
+      const periods = await tx.select({ snapshot: mcsSheets.claimSnapshot })
+        .from(mcsSheets).where(eq(mcsSheets.contractId, sheet.contractId!))
+        .orderBy(mcsSheets.year, mcsSheets.month, mcsSheets.id);
+      const combined = combineClaims(periods.map((period) => period.snapshot));
+      const [row] = await tx
         .update(contractsTable)
         .set({
-          jobCompletionLines: lines.map((l) => ({
-            ...l,
-            itemCode: l.itemCode ?? null,
-          })),
+          mcsClaimValue: combined.value.toFixed(2),
+          jobCompletionLines: combined.lines,
+          mcsDocStatus: MCS_FINALISED,
+          mcsApproved: false,
+          cwcApproval: null,
         })
-        .where(eq(contractsTable.id, sheet.contractId));
-    }
-
-    return res.json({ mcsClaimValue: updated?.mcsClaimValue ?? null });
+        .where(eq(contractsTable.id, sheet.contractId!)).returning();
+      return row;
+    });
+    return res.json({
+      mcsClaimValue: Number(updated.mcsClaimValue),
+      mcsDocStatus: updated.mcsDocStatus,
+      mcsApproved: updated.mcsApproved,
+      cwcApproval: updated.cwcApproval,
+    });
   } catch (err: unknown) {
     if (handleMcsLocked(err, res)) return;
+    if (err instanceof SamurClaimError) return res.status(400).json({ error: err.message });
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
@@ -1672,14 +1700,14 @@ router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
 // Recompute whether the SRF's Manpower Control Sheet contains any OT hours and persist it on the
 // contract. Drives the Stage 7 "OT form" requirement. Server-derived only —
 // never set from the client. Non-critical: failures must not break entry writes.
-async function recomputeMcsHasOt(sheetId: number): Promise<void> {
+async function recomputeMcsHasOt(sheetId: number, deletedSheetContractId?: number): Promise<void> {
   try {
     const [sheet] = await db
       .select()
       .from(mcsSheets)
       .where(eq(mcsSheets.id, sheetId));
-    if (!sheet?.contractId) return;
-    const contractId = sheet.contractId;
+    const contractId = sheet?.contractId ?? deletedSheetContractId;
+    if (!contractId) return;
     const sheets = await db
       .select({ id: mcsSheets.id, dateFrom: mcsSheets.dateFrom })
       .from(mcsSheets)
@@ -1690,11 +1718,14 @@ async function recomputeMcsHasOt(sheetId: number): Promise<void> {
       .select()
       .from(timesheetEntries)
       .where(inArray(timesheetEntries.mcsSheetId, sheetIds));
+    const [srf] = await db.select().from(contractsTable).where(eq(contractsTable.id, contractId));
+    const samur = !!srf && await sorTypeOf(srf) === "Samur SOR";
     const hasOt = entries.some((e) => {
       const rec = e as Record<string, unknown>;
       for (let d = 1; d <= 31; d++) {
         const ot = rec[`day${d}Ot`];
         if (ot != null && Number(ot) > 0) return true;
+        if (samur && (Number(rec[`day${d}SunPh`]) > 0 || Number(rec[`day${d}Ph`]) > 0)) return true;
       }
       return false;
     });
@@ -1722,6 +1753,10 @@ function buildDayFields(body: Record<string, unknown>) {
     fields[`day${d}Normal`] = n != null && n !== "" ? String(n) : null;
     fields[`day${d}Ot`] = o != null && o !== "" ? String(o) : null;
     fields[`day${d}SunPh`] = s != null && s !== "" ? String(s) : null;
+    if (`day${d}Ph` in body) {
+      const ph = body[`day${d}Ph`];
+      fields[`day${d}Ph`] = ph != null && ph !== "" ? String(ph) : null;
+    }
   }
   return fields;
 }

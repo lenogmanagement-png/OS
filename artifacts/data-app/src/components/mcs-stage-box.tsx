@@ -1,3 +1,4 @@
+import { usesCustomSor } from "@/lib/sor-types";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,9 +21,12 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/components/auth-provider";
+import { useModulePermission } from "@/components/module-scope";
+import { isContractSuperAdmin } from "@/lib/auth-api";
 
 /**
- * The Fixed SoR Manpower Control Sheet stage box: Finalise → Approve →
+ * The Fixed and Direct SoR Manpower Control Sheet stage box: Finalise → Approve →
  * Revise, side by side in the invoice stage box's style.
  *
  * Finalise saves the sheet and submits its Final Claim (the editor supplies
@@ -36,9 +40,11 @@ import { useToast } from "@/hooks/use-toast";
 
 export type McsStage = {
   applies: boolean;
+  sorType: string | null;
   status: "Draft" | "Finalised" | "Approved";
   revision: number;
   claimValue: number | null;
+  periods: { id: number; month: number; year: number; populated: boolean; accepted: boolean; dirty: boolean }[];
   history: {
     revision: number;
     reason: string;
@@ -102,6 +108,10 @@ export function McsStageBox({
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const { canWrite } = useModulePermission();
+  const mayApprove = canWrite && (!usesCustomSor(stage.sorType) || isContractSuperAdmin(user));
+  const pendingPeriods = (stage.periods ?? []).filter((period) => period.populated && (!period.accepted || period.dirty));
   const [finalising, setFinalising] = useState(false);
   const [reviseOpen, setReviseOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -112,6 +122,8 @@ export function McsStageBox({
   useEffect(() => {
     onRecord({
       mcsDocStatus: stage.status === "Draft" ? "" : stage.status,
+      mcsApproved: stage.status === "Approved",
+      cwcApproval: stage.status === "Approved" && !usesCustomSor(stage.sorType) ? "Approved" : "",
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage.status]);
@@ -159,7 +171,7 @@ export function McsStageBox({
       label: "Finalise",
       icon: Lock,
       done: status === "Finalised" || status === "Approved",
-      enabled: status === "Draft" && canFinalise,
+      enabled: canWrite && status !== "Approved" && canFinalise,
       title: "Save the sheet and submit its Final Claim",
       onClick: async () => {
         setFinalising(true);
@@ -176,8 +188,8 @@ export function McsStageBox({
       label: "Approve",
       icon: Stamp,
       done: status === "Approved",
-      enabled: status === "Finalised",
-      title: "Approve and lock the Manpower Control Sheet",
+      enabled: status === "Finalised" && mayApprove && pendingPeriods.length === 0,
+      title: !mayApprove ? `A contract super admin must approve this ${stage.sorType} MCS` : pendingPeriods.length > 0 ? "Finalise every populated period first" : "Approve and lock the Manpower Control Sheet",
       onClick: () => run.mutate({ action: "approve" }),
     },
     {
@@ -186,7 +198,7 @@ export function McsStageBox({
       icon: RotateCcw,
       // Revising resets the box, so it never shows as done itself.
       done: false,
-      enabled: status === "Approved",
+      enabled: canWrite && status === "Approved",
       title: "Reopen the approved sheet as a new revision",
       onClick: () => setReviseOpen(true),
     },
@@ -203,6 +215,12 @@ export function McsStageBox({
 
   return (
     <div className="w-full rounded-lg border border-border bg-muted/20 p-3 space-y-2.5">
+      {stage.claimValue != null && (
+        <p className="text-xs">Combined Final Claim: <strong>RM {stage.claimValue.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
+      )}
+      {pendingPeriods.length > 0 && (
+        <p className="text-xs text-amber-700">Periods awaiting finalisation: {pendingPeriods.map((period) => `${period.year}-${String(period.month).padStart(2, "0")}`).join(", ")}</p>
+      )}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold">MCS Stage</span>

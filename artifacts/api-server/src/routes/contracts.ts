@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import {
   eq,
   ilike,
@@ -18,6 +18,8 @@ import {
   activityLogTable,
   srfManpowerTable,
   manpowerProposalsTable,
+  mcsSheets,
+  timesheetEntries,
 } from "@workspace/db";
 import {
   CreateContractBody,
@@ -47,7 +49,9 @@ import {
   usesMcsStage,
   isMcsFinalised,
   MCS_APPROVED,
+  sorTypeOf,
 } from "../lib/mcsStage";
+import { claimTotal } from "@workspace/db/mcs-claims";
 import {
   isJobCompleted,
   hasStarted,
@@ -113,6 +117,8 @@ function computeFields(row: typeof contractsTable.$inferSelect) {
 
   return {
     ...row,
+    mcsApproved: row.mcsDocStatus === "Approved",
+    invoiceApproved: row.invoiceStatus === "Approved",
     quotationValue: toNumOrNull(row.quotationValue),
     mcsClaimValue: toNumOrNull(row.mcsClaimValue),
     initialPoValue: toNumOrNull(row.initialPoValue),
@@ -525,6 +531,15 @@ router.post("/contracts", async (req, res): Promise<void> => {
     return;
   }
   const body = parsed.data as Record<string, unknown>;
+  if (!imported) {
+    body["mcsDocStatus"] = null;
+    body["mcsApproved"] = false;
+    body["invoiceStatus"] = "Draft";
+    body["invoiceApproved"] = false;
+    body["mcsRevision"] = 0;
+    body["invoiceRevision"] = 0;
+    body["invoiceRevisionHistory"] = [];
+  }
   // An imported SRF under a Fixed SoR contract is a record of work already
   // invoiced, so the invoice in the sheet is taken as approved — the same
   // columns POST /invoice-approve sets — and shows in the SRF list straight
@@ -676,6 +691,10 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
   // the imported line items), never typed — so it is dropped from every
   // update rather than trusted from the form, which still sends it back.
   delete patch["invoiceAmount"];
+  // Approval and revision fields belong to document actions, not form saves.
+  for (const field of ["invoiceStatus", "invoiceApproved", "invoiceRevision", "invoiceRevisionHistory", "mcsApproved", "mcsRevision", "mcsRevisionHistory"]) {
+    delete patch[field];
+  }
   // Stamp the moment payment is received, for the weekly report's "paid
   // this week". Only on the change itself, so re-saving a paid SRF keeps its
   // original stamp; moving it off a paid status clears it.
@@ -686,7 +705,7 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     if (paidNow && !paidBefore) patch["paymentReceivedAt"] = new Date();
     else if (!paidNow && paidBefore) patch["paymentReceivedAt"] = null;
   }
-  // Fixed SoR: MCS status, MCS Approved and CWC Approval are driven only by
+  // Fixed and Direct SoR: MCS status, MCS Approved and CWC Approval are driven only by
   // the MCS stage box (Finalise / Approve / Revise), never typed — the form
   // still sends them back, possibly stale.
   if (await usesMcsStage(existing)) {
@@ -1075,58 +1094,17 @@ router.delete(
 router.post(
   "/contracts/:id/mcs-approve",
   requireContractSuperAdmin,
-  async (req, res): Promise<void> => {
-    const id = parseInt(req.params["id"] as string, 10);
-    if (isNaN(id)) {
-      res.status(400).json({ error: "Invalid contract id" });
-      return;
-    }
-
-    const [existing] = await db
-      .select()
-      .from(contractsTable)
-      .where(eq(contractsTable.id, id));
-    if (!existing) {
-      res.status(404).json({ error: "Contract not found" });
-      return;
-    }
-    if (existing.mcsDocStatus !== "Pending Approval") {
-      res.status(400).json({
-        error: "This SRF's Manpower Control Sheet isn't pending approval",
-      });
-      return;
-    }
-
-    const [updated] = await db
-      .update(contractsTable)
-      .set({
-        mcsDocStatus: "Approved",
-        mcsApproved: true,
-        srfSubmission: "Pending Invoice",
-      })
-      .where(eq(contractsTable.id, id))
-      .returning();
-
-    await logActivity({
-      entityType: "contract",
-      entityId: updated.id,
-      entityLabel: labelOf(updated),
-      action: "updated",
-      summary: `Manpower Control Sheet approved for ${labelOf(updated)} — now Pending Invoice`,
-    });
-
-    res.json(computeFields(updated));
-  },
+  approveMcs,
 );
 
-// ── Fixed SoR MCS stage: Finalise → Approve → Revise ──
+// ── Fixed and Direct SoR MCS stage: Finalise → Approve → Revise ──
 //
 // Finalise is the MCS editor's Finalise button (accept-claim, which sets
 // "Finalised"). Approve locks every MCS sheet of the SRF (lib/mcsStage.ts)
 // and marks the job completion done: MCS Approved, CWC "Approved", and the
 // SRF Pending Invoice — which is what unlocks the invoice's Import. Revise
-// (with a reason) reopens it as the next revision. Anyone with access may
-// take each step; the order is enforced here.
+// (with a reason) reopens it as the next revision. Direct SoR approval is
+// reserved for contract super admins; the server enforces the order.
 
 router.get("/contracts/:id/mcs-stage", async (req, res): Promise<void> => {
   const row = await loadSrf(parseInt(req.params["id"] as string, 10), res);
@@ -1137,22 +1115,37 @@ router.get("/contracts/:id/mcs-stage", async (req, res): Promise<void> => {
       : isMcsFinalised(row.mcsDocStatus)
         ? "Finalised"
         : "Draft";
+  const periods = await db.select({
+    id: mcsSheets.id, month: mcsSheets.month, year: mcsSheets.year,
+    snapshot: mcsSheets.claimSnapshot,
+    populated: sql<boolean>`EXISTS (SELECT 1 FROM ${timesheetEntries} WHERE ${timesheetEntries.mcsSheetId} = ${mcsSheets.id})`,
+  }).from(mcsSheets).where(eq(mcsSheets.contractId, row.id));
   res.json({
     applies: await usesMcsStage(row),
+    sorType: await sorTypeOf(row),
     status,
     revision: row.mcsRevision ?? 0,
     claimValue: row.mcsClaimValue == null ? null : Number(row.mcsClaimValue),
     history: row.mcsRevisionHistory ?? [],
+    periods: periods.map((period) => ({
+      id: period.id, month: period.month, year: period.year,
+      populated: period.populated,
+      accepted: !!period.snapshot,
+      dirty: !!period.snapshot?.dirty,
+    })),
   });
 });
 
-router.post(
-  "/contracts/:id/mcs-stage/approve",
-  async (req, res): Promise<void> => {
+async function approveMcs(req: Request, res: Response): Promise<void> {
     const row = await loadSrf(parseInt(req.params["id"] as string, 10), res);
     if (!row) return;
     if (!(await usesMcsStage(row))) {
       res.status(400).json({ error: "This SRF does not use the MCS stage." });
+      return;
+    }
+    const customSor = ["Direct SoR", "Samur SOR"].includes((await sorTypeOf(row)) ?? "");
+    if (customSor && (!req.user || !canAdministerContracts(req.user))) {
+      res.status(403).json({ error: "Only a contract super admin can approve a Direct or Samur SOR MCS." });
       return;
     }
     if (!isMcsFinalised(row.mcsDocStatus)) {
@@ -1162,6 +1155,18 @@ router.post(
             ? "This Manpower Control Sheet is already approved."
             : "Finalise the Manpower Control Sheet before approving it.",
       });
+      return;
+    }
+    if (!row.jobCompletionLines?.length || row.mcsClaimValue == null ||
+        Math.abs(claimTotal(row.jobCompletionLines) - Number(row.mcsClaimValue)) > 0.005) {
+      res.status(400).json({ error: "The saved Final Claim breakdown is missing or inconsistent. Review and finalise the MCS before approval." });
+      return;
+    }
+    const periods = await db.select({ snapshot: mcsSheets.claimSnapshot })
+      .from(mcsSheets)
+      .where(and(eq(mcsSheets.contractId, row.id), sql`EXISTS (SELECT 1 FROM ${timesheetEntries} WHERE ${timesheetEntries.mcsSheetId} = ${mcsSheets.id})`));
+    if (periods.some((period) => !period.snapshot || period.snapshot.dirty)) {
+      res.status(400).json({ error: "Finalise every populated MCS period before approving the combined claim." });
       return;
     }
     // Re-approving a revised MCS must not walk the SRF backwards.
@@ -1175,7 +1180,7 @@ router.post(
       .set({
         mcsDocStatus: MCS_APPROVED,
         mcsApproved: true,
-        cwcApproval: "Approved",
+        cwcApproval: customSor ? null : "Approved",
         ...submission,
       })
       .where(eq(contractsTable.id, row.id))
@@ -1188,8 +1193,9 @@ router.post(
       summary: `Manpower Control Sheet approved for ${labelOf(updated)}${updated.mcsRevision ? ` (R${updated.mcsRevision})` : ""}`,
     });
     res.json(computeFields(updated));
-  },
-);
+}
+
+router.post("/contracts/:id/mcs-stage/approve", approveMcs);
 
 router.post(
   "/contracts/:id/mcs-stage/revise",
@@ -1546,7 +1552,7 @@ router.get(
       (row.jobCompletionLines ?? []).map((l) => ({
         ...l,
         position: l.parentPosition,
-        totalAmount: +(l.qty * l.duration * l.unitPrice).toFixed(2),
+        totalAmount: claimTotal([l]),
       })),
     );
   },
@@ -1575,7 +1581,7 @@ router.post(
       ? await supportServicesInvoiceLines(row.id)
       : (row.jobCompletionLines ?? []).map((l) => ({
           ...l,
-          totalAmount: l.qty * l.duration * l.unitPrice,
+          totalAmount: claimTotal([l]),
         }));
     if (lines.length === 0) {
       res.status(400).json({

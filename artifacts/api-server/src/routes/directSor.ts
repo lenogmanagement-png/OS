@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, asc, inArray } from "drizzle-orm";
-import { db, directSorItemsTable, directSorLinesTable } from "@workspace/db";
+import { db, contractsTable, directSorItemsTable, directSorLinesTable } from "@workspace/db";
+import { isSamurHourType } from "@workspace/db/samur-claims";
 import { requireContractSuperAdmin } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -10,6 +11,21 @@ function toNum(v: unknown): number | null {
 }
 function computeLine(row: typeof directSorLinesTable.$inferSelect) {
   return { ...row, rate: toNum(row.rate) };
+}
+
+async function isSamurItem(contractId: number): Promise<boolean> {
+  const [contract] = await db.select({ sorType: contractsTable.sorType }).from(contractsTable).where(eq(contractsTable.id, contractId));
+  return contract?.sorType === "Samur SOR";
+}
+
+function samurRateError(line: Record<string, unknown>): string | null {
+  const assigned = line.mcsHourType != null && line.mcsHourType !== "";
+  if (assigned && !isSamurHourType(line.mcsHourType)) return "Invalid MCS hours source for Samur SOR.";
+  if ((assigned && (line.rate == null || line.rate === "")) ||
+      (line.rate != null && line.rate !== "" && (!Number.isFinite(Number(line.rate)) || Number(line.rate) < 0)))
+    return "Enter a finite, non-negative hourly rate for Samur SOR.";
+  if (!String(line.label ?? "").trim()) return "A rate label is required.";
+  return null;
 }
 
 // List every Direct SoR item for a contract, each with its own lines
@@ -134,6 +150,11 @@ router.post("/direct-sor/:id/lines", requireContractSuperAdmin, async (req, res)
     res.status(404).json({ error: "Direct SoR item not found" });
     return;
   }
+  const samur = await isSamurItem(item.contractId);
+  if (samur) {
+    const error = samurRateError(req.body ?? {});
+    if (error) { res.status(400).json({ error }); return; }
+  }
   const existing = await db
     .select({ sortOrder: directSorLinesTable.sortOrder })
     .from(directSorLinesTable)
@@ -150,7 +171,8 @@ router.post("/direct-sor/:id/lines", requireContractSuperAdmin, async (req, res)
       label,
       itemCode: req.body?.itemCode || null,
       rate: req.body?.rate ?? null,
-      unit: req.body?.unit || null,
+      unit: samur ? "Hours" : req.body?.unit || null,
+      mcsHourType: samur ? req.body?.mcsHourType || null : null,
       sortOrder: nextSortOrder,
     })
     .returning();
@@ -164,8 +186,19 @@ router.patch("/direct-sor-lines/:id", requireContractSuperAdmin, async (req, res
     return;
   }
   const patch: Record<string, unknown> = {};
-  for (const key of ["label", "itemCode", "rate", "unit", "sortOrder"]) {
+  for (const key of ["label", "itemCode", "rate", "unit", "sortOrder", "mcsHourType"]) {
     if (key in (req.body ?? {})) patch[key] = req.body[key];
+  }
+  const [saved] = await db.select().from(directSorLinesTable).where(eq(directSorLinesTable.id, id));
+  if (!saved) { res.status(404).json({ error: "Not found" }); return; }
+  const [item] = await db.select().from(directSorItemsTable).where(eq(directSorItemsTable.id, saved.directSorItemId));
+  if (item && await isSamurItem(item.contractId)) {
+    const error = samurRateError({ ...saved, ...patch });
+    if (error) { res.status(400).json({ error }); return; }
+    patch.unit = "Hours";
+    if ("mcsHourType" in patch) patch.mcsHourType ||= null;
+  } else {
+    delete patch.mcsHourType;
   }
   const [line] = await db
     .update(directSorLinesTable)

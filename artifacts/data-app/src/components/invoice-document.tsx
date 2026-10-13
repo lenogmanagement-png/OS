@@ -1,3 +1,4 @@
+import { usesCustomSor } from "@/lib/sor-types";
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
 import { printArea } from "@/lib/print-utils";
@@ -109,7 +110,7 @@ export function InvoiceDocument({
 
   const rows: ProposalRow[] = proposals ?? [];
   const isSupportServices = sorType === "Support Services SoR";
-  const isDirectSor = sorType === "Direct SoR";
+  const isDirectSor = usesCustomSor(sorType);
 
   // One numbered "ITEM" row per named worker (falls back to position if a
   // line has no worker name, e.g. one added manually rather than synced

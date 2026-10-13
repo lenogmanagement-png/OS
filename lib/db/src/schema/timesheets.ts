@@ -114,6 +114,28 @@ export type McsCostRevision = {
   lines: McsCostLine[];
 };
 
+export type McsClaimLine = {
+  workerName: string;
+  parentPosition: string;
+  itemCode: string | null;
+  rateType: string;
+  qty: number;
+  uom: string;
+  duration: number;
+  durationUnit: string;
+  unitPrice: number;
+};
+
+export type McsClaimSnapshot = {
+  value: number;
+  lines: McsClaimLine[];
+  acceptedAt: string;
+  acceptedByUserId: number | null;
+  acceptedByName: string | null;
+  /** Edits require this period to be finalised again before approval. */
+  dirty?: boolean;
+};
+
 export const mcsSheets = pgTable("mcs_sheets", {
   id: serial("id").primaryKey(),
   contractId: integer("contract_id"),
@@ -123,6 +145,10 @@ export const mcsSheets = pgTable("mcs_sheets", {
   dateFrom: text("date_from"),
   dateTo: text("date_to"),
   title: text("title"),
+  // Quantities are keyed by saved entry ID and rate ID, rather than a row's
+  // current position on the screen. Each period owns its accepted breakdown.
+  claimOverrides: jsonb("claim_overrides").$type<Record<string, number> | null>(),
+  claimSnapshot: jsonb("claim_snapshot").$type<McsClaimSnapshot | null>(),
 
   // "Prepared By" signature on the printed sheet. Set when someone presses
   // Sign in the MCS editor; the image itself is never copied here — it is
@@ -171,6 +197,8 @@ export const mcsSheetsInsertSchema = createInsertSchema(mcsSheets).omit({ id: tr
 export type McsSheet = typeof mcsSheets.$inferSelect;
 export type InsertMcsSheet = z.infer<typeof mcsSheetsInsertSchema>;
 
+// Samur uses the existing SunPh columns for OT Sunday and separate Ph columns for OT PH.
+// Fixed and Direct retain their combined Sun/PH columns.
 export const timesheetEntries = pgTable("timesheet_entries", {
   id: serial("id").primaryKey(),
   mcsSheetId: integer("mcs_sheet_id").notNull(),
@@ -190,96 +218,127 @@ export const timesheetEntries = pgTable("timesheet_entries", {
   day1Normal: numeric("day1_normal", { precision: 5, scale: 2 }),
   day1Ot: numeric("day1_ot", { precision: 5, scale: 2 }),
   day1SunPh: numeric("day1_sun_ph", { precision: 5, scale: 2 }),
+  day1Ph: numeric("day1_ph", { precision: 5, scale: 2 }),
   day2Normal: numeric("day2_normal", { precision: 5, scale: 2 }),
   day2Ot: numeric("day2_ot", { precision: 5, scale: 2 }),
   day2SunPh: numeric("day2_sun_ph", { precision: 5, scale: 2 }),
+  day2Ph: numeric("day2_ph", { precision: 5, scale: 2 }),
   day3Normal: numeric("day3_normal", { precision: 5, scale: 2 }),
   day3Ot: numeric("day3_ot", { precision: 5, scale: 2 }),
   day3SunPh: numeric("day3_sun_ph", { precision: 5, scale: 2 }),
+  day3Ph: numeric("day3_ph", { precision: 5, scale: 2 }),
   day4Normal: numeric("day4_normal", { precision: 5, scale: 2 }),
   day4Ot: numeric("day4_ot", { precision: 5, scale: 2 }),
   day4SunPh: numeric("day4_sun_ph", { precision: 5, scale: 2 }),
+  day4Ph: numeric("day4_ph", { precision: 5, scale: 2 }),
   day5Normal: numeric("day5_normal", { precision: 5, scale: 2 }),
   day5Ot: numeric("day5_ot", { precision: 5, scale: 2 }),
   day5SunPh: numeric("day5_sun_ph", { precision: 5, scale: 2 }),
+  day5Ph: numeric("day5_ph", { precision: 5, scale: 2 }),
   day6Normal: numeric("day6_normal", { precision: 5, scale: 2 }),
   day6Ot: numeric("day6_ot", { precision: 5, scale: 2 }),
   day6SunPh: numeric("day6_sun_ph", { precision: 5, scale: 2 }),
+  day6Ph: numeric("day6_ph", { precision: 5, scale: 2 }),
   day7Normal: numeric("day7_normal", { precision: 5, scale: 2 }),
   day7Ot: numeric("day7_ot", { precision: 5, scale: 2 }),
   day7SunPh: numeric("day7_sun_ph", { precision: 5, scale: 2 }),
+  day7Ph: numeric("day7_ph", { precision: 5, scale: 2 }),
   day8Normal: numeric("day8_normal", { precision: 5, scale: 2 }),
   day8Ot: numeric("day8_ot", { precision: 5, scale: 2 }),
   day8SunPh: numeric("day8_sun_ph", { precision: 5, scale: 2 }),
+  day8Ph: numeric("day8_ph", { precision: 5, scale: 2 }),
   day9Normal: numeric("day9_normal", { precision: 5, scale: 2 }),
   day9Ot: numeric("day9_ot", { precision: 5, scale: 2 }),
   day9SunPh: numeric("day9_sun_ph", { precision: 5, scale: 2 }),
+  day9Ph: numeric("day9_ph", { precision: 5, scale: 2 }),
   day10Normal: numeric("day10_normal", { precision: 5, scale: 2 }),
   day10Ot: numeric("day10_ot", { precision: 5, scale: 2 }),
   day10SunPh: numeric("day10_sun_ph", { precision: 5, scale: 2 }),
+  day10Ph: numeric("day10_ph", { precision: 5, scale: 2 }),
   day11Normal: numeric("day11_normal", { precision: 5, scale: 2 }),
   day11Ot: numeric("day11_ot", { precision: 5, scale: 2 }),
   day11SunPh: numeric("day11_sun_ph", { precision: 5, scale: 2 }),
+  day11Ph: numeric("day11_ph", { precision: 5, scale: 2 }),
   day12Normal: numeric("day12_normal", { precision: 5, scale: 2 }),
   day12Ot: numeric("day12_ot", { precision: 5, scale: 2 }),
   day12SunPh: numeric("day12_sun_ph", { precision: 5, scale: 2 }),
+  day12Ph: numeric("day12_ph", { precision: 5, scale: 2 }),
   day13Normal: numeric("day13_normal", { precision: 5, scale: 2 }),
   day13Ot: numeric("day13_ot", { precision: 5, scale: 2 }),
   day13SunPh: numeric("day13_sun_ph", { precision: 5, scale: 2 }),
+  day13Ph: numeric("day13_ph", { precision: 5, scale: 2 }),
   day14Normal: numeric("day14_normal", { precision: 5, scale: 2 }),
   day14Ot: numeric("day14_ot", { precision: 5, scale: 2 }),
   day14SunPh: numeric("day14_sun_ph", { precision: 5, scale: 2 }),
+  day14Ph: numeric("day14_ph", { precision: 5, scale: 2 }),
   day15Normal: numeric("day15_normal", { precision: 5, scale: 2 }),
   day15Ot: numeric("day15_ot", { precision: 5, scale: 2 }),
   day15SunPh: numeric("day15_sun_ph", { precision: 5, scale: 2 }),
+  day15Ph: numeric("day15_ph", { precision: 5, scale: 2 }),
   day16Normal: numeric("day16_normal", { precision: 5, scale: 2 }),
   day16Ot: numeric("day16_ot", { precision: 5, scale: 2 }),
   day16SunPh: numeric("day16_sun_ph", { precision: 5, scale: 2 }),
+  day16Ph: numeric("day16_ph", { precision: 5, scale: 2 }),
   day17Normal: numeric("day17_normal", { precision: 5, scale: 2 }),
   day17Ot: numeric("day17_ot", { precision: 5, scale: 2 }),
   day17SunPh: numeric("day17_sun_ph", { precision: 5, scale: 2 }),
+  day17Ph: numeric("day17_ph", { precision: 5, scale: 2 }),
   day18Normal: numeric("day18_normal", { precision: 5, scale: 2 }),
   day18Ot: numeric("day18_ot", { precision: 5, scale: 2 }),
   day18SunPh: numeric("day18_sun_ph", { precision: 5, scale: 2 }),
+  day18Ph: numeric("day18_ph", { precision: 5, scale: 2 }),
   day19Normal: numeric("day19_normal", { precision: 5, scale: 2 }),
   day19Ot: numeric("day19_ot", { precision: 5, scale: 2 }),
   day19SunPh: numeric("day19_sun_ph", { precision: 5, scale: 2 }),
+  day19Ph: numeric("day19_ph", { precision: 5, scale: 2 }),
   day20Normal: numeric("day20_normal", { precision: 5, scale: 2 }),
   day20Ot: numeric("day20_ot", { precision: 5, scale: 2 }),
   day20SunPh: numeric("day20_sun_ph", { precision: 5, scale: 2 }),
+  day20Ph: numeric("day20_ph", { precision: 5, scale: 2 }),
   day21Normal: numeric("day21_normal", { precision: 5, scale: 2 }),
   day21Ot: numeric("day21_ot", { precision: 5, scale: 2 }),
   day21SunPh: numeric("day21_sun_ph", { precision: 5, scale: 2 }),
+  day21Ph: numeric("day21_ph", { precision: 5, scale: 2 }),
   day22Normal: numeric("day22_normal", { precision: 5, scale: 2 }),
   day22Ot: numeric("day22_ot", { precision: 5, scale: 2 }),
   day22SunPh: numeric("day22_sun_ph", { precision: 5, scale: 2 }),
+  day22Ph: numeric("day22_ph", { precision: 5, scale: 2 }),
   day23Normal: numeric("day23_normal", { precision: 5, scale: 2 }),
   day23Ot: numeric("day23_ot", { precision: 5, scale: 2 }),
   day23SunPh: numeric("day23_sun_ph", { precision: 5, scale: 2 }),
+  day23Ph: numeric("day23_ph", { precision: 5, scale: 2 }),
   day24Normal: numeric("day24_normal", { precision: 5, scale: 2 }),
   day24Ot: numeric("day24_ot", { precision: 5, scale: 2 }),
   day24SunPh: numeric("day24_sun_ph", { precision: 5, scale: 2 }),
+  day24Ph: numeric("day24_ph", { precision: 5, scale: 2 }),
   day25Normal: numeric("day25_normal", { precision: 5, scale: 2 }),
   day25Ot: numeric("day25_ot", { precision: 5, scale: 2 }),
   day25SunPh: numeric("day25_sun_ph", { precision: 5, scale: 2 }),
+  day25Ph: numeric("day25_ph", { precision: 5, scale: 2 }),
   day26Normal: numeric("day26_normal", { precision: 5, scale: 2 }),
   day26Ot: numeric("day26_ot", { precision: 5, scale: 2 }),
   day26SunPh: numeric("day26_sun_ph", { precision: 5, scale: 2 }),
+  day26Ph: numeric("day26_ph", { precision: 5, scale: 2 }),
   day27Normal: numeric("day27_normal", { precision: 5, scale: 2 }),
   day27Ot: numeric("day27_ot", { precision: 5, scale: 2 }),
   day27SunPh: numeric("day27_sun_ph", { precision: 5, scale: 2 }),
+  day27Ph: numeric("day27_ph", { precision: 5, scale: 2 }),
   day28Normal: numeric("day28_normal", { precision: 5, scale: 2 }),
   day28Ot: numeric("day28_ot", { precision: 5, scale: 2 }),
   day28SunPh: numeric("day28_sun_ph", { precision: 5, scale: 2 }),
+  day28Ph: numeric("day28_ph", { precision: 5, scale: 2 }),
   day29Normal: numeric("day29_normal", { precision: 5, scale: 2 }),
   day29Ot: numeric("day29_ot", { precision: 5, scale: 2 }),
   day29SunPh: numeric("day29_sun_ph", { precision: 5, scale: 2 }),
+  day29Ph: numeric("day29_ph", { precision: 5, scale: 2 }),
   day30Normal: numeric("day30_normal", { precision: 5, scale: 2 }),
   day30Ot: numeric("day30_ot", { precision: 5, scale: 2 }),
   day30SunPh: numeric("day30_sun_ph", { precision: 5, scale: 2 }),
+  day30Ph: numeric("day30_ph", { precision: 5, scale: 2 }),
   day31Normal: numeric("day31_normal", { precision: 5, scale: 2 }),
   day31Ot: numeric("day31_ot", { precision: 5, scale: 2 }),
   day31SunPh: numeric("day31_sun_ph", { precision: 5, scale: 2 }),
+  day31Ph: numeric("day31_ph", { precision: 5, scale: 2 }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

@@ -1,3 +1,5 @@
+import { usesCustomSor } from "@/lib/sor-types";
+import { buildSamurClaim, samurHours, samurOvertimeHours, resolveSamurItem } from "@workspace/db/samur-claims";
 import {
   useState,
   useRef,
@@ -27,6 +29,8 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { isContractSuperAdmin } from "@/lib/auth-api";
+import { useModulePermission } from "@/components/module-scope";
+import { claimOverrideKey, persistedClaimOverrides } from "@/lib/mcs-claim-overrides";
 import { printArea } from "@/lib/print-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -180,6 +184,7 @@ interface DayData {
   normal: number | null;
   ot: number | null;
   sunPh: number | null;
+  ph?: number | null;
 }
 interface WorkerRow {
   id?: number;
@@ -282,6 +287,7 @@ interface OcrDay {
   timeIn: string | null;
   timeOut: string | null;
   dayType: OcrDayType;
+  isPublicHoliday?: boolean;
   span: number | null;
   worked: number | null;
   normal: number | null;
@@ -464,6 +470,7 @@ type DirectSorLine = {
   rate?: number | null;
   unit?: string | null;
   sortOrder?: number;
+  mcsHourType?: string | null;
 };
 
 type DirectSorItem = SorOption & { lines?: DirectSorLine[] };
@@ -481,6 +488,16 @@ type ClaimSubRow = {
   key: string;
   itemCode?: string | null;
   durationUnit?: string;
+  unassigned?: boolean;
+};
+
+type StoredClaimSnapshot = {
+  value: number;
+  lines: {
+    workerName: string; parentPosition: string; rateType: string;
+    itemCode: string | null; qty: number; duration: number;
+    durationUnit: string; unitPrice: number;
+  }[];
 };
 
 // The printed template fits exactly six workers per page. The sheet used to
@@ -616,7 +633,7 @@ function computeWorkingDay(
   return round2(normal / fullDay);
 }
 
-function dayKey(d: number, type: "Normal" | "Ot" | "SunPh") {
+function dayKey(d: number, type: "Normal" | "Ot" | "SunPh" | "Ph") {
   return `day${d}${type}` as const;
 }
 
@@ -644,6 +661,7 @@ function rowToApiBody(
     body[dayKey(d, "Normal")] = store(day?.normal);
     body[dayKey(d, "Ot")] = store(day?.ot);
     body[dayKey(d, "SunPh")] = store(day?.sunPh);
+    if (day && "ph" in day) body[dayKey(d, "Ph")] = store(day.ph);
     // Persist a working day inside the Normal column as the hours it stands
     // for — a full day is 8 on a weekday and 6 on a Saturday, and a fractional
     // day (Monthly Manpower) is that fraction of them, so 0.5 stores as 4.
@@ -664,21 +682,24 @@ function apiToRow(
   year: number,
   dateFrom?: string | null,
   isMonthlyManpower = false,
+  hoursOnly = false,
 ): WorkerRow {
   const days: Record<number, DayData> = {};
   for (let d = 1; d <= 31; d++) {
     const n = entry[dayKey(d, "Normal")];
     const o = entry[dayKey(d, "Ot")];
     const s = entry[dayKey(d, "SunPh")];
-    if (n != null || o != null || s != null) {
+    const ph = hoursOnly ? entry[dayKey(d, "Ph")] : null;
+    if (n != null || o != null || s != null || ph != null) {
       const normal = n != null ? round2(Number(n)) : null;
       const dow = periodDateFor(d, month, year, dateFrom).getDay();
-      const wd = computeWorkingDay(normal, dow, isMonthlyManpower);
+      const wd = hoursOnly ? null : computeWorkingDay(normal, dow, isMonthlyManpower);
       days[d] = {
         workingDay: wd,
         normal: wd ? null : normal,
         ot: o != null ? round2(Number(o)) : null,
         sunPh: s != null ? round2(Number(s)) : null,
+        ...(hoursOnly ? { ph: ph != null ? round2(Number(ph)) : null } : {}),
       };
     }
   }
@@ -765,19 +786,22 @@ function sumWorker(w: WorkerRow) {
   let normal = 0,
     ot = 0,
     sunPh = 0,
+    ph = 0,
     workingDays = 0;
   for (const d of Object.values(w.days)) {
     normal += d.normal ?? 0;
     ot += d.ot ?? 0;
     sunPh += d.sunPh ?? 0;
+    ph += d.ph ?? 0;
     workingDays += d.workingDay ?? 0;
   }
   return {
     normal: round2(normal),
     ot: round2(ot),
-    sunPh: round2(sunPh),
+    sunPh: round2(sunPh + ph),
+    ph: round2(ph),
     workingDays: round2(workingDays),
-    total: round2(normal + ot + sunPh),
+    total: round2(normal + ot + sunPh + ph),
   };
 }
 
@@ -880,15 +904,17 @@ function pageGrandFor(slice: WorkerRow[]) {
       acc.normal += s.normal;
       acc.ot += s.ot;
       acc.sunPh += s.sunPh;
+      acc.ph += s.ph;
       return acc;
     },
-    { workingDays: 0, normal: 0, ot: 0, sunPh: 0 },
+    { workingDays: 0, normal: 0, ot: 0, sunPh: 0, ph: 0 },
   );
   return {
     workingDays: round2(t.workingDays),
     normal: round2(t.normal),
     ot: round2(t.ot),
     sunPh: round2(t.sunPh),
+    ph: round2(t.ph),
   };
 }
 
@@ -998,6 +1024,7 @@ export default function MCSEditor({
 }) {
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
+  const { canWrite } = useModulePermission();
   const qc = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -1042,44 +1069,6 @@ export default function MCSEditor({
   );
   const skipAutoLoadRef = useRef(false);
   const loadRequestIdRef = useRef(0);
-
-  // Which Schedule of Rates the parent contract actually runs on. Fixed SoR
-  // is the default; Direct SoR positions carry their own user-defined rate
-  // lines instead of the five fixed rate columns, so only one of the two
-  // queries below is ever enabled.
-  const isDirectSor = sorType === "Direct SoR";
-
-  // Schedule of Rates for the parent contract, used to derive the final claim.
-  const { data: sorData } = useGetSorByContract(sorContractId ?? 0, {
-    query: {
-      queryKey: getGetSorByContractQueryKey(sorContractId ?? 0),
-      enabled: !!sorContractId && !isDirectSor,
-    },
-  });
-  const sorRows: SorRow[] = useMemo(
-    () => (sorData ?? []) as SorRow[],
-    [sorData],
-  );
-
-  // Direct SoR items, each with its registered rate lines nested underneath.
-  // Same endpoint and query key ProposalTable uses, so the two share a cache.
-  const { data: directSorData } = useQuery({
-    queryKey: ["direct-sor", sorContractId],
-    queryFn: async () => {
-      const res = await fetch(`/api/contracts/${sorContractId}/direct-sor`);
-      if (!res.ok) throw new Error("Failed to load Direct SoR");
-      return res.json();
-    },
-    enabled: !!sorContractId && isDirectSor,
-  });
-  const directSorItems: DirectSorItem[] = useMemo(
-    () => (directSorData ?? []) as DirectSorItem[],
-    [directSorData],
-  );
-
-  // The one position list every dropdown and every position→SoR match reads,
-  // whichever SoR type the contract is on.
-  const positionOptions: SorOption[] = isDirectSor ? directSorItems : sorRows;
 
   const now = new Date();
 
@@ -1126,14 +1115,36 @@ export default function MCSEditor({
   const effectiveSrfType =
     srfType ?? ((srfRecord?.["type"] ?? null) as string | null);
   const effectiveSorType =
-    sorType ?? ((parentRecord?.["sorType"] ?? null) as string | null);
+    sorType ?? (((parentContractId ? parentRecord : srfRecord)?.["sorType"] ?? null) as string | null);
+  const effectiveSorContractId = sorContractId ?? parentContractId ?? contractId;
+  const isSamurSor = effectiveSorType === "Samur SOR";
+  const isDirectSor = usesCustomSor(effectiveSorType);
+  const { data: sorData } = useGetSorByContract(effectiveSorContractId ?? 0, {
+    query: {
+      queryKey: getGetSorByContractQueryKey(effectiveSorContractId ?? 0),
+      enabled: !!effectiveSorContractId && effectiveSorType === "Fixed SoR",
+    },
+  });
+  const sorRows = useMemo(() => (sorData ?? []) as SorRow[], [sorData]);
+  const { data: directSorData } = useQuery({
+    queryKey: ["direct-sor", effectiveSorContractId],
+    queryFn: async () => {
+      const res = await fetch(`/api/contracts/${effectiveSorContractId}/direct-sor`);
+      if (!res.ok) throw new Error("Failed to load Direct SoR");
+      return res.json();
+    },
+    enabled: !!effectiveSorContractId && isDirectSor,
+  });
+  const directSorItems = useMemo(() => (directSorData ?? []) as DirectSorItem[], [directSorData]);
+  const positionOptions: SorOption[] = isDirectSor ? directSorItems : sorRows;
 
   // Fixed SoR runs the MCS through the stage box (Finalise / Approve /
   // Revise). Once approved, every sheet of the SRF is locked — the server
   // refuses changes (lib/mcsStage.ts) and the controls below are disabled.
-  const usesMcsStage = effectiveSorType === "Fixed SoR" && !!contractId;
+  const usesMcsStage = (effectiveSorType === "Fixed SoR" || isDirectSor) && !!contractId;
   const { data: mcsStage } = useMcsStage(contractId, usesMcsStage);
   const mcsLocked = usesMcsStage && mcsStage?.status === "Approved";
+  const mcsReadOnly = mcsLocked || !canWrite;
   const mcsLockedRef = useRef(false);
   mcsLockedRef.current = mcsLocked;
 
@@ -1234,6 +1245,9 @@ export default function MCSEditor({
   // saved sheet's own period and any manual change always win.
   const srfPeriodAppliedRef = useRef(false);
   const [sheetId, setSheetId] = useState<number | null>(null);
+  const [sheetClaimSnapshot, setSheetClaimSnapshot] = useState<StoredClaimSnapshot | null>(null);
+  const sheetIdRef = useRef<number | null>(null);
+  sheetIdRef.current = sheetId;
   const [signedBy, setSignedBy] = useState<PreparedBy | null>(null);
   const [signing, setSigning] = useState(false);
   const [workers, setWorkers] = useState<WorkerRow[]>(emptyWorkers());
@@ -1341,7 +1355,20 @@ export default function MCSEditor({
     return arr;
   }, [month, year, nextMonth, nextYear, dateFrom, dateTo, hasCustomRange]);
 
-  const grand = useMemo(() => pageGrandFor(workers), [workers]);
+  const sumsForWorker = (worker: WorkerRow) => {
+    if (!isSamurSor) return sumWorker(worker);
+    try {
+      const hours = samurHours(worker.days, { month, year, dateFrom: hasCustomRange ? dateFrom : null, dateTo: hasCustomRange ? dateTo : null });
+      return { normal: hours.normal, ot: hours.ot, sunPh: hours.sun_ph, ph: hours.ph, total: hours.total, workingDays: 0 };
+    } catch {
+      return { normal: 0, ot: 0, sunPh: 0, ph: 0, total: 0, workingDays: 0 };
+    }
+  };
+  const totalsForPage = (slice: WorkerRow[]) => isSamurSor ? slice.reduce((totals, worker) => {
+    const sums = sumsForWorker(worker);
+    return { normal: round2(totals.normal + sums.normal), ot: round2(totals.ot + sums.ot), sunPh: round2(totals.sunPh + sums.sunPh), ph: round2(totals.ph + sums.ph), workingDays: 0 };
+  }, { normal: 0, ot: 0, sunPh: 0, ph: 0, workingDays: 0 }) : pageGrandFor(slice);
+  const grand = totalsForPage(workers);
 
   // `workers` is always padded to a whole number of pages, so its length is
   // the page count — no separate state to keep in sync with the grid.
@@ -1358,11 +1385,68 @@ export default function MCSEditor({
     );
   };
 
+  const samurPreview = useMemo(() => {
+    if (!isSamurSor) return { rows: [], error: null };
+    let error: string | null = null;
+    const items = directSorItems.map((item) => ({ ...item, lines: item.lines ?? [] }));
+    const rows = workers.flatMap((worker, idx) => {
+      if (!worker.workerName.trim()) return [];
+      try {
+        return [{ worker, idx, assignedSources: resolveSamurItem(worker, items)?.lines.map((line) => !!line.mcsHourType) ?? [], lines: buildSamurClaim([worker], items, {
+          month, year, dateFrom: hasCustomRange ? dateFrom : null, dateTo: hasCustomRange ? dateTo : null,
+        }) }];
+      } catch (cause) {
+        error ??= cause instanceof Error ? cause.message : "Check the Samur SOR registration and plotted hours.";
+        return [];
+      }
+    });
+    return { rows, error };
+  }, [isSamurSor, workers, directSorItems, month, year, hasCustomRange, dateFrom, dateTo]);
+
   const claimRows = useMemo(() => {
     const money = (n: number) =>
       n > 0
         ? `RM${n.toLocaleString("en-MY", { minimumFractionDigits: 2 })}`
         : "";
+
+    // An approved claim prints its accepted rates and quantities, even if the
+    // master rate card was changed afterwards.
+    if (mcsLocked && sheetClaimSnapshot) {
+      const grouped = new Map<string, StoredClaimSnapshot["lines"]>();
+      for (const line of sheetClaimSnapshot.lines) {
+        const key = `${line.workerName}::${line.parentPosition}`;
+        grouped.set(key, [...(grouped.get(key) ?? []), line]);
+      }
+      return [...grouped.values()].map((lines, idx) => {
+        const subRows: ClaimSubRow[] = lines.map((line, i) => ({
+          label: line.rateType, rate: money(line.unitPrice), rateNum: line.unitPrice,
+          count: line.qty * line.duration, value: round2(line.qty * line.duration * line.unitPrice),
+          key: `accepted:${idx}:${i}`, itemCode: line.itemCode, durationUnit: line.durationUnit,
+        }));
+        return {
+          idx, workerName: lines[0].workerName, position: lines[0].parentPosition,
+          autoName: lines[0].parentPosition, resolvedName: lines[0].parentPosition,
+          selectValue: "auto", sor: null, subRows, visibleSubRows: subRows,
+          workerTotal: round2(subRows.reduce((sum, line) => sum + line.value, 0)),
+        };
+      });
+    }
+
+    if (isSamurSor) return samurPreview.rows.map(({ worker, idx, lines, assignedSources }) => {
+      const subRows: ClaimSubRow[] = lines.map((line, index) => ({
+        label: line.rateType, rate: money(line.unitPrice), rateNum: line.unitPrice,
+        count: line.duration, value: round2(line.duration * line.unitPrice),
+        key: `samur:${idx}:${index}`, itemCode: line.itemCode, durationUnit: "Hours",
+        unassigned: assignedSources?.[index] === false,
+      }));
+      return {
+        idx, workerName: worker.workerName, position: worker.position,
+        autoName: lines[0].parentPosition, resolvedName: lines[0].parentPosition,
+        selectValue: worker.sorItemId != null ? String(worker.sorItemId) : "auto",
+        sor: null, subRows, visibleSubRows: subRows,
+        workerTotal: round2(subRows.reduce((sum, line) => sum + line.value, 0)),
+      };
+    });
 
     return workers
       .map((w, idx) => ({ w, idx }))
@@ -1397,7 +1481,7 @@ export default function MCSEditor({
               !/\bOT\b|overtime/i.test(line.label);
             const rateNum =
               monthlyClaimOnly && isDayLine ? 0 : num(line.rate);
-            const key = `${idx}-d${line.id}`;
+            const key = claimOverrideKey(w, idx, `direct:${line.id}`);
             const count =
               key in claimOverrides
                 ? claimOverrides[key]
@@ -1440,11 +1524,7 @@ export default function MCSEditor({
             sums.sunPh,
           ];
           const keys = [
-            `${idx}-0`,
-            `${idx}-1`,
-            `${idx}-2`,
-            `${idx}-3`,
-            `${idx}-4`,
+            ...[0, 1, 2, 3, 4].map((rate) => claimOverrideKey(w, idx, `fixed:${rate}`)),
           ];
           const counts = defaults.map((d, i) => {
             const k = keys[i];
@@ -1496,9 +1576,13 @@ export default function MCSEditor({
     directSorItems,
     positionOptions,
     isDirectSor,
+    isSamurSor,
+    samurPreview,
     isMonthlyManpower,
     monthlyClaimOnly,
     claimOverrides,
+    mcsLocked,
+    sheetClaimSnapshot,
   ]);
 
   const claimTotal = useMemo(
@@ -1674,6 +1758,7 @@ export default function MCSEditor({
   // both read a freshly loaded sheet row, and both must clear cleanly when
   // there is no sheet, or the previous SRF's figures would linger.
   const applyCostState = (sheet: Record<string, unknown> | null) => {
+    setSheetClaimSnapshot((sheet?.["claimSnapshot"] ?? null) as StoredClaimSnapshot | null);
     const estimate = (sheet?.["costEstimate"] ?? null) as McsCostEstimate | null;
     const acceptedAt = (sheet?.["costAcceptedAt"] ?? null) as string | null;
     setCostRevision(Number(sheet?.["costRevision"] ?? 0) || 0);
@@ -1912,27 +1997,29 @@ export default function MCSEditor({
   // Reset sheet only when period or contract changes — NOT on tab switches.
   // Switching to the OCR tab must not wipe the in-memory Manpower Control Sheet grid.
   useEffect(() => {
+    if (contractId && !effectiveSorType) return;
     if (!skipAutoLoadRef.current) {
       setSheetId(null);
       setSignedBy(null);
       setWorkers(emptyWorkers());
+      setClaimOverrides({});
       if (contractId && activeTab === "mcs") {
         autoLoadSheet(contractId, month, year);
       }
     }
     skipAutoLoadRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month, year, contractId]);
+  }, [month, year, contractId, effectiveSorType]);
 
   // When switching TO the Manpower Control Sheet tab, auto-load from server only if memory is empty.
   useEffect(() => {
-    if (activeTab !== "mcs" || !contractId) return;
+    if (activeTab !== "mcs" || !contractId || !effectiveSorType) return;
     const hasData = workersRef.current.some((w) => w.workerName.trim());
     if (!hasData) {
       autoLoadSheet(contractId, month, year);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
+  }, [activeTab, effectiveSorType]);
 
   // A signed sheet's Prepared By name/position come from the signature
   // snapshot rather than from free typing, so they are mirrored into the
@@ -1954,7 +2041,8 @@ export default function MCSEditor({
   // saved has to be created first. `created` lets callers skip a redundant
   // PATCH — a fresh sheet already carries the current date range.
   const ensureSheet = async (): Promise<{ id: number; created: boolean }> => {
-    if (sheetId) return { id: sheetId, created: false };
+    if (!canWrite || mcsLockedRef.current) throw new Error("This Manpower Control Sheet is read-only.");
+    if (sheetIdRef.current) return { id: sheetIdRef.current, created: false };
     const res = await fetch("/api/mcs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1966,6 +2054,8 @@ export default function MCSEditor({
       }),
     });
     const sh = await res.json();
+    if (!res.ok) throw new Error(sh?.error || "Failed to create the sheet");
+    sheetIdRef.current = sh.id;
     setSheetId(sh.id);
     return { id: sh.id, created: true };
   };
@@ -2044,6 +2134,7 @@ export default function MCSEditor({
       const res = await fetch(
         `/api/mcs?month=${m}&year=${y}&contractId=${cid}`,
       );
+      if (!res.ok) throw new Error("Failed to load the sheet");
       if (requestId !== loadRequestIdRef.current) return;
       const sheets = await res.json();
       if (requestId !== loadRequestIdRef.current) return;
@@ -2056,32 +2147,19 @@ export default function MCSEditor({
         if (sheets[0].dateTo) setDateTo(sheets[0].dateTo);
         applyPreparedBy(sheets[0]);
         applyCostState(sheets[0]);
+        setClaimOverrides(sheets[0].claimOverrides ?? {});
       } else {
         setSignedBy(null);
         applyCostState(null);
-        // A locked (approved) MCS gets no new sheets — just show the month
-        // as empty rather than creating one the server would refuse.
-        if (mcsLockedRef.current) {
-          setSheetId(null);
-          setWorkers(emptyWorkers());
-          return;
-        }
-        const cr = await fetch("/api/mcs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            month: m,
-            year: y,
-            contractId: cid,
-            ...(hasCustomRange ? { dateFrom, dateTo } : {}),
-          }),
-        });
-        if (requestId !== loadRequestIdRef.current) return;
-        const sh = await cr.json();
-        sid = sh.id;
+        // Opening a period only reads it. Save, Sign or Finalise creates it.
+        setSheetId(null);
+        setClaimOverrides({});
+        setWorkers(emptyWorkers());
+        return;
       }
       setSheetId(sid);
       const er = await fetch(`/api/mcs/${sid}/entries`);
+      if (!er.ok) throw new Error("Failed to load the sheet entries");
       if (requestId !== loadRequestIdRef.current) return;
       const entries: Record<string, unknown>[] = await er.json();
       if (requestId !== loadRequestIdRef.current) return;
@@ -2089,7 +2167,7 @@ export default function MCSEditor({
         padWorkers(
           placeWorkers(
             entries.map((e) => ({
-              row: apiToRow(e, m, y, sheetDateFrom, isMonthlyManpower),
+              row: apiToRow(e, m, y, sheetDateFrom, isMonthlyManpower, isSamurSor),
               slot: e["rowIndex"] == null ? null : Number(e["rowIndex"]),
             })),
           ),
@@ -2442,12 +2520,12 @@ export default function MCSEditor({
             ? new Date(v.date + "T00:00:00")
             : periodDateFor(d, draft.month, draft.year, draft.periodFrom || null)
         ).getDay();
-        const wd = computeWorkingDay(normal, dow, isMonthlyManpower);
+        const wd = isSamurSor ? null : computeWorkingDay(normal, dow, isMonthlyManpower);
         days[d] = {
           workingDay: wd,
           normal: wd ? null : normal,
           ot: v?.ot == null ? null : round2(v.ot),
-          sunPh: v?.sunPh == null ? null : round2(v.sunPh),
+          ...(isSamurSor ? samurOvertimeHours(v?.sunPh, v?.isPublicHoliday === true || v?.dayType === "holiday") : { sunPh: v?.sunPh == null ? null : round2(v.sunPh) }),
         };
       }
       const sorItemId = matchSorId(draft.position, positionOptions);
@@ -2519,6 +2597,7 @@ export default function MCSEditor({
       const res = await fetch(
         `/api/mcs?month=${month}&year=${year}${contractFilter}`,
       );
+      if (!res.ok) throw new Error("Failed to load the sheet");
       const sheets = await res.json();
       let sid: number;
       let sheetDateFrom: string | null = null;
@@ -2530,37 +2609,23 @@ export default function MCSEditor({
         if (sheets[0].dateTo) setDateTo(sheets[0].dateTo);
         applyPreparedBy(sheets[0]);
         applyCostState(sheets[0]);
+        setClaimOverrides(sheets[0].claimOverrides ?? {});
       } else {
         setSignedBy(null);
         applyCostState(null);
-        // A locked (approved) MCS gets no new sheets — just show the month
-        // as empty rather than creating one the server would refuse.
-        if (mcsLockedRef.current) {
-          setSheetId(null);
-          setWorkers(emptyWorkers());
-          return;
-        }
-        const cr = await fetch("/api/mcs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            month,
-            year,
-            ...(contractId ? { contractId } : {}),
-            ...(hasCustomRange ? { dateFrom, dateTo } : {}),
-          }),
-        });
-        const sh = await cr.json();
-        sid = sh.id;
-        setSheetId(sid);
+        setSheetId(null);
+        setClaimOverrides({});
+        setWorkers(emptyWorkers());
+        return;
       }
       const er = await fetch(`/api/mcs/${sid}/entries`);
+      if (!er.ok) throw new Error("Failed to load the sheet entries");
       const entries: Record<string, unknown>[] = await er.json();
       setWorkers(
         padWorkers(
           placeWorkers(
             entries.map((e) => ({
-              row: apiToRow(e, month, year, sheetDateFrom, isMonthlyManpower),
+              row: apiToRow(e, month, year, sheetDateFrom, isMonthlyManpower, isSamurSor),
               slot: e["rowIndex"] == null ? null : Number(e["rowIndex"]),
             })),
           ),
@@ -2602,7 +2667,13 @@ export default function MCSEditor({
         );
       }
       for (const [idx, w] of workers.entries()) {
-        if (!w.workerName.trim()) continue;
+        if (!w.workerName.trim()) {
+          if (w.id) {
+            await failed(await fetch(`/api/mcs/${sid}/entries/${w.id}`, { method: "DELETE" }));
+            delete w.id;
+          }
+          continue;
+        }
         const body = rowToApiBody(
           w,
           month,
@@ -2629,7 +2700,15 @@ export default function MCSEditor({
           w.id = created.id;
         }
       }
+      const savedOverrides = isSamurSor ? {} : persistedClaimOverrides(workers, claimOverrides);
+      await failed(await fetch(`/api/mcs/${sid}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ claimOverrides: savedOverrides }),
+      }));
+      setClaimOverrides(savedOverrides);
       setWorkers([...workers]);
+      if (usesMcsStage) onMcsStageChange?.({ mcsDocStatus: "", mcsApproved: false, cwcApproval: "" });
       if (!opts?.quiet)
         toast({
           title: "Saved",
@@ -2646,8 +2725,9 @@ export default function MCSEditor({
     } finally {
       setSaving(false);
       // Saving a finalised Fixed SoR MCS sends it back to Draft.
-      if (usesMcsStage && contractId)
-        qc.invalidateQueries({ queryKey: mcsStageKey(contractId) });
+      if (usesMcsStage && contractId) {
+        await qc.invalidateQueries({ queryKey: mcsStageKey(contractId) });
+      }
     }
   };
 
@@ -2703,6 +2783,7 @@ export default function MCSEditor({
           normalHours: string | null;
           normalOtHours: string | null;
           sunPhOtHours: string | null;
+          isPublicHoliday?: boolean;
         }[];
       } = await res.json();
 
@@ -2733,7 +2814,7 @@ export default function MCSEditor({
         if (dayNum < 1 || dayNum > 31) continue;
         const normal =
           e.normalHours != null ? round2(Number(e.normalHours)) : null;
-        const wd = computeWorkingDay(
+        const wd = isSamurSor ? null : computeWorkingDay(
           normal,
           entryDate.getDay(),
           isMonthlyManpower,
@@ -2742,7 +2823,7 @@ export default function MCSEditor({
           workingDay: wd,
           normal: wd ? null : normal,
           ot: e.normalOtHours != null ? round2(Number(e.normalOtHours)) : null,
-          sunPh: e.sunPhOtHours != null ? round2(Number(e.sunPhOtHours)) : null,
+          ...(isSamurSor ? samurOvertimeHours(e.sunPhOtHours, e.isPublicHoliday === true) : { sunPh: e.sunPhOtHours != null ? round2(Number(e.sunPhOtHours)) : null }),
         };
       }
 
@@ -2820,7 +2901,8 @@ export default function MCSEditor({
   };
 
   const acceptClaim = async (): Promise<boolean> => {
-    if (!sheetId) return false;
+    const savedSheetId = sheetIdRef.current;
+    if (!savedSheetId) return false;
     setAcceptingClaim(true);
     try {
       // One line per worker per rate variant, including zero-count ones —
@@ -2855,10 +2937,10 @@ export default function MCSEditor({
         }),
       );
 
-      const res = await fetch(`/api/mcs/${sheetId}/accept-claim`, {
+      const res = await fetch(`/api/mcs/${savedSheetId}/accept-claim`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ value: claimTotal, lines }),
+        body: JSON.stringify({ value: claimTotal, lines, claimOverrides: isSamurSor ? {} : persistedClaimOverrides(workers, claimOverrides) }),
       });
       if (!res.ok) {
         let message = `Request failed (${res.status})`;
@@ -2870,20 +2952,15 @@ export default function MCSEditor({
         }
         throw new Error(message);
       }
-      if (contractId) {
-        await qc.invalidateQueries({
-          queryKey: getGetContractQueryKey(contractId),
-        });
-        await qc.invalidateQueries({
-          queryKey: getGetProposalsByContractQueryKey(contractId, {
-            category: "invoice",
-          }),
-        });
-      }
+      const accepted = await res.json();
+      setSheetClaimSnapshot({ value: claimTotal, lines });
+      onMcsStageChange?.(accepted);
+      // Includes the ticket, invoice eligibility, stage badges and SRF totals.
+      await qc.invalidateQueries();
       toast({
         title: usesMcsStage ? "Manpower Control Sheet finalised" : "Final Claim accepted",
         description: usesMcsStage
-          ? `Final Claim RM ${claimTotal.toLocaleString("en-MY", { minimumFractionDigits: 2 })} saved. Approve it to lock the sheet and release it to the invoice.`
+          ? `Combined Final Claim RM ${Number(accepted.mcsClaimValue).toLocaleString("en-MY", { minimumFractionDigits: 2 })} saved. Approve it to lock the sheet and release it to the invoice.`
           : `RM ${claimTotal.toLocaleString("en-MY", { minimumFractionDigits: 2 })} now reflected in Stage 5. The invoice takes it through Import once approved.`,
       });
       return true;
@@ -2904,24 +2981,23 @@ export default function MCSEditor({
     if (!sheetId) return;
     setSaving(true);
     try {
-      await fetch(`/api/mcs/${sheetId}`, { method: "DELETE" });
+      const res = await fetch(`/api/mcs/${sheetId}`, { method: "DELETE" });
+      const result = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(result?.error || "Failed to discard the sheet");
       setSheetId(null);
       setSignedBy(null);
       applyCostState(null);
       setWorkers(emptyWorkers());
       setClaimOverrides({});
-      if (contractId)
-        await qc.invalidateQueries({
-          queryKey: getGetContractQueryKey(contractId),
-        });
+      await qc.invalidateQueries();
       toast({
         title: "Cleared",
         description: "Manpower Control Sheet discarded",
       });
-    } catch {
+    } catch (err) {
       toast({
         title: "Error",
-        description: "Failed to clear sheet",
+        description: err instanceof Error ? err.message : "Failed to clear sheet",
         variant: "destructive",
       });
     } finally {
@@ -3030,7 +3106,7 @@ export default function MCSEditor({
   const updateDayCell = (
     workerIdx: number,
     day: number,
-    type: "normal" | "ot" | "sunPh" | "workingDay",
+    type: "normal" | "ot" | "sunPh" | "ph" | "workingDay",
     val: string,
   ) => {
     setWorkers((prev) =>
@@ -3045,12 +3121,13 @@ export default function MCSEditor({
           }),
         };
         const raw = val === "" ? null : Number(val);
-        if (raw != null && Number.isNaN(raw)) return w;
+        if (raw != null && (!Number.isFinite(raw) || (isSamurSor && raw < 0))) return w;
         // Nothing on this sheet means anything past two decimals, so a typed
         // figure is held to the same precision as a derived one.
         const num = raw == null ? null : round2(raw);
         if (type === "normal") {
           dd.normal = num;
+          if (isSamurSor) dd.workingDay = null;
         } else if (type === "workingDay") {
           dd.workingDay = num;
           // Any working day — a whole one or a Monthly Manpower fraction —
@@ -3071,21 +3148,23 @@ export default function MCSEditor({
     const headers = ["No.", "Name", "Position", "QTY"];
     for (const pd of periodDays)
       headers.push(
-        `${pd.label}\nD`,
+        ...(isSamurSor ? [] : [`${pd.label}\nD`]),
         `${pd.label}\nHN`,
         `${pd.label}\nOTN`,
         `${pd.label}\nOTS`,
+        ...(isSamurSor ? [`${pd.label}\nOTPH`] : []),
       );
     headers.push(
-      "Total Days",
+      ...(isSamurSor ? [] : ["Total Days"]),
       "Total OT/hour N",
       "Total OT/hour OT",
-      "Total OT/hour S",
+      isSamurSor ? "Total OT Sunday Hours" : "Total OT/hour S",
+      ...(isSamurSor ? ["Total OT PH Hours"] : []),
     );
     const rows: (string | number | null)[][] = [[title], [], headers];
     workers.forEach((w, i) => {
       if (!w.workerName.trim()) return;
-      const s = sumWorker(w);
+      const s = sumsForWorker(w);
       const row: (string | number | null)[] = [
         i + 1,
         w.workerName,
@@ -3095,25 +3174,28 @@ export default function MCSEditor({
       for (const pd of periodDays) {
         const day = w.days[pd.day];
         row.push(
-          day?.workingDay ?? null,
+          ...(isSamurSor ? [] : [day?.workingDay ?? null]),
           day?.normal ?? null,
           day?.ot ?? null,
           day?.sunPh ?? null,
+          ...(isSamurSor ? [day?.ph ?? null] : []),
         );
       }
       row.push(
-        s.workingDays || null,
+        ...(isSamurSor ? [] : [s.workingDays || null]),
         s.normal || null,
         s.ot || null,
         s.sunPh || null,
+        ...(isSamurSor ? [s.ph || null] : []),
       );
       rows.push(row);
     });
     rows.push([]);
-    rows.push(["", "", "", "TOTAL DAYS", grand.workingDays]);
+    if (!isSamurSor) rows.push(["", "", "", "TOTAL DAYS", grand.workingDays]);
     rows.push(["", "", "", "TOTAL NORMAL WORKING (HOURS)", grand.normal]);
     rows.push(["", "", "", "TOTAL OT (HOURS)", grand.ot]);
-    rows.push(["", "", "", "TOTAL SUN & PH (HOURS)", grand.sunPh]);
+    rows.push(["", "", "", isSamurSor ? "TOTAL OT SUNDAY (HOURS)" : "TOTAL SUN & PH (HOURS)", grand.sunPh]);
+    if (isSamurSor) rows.push(["", "", "", "TOTAL OT PH (HOURS)", grand.ph]);
     const ws = XLSX.utils.aoa_to_sheet(rows);
     ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } }];
     XLSX.utils.book_append_sheet(wb, ws, "Manpower Control Sheet");
@@ -3124,12 +3206,13 @@ export default function MCSEditor({
     toast({ title: "Exported", description: "Excel downloaded" });
   };
 
-  const SUB_ROWS: { label: string; field: "normal" | "ot" | "sunPh" | null }[] =
+  const SUB_ROWS: { label: string; field: "normal" | "ot" | "sunPh" | "ph" | null }[] =
     [
-      { label: "", field: null },
+      ...(isSamurSor ? [] : [{ label: "", field: null }]),
       { label: "HOURLY NORMAL", field: "normal" },
       { label: "OT NORMAL", field: "ot" },
-      { label: "OT SUN/PH", field: "sunPh" },
+      { label: isSamurSor ? "OT Sunday" : "OT SUN/PH", field: "sunPh" },
+      ...(isSamurSor ? [{ label: "OT PH", field: "ph" as const }] : []),
     ];
 
   // Signing is the sign-off on the finished claim, so the control sits beside
@@ -3157,7 +3240,7 @@ export default function MCSEditor({
             variant="ghost"
             size={size}
             onClick={unsignSheet}
-            disabled={signing}
+            disabled={signing || mcsReadOnly}
             className="gap-2 text-muted-foreground shrink-0"
           >
             {signing ? (
@@ -3174,7 +3257,7 @@ export default function MCSEditor({
         variant="outline"
         size={size}
         onClick={signSheet}
-        disabled={signing}
+        disabled={signing || mcsReadOnly}
         className="gap-2 shrink-0"
       >
         {signing ? (
@@ -3990,7 +4073,7 @@ export default function MCSEditor({
               <Button
                 variant="outline"
                 onClick={openVerifiedPicker}
-                disabled={mcsLocked}
+                disabled={mcsReadOnly}
                 className="gap-2"
               >
                 <FileCheck className="w-4 h-4" /> Add from Verified Timesheet
@@ -3998,12 +4081,12 @@ export default function MCSEditor({
               <Button
                 variant="outline"
                 onClick={addPage}
-                disabled={mcsLocked}
+                disabled={mcsReadOnly}
                 className="gap-2"
               >
                 <Plus className="w-4 h-4" /> Add Page
               </Button>
-              {!sorContractId && signControl("default")}
+              {!effectiveSorContractId && signControl("default")}
               <div className="flex-1" />
               <Button variant="outline" onClick={exportExcel} className="gap-2">
                 <FileSpreadsheet className="w-4 h-4" /> Export Excel
@@ -4022,7 +4105,7 @@ export default function MCSEditor({
               </Button>
               <Button
                 onClick={() => saveSheet()}
-                disabled={saving || mcsLocked}
+                disabled={saving || mcsReadOnly}
                 className="bg-primary text-primary-foreground hover:bg-primary/90 gap-2"
               >
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : null}{" "}
@@ -4031,7 +4114,7 @@ export default function MCSEditor({
               <Button
                 variant="destructive"
                 onClick={clearSheet}
-                disabled={saving || !sheetId || mcsLocked}
+                disabled={saving || !sheetId || mcsReadOnly}
                 className="gap-2"
               >
                 {saving ? (
@@ -4050,7 +4133,7 @@ export default function MCSEditor({
             {/* A Fixed SoR MCS that is approved is locked: a disabled fieldset
                 disables every input, select and button in the sheet at once.
                 display:contents keeps it out of the layout. */}
-            <fieldset disabled={mcsLocked} className="contents">
+            <fieldset disabled={mcsReadOnly} className="contents">
             <div className="max-h-[75vh] overflow-auto overscroll-contain print:max-h-none print:overflow-visible">
             <div className="mcs-print-area">
               {Array.from({ length: pageCount }, (_, pageIdx) => {
@@ -4059,15 +4142,16 @@ export default function MCSEditor({
                   start,
                   start + WORKERS_PER_PAGE,
                 );
-                const pg = pageGrandFor(pageWorkerSlice);
+                const pg = totalsForPage(pageWorkerSlice);
                 const pageTotalsRows = [
-                  { label: "TOTAL DAYS", value: pg.workingDays || 0 },
+                  ...(isSamurSor ? [] : [{ label: "TOTAL DAYS", value: pg.workingDays || 0 }]),
                   {
                     label: "TOTAL NORMAL WORKING (HOURS)",
                     value: pg.normal || 0,
                   },
                   { label: "TOTAL OT (HOURS)", value: pg.ot || 0 },
-                  { label: "TOTAL SUN & PH (HOURS)", value: pg.sunPh || 0 },
+                  { label: isSamurSor ? "TOTAL OT SUNDAY (HOURS)" : "TOTAL SUN & PH (HOURS)", value: pg.sunPh || 0 },
+                  ...(isSamurSor ? [{ label: "TOTAL OT PH (HOURS)", value: pg.ph || 0 }] : []),
                 ];
 
                 return (
@@ -4258,7 +4342,7 @@ export default function MCSEditor({
                             {periodDays.map((_, i) => (
                               <col key={i} style={{ width: 18 }} />
                             ))}
-                            <col style={{ width: 44 }} />
+                            {!isSamurSor && <col style={{ width: 44 }} />}
                             <col style={{ width: 44 }} />
                           </colgroup>
                           <thead>
@@ -4281,21 +4365,19 @@ export default function MCSEditor({
                                   {pd.dow}
                                 </th>
                               ))}
+                              {!isSamurSor && <th
+                                rowSpan={2}
+                                className="border border-black leading-tight"
+                              >
+                                TOTAL<br />Days
+                              </th>}
                               <th
                                 rowSpan={2}
                                 className="border border-black leading-tight"
                               >
                                 TOTAL
                                 <br />
-                                Days
-                              </th>
-                              <th
-                                rowSpan={2}
-                                className="border border-black leading-tight"
-                              >
-                                TOTAL
-                                <br />
-                                OT/hour
+                                {isSamurSor ? "Hours" : "OT/hour"}
                               </th>
                             </tr>
                             <tr>
@@ -4315,7 +4397,7 @@ export default function MCSEditor({
                           <tbody>
                             {pageWorkerSlice.map((w, localWi) => {
                               const globalWi = start + localWi;
-                              const s = sumWorker(w);
+                              const s = sumsForWorker(w);
                               return (
                                 <Fragment key={globalWi}>
                                   {SUB_ROWS.map((sub, ri) => {
@@ -4324,7 +4406,7 @@ export default function MCSEditor({
                                       <tr key={ri}>
                                         {isMain && (
                                           <td
-                                            rowSpan={4}
+                                            rowSpan={SUB_ROWS.length}
                                             className="border border-black text-center align-top font-medium"
                                           >
                                             {globalWi + 1}
@@ -4332,7 +4414,7 @@ export default function MCSEditor({
                                         )}
                                         {isMain && (
                                           <td
-                                            rowSpan={4}
+                                            rowSpan={SUB_ROWS.length}
                                             className="border border-black align-top p-0"
                                           >
                                             <div className="flex items-start">
@@ -4676,6 +4758,7 @@ export default function MCSEditor({
                                                 </option>
                                               ))}
                                             </select>
+                                            {isSamurSor && <span className="px-1 text-[8px]">HOURLY NORMAL</span>}
                                           </td>
                                         ) : (
                                           <td className="border border-black align-top px-1 py-0.5 text-[8px] whitespace-nowrap">
@@ -4684,7 +4767,7 @@ export default function MCSEditor({
                                         )}
                                         {/* QTY */}
                                         <td className="border border-black p-0 text-center">
-                                          {isMain ? (
+                                          {isMain && !isSamurSor ? (
                                             <input
                                               value={w.qty ?? ""}
                                               onChange={(e) =>
@@ -4703,7 +4786,7 @@ export default function MCSEditor({
                                         {/* Day cells */}
                                         {periodDays.map((pd, di) => {
                                           const day = w.days[pd.day];
-                                          const value = isMain
+                                          const value = sub.field == null
                                             ? day?.workingDay
                                             : sub.field
                                               ? day?.[sub.field]
@@ -4719,12 +4802,13 @@ export default function MCSEditor({
                                                   updateDayCell(
                                                     globalWi,
                                                     pd.day,
-                                                    isMain
+                                                    sub.field == null
                                                       ? "workingDay"
                                                       : (sub.field as
                                                           | "normal"
                                                           | "ot"
-                                                          | "sunPh"),
+                                                          | "sunPh"
+                                                          | "ph"),
                                                     e.target.value,
                                                   )
                                                 }
@@ -4734,22 +4818,16 @@ export default function MCSEditor({
                                           );
                                         })}
                                         {/* TOTAL Days */}
-                                        <td
+                                        {!isSamurSor && <td
                                           className={`border border-black text-center font-semibold ${isMain ? "" : "bg-gray-300"}`}
                                         >
                                           {isMain ? s.workingDays || "" : ""}
-                                        </td>
+                                        </td>}
                                         {/* TOTAL OT/hour */}
                                         <td
-                                          className={`border border-black text-center font-semibold ${isMain ? "bg-gray-300" : ""}`}
+                                          className={`border border-black text-center font-semibold ${sub.field == null ? "bg-gray-300" : ""}`}
                                         >
-                                          {isMain
-                                            ? ""
-                                            : ri === 1
-                                              ? s.normal || 0
-                                              : ri === 2
-                                                ? s.ot || 0
-                                                : s.sunPh || 0}
+                                          {sub.field === "normal" ? s.normal || 0 : sub.field === "ot" ? s.ot || 0 : sub.field === "sunPh" ? s.sunPh || 0 : sub.field === "ph" ? s.ph || 0 : ""}
                                         </td>
                                       </tr>
                                     );
@@ -4765,7 +4843,7 @@ export default function MCSEditor({
                                   className="border-0 border-t-[1px] border-r-[1px] border-b-[1px] border-l-[1px] border-t-[color:var(--color-black)] border-r-[color:var(--color-black)] border-b-[color:var(--color-black)] border-l-[color:var(--color-black)]"
                                 />
                                 <td
-                                  colSpan={6}
+                                  colSpan={isSamurSor ? 5 : 6}
                                   className="border border-black text-right font-bold bg-gray-300 px-1 whitespace-nowrap text-[8px]"
                                 >
                                   {t.label}
@@ -4886,12 +4964,14 @@ export default function MCSEditor({
             </div>
             </fieldset>
 
+            {isSamurSor && !mcsLocked && samurPreview.error && <p className="text-sm text-destructive" role="alert">{samurPreview.error}</p>}
             {/* Claim Summary — cross-referenced with Schedule of Rates */}
-            {sorContractId ? (
+            {effectiveSorContractId && effectiveSorType !== "Support Services SoR" ? (
               <div className="border border-border rounded-lg bg-card p-4">
                 <div className="flex flex-wrap items-center gap-2 mb-3">
                   <Calculator className="w-4 h-4 text-primary" />
                   <h3 className="font-semibold text-sm">Final Claim</h3>
+                  {isSamurSor && <span className="text-xs text-muted-foreground">Plotted MCS hours × hourly rate</span>}
                   <span className="text-xs text-muted-foreground">
                     for period
                   </span>
@@ -4929,15 +5009,16 @@ export default function MCSEditor({
                     × Schedule of Rates
                   </span>
                 </div>
-                {positionOptions.length === 0 ? (
+                {positionOptions.length === 0 && !sheetClaimSnapshot ? (
                   <p className="text-sm text-muted-foreground">
-                    No {isDirectSor ? "Direct " : ""}Schedule of Rates found for
+                    No {isSamurSor ? "Samur " : isDirectSor ? "Direct " : ""}Schedule of Rates found for
                     this contract. Add SoR items
                     {isDirectSor ? " and their rate lines" : ""} in Stage 2 to
                     compute the final claim.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
+                    <fieldset disabled={mcsReadOnly} className="contents">
                     <table className="w-full text-xs border border-border">
                       <thead>
                         <tr className="bg-primary/10 text-foreground">
@@ -4957,7 +5038,7 @@ export default function MCSEditor({
                             Line Item Rate
                           </th>
                           <th className="px-2 py-1 text-right border border-border">
-                            Count
+                            {isSamurSor ? "Hours" : "Count"}
                           </th>
                           <th className="px-2 py-1 text-right border border-border">
                             Value (Line Item Rate × Count)
@@ -5097,6 +5178,7 @@ export default function MCSEditor({
                                     )}
                                     <td className="px-2 py-1 text-left border border-border">
                                       {sub.label}
+                                      {sub.unassigned && <span className="block text-[10px] text-muted-foreground">Not assigned</span>}
                                     </td>
                                     <td className="px-2 py-1 text-right border border-border">
                                       {sub.rate}
@@ -5107,6 +5189,8 @@ export default function MCSEditor({
                                         step="0.01"
                                         min="0"
                                         value={sub.count}
+                                        readOnly={isSamurSor}
+                                        title={sub.unassigned ? "Not assigned to MCS hours; no claim amount" : isSamurSor ? "Calculated from plotted MCS hours" : undefined}
                                         onChange={(e) => {
                                           const val = parseFloat(
                                             e.target.value,
@@ -5286,6 +5370,7 @@ export default function MCSEditor({
                       </div>
                     )}
 
+                </fieldset>
                     {usesMcsStage && mcsStage && contractId ? (
                       // Fixed SoR: Finalise / Approve / Revise replace the
                       // single Accept Final Claim button.
@@ -5297,14 +5382,12 @@ export default function MCSEditor({
                           srfId={contractId}
                           stage={mcsStage}
                           canFinalise={
-                            !mcsLocked && !!sheetId && claimRows.length > 0
+                            !mcsReadOnly && claimRows.length > 0 && !samurPreview.error
                           }
                           finaliseHint={
-                            !sheetId
-                              ? "Load the sheet for the month to finalise it."
-                              : claimRows.length === 0
+                            samurPreview.error ?? (claimRows.length === 0
                                 ? "The Final Claim has no lines yet — fill in the sheet first."
-                                : undefined
+                                : undefined)
                           }
                           onFinalise={async () =>
                             (await saveSheet({ quiet: true })) &&
@@ -5319,9 +5402,9 @@ export default function MCSEditor({
                         {signControl("sm")}
                         <Button
                           size="sm"
-                          onClick={acceptClaim}
+                          onClick={async () => (await saveSheet({ quiet: true })) && (await acceptClaim())}
                           disabled={
-                            acceptingClaim || !sheetId || claimRows.length === 0
+                            acceptingClaim || mcsReadOnly || claimRows.length === 0 || !!samurPreview.error
                           }
                           className="gap-2 shrink-0"
                         >
