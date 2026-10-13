@@ -18,6 +18,9 @@ async function buildAll() {
     entryPoints: [path.resolve(artifactDir, "src/index.ts")],
     platform: "node",
     bundle: true,
+    // Keep the original report in the private API bundle, including in
+    // production. It must never be copied into Vite's public asset directory.
+    loader: { ".html": "text" },
     format: "esm",
     outdir: distDir,
     outExtension: { ".js": ".mjs" },

@@ -45,6 +45,7 @@ export type ModuleKey =
   | "hr_administration"
   | "hrms"
   | "oebt"
+  | "operation_report"
   | "facility_management";
 
 export interface SubDepartment {

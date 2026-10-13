@@ -31,6 +31,7 @@ import OebtWorkloadCalendar from "@/pages/oebt-workload-calendar";
 import OebtWorkloadDashboard, { OebtWorkloadUpdate } from "@/pages/oebt-workload";
 import FacilityEforms from "@/pages/facility-eforms";
 import FacilityBookings from "@/pages/facility-bookings";
+import OperationReport from "@/pages/operation-report";
 import LoginMonitoring from "@/pages/login-monitoring";
 import Dashboard from "@/pages/dashboard";
 import DashboardSrfDrilldown from "@/pages/dashboard-srf-drilldown";
@@ -260,6 +261,11 @@ function AuthenticatedRouter() {
         </Route>
         <Route path="/oebt/client-feedback">
           <Redirect to="/oebt/client-feedback/manpower-supply" />
+        </Route>
+        <Route path="/operation-report">
+          <div className="flex h-full min-h-0 flex-col">
+            <ModuleRoute moduleKey="operation_report" component={OperationReport} />
+          </div>
         </Route>
         {/* Facility Management — a module of its own, gated on
             requireModule("facility_management") the same way the server gates

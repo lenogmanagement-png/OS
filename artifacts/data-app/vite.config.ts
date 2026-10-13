@@ -65,6 +65,17 @@ export default defineConfig({
     allowedHosts: true,
     fs: {
       strict: true,
+      // Preserve Vite's defaults. The report and private server/test bundles
+      // containing it must not bypass the OPS API gate via /@fs/... or ?raw.
+      deny: [
+        ".env",
+        ".env.*",
+        "*.{crt,pem}",
+        "**/.git/**",
+        "**/operation-report-test/**",
+        "**/artifacts/api-server/dist/**",
+        "**/tmp/**",
+      ],
     },
   },
   preview: {

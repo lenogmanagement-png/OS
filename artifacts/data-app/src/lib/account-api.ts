@@ -119,6 +119,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   hse: "HSE MS",
   system: "System",
   oebt: "OEBT",
+  operation_report: "Operation Report",
   facility_management: "Facility Management",
 };
 

@@ -123,7 +123,7 @@ const NAV_COLLAPSE_ANIM =
   "data-[state=open]:animate-collapsible-down " +
   "data-[state=closed]:animate-collapsible-up";
 
-// The four top-level sidebar sections, in the exact order they should render.
+// The top-level sidebar sections, in the exact order they should render.
 // Each one is a dropdown: clicking the header expands/collapses its module list.
 const CONTRACT_MANAGEMENT_ITEMS: NavItem[] = [
   { href: "/", label: "Personal Workspace", icon: LayoutDashboard },
@@ -241,6 +241,10 @@ const OEBT_ITEMS: NavItem[] = [
       },
     ],
   },
+];
+
+const OPERATION_REPORT_ITEMS: NavItem[] = [
+  { href: "/operation-report", label: "Departmental Report", icon: FileText },
 ];
 
 /**
@@ -619,6 +623,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       | "hr_administration"
       | "hrms"
       | "oebt"
+      | "operation_report"
       | "facility_management",
   ) => {
     if (!user) return false;
@@ -634,6 +639,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const canSeeSystem = hasModule("system");
   const canSeeHrAdministration = hasModule("hr_administration");
   const canSeeOebt = hasModule("oebt");
+  const canSeeOperationReport = hasModule("operation_report");
   const canSeeFacility = hasModule("facility_management");
   // "Admin" (Users) is intentionally never grantable — stays super-admin-only.
   const canSeeAdmin = user?.role === "super_admin";
@@ -709,6 +715,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
       items: OEBT_ITEMS,
       variant: "card",
       visible: canSeeOebt,
+    },
+    {
+      label: "Operation Report",
+      icon: FileText,
+      items: OPERATION_REPORT_ITEMS,
+      variant: "card",
+      visible: canSeeOperationReport,
     },
     {
       label: "Facility Management",

@@ -270,6 +270,7 @@ export const MODULE_KEYS = [
   "hr_administration",
   "hrms",
   "oebt",
+  "operation_report",
   "facility_management",
 ] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];

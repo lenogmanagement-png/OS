@@ -185,8 +185,21 @@ body{
 }
 @media print{
   .sidebar{display:none;}
-  .panel-body{max-height:none; overflow:visible;}
-  .milestones{display:block !important;}
+  /* Let the selected report flow across sheets instead of printing scrollports. */
+  body{display:block; min-height:0;}
+  .main{display:block; height:auto; overflow:visible;}
+  .page.active{display:block; animation:none;}
+  .page-scroll{overflow:visible;}
+  .panel-body, .dso-body, .sop-dept-body, .sop-table-wrap,
+  .digi-feature-body, [style*="overflow"]{max-height:none !important; overflow:visible !important;}
+  .panel-body, .dso-body, .sop-dept-body, .oebt-card-body,
+  .milestones, .scurve-calc-detail{display:block !important;}
+  .section, .panel, .dso-card, .oebt-card, .sop-dept,
+  .digi-feature-card, .scurve-card, .execv2-panel{overflow:visible !important;}
+  .execv2-two-col{display:block !important;}
+  .execv2-panel{margin-bottom:14px !important;}
+  tr, .milestone, .okr-row, .panel-item, .keywins-compact-row,
+  .upcoming-compact-group{break-inside:avoid;}
 }
 
 /* OEBT page */
