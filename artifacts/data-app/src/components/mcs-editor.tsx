@@ -3208,7 +3208,7 @@ export default function MCSEditor({
 
   const SUB_ROWS: { label: string; field: "normal" | "ot" | "sunPh" | "ph" | null }[] =
     [
-      ...(isSamurSor ? [] : [{ label: "", field: null }]),
+      { label: "", field: null },
       { label: "HOURLY NORMAL", field: "normal" },
       { label: "OT NORMAL", field: "ot" },
       { label: isSamurSor ? "OT Sunday" : "OT SUN/PH", field: "sunPh" },
@@ -4758,7 +4758,6 @@ export default function MCSEditor({
                                                 </option>
                                               ))}
                                             </select>
-                                            {isSamurSor && <span className="px-1 text-[8px]">HOURLY NORMAL</span>}
                                           </td>
                                         ) : (
                                           <td className="border border-black align-top px-1 py-0.5 text-[8px] whitespace-nowrap">
@@ -4796,24 +4795,26 @@ export default function MCSEditor({
                                               key={di}
                                               className={`border border-black p-0 ${pd.isWeekend ? "bg-gray-100" : ""}`}
                                             >
-                                              <input
-                                                value={value ?? ""}
-                                                onChange={(e) =>
-                                                  updateDayCell(
-                                                    globalWi,
-                                                    pd.day,
-                                                    sub.field == null
-                                                      ? "workingDay"
-                                                      : (sub.field as
-                                                          | "normal"
-                                                          | "ot"
-                                                          | "sunPh"
-                                                          | "ph"),
-                                                    e.target.value,
-                                                  )
-                                                }
-                                                className="w-full text-center bg-transparent outline-none text-[9px] px-0 focus:bg-yellow-50"
-                                              />
+                                              {!(isSamurSor && isMain) && (
+                                                <input
+                                                  value={value ?? ""}
+                                                  onChange={(e) =>
+                                                    updateDayCell(
+                                                      globalWi,
+                                                      pd.day,
+                                                      sub.field == null
+                                                        ? "workingDay"
+                                                        : (sub.field as
+                                                            | "normal"
+                                                            | "ot"
+                                                            | "sunPh"
+                                                            | "ph"),
+                                                      e.target.value,
+                                                    )
+                                                  }
+                                                  className="w-full text-center bg-transparent outline-none text-[9px] px-0 focus:bg-yellow-50"
+                                                />
+                                              )}
                                             </td>
                                           );
                                         })}
