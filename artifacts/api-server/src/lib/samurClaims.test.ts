@@ -124,6 +124,78 @@ test("Samur reload and save keep normal hours; original Direct daily/monthly con
   assert.equal(monthlyDirect.days[3].workingDay, 1);
 });
 
+test("Samur top-row text survives save and reload without changing billable hours or cost totals", () => {
+  const functions = evaluate(`${helpers}; ({apiToRow, rowToApiBody, sumWorker})`, editorContext) as { apiToRow: Function; rowToApiBody: Function; sumWorker: Function };
+  const entry = { workerName: "Worker", position: "Technician", day1Normal: "8", day1Ot: "1.5", day4SunPh: "3", day5Ph: "4.25" };
+  const original = functions.apiToRow(entry, 10, 2026, null, false, true);
+  const values = { 1: "001", 2: "-2.12345", 3: "0", 4: "12345678901234567890", 5: "", 6: "1.5" };
+  const edited = { ...original, samurDayValues: values };
+  const body = functions.rowToApiBody(edited, 10, 2026);
+  assert.deepEqual(body.samurDayValues, values);
+  const reloaded = functions.apiToRow(body, 10, 2026, null, false, true);
+  assert.deepEqual(reloaded.samurDayValues, values);
+  assert.deepEqual(functions.sumWorker(reloaded), functions.sumWorker(original));
+  assert.deepEqual(buildSamurClaim([reloaded], [item], period), buildSamurClaim([original], [item], period));
+  assert.deepEqual(samurDaysFromEntry(body), samurDaysFromEntry(entry));
+  // Clearing the top row saves the empty value without erasing normal hours.
+  reloaded.samurDayValues[1] = "";
+  const cleared = functions.rowToApiBody(reloaded, 10, 2026);
+  assert.equal(cleared.samurDayValues[1], "");
+  assert.equal(cleared.day1Normal, 8);
+  const direct = functions.apiToRow({ ...entry, samurDayValues: values }, 10, 2026);
+  assert.equal(Object.hasOwn(functions.rowToApiBody(direct, 10, 2026), "samurDayValues"), false);
+});
+
+test("Samur top-row edits preserve hours and keep the user's text exactly", () => {
+  let update: ts.Node | undefined;
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && node.name.getText(editorAst) === "updateSamurDayValue") update = node.initializer;
+    ts.forEachChild(node, visit);
+  };
+  visit(editorAst);
+  assert.ok(update);
+  let workers = [worker];
+  const change = evaluate(`const change = ${update!.getText(editorAst)}; change`, {
+    setWorkers: (callback: Function) => { workers = callback(workers); },
+  }) as Function;
+  change(0, 1, "-0.12345");
+  change(0, 2, "002");
+  assert.equal((workers[0] as any).samurDayValues[1], "-0.12345");
+  assert.equal((workers[0] as any).samurDayValues[2], "002");
+  assert.deepEqual(workers[0].days, worker.days);
+  change(0, 1, "");
+  assert.equal((workers[0] as any).samurDayValues[1], "");
+});
+
+test("entry create and update persist display-only day values independently of hours", async () => {
+  const text = source("../routes/timesheets.ts");
+  const ast = ts.createSourceFile("timesheets.ts", text, ts.ScriptTarget.Latest, true);
+  const functions = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && ["toIntOrNull", "buildDayFields", "buildSamurDayValues"].includes(node.name?.text ?? "")).map((node) => node.getText(ast)).join("\n");
+  let saved: any;
+  const db = {
+    insert: () => ({ values: (value: unknown) => ({ returning: async () => { saved = value; return [saved]; } }) }),
+    update: () => ({ set: (value: unknown) => ({ where: () => ({ returning: async () => { saved = { ...saved, ...value as object }; return [saved]; } }) }) }),
+  };
+  const handler = (method: string, path: string) => {
+    const statement = ast.statements.find((node) => ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText(ast) === `router.${method}` && (node.expression.arguments[0] as ts.StringLiteral)?.text === path) as ts.ExpressionStatement;
+    const call = statement.expression as ts.CallExpression;
+    return evaluate(`${functions}; const handler = ${call.arguments[1].getText(ast)}; handler`, {
+      db, timesheetEntries: {}, assertSheetEditable: async () => {}, recomputeMcsHasOt: async () => {},
+      eq: () => ({}), and: () => ({}), handleMcsLocked: () => false,
+    }) as Function;
+  };
+  let status = 200;
+  const res: any = { status: (code: number) => { status = code; return res; }, json: (body: unknown) => body };
+  const req = { params: { sheetId: "10", entryId: "1" }, body: { workerName: "Worker", ...period, day1Normal: 8, samurDayValues: { 1: "001", 2: "-2.12345", 3: 0, 32: "ignore", day1Normal: "999" } } };
+  await handler("post", "/mcs/:sheetId/entries")(req, res);
+  assert.equal(status, 201);
+  assert.equal(JSON.stringify(saved.samurDayValues), JSON.stringify({ 1: "001", 2: "-2.12345", 3: "0" }));
+  assert.equal(saved.day1Normal, "8");
+  await handler("put", "/mcs/:sheetId/entries/:entryId")({ ...req, body: { ...req.body, samurDayValues: { 1: "" } } }, res);
+  assert.equal(saved.samurDayValues[1], "");
+  assert.equal(saved.day1Normal, "8");
+});
+
 test("Samur claim follows plotted hours while Direct keeps manual quantities", () => {
   let callback: ts.Node | undefined;
   const visit = (node: ts.Node) => {

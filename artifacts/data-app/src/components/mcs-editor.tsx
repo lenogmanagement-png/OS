@@ -193,6 +193,7 @@ interface WorkerRow {
   qty?: string;
   sorItemId?: number | null;
   days: Record<number, DayData>;
+  samurDayValues?: Record<string, string>;
 }
 
 /* ── Cost estimate ─────────────────────────────────────────────────────── */
@@ -654,6 +655,7 @@ function rowToApiBody(
     sorItemId: w.sorItemId ?? null,
     rowIndex: rowIndex ?? null,
   };
+  if (w.samurDayValues !== undefined) body.samurDayValues = w.samurDayValues;
   for (let d = 1; d <= 31; d++) {
     const day = w.days[d];
     const store = (v: number | null | undefined) =>
@@ -710,6 +712,7 @@ function apiToRow(
     qty: "",
     sorItemId: entry["sorItemId"] != null ? Number(entry["sorItemId"]) : null,
     days,
+    ...(hoursOnly ? { samurDayValues: (entry["samurDayValues"] as Record<string, string> | null) ?? {} } : {}),
   };
 }
 
@@ -3103,6 +3106,16 @@ export default function MCSEditor({
     );
   };
 
+  const updateSamurDayValue = (workerIdx: number, day: number, value: string) => {
+    setWorkers((prev) =>
+      prev.map((worker, idx) =>
+        idx === workerIdx
+          ? { ...worker, samurDayValues: { ...worker.samurDayValues, [day]: value } }
+          : worker,
+      ),
+    );
+  };
+
   const updateDayCell = (
     workerIdx: number,
     day: number,
@@ -3148,7 +3161,7 @@ export default function MCSEditor({
     const headers = ["No.", "Name", "Position", "QTY"];
     for (const pd of periodDays)
       headers.push(
-        ...(isSamurSor ? [] : [`${pd.label}\nD`]),
+        `${pd.label}\n${isSamurSor ? "Entry" : "D"}`,
         `${pd.label}\nHN`,
         `${pd.label}\nOTN`,
         `${pd.label}\nOTS`,
@@ -3174,7 +3187,7 @@ export default function MCSEditor({
       for (const pd of periodDays) {
         const day = w.days[pd.day];
         row.push(
-          ...(isSamurSor ? [] : [day?.workingDay ?? null]),
+          isSamurSor ? w.samurDayValues?.[pd.day] ?? null : day?.workingDay ?? null,
           day?.normal ?? null,
           day?.ot ?? null,
           day?.sunPh ?? null,
@@ -4786,35 +4799,35 @@ export default function MCSEditor({
                                         {periodDays.map((pd, di) => {
                                           const day = w.days[pd.day];
                                           const value = sub.field == null
-                                            ? day?.workingDay
-                                            : sub.field
-                                              ? day?.[sub.field]
-                                              : null;
+                                            ? (isSamurSor ? w.samurDayValues?.[pd.day] : day?.workingDay)
+                                            : day?.[sub.field];
                                           return (
                                             <td
                                               key={di}
                                               className={`border border-black p-0 ${pd.isWeekend ? "bg-gray-100" : ""}`}
                                             >
-                                              {!(isSamurSor && isMain) && (
-                                                <input
-                                                  value={value ?? ""}
-                                                  onChange={(e) =>
-                                                    updateDayCell(
-                                                      globalWi,
-                                                      pd.day,
-                                                      sub.field == null
-                                                        ? "workingDay"
-                                                        : (sub.field as
-                                                            | "normal"
-                                                            | "ot"
-                                                            | "sunPh"
-                                                            | "ph"),
-                                                      e.target.value,
-                                                    )
-                                                  }
-                                                  className="w-full text-center bg-transparent outline-none text-[9px] px-0 focus:bg-yellow-50"
-                                                />
-                                              )}
+                                              <input
+                                                type="text"
+                                                aria-label={isSamurSor && isMain ? `${w.workerName || "Worker"}, ${pd.label}, top row entry` : undefined}
+                                                value={value ?? ""}
+                                                onChange={(e) =>
+                                                  isSamurSor && isMain
+                                                    ? updateSamurDayValue(globalWi, pd.day, e.target.value)
+                                                    : updateDayCell(
+                                                        globalWi,
+                                                        pd.day,
+                                                        sub.field == null
+                                                          ? "workingDay"
+                                                          : (sub.field as
+                                                              | "normal"
+                                                              | "ot"
+                                                              | "sunPh"
+                                                              | "ph"),
+                                                        e.target.value,
+                                                      )
+                                                }
+                                                className="w-full text-center bg-transparent outline-none text-[9px] px-0 focus:bg-yellow-50"
+                                              />
                                             </td>
                                           );
                                         })}

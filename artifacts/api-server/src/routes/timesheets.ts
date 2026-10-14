@@ -766,6 +766,7 @@ router.post("/mcs/:sheetId/entries", async (req, res) => {
       rowIndex: toIntOrNull(body["rowIndex"]),
       month: Number(body["month"]),
       year: Number(body["year"]),
+      ...buildSamurDayValues(body),
       ...buildDayFields(body),
     };
 
@@ -794,6 +795,7 @@ router.put("/mcs/:sheetId/entries/:entryId", async (req, res) => {
       position: body["position"] ? String(body["position"]) : null,
       sorItemId: toIntOrNull(body["sorItemId"]),
       rowIndex: toIntOrNull(body["rowIndex"]),
+      ...buildSamurDayValues(body),
       ...buildDayFields(body),
     };
 
@@ -1742,6 +1744,20 @@ function toIntOrNull(v: unknown): number | null {
   if (v == null || v === "") return null;
   const n = Number(v);
   return Number.isFinite(n) ? Math.trunc(n) : null;
+}
+
+// These display-only cells never enter the hours or cost calculators.
+function buildSamurDayValues(body: Record<string, unknown>) {
+  if (!("samurDayValues" in body)) return {};
+  const raw = body["samurDayValues"];
+  const values: Record<string, string> = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (let day = 1; day <= 31; day++) {
+      const value = (raw as Record<string, unknown>)[day];
+      if (typeof value === "string" || typeof value === "number") values[day] = String(value);
+    }
+  }
+  return { samurDayValues: values };
 }
 
 function buildDayFields(body: Record<string, unknown>) {

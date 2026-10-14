@@ -213,6 +213,9 @@ export const timesheetEntries = pgTable("timesheet_entries", {
   // before this existed have no slot of their own — those simply fill the
   // first free positions, in id order, which is what always happened.
   rowIndex: integer("row_index"),
+  // Samur's free-text day cells above HOURLY NORMAL. Display-only values,
+  // stored separately so they can never become billable hours or cost inputs.
+  samurDayValues: jsonb("samur_day_values").$type<Record<string, string> | null>(),
   month: integer("month").notNull(),
   year: integer("year").notNull(),
   day1Normal: numeric("day1_normal", { precision: 5, scale: 2 }),

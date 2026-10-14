@@ -1,4 +1,4 @@
-/** Add Samur's optional hour mapping and separate PH hours without altering records. */
+/** Add Samur's optional hour mapping, PH hours and display-only entries without altering records. */
 import { pool } from "@workspace/db";
 
 const apply = process.argv.includes("--apply");
@@ -8,6 +8,7 @@ try {
   await client.query("SET LOCAL lock_timeout = '5s'");
   const wanted = [
     { table: "direct_sor_lines", column: "mcs_hour_type", type: "text" },
+    { table: "timesheet_entries", column: "samur_day_values", type: "jsonb" },
     ...Array.from({ length: 31 }, (_, index) => ({ table: "timesheet_entries", column: `day${index + 1}_ph`, type: "numeric(5,2)" })),
   ];
   const { rows } = await client.query<{ table_name: string; column_name: string }>("SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('direct_sor_lines','timesheet_entries')");
