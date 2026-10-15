@@ -1,17 +1,10 @@
-import { createContext, useContext, useState, useRef, useCallback, useEffect, type ReactNode } from "react";
+import { useState, useRef, useCallback, useEffect, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { fetchCurrentUser, logoutUser, AuthApiError, type PublicUser } from "@/lib/auth-api";
 import { resetRealtime } from "@/lib/realtime";
 
-type AuthStatus = "checking" | "signed-out" | "signed-in" | "unavailable";
-interface AuthContextValue {
-  user: PublicUser | null;
-  status: AuthStatus;
-  logout: () => Promise<void>;
-  refresh: () => Promise<void>;
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null);
+import { AuthContext, type AuthStatus } from "@/lib/auth-context";
+export { useAuth } from "@/lib/auth-context";
 const AUTH_CHANGE_KEY = "ops-auth-change";
 
 // Only identity/authorization changes require discarding cached module data.
@@ -116,8 +109,3 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider key={permissionIdentity(user)} value={{ user, status, logout, refresh }}>{children}</AuthContext.Provider>;
 }
 
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error("useAuth must be used within an AuthProvider");
-  return ctx;
-}

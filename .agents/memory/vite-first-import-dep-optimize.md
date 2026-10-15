@@ -9,3 +9,9 @@ When a package (seen with `@radix-ui/react-*`, but applies to any React-using de
 **Why:** the on-the-fly re-optimization swaps module instances while the old tree is still mounted, momentarily giving the dep a null React dispatcher. It looks exactly like a "duplicate React / mismatched versions" bug but usually is NOT.
 
 **How to apply:** before concluding it's a real duplicate-React problem, restart the artifact's dev workflow so Vite pre-bundles the dep cleanly, then re-check. If the error is gone after restart (and typecheck passed), it was the transient optimize reload. Only investigate duplicate React (multiple copies in the dep tree) if it persists after a clean restart.
+
+Do not treat a successful restart as a permanent fix when context errors recur immediately after provider edits.
+
+**Why:** Fast Refresh can recreate a context in a mixed provider/hook module while consumers still reference the previous context. A valid provider tree can then report that a consumer is outside its provider.
+
+**How to apply:** isolate shared context identity and its hook from the refreshable provider implementation. Preserve the missing-provider error rather than masking it with a default authenticated state.

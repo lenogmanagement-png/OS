@@ -1,3 +1,5 @@
+import { requireModule } from "../middlewares/auth";
+import type { PublicUser } from "@workspace/db";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -103,22 +105,15 @@ test("invoice import preserves the reviewed per-line amounts and total", async (
 });
 
 test("view-only Contract Management blocks MCS changes, including cost and signatures", () => {
-  const text = source("../middlewares/auth.ts");
-  const ast = ts.createSourceFile("auth.ts", text, ts.ScriptTarget.Latest, true);
-  const names = new Set(["VIEW_ONLY_PATH_PREFIXES", "enforceViewOnly"]);
-  const declarations = ast.statements.filter((statement) => ts.isVariableStatement(statement) && statement.declarationList.declarations.some((declaration) => names.has(declaration.name.getText(ast))));
-  const module = { exports: {} as { enforceViewOnly: Function } };
-  evaluate(declarations.map((statement) => statement.getText(ast)).join("\n"), {
-    module, exports: module.exports, isMutatingMethod: (method: string) => method !== "GET",
-    isModuleViewOnly: () => true, VIEW_ONLY_ERROR: "view only",
-  });
+  const guard = requireModule("contract_management");
+  const user = { id: 1, role: "user", status: "approved", moduleAccess: ["contract_management"], moduleViewOnly: ["contract_management"] } as PublicUser;
   for (const path of ["/mcs", "/mcs/1/accept-claim", "/mcs/1/entries/2", "/mcs/1/cost/accept", "/mcs/1/sign"]) {
     let status = 0; let continued = false;
-    module.exports.enforceViewOnly({ user: { id: 1 }, method: "POST", path }, { status: (code: number) => { status = code; return { json() {} }; } }, () => { continued = true; });
+    guard({ user, method: "POST", path } as any, { status: (code: number) => { status = code; return { json() {} }; } } as any, () => { continued = true; });
     assert.equal(status, 403, path); assert.equal(continued, false, path);
   }
   let readable = false;
-  module.exports.enforceViewOnly({ user: { id: 1 }, method: "GET", path: "/mcs" }, {}, () => { readable = true; });
+  guard({ user, method: "GET", path: "/mcs" } as any, {} as any, () => { readable = true; });
   assert.equal(readable, true);
 });
 

@@ -71,6 +71,11 @@ router.use((_req, res, next) => {
 // writes before any handler, upload, or database access; keep shared account,
 // company-picker and statutory endpoints independent of Contracts.
 router.use(CONTRACT_API_PATHS, requireModule("contract_management"));
+// Cover secondary endpoints too (e.g. OEBT image downloads and Facility
+// submissions), rather than relying on each register's primary path.
+router.use("/hr", requireModule("hr_administration"));
+router.use("/oebt", requireModule("oebt"));
+router.use("/facility", requireModule("facility_management"));
 router.use(adminUsersRouter);
 router.use(processOwnershipRouter);
 router.use(accountProfileRouter);

@@ -121,7 +121,8 @@ function ManagementPanel({ user }: { user: PublicUser }) {
 
   const setRole = useMutation({
     mutationFn: (role: UserRole) => adminSetRole(user.id, role),
-    onSuccess: async (_data, role) => {
+    onSuccess: async (updated, role) => {
+      queryClient.setQueriesData<PublicUser[]>({ queryKey: ["admin-users"] }, (rows) => rows?.map((row) => row.id === updated.id ? updated : row));
       await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
       toast({
         title: `${user.firstName} ${user.lastName} is now ${ROLE_LABELS[role].toLowerCase()}`,
@@ -159,7 +160,8 @@ function ManagementPanel({ user }: { user: PublicUser }) {
   const saveModuleAccess = useMutation({
     mutationFn: ({ access, view }: { access: ModuleKey[]; view: ModuleKey[] }) =>
       adminSetModuleAccess(user.id, access, view),
-    onSuccess: async () => {
+    onSuccess: async (updated) => {
+      queryClient.setQueriesData<PublicUser[]>({ queryKey: ["admin-users"] }, (rows) => rows?.map((row) => row.id === updated.id ? updated : row));
       await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
       toast({ title: `Access updated for ${user.firstName} ${user.lastName}` });
     },

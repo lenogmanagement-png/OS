@@ -84,7 +84,7 @@ function PublicRouter() {
 function SuperAdminRoute({
   component: Component,
 }: {
-  component: () => React.JSX.Element;
+  component: React.ComponentType;
 }) {
   const { user } = useAuth();
   if (!hasAdminAccess(user)) return <ModuleAccessDenied />;
@@ -97,7 +97,7 @@ function SuperAdminRoute({
 function ContractSuperAdminRoute({
   component: Component,
 }: {
-  component: () => React.JSX.Element;
+  component: React.ComponentType;
 }) {
   const { user } = useAuth();
   if (!isContractSuperAdmin(user)) return <NotFound />;
@@ -114,7 +114,7 @@ function ModuleRoute({
   component: Component,
 }: {
   moduleKey: ModuleKey;
-  component: () => React.JSX.Element;
+  component: React.ComponentType;
 }) {
   const { user } = useAuth();
   if (!hasModuleAccess(user, moduleKey)) return <ModuleAccessDenied />;
