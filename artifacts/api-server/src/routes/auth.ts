@@ -45,6 +45,7 @@ router.post("/auth/logout", async (req, res): Promise<void> => {
 });
 
 router.get("/auth/me", async (req, res): Promise<void> => {
+  res.setHeader("Cache-Control", "private, no-store");
   if (!req.user) {
     res.status(401).json({ error: "Not authenticated" });
     return;

@@ -1,3 +1,5 @@
+import { hasModuleAccess, hasAdminAccess, defaultOpsPath } from "@workspace/db/permissions";
+import { ModuleAccessDenied } from "@/components/module-access-denied";
 import {
   Switch,
   Route,
@@ -85,7 +87,7 @@ function SuperAdminRoute({
   component: () => React.JSX.Element;
 }) {
   const { user } = useAuth();
-  if (user?.role !== "super_admin") return <NotFound />;
+  if (!hasAdminAccess(user)) return <ModuleAccessDenied />;
   return <Component />;
 }
 
@@ -106,10 +108,7 @@ function ContractSuperAdminRoute({
   );
 }
 
-// Frontend mirror of `hasModuleAccess` on the server. The null case is
-// deliberate and must match: a user whose moduleAccess has never been set by
-// a super admin keeps access to everything, so shipping a new module doesn't
-// lock out anyone who could already use the app.
+// Sidebar, route guards and API all import the same browser-safe policy.
 function ModuleRoute({
   moduleKey,
   component: Component,
@@ -118,13 +117,7 @@ function ModuleRoute({
   component: () => React.JSX.Element;
 }) {
   const { user } = useAuth();
-  if (!user) return <NotFound />;
-  const allowed =
-    user.role === "super_admin" ||
-    (user.role === "dc_super_admin" && moduleKey === "contract_management") ||
-    user.moduleAccess == null ||
-    user.moduleAccess.includes(moduleKey);
-  if (!allowed) return <NotFound />;
+  if (!hasModuleAccess(user, moduleKey)) return <ModuleAccessDenied />;
   // Wrapped rather than passed as a prop: the pages under here are deep, and
   // threading a `canWrite` flag down through each one is exactly the kind of
   // change that gets applied to four of five screens.
@@ -135,18 +128,35 @@ function ModuleRoute({
   );
 }
 
+function HomeRoute() {
+  const { user } = useAuth();
+  if (!user) return <ModuleAccessDenied />;
+  const path = defaultOpsPath(user);
+  return path === "/" ? (
+    <ModuleRoute moduleKey="contract_management" component={PersonalWorkspace} />
+  ) : <Redirect to={path} />;
+}
+
 function AuthenticatedRouter() {
   return (
     <AppLayout>
       <Switch>
-        <Route path="/" component={PersonalWorkspace} />
-        <Route path="/dashboard" component={Dashboard} />
+        <Route path="/" component={HomeRoute} />
+        <Route path="/dashboard">
+          <ModuleRoute moduleKey="contract_management" component={Dashboard} />
+        </Route>
         {/* The table behind a dashboard KPI card. The bucket is in the path
             and the dashboard's filters ride in the query string, so the rows
             match what the card counted. */}
-        <Route path="/dashboard/srfs/:bucket" component={DashboardSrfDrilldown} />
-        <Route path="/contracts" component={ContractsList} />
-        <Route path="/weekly-progress" component={ContractWeeklyProgress} />
+        <Route path="/dashboard/srfs/:bucket">
+          <ModuleRoute moduleKey="contract_management" component={DashboardSrfDrilldown} />
+        </Route>
+        <Route path="/contracts">
+          <ModuleRoute moduleKey="contract_management" component={ContractsList} />
+        </Route>
+        <Route path="/weekly-progress">
+          <ModuleRoute moduleKey="contract_management" component={ContractWeeklyProgress} />
+        </Route>
         <Route path="/alignment-meeting-minute">
           <ModuleRoute
             moduleKey="contract_management"
@@ -157,18 +167,24 @@ function AuthenticatedRouter() {
             also takes an optional `embed` prop for ContractWorkspace's
             overlay and so no longer matches wouter's RouteComponentProps. */}
         <Route path="/contracts/new">
-          <ContractForm />
+          <ModuleRoute moduleKey="contract_management" component={ContractForm} />
         </Route>
         <Route path="/contracts/:id/edit">
-          <ContractForm />
+          <ModuleRoute moduleKey="contract_management" component={ContractForm} />
         </Route>
         {/* Above /contracts/:id, or wouter reads "audit" as a contract id. */}
         <Route path="/contracts/audit">
           <ContractSuperAdminRoute component={ContractDataViewer} />
         </Route>
-        <Route path="/contracts/:id" component={ContractWorkspace} />
-        <Route path="/board" component={Board} />
-        <Route path="/activity" component={ActivityPage} />
+        <Route path="/contracts/:id">
+          <ModuleRoute moduleKey="contract_management" component={ContractWorkspace} />
+        </Route>
+        <Route path="/board">
+          <ModuleRoute moduleKey="contract_management" component={Board} />
+        </Route>
+        <Route path="/activity">
+          <ModuleRoute moduleKey="system" component={ActivityPage} />
+        </Route>
         {/* The group's legal entities. Under System because it is not an HRMS
             list — recruitment is only the first module to point at it. */}
         <Route path="/system/companies">
@@ -177,17 +193,21 @@ function AuthenticatedRouter() {
         <Route path="/timesheet-mcs">
           <ModuleRoute moduleKey="contract_management" component={TimesheetMCS} />
         </Route>
-        <Route path="/performance" component={Performance} />
-        <Route path="/contact-depository" component={ContactDepository} />
-        <Route
-          path="/quotation-running-numbers"
-          component={QuotationRunningNumbers}
-        />
-        <Route path="/initial-quotation" component={InitialQuotation} />
-        <Route
-          path="/initial-quotation/:id"
-          component={InitialQuotationEditor}
-        />
+        <Route path="/performance">
+          <ModuleRoute moduleKey="contract_management" component={Performance} />
+        </Route>
+        <Route path="/contact-depository">
+          <ModuleRoute moduleKey="contract_management" component={ContactDepository} />
+        </Route>
+        <Route path="/quotation-running-numbers">
+          <ModuleRoute moduleKey="contract_management" component={QuotationRunningNumbers} />
+        </Route>
+        <Route path="/initial-quotation">
+          <ModuleRoute moduleKey="contract_management" component={InitialQuotation} />
+        </Route>
+        <Route path="/initial-quotation/:id">
+          <ModuleRoute moduleKey="contract_management" component={InitialQuotationEditor} />
+        </Route>
         {/* Your own profile — every signed-in user has one, no gate. */}
         <Route path="/account/profile" component={AccountProfilePage} />
         <Route path="/admin/users">
@@ -304,7 +324,7 @@ function AuthenticatedRouter() {
 }
 
 function RootRouter() {
-  const { status } = useAuth();
+  const { status, refresh } = useAuth();
 
   if (status === "checking") {
     return (
@@ -312,6 +332,13 @@ function RootRouter() {
         Loading…
       </div>
     );
+  }
+
+  if (status === "unavailable") {
+    return <div className="min-h-screen flex flex-col gap-3 items-center justify-center">
+      <p>Unable to check your OPS access. Please try again.</p>
+      <button onClick={() => void refresh().catch(() => {})}>Retry</button>
+    </div>;
   }
 
   return status === "signed-in" ? <AuthenticatedRouter /> : <PublicRouter />;

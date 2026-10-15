@@ -8,6 +8,7 @@ import {
   type PublicUser,
 } from "@workspace/db";
 import { logger } from "./lib/logger";
+import { hasModuleAccess, canWriteModule } from "@workspace/db/permissions";
 
 const SESSION_COOKIE = "session";
 
@@ -137,11 +138,12 @@ export function initRealtime(httpServer: HTTPServer): void {
         return;
       }
       const user = await getUserBySessionToken(token);
-      if (!user) {
+      if (!hasModuleAccess(user, "contract_management")) {
         next(new Error("Unauthorized"));
         return;
       }
-      socket.data.user = toRealtimeUser(user);
+      socket.data.user = toRealtimeUser(user!);
+      socket.data.canWrite = canWriteModule(user, "contract_management");
       next();
     } catch (err) {
       logger.error({ err }, "Realtime auth failed");
@@ -152,19 +154,47 @@ export function initRealtime(httpServer: HTTPServer): void {
   io.on("connection", (socket) => {
     const user: RealtimeUser = socket.data.user;
 
+    // HTTP permission changes and session expiry also apply to an existing
+    // socket. Never authorize later packets from the handshake snapshot.
+    socket.use(async (_packet, next) => {
+      try {
+        const token = readCookie(socket.handshake.headers.cookie, SESSION_COOKIE);
+        const current = token ? await getUserBySessionToken(token) : null;
+        if (!hasModuleAccess(current, "contract_management")) {
+          socket.disconnect(true);
+          return;
+        }
+        socket.data.canWrite = canWriteModule(current, "contract_management");
+        next();
+      } catch {
+        socket.disconnect(true);
+      }
+    });
+
+    // A passive subscriber sends no application packets. Revalidate it too,
+    // so it cannot retain a room indefinitely after revocation or logout.
+    const accessTimer = setInterval(async () => {
+      try {
+        const token = readCookie(socket.handshake.headers.cookie, SESSION_COOKIE);
+        const current = token ? await getUserBySessionToken(token) : null;
+        if (!hasModuleAccess(current, "contract_management")) socket.disconnect(true);
+      } catch { socket.disconnect(true); }
+    }, 60_000);
+    accessTimer.unref();
+
     socket.on("join-contract", async (contractId: unknown) => {
       const id = Number(contractId);
       if (!Number.isFinite(id)) return;
       socket.join(`contract:${id}`);
 
       const existing = locks.get(id);
-      if (!existing) {
+      if (!existing && socket.data.canWrite) {
         // Nobody holds it — this socket's user acquires it. The entry goes
         // in before the await, not after: two people opening the same
         // record in the same tick would otherwise both see "not locked",
         // both await, and both write themselves in as the holder.
         await acquire(socket.id, user, id);
-      } else if (existing.holder.id === user.id) {
+      } else if (existing?.holder.id === user.id && socket.data.canWrite) {
         // Same user, another tab — join the existing lock rather than
         // fighting over it.
         existing.socketIds.add(socket.id);
@@ -193,7 +223,7 @@ export function initRealtime(httpServer: HTTPServer): void {
         ack?: (res: { ok: boolean; holder: RealtimeUser | null }) => void,
       ) => {
         const id = Number(contractId);
-        if (!Number.isFinite(id)) {
+        if (!Number.isFinite(id) || !socket.data.canWrite) {
           ack?.({ ok: false, holder: null });
           return;
         }
@@ -254,6 +284,7 @@ export function initRealtime(httpServer: HTTPServer): void {
     });
 
     socket.on("disconnect", () => {
+      clearInterval(accessTimer);
       // Release every lock this socket was holding — covers a closed tab,
       // a crashed browser, or a dropped connection, not just a clean
       // "leave-contract" call. Socket.IO detects a dead connection on its

@@ -46,7 +46,8 @@ import facilityFormsRouter from "./facilityForms";
 import facilityBookingsRouter from "./facilityBookings";
 import statutoryRouter from "./statutory";
 import transmittalsRouter from "./transmittals";
-import { requireAuth, enforceViewOnly } from "../middlewares/auth";
+import { requireAuth, requireModule } from "../middlewares/auth";
+import { CONTRACT_API_PATHS } from "../lib/module-routes";
 const router: IRouter = Router();
 // Public — no session required.
 router.use(healthRouter);
@@ -62,11 +63,14 @@ router.use(devLoginRouter);
 // Everything below requires an approved, authenticated user.
 // (adminUsersRouter layers requireSuperAdmin on top of this internally.)
 router.use(requireAuth);
-// Sits immediately behind the session gate so it covers every staff route
-// below, including the contract-side ones that have no module gate of their
-// own. Reads are untouched; only writes into a module the user holds
-// view-only are refused. See `enforceViewOnly`.
-router.use(enforceViewOnly);
+router.use((_req, res, next) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  next();
+});
+// Contract routes formerly relied on sidebar visibility. Enforce reads and
+// writes before any handler, upload, or database access; keep shared account,
+// company-picker and statutory endpoints independent of Contracts.
+router.use(CONTRACT_API_PATHS, requireModule("contract_management"));
 router.use(adminUsersRouter);
 router.use(processOwnershipRouter);
 router.use(accountProfileRouter);

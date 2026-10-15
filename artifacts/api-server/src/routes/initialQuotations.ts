@@ -8,11 +8,11 @@ import {
   insertInitialQuotationLineItemSchema,
   scheduleOfRatesTable,
 } from "@workspace/db";
-import { requireOperationOrSuperAdmin } from "../middlewares/auth";
+import { requireModule } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
-router.use("/initial-quotations", requireOperationOrSuperAdmin);
+router.use("/initial-quotations", requireModule("contract_management"));
 
 // ── Header ──────────────────────────────────────────────────────────
 router.get("/initial-quotations", async (_req, res): Promise<void> => {

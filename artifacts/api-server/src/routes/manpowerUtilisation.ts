@@ -1,11 +1,11 @@
 import { Router, type IRouter } from "express";
 import { eq, and, inArray } from "drizzle-orm";
 import { db, contractsTable, manpowerProposalsTable } from "@workspace/db";
-import { requireOperationOrSuperAdmin } from "../middlewares/auth";
+import { requireModule } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
-router.use("/contracts/:id/manpower-utilisation", requireOperationOrSuperAdmin);
+router.use("/contracts/:id/manpower-utilisation", requireModule("contract_management"));
 
 // Same total-line-item formula used everywhere else this table is read
 // (see manpowerProposals.ts's computeProposal) — never trust the stored

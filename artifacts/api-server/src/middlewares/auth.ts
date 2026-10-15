@@ -1,3 +1,7 @@
+import { hasModuleAccess, hasAdminAccess, isModuleViewOnly } from "@workspace/db/permissions";
+export { MODULE_KEYS, USER_ROLES, hasModuleAccess, isModuleViewOnly } from "@workspace/db/permissions";
+import type { ModuleKey } from "@workspace/db/permissions";
+export type { ModuleKey, UserRole } from "@workspace/db/permissions";
 import type { Request, Response, NextFunction, RequestHandler } from "express";
 import {
   getUserBySessionToken,
@@ -93,7 +97,7 @@ export const requireSuperAdmin: RequestHandler = (req, res, next) => {
     res.status(401).json({ error: "Not authenticated" });
     return;
   }
-  if (req.user.role !== "super_admin") {
+  if (!hasAdminAccess(req.user)) {
     res.status(403).json({ error: "Super admin access required" });
     return;
   }
@@ -130,15 +134,6 @@ export const requireSuperAdmin: RequestHandler = (req, res, next) => {
  * account search all stay `super_admin` alone, as does every other module.
  * `canAdministerContracts` below is the single predicate for the boundary.
  */
-export const USER_ROLES = [
-  "super_admin",
-  "hr_super_admin",
-  "hse_super_admin",
-  "dc_super_admin",
-  "user",
-] as const;
-export type UserRole = (typeof USER_ROLES)[number];
-
 /**
  * May this user see grade salary bands and anything derived from them?
  *
@@ -263,44 +258,6 @@ export const requireCompensation: RequestHandler = (req, res, next) => {
 // The grantable sidebar modules. "Admin" (Users) is intentionally not
 // here — it's always super-admin-only regardless of grants, enforced by
 // requireSuperAdmin instead.
-export const MODULE_KEYS = [
-  "contract_management",
-  "hse",
-  "system",
-  "hr_administration",
-  "hrms",
-  "oebt",
-  "operation_report",
-  "facility_management",
-] as const;
-export type ModuleKey = (typeof MODULE_KEYS)[number];
-// A user with moduleAccess === null has never been managed by a super admin
-// under the new granting system, and keeps full access to every module —
-// this is what makes rolling this feature out non-destructive: nobody who
-// could already use the app loses access the moment this ships. Once a
-// super admin explicitly sets a user's moduleAccess (even to []), only the
-// modules actually listed apply to them from then on.
-/**
- * Is this module read-only for this user?
- *
- * View-only is a *narrowing* of a grant, never a grant of its own: a key here
- * that is not also in `moduleAccess` does nothing, because the module was not
- * reachable in the first place. Super admins and the three module super-admin
- * roles are never read-only in the module they own — the role is the grant,
- * and a role that could not act would be a contradiction.
- */
-export function isModuleViewOnly(
-  user: PublicUser,
-  moduleKey: ModuleKey,
-): boolean {
-  if (user.role === "super_admin") return false;
-  if (user.role === "hr_super_admin" && moduleKey === "hrms") return false;
-  if (user.role === "hse_super_admin" && moduleKey === "hse") return false;
-  if (user.role === "dc_super_admin" && moduleKey === "contract_management")
-    return false;
-  return user.moduleViewOnly?.includes(moduleKey) ?? false;
-}
-
 /** Anything that can change data. Everything else is a read. */
 export function isMutatingMethod(method: string): boolean {
   return method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
@@ -313,24 +270,6 @@ export function isMutatingMethod(method: string): boolean {
 export const VIEW_ONLY_ERROR =
   "You have view-only access to this module. Ask a super admin for edit access.";
 
-export function hasModuleAccess(
-  user: PublicUser,
-  moduleKey: ModuleKey,
-): boolean {
-  if (user.role === "super_admin") return true;
-  // An HR super admin always holds HRMS — that is what the role is — but
-  // gains nothing elsewhere, so the normal rules still decide every other
-  // module for them.
-  if (user.role === "hr_super_admin" && moduleKey === "hrms") return true;
-  // Same bargain for HSE: the role carries its own module and nothing more.
-  if (user.role === "hse_super_admin" && moduleKey === "hse") return true;
-  // And for Contract Management. A DC super admin owns that module outright;
-  // every other module is still decided by their explicit grants below.
-  if (user.role === "dc_super_admin" && moduleKey === "contract_management")
-    return true;
-  if (user.moduleAccess == null) return true;
-  return user.moduleAccess.includes(moduleKey);
-}
 export function requireModule(moduleKey: ModuleKey): RequestHandler {
   return (req, res, next) => {
     if (!req.user) {
@@ -392,57 +331,4 @@ export const requireOperationOrSuperAdmin: RequestHandler = (
   next();
 };
 
-/**
- * View-only enforcement for module surfaces that have no module gate of their
- * own.
- *
- * Contract Management is the case this exists for: its routers are mounted
- * behind `requireAuth` and nothing else, so every signed-in user can reach
- * them. Adding `requireModule("contract_management")` there would *remove*
- * access from anyone whose grants do not list it, which is a different and
- * much larger change than the one being asked for. So this guard blocks
- * writes without touching who can read.
- *
- * Matched on path prefix, which means it is only as complete as the map below.
- * That is a deliberate trade: `requireModule` and `requireOperationOrSuperAdmin`
- * already cover every module that has a gate, and this catches the rest by the
- * one thing they reliably share — their URL. A prefix that is missing here
- * fails *open* (the write is allowed), so the map is the thing to extend when
- * a new top-level contract-side route appears.
- */
-const VIEW_ONLY_PATH_PREFIXES: [string, ModuleKey][] = [
-  ["/contracts", "contract_management"],
-  ["/srf", "contract_management"],
-  ["/sor", "contract_management"],
-  ["/direct-sor", "contract_management"],
-  ["/support-services", "contract_management"],
-  ["/initial-quotations", "contract_management"],
-  ["/quotation-running-numbers", "contract_management"],
-  ["/proposals", "contract_management"],
-  ["/manpower", "contract_management"],
-  ["/timesheets", "contract_management"],
-  ["/mcs", "contract_management"],
-  ["/transmittals", "contract_management"],
-  ["/attachments", "contract_management"],
-  ["/signatures", "contract_management"],
-  ["/jct-signatures", "contract_management"],
-  ["/contacts", "contract_management"],
-  ["/workspace", "contract_management"],
-  ["/activity", "system"],
-];
-
-export const enforceViewOnly: RequestHandler = (req, res, next) => {
-  if (!req.user || !isMutatingMethod(req.method)) {
-    next();
-    return;
-  }
-  const entry = VIEW_ONLY_PATH_PREFIXES.find(
-    ([prefix]) => req.path === prefix || req.path.startsWith(`${prefix}/`),
-  );
-  if (entry && isModuleViewOnly(req.user, entry[1])) {
-    res.status(403).json({ error: VIEW_ONLY_ERROR });
-    return;
-  }
-  next();
-};
 export const SESSION_COOKIE_NAME = SESSION_COOKIE;

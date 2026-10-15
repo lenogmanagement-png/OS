@@ -1,3 +1,4 @@
+import { canWriteModule } from "@workspace/db/permissions";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { Eye } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
@@ -36,17 +37,7 @@ export function ModuleScope({
 
   const value = useMemo<ModulePermission>(() => {
     if (!user) return { moduleKey, canWrite: false };
-    // Mirrors `isModuleViewOnly` on the server. The two must agree, and the
-    // server's copy is the one that matters — this only decides what is drawn.
-    const exempt =
-      user.role === "super_admin" ||
-      (user.role === "hr_super_admin" && moduleKey === "hrms") ||
-      (user.role === "hse_super_admin" && moduleKey === "hse") ||
-      (user.role === "dc_super_admin" &&
-        moduleKey === "contract_management");
-    const viewOnly =
-      !exempt && (user.moduleViewOnly?.includes(moduleKey) ?? false);
-    return { moduleKey, canWrite: !viewOnly };
+    return { moduleKey, canWrite: canWriteModule(user, moduleKey) };
   }, [user, moduleKey]);
 
   return (

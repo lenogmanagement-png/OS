@@ -16,12 +16,8 @@ export type Department =
 // and nothing outside it. Gate contract-side UI on `isContractSuperAdmin`
 // below rather than on `role === "super_admin"`, or the role will be able to
 // call an endpoint the interface never offers it.
-export type UserRole =
-  | "super_admin"
-  | "hr_super_admin"
-  | "hse_super_admin"
-  | "dc_super_admin"
-  | "user";
+export type { UserRole, ModuleKey } from "@workspace/db/permissions";
+import type { UserRole, ModuleKey } from "@workspace/db/permissions";
 
 /**
  * Mirror of `canAdministerContracts` on the server — may this user perform the
@@ -38,16 +34,6 @@ export function isContractSuperAdmin(
   return user?.role === "super_admin" || user?.role === "dc_super_admin";
 }
 export type UserStatus = "pending" | "approved" | "rejected";
-export type ModuleKey =
-  | "contract_management"
-  | "hse"
-  | "system"
-  | "hr_administration"
-  | "hrms"
-  | "oebt"
-  | "operation_report"
-  | "facility_management";
-
 export interface SubDepartment {
   id: number;
   department: string;
@@ -95,6 +81,7 @@ class AuthApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     credentials: "include",
+    cache: "no-store",
     headers: { "content-type": "application/json" },
     ...init,
   });
@@ -116,7 +103,9 @@ export function logoutUser() {
 }
 
 export function fetchCurrentUser() {
-  return request<{ user: PublicUser }>("/api/auth/me");
+  return request<{ user: PublicUser }>("/api/auth/me", {
+    signal: AbortSignal.timeout(15_000),
+  });
 }
 
 // ─── Company portal single sign-on (public) ────────────────────────────

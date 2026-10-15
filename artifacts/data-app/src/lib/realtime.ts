@@ -3,6 +3,12 @@ import { io, type Socket } from "socket.io-client";
 
 let socket: Socket | null = null;
 
+/** Drop subscriptions and locks when the account or permissions change. */
+export function resetRealtime(): void {
+  socket?.disconnect();
+  socket = null;
+}
+
 // One shared connection for the whole app — every page that needs live
 // updates joins/leaves its own "room" on this same socket rather than each
 // opening a separate connection.

@@ -1,10 +1,10 @@
+import { isModuleKey } from "@workspace/db/permissions";
 import { Router, type IRouter } from "express";
 import { eq, desc } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
 import {
   requireAuth,
   requireSuperAdmin,
-  MODULE_KEYS,
   USER_ROLES,
 } from "../middlewares/auth";
 
@@ -131,17 +131,13 @@ router.patch(
     const existingViewOnly = existing.moduleViewOnly ?? [];
 
     const raw = req.body?.moduleAccess;
-    if (!Array.isArray(raw) || !raw.every((m) => typeof m === "string")) {
+    if (!Array.isArray(raw) || !raw.every(isModuleKey)) {
       res
         .status(400)
-        .json({ error: "moduleAccess must be an array of module keys" });
+        .json({ error: "moduleAccess must contain only supported module keys; ADMIN is role-only" });
       return;
     }
-    // Derived from MODULE_KEYS rather than repeated here — this list had
-    // already drifted out of sync once, which silently dropped grants for
-    // any module added after it was written.
-    const valid = new Set<string>(MODULE_KEYS);
-    const moduleAccess = raw.filter((m) => valid.has(m));
+    const moduleAccess = [...new Set<string>(raw)];
 
     /**
      * Which of those grants are read-only.
@@ -155,19 +151,19 @@ router.patch(
      * a rule about a module the user cannot reach.
      */
     const rawViewOnly = req.body?.moduleViewOnly;
-    let moduleViewOnly = existingViewOnly;
+    let moduleViewOnly = existingViewOnly.filter((m) => moduleAccess.includes(m));
     if (rawViewOnly !== undefined) {
       if (
         !Array.isArray(rawViewOnly) ||
-        !rawViewOnly.every((m) => typeof m === "string")
+        !rawViewOnly.every(isModuleKey)
       ) {
         res
           .status(400)
-          .json({ error: "moduleViewOnly must be an array of module keys" });
+          .json({ error: "moduleViewOnly must contain only supported module keys" });
         return;
       }
       const granted = new Set(moduleAccess);
-      moduleViewOnly = rawViewOnly.filter((m) => granted.has(m));
+      moduleViewOnly = [...new Set<string>(rawViewOnly)].filter((m) => granted.has(m));
     }
 
     const [updated] = await db

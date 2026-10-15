@@ -1,3 +1,4 @@
+import { OPS_MODULES, MODULE_KEYS, hasModuleAccess } from "@workspace/db/permissions";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -77,14 +78,7 @@ const ROLE_CONFIRM: Record<UserRole, (name: string) => string> = {
     `Make ${n} a super admin? They'll get full access to every module, including this Users page.`,
 };
 
-const MODULES: { key: ModuleKey; label: string }[] = [
-  { key: "contract_management", label: "Contract Management" },
-  { key: "system", label: "System" },
-  { key: "hr_administration", label: "HR Contract Administration" },
-  { key: "oebt", label: "OEBT" },
-  { key: "operation_report", label: "Operation Report" },
-  { key: "facility_management", label: "Facility Management" },
-];
+const MODULES = OPS_MODULES;
 
 const DEPARTMENTS = [
   "Operation",
@@ -127,8 +121,8 @@ function ManagementPanel({ user }: { user: PublicUser }) {
 
   const setRole = useMutation({
     mutationFn: (role: UserRole) => adminSetRole(user.id, role),
-    onSuccess: (_data, role) => {
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+    onSuccess: async (_data, role) => {
+      await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
       toast({
         title: `${user.firstName} ${user.lastName} is now ${ROLE_LABELS[role].toLowerCase()}`,
       });
@@ -157,21 +151,16 @@ function ManagementPanel({ user }: { user: PublicUser }) {
     },
   });
 
-  // null = unmanaged (full access by default) — start the checkboxes fully
-  // checked in that case, since that's the access the user actually has.
-  const [moduleAccess, setModuleAccess] = useState<ModuleKey[]>(
-    user.moduleAccess ?? MODULES.map((m) => m.key),
-  );
-  /** Which of the granted modules are read-only. Never granted on its own. */
-  const [viewOnly, setViewOnly] = useState<ModuleKey[]>(
-    user.moduleViewOnly ?? [],
-  );
+  // Render saved state; never leave failed optimistic permission edits visible.
+  // Preserve retired keys and the legacy NULL grant when editing an account.
+  const moduleAccess: ModuleKey[] = user.moduleAccess ?? [...MODULE_KEYS];
+  const viewOnly: ModuleKey[] = user.moduleViewOnly ?? [];
 
   const saveModuleAccess = useMutation({
     mutationFn: ({ access, view }: { access: ModuleKey[]; view: ModuleKey[] }) =>
       adminSetModuleAccess(user.id, access, view),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
       toast({ title: `Access updated for ${user.firstName} ${user.lastName}` });
     },
     onError: (err: unknown) => {
@@ -191,8 +180,6 @@ function ManagementPanel({ user }: { user: PublicUser }) {
     // the user cannot reach is not a rule, and leaving it would quietly take
     // effect again if the module were ever granted back.
     const nextView = checked ? viewOnly : viewOnly.filter((m) => m !== key);
-    setModuleAccess(next);
-    setViewOnly(nextView);
     saveModuleAccess.mutate({ access: next, view: nextView });
   }
 
@@ -200,7 +187,6 @@ function ManagementPanel({ user }: { user: PublicUser }) {
     const nextView = checked
       ? [...viewOnly, key]
       : viewOnly.filter((m) => m !== key);
-    setViewOnly(nextView);
     saveModuleAccess.mutate({ access: moduleAccess, view: nextView });
   }
 
@@ -240,7 +226,7 @@ function ManagementPanel({ user }: { user: PublicUser }) {
           </Badge>
           <Select
             value={user.role}
-            disabled={setRole.isPending || (user.role === "super_admin" && isSelf)}
+            disabled={setRole.isPending || saveModuleAccess.isPending || (user.role === "super_admin" && isSelf)}
             onValueChange={(next) => {
               const role = next as UserRole;
               if (role === user.role) return;
@@ -299,7 +285,8 @@ function ManagementPanel({ user }: { user: PublicUser }) {
               <span className="w-20 text-center">View only</span>
             </div>
             {MODULES.map((m) => {
-              const granted = moduleAccess.includes(m.key);
+              const granted = hasModuleAccess({ ...user, status: "approved" }, m.key);
+              const roleOwned = user.role === "dc_super_admin" && m.key === "contract_management";
               return (
                 <div
                   key={m.key}
@@ -308,6 +295,7 @@ function ManagementPanel({ user }: { user: PublicUser }) {
                   <label className="flex items-center gap-2 text-sm cursor-pointer">
                     <Checkbox
                       checked={granted}
+                      disabled={saveModuleAccess.isPending || setRole.isPending || roleOwned}
                       onCheckedChange={(c) => toggleModule(m.key, c === true)}
                     />
                     {m.label}
@@ -317,8 +305,8 @@ function ManagementPanel({ user }: { user: PublicUser }) {
                       // Meaningless without the grant, so it is disabled
                       // rather than hidden — the column stays aligned and it
                       // is obvious what enabling the module would offer.
-                      disabled={!granted}
-                      checked={granted && viewOnly.includes(m.key)}
+                      disabled={!granted || saveModuleAccess.isPending || setRole.isPending || roleOwned}
+                      checked={granted && !roleOwned && viewOnly.includes(m.key)}
                       onCheckedChange={(c) => toggleViewOnly(m.key, c === true)}
                       aria-label={`${m.label} view only`}
                     />
@@ -615,6 +603,8 @@ function DirectoryGroup({
 function ApprovedUsersDirectory({ users }: { users: PublicUser[] }) {
   const [selected, setSelected] = useState<PublicUser | null>(null);
 
+  const current = selected ? users.find((u) => u.id === selected.id) : null;
+
   const lenogUsers = users.filter((u) => u.companyType === "lenog");
   const externalUsers = users.filter((u) => u.companyType !== "lenog");
 
@@ -635,6 +625,12 @@ function ApprovedUsersDirectory({ users }: { users: PublicUser[] }) {
         />
       ))}
       <DirectoryGroup
+        icon={Users2}
+        label="Unassigned Department"
+        users={lenogUsers.filter((u) => !DEPARTMENTS.includes(u.department ?? ""))}
+        onSelectUser={setSelected}
+      />
+      <DirectoryGroup
         icon={Building2}
         label="External Contacts"
         users={externalUsers}
@@ -647,21 +643,21 @@ function ApprovedUsersDirectory({ users }: { users: PublicUser[] }) {
 
       <Dialog open={!!selected} onOpenChange={(v) => !v && setSelected(null)}>
         <DialogContent className="max-w-lg">
-          {selected && (
+          {current && (
             <>
               <DialogHeader>
                 <DialogTitle>
-                  {selected.firstName} {selected.lastName}
+                  {current.firstName} {current.lastName}
                 </DialogTitle>
                 <DialogDescription>
-                  {selected.companyType === "lenog"
-                    ? `Lenog Sdn Bhd — ${selected.department}`
-                    : selected.companyName}
+                  {current.companyType === "lenog"
+                    ? `Lenog Sdn Bhd — ${current.department}`
+                    : current.companyName}
                   {" · "}
-                  {selected.email}
+                  {current.email}
                 </DialogDescription>
               </DialogHeader>
-              <ManagementPanel user={selected} />
+              <ManagementPanel key={current.id} user={current} />
             </>
           )}
         </DialogContent>

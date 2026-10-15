@@ -1,3 +1,4 @@
+import { hasModuleAccess, hasAdminAccess } from "@workspace/db/permissions";
 import { ReactNode, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -600,7 +601,7 @@ function readSidebarPreference(): boolean {
 export function AppLayout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const { theme, toggleTheme } = useTheme();
-  const { user, logout } = useAuth();
+  const { user, logout, refresh: refreshPermissions } = useAuth();
   // Where the Home button goes: the company portal's system selection.
   // Absent until SSO_PORTAL_URL is set, and then the button isn't drawn.
   const { data: ssoConfig } = useQuery({
@@ -611,30 +612,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const isActive = (href: string) =>
     href === "/" ? location === "/" : location.startsWith(href);
 
-  // Mirrors the backend's hasModuleAccess: super admin always sees everything,
-  // a user whose moduleAccess is still null has never been managed by a super
-  // admin and keeps full access (so nobody is locked out the moment this
-  // feature ships), and once explicitly managed only the granted list applies.
-  const hasModule = (
-    key:
-      | "contract_management"
-      | "hse"
-      | "system"
-      | "hr_administration"
-      | "hrms"
-      | "oebt"
-      | "operation_report"
-      | "facility_management",
-  ) => {
-    if (!user) return false;
-    if (user.role === "super_admin") return true;
-    // And a DC super admin: Contract Management, and nothing else. Other
-    // modules still come from their explicit grants below.
-    if (user.role === "dc_super_admin" && key === "contract_management")
-      return true;
-    if (user.moduleAccess == null) return true;
-    return user.moduleAccess.includes(key);
-  };
+  const hasModule = (key: Parameters<typeof hasModuleAccess>[1]) => hasModuleAccess(user, key);
   const canSeeContractManagement = hasModule("contract_management");
   const canSeeSystem = hasModule("system");
   const canSeeHrAdministration = hasModule("hr_administration");
@@ -642,7 +620,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const canSeeOperationReport = hasModule("operation_report");
   const canSeeFacility = hasModule("facility_management");
   // "Admin" (Users) is intentionally never grantable — stays super-admin-only.
-  const canSeeAdmin = user?.role === "super_admin";
+  const canSeeAdmin = hasAdminAccess(user);
 
   const [refreshing, setRefreshing] = useState(false);
   const qc = useQueryClient();
@@ -654,6 +632,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       // Refetches every currently-active query on screen — covers whichever
       // page the person is on without needing a refresh button wired into
       // every individual page.
+      await refreshPermissions();
       await qc.invalidateQueries();
       toast({ title: "Refreshed" });
     } catch {
@@ -796,6 +775,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </div>
 
           <SidebarContent className="pt-2">
+            {visibleNavGroups.length === 0 && (
+              <p className="px-3 py-2 text-xs text-sidebar-foreground/80">
+                No OPS modules have been assigned. Ask an OPS administrator to review your access.
+              </p>
+            )}
             {visibleNavGroups.map((group) => (
               <NavGroupSection
                 key={group.label}
