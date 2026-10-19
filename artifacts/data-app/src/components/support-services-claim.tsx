@@ -332,6 +332,11 @@ export function SupportServicesClaim({
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["ss-claim", contractId] });
     qc.invalidateQueries({ queryKey: ["ss-payroll", contractId] });
+    qc.invalidateQueries({ queryKey: ["contract-support-profitability", contractId] });
+    qc.invalidateQueries({ predicate: (query) => {
+      const key = query.queryKey[0];
+      return typeof key === "string" && (key.endsWith("/children") || key === "srfs" || key === "contracts" || key === "/api/contracts");
+    } });
     qc.invalidateQueries({ queryKey: documentQueryKey(contractId, "claim") });
     qc.invalidateQueries({ queryKey: documentQueryKey(contractId, "invoice") });
   };

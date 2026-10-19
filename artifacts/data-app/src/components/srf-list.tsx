@@ -1,3 +1,4 @@
+import type { SupportServicesProfitability } from "@workspace/db/support-services-cost-plans";
 import { usesCustomSor } from "@/lib/sor-types";
 import {
   useState,
@@ -181,6 +182,7 @@ export type ChildRecord = {
   cost: number | null;
   miscCost: number | null;
   totalCost: number | null;
+  supportServicesFinancials?: SupportServicesProfitability | null;
   margin: number | null;
   profit: number | null;
   erpDate: string | null;
@@ -2572,6 +2574,9 @@ export default function SrfList({
       filteredRows.reduce((n, r) => n + (pick(r) ?? 0), 0);
     const invoiceAmount = sum((r) => r.invoiceAmount);
     const totalCost = sum((r) => r.totalCost);
+    const profitRevenue = sum((r) => r.supportServicesFinancials ? r.supportServicesFinancials.totalCost + r.supportServicesFinancials.profit : r.invoiceAmount);
+    const totalProfit = sum((r) => r.profit);
+    const hasSupportFinancials = filteredRows.some((r) => r.supportServicesFinancials);
     const withPo = filteredRows.filter((r) => (r.poNo ?? "").trim() !== "").length;
     return {
       quotationValue: MYR(sum((r) => r.quotationValue)),
@@ -2581,7 +2586,9 @@ export default function SrfList({
       cost: MYR(sum((r) => r.cost)),
       totalCost: MYR(totalCost),
       margin:
-        invoiceAmount > 0 ? PCT((invoiceAmount - totalCost) / invoiceAmount) : "—",
+        hasSupportFinancials
+          ? (profitRevenue > 0 ? PCT(totalProfit / profitRevenue) : "—")
+          : (invoiceAmount > 0 ? PCT((invoiceAmount - totalCost) / invoiceAmount) : "—"),
       profit: MYR(sum((r) => r.profit)),
     } as Record<string, string>;
   }, [filteredRows]);

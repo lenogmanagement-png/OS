@@ -735,6 +735,15 @@ export default function ProposalTable({
     enabled: isDirectSor,
   });
 
+  useEffect(() => {
+    if (isSupportServices && proposals) {
+      void qc.invalidateQueries({ queryKey: ["contract-support-profitability", contractId] });
+      void qc.invalidateQueries({ predicate: (query) => {
+        const key = query.queryKey[0];
+        return typeof key === "string" && (key.endsWith("/children") || key === "srfs" || key === "contracts" || key === "/api/contracts");
+      } });
+    }
+  }, [proposals, contractId, isSupportServices, qc]);
   const data = proposals ?? [];
 
   const [addingLineFor, setAddingLineFor] = useState<string | null>(null);

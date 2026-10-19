@@ -410,7 +410,7 @@ export default function ContractsList() {
   return (
     <div className="p-6 space-y-5 max-w-[1800px] mx-auto">
       {/* Header */}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Contract Record</h1>
           <p className="text-muted-foreground text-sm mt-0.5">
@@ -419,7 +419,7 @@ export default function ContractsList() {
               : `${rows.length}${activeOnly ? " active" : ""} contract${rows.length !== 1 ? "s" : ""}`}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Super admin only, and deliberately not a per-card action: it
               reads every contract at once, and it does it without taking the
               editing lock that opening a contract normally takes. */}
@@ -431,6 +431,17 @@ export default function ContractsList() {
               </Button>
             </Link>
           )}
+          <Button
+            size="sm"
+            variant={activeOnly ? "default" : "outline"}
+            className="gap-1.5"
+            aria-pressed={activeOnly}
+            title="Show only contracts with Ongoing status"
+            onClick={() => setActiveOnly((value) => !value)}
+          >
+            <Filter className="w-3.5 h-3.5" />
+            Active contracts only
+          </Button>
           <Link href="/contracts/new">
             <Button size="sm" className="gap-1.5">
               <TrendingUp className="w-4 h-4" />
@@ -451,17 +462,6 @@ export default function ContractsList() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <Button
-          size="sm"
-          variant={activeOnly ? "default" : "outline"}
-          className="gap-1.5"
-          aria-pressed={activeOnly}
-          title="Show only contracts with Ongoing status"
-          onClick={() => setActiveOnly((value) => !value)}
-        >
-          <Filter className="w-3.5 h-3.5" />
-          Active contracts only
-        </Button>
         <div className="flex items-center gap-1 border border-border rounded-lg p-0.5">
           <button
             onClick={() => setView("card")}

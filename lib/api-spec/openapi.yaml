@@ -674,6 +674,20 @@ components:
           type: ["number", "null"]
         miscCost:
           type: ["number", "null"]
+        supportServicesFinancials:
+          type: ["object", "null"]
+          readOnly: true
+          description: Support Services total profit equals management fees; margin is profit divided by total cost plus profit.
+          properties:
+            managementFee: { type: number }
+            assignedCost: { type: number }
+            basicSalary: { type: number }
+            statutoryContribution: { type: number }
+            overtimeCost: { type: number }
+            totalCost: { type: number }
+            profit: { type: number }
+            margin: { type: ["number", "null"] }
+            feeSource: { type: string, enum: [invoice, claim, quotation] }
         totalCost:
           type: ["number", "null"]
         profit:

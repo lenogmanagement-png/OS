@@ -95,8 +95,17 @@ test("actual API denies every Contract path before uploads or database access", 
   }
 });
 
+test("cost-plan writes require Contract write access before any database access", async () => {
+  setDb();
+  const path = "/api/contracts/42/support-services-cost-plan";
+  assert.equal((await request(employee(), "/api/contracts/44/support-services-profitability")).status, 403);
+  assert.equal((await request(employee(), path)).status, 403);
+  const viewer = employee({ moduleAccess: ["contract_management"], moduleViewOnly: ["contract_management"] });
+  assert.equal((await request(viewer, path, "PUT", {})).status, 403);
+});
+
 test("all existing Contract router endpoints are covered by the API module gate", () => {
-  const names = "contracts weeklyProgress dashboard attachments timesheets manpower manpowerPersonalDetails jctSignatures supportServicesSor supportServicesClaims directSor quotationRunningNumbers scheduleOfRates manpowerProposals srfManpower initialQuotations manpowerUtilisation contacts workspace documentRevisions transmittals".split(" ");
+  const names = "supportServicesCostPlans contracts weeklyProgress dashboard attachments timesheets manpower manpowerPersonalDetails jctSignatures supportServicesSor supportServicesClaims directSor quotationRunningNumbers scheduleOfRates manpowerProposals srfManpower initialQuotations manpowerUtilisation contacts workspace documentRevisions transmittals".split(" ");
   let count = 0;
   for (const name of names) {
     const source = readFileSync(`artifacts/api-server/src/routes/${name}.ts`, "utf8");

@@ -24,7 +24,20 @@ export const ListContractsQueryParams = zod.object({
   search: zod.coerce.string().optional(),
 });
 
+const supportServicesFinancialsSchema = zod.object({
+  managementFee: zod.number(),
+  assignedCost: zod.number(),
+  basicSalary: zod.number(),
+  statutoryContribution: zod.number(),
+  overtimeCost: zod.number(),
+  totalCost: zod.number(),
+  profit: zod.number(),
+  margin: zod.number().nullable(),
+  feeSource: zod.enum(["invoice", "claim", "quotation"]),
+}).nullish();
+
 export const ListContractsResponseItem = zod.object({
+  supportServicesFinancials: supportServicesFinancialsSchema,
   id: zod.number(),
   parentContractId: zod.number().nullish(),
   plant: zod.string().nullish(),
@@ -360,6 +373,7 @@ export const GetContractParams = zod.object({
 });
 
 export const GetContractResponse = zod.object({
+  supportServicesFinancials: supportServicesFinancialsSchema,
   id: zod.number(),
   parentContractId: zod.number().nullish(),
   plant: zod.string().nullish(),
@@ -681,6 +695,7 @@ export const UpdateContractBody = zod.object({
 });
 
 export const UpdateContractResponse = zod.object({
+  supportServicesFinancials: supportServicesFinancialsSchema,
   id: zod.number(),
   parentContractId: zod.number().nullish(),
   plant: zod.string().nullish(),
@@ -856,6 +871,7 @@ export const GetContractChildrenParams = zod.object({
 });
 
 export const GetContractChildrenResponseItem = zod.object({
+  supportServicesFinancials: supportServicesFinancialsSchema,
   id: zod.number(),
   parentContractId: zod.number().nullish(),
   plant: zod.string().nullish(),

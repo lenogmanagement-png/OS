@@ -1,3 +1,5 @@
+import { loadSupportServicesProfitability } from "../lib/supportServicesProfitability";
+import type { SupportServicesProfitability } from "@workspace/db/support-services-cost-plans";
 import { Router, type IRouter } from "express";
 import { eq, sql } from "drizzle-orm";
 import { db, contractsTable } from "@workspace/db";
@@ -183,7 +185,30 @@ function currentStageName(row: typeof contractsTable.$inferSelect): string {
   return "Remark";
 }
 
-function computeProfit(row: typeof contractsTable.$inferSelect) {
+async function withSupportProfitability(
+  rows: (typeof contractsTable.$inferSelect)[],
+) {
+  const financials = await loadSupportServicesProfitability(rows);
+  return rows.map((row) => ({
+    ...row,
+    supportServicesFinancials: financials.get(row.id),
+  }));
+}
+function computeProfit(
+  row: typeof contractsTable.$inferSelect & {
+    supportServicesFinancials?: SupportServicesProfitability;
+  },
+) {
+  if (row.supportServicesFinancials) {
+    const f = row.supportServicesFinancials;
+    return {
+      totalCost: f.totalCost,
+      invoiceAmount: toNum(row.invoiceAmount),
+      profit: f.profit,
+      margin: f.margin ?? 0,
+      profitRevenue: f.totalCost + f.profit,
+    };
+  }
   const cost = toNum(row.cost);
   const miscCost = toNum(row.miscCost);
   const totalCost = cost > 0 ? cost * (1 + miscCost) : 0;
@@ -191,7 +216,7 @@ function computeProfit(row: typeof contractsTable.$inferSelect) {
   const profit =
     invoiceAmount > 0 && totalCost > 0 ? invoiceAmount - totalCost : 0;
   const margin = invoiceAmount > 0 && profit !== 0 ? profit / invoiceAmount : 0;
-  return { totalCost, invoiceAmount, profit, margin };
+  return { totalCost, invoiceAmount, profit, margin, profitRevenue: invoiceAmount };
 }
 
 /**
@@ -289,7 +314,7 @@ function filterRows(
 }
 
 router.get("/dashboard/summary", async (req, res): Promise<void> => {
-  const allRows = await db.select().from(contractsTable);
+  const allRows = await withSupportProfitability(await db.select().from(contractsTable));
   const { contractId, sectionName, fromDate, toDate, activeOnly } = req.query as Record<
     string,
     string
@@ -319,11 +344,11 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
     if (r.parentContractId != null) contractIdsSeen.add(r.parentContractId);
     totalQuotationValue += toNum(r.quotationValue);
     totalPoValue += toNum(r.poValue);
-    const { totalCost, invoiceAmount, profit, margin } = computeProfit(r);
+    const { totalCost, invoiceAmount, profit, margin, profitRevenue } = computeProfit(r);
     totalInvoiced += invoiceAmount;
     totalCostSum += totalCost;
     totalProfitSum += profit;
-    if (invoiceAmount > 0) {
+    if (profitRevenue > 0) {
       marginSum += margin;
       marginCount++;
     }
@@ -364,7 +389,7 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
 });
 
 router.get("/dashboard/by-payment-status", async (req, res): Promise<void> => {
-  const allRows = await db.select().from(contractsTable);
+  const allRows = await withSupportProfitability(await db.select().from(contractsTable));
   const { contractId, sectionName, fromDate, toDate, activeOnly } = req.query as Record<
     string,
     string
@@ -425,7 +450,7 @@ router.get("/dashboard/by-srf-status", async (req, res): Promise<void> => {
 });
 
 router.get("/dashboard/by-section", async (req, res): Promise<void> => {
-  const allRows = await db.select().from(contractsTable);
+  const allRows = await withSupportProfitability(await db.select().from(contractsTable));
   const { contractId, sectionName, fromDate, toDate, activeOnly } = req.query as Record<
     string,
     string
@@ -454,12 +479,12 @@ router.get("/dashboard/by-section", async (req, res): Promise<void> => {
         marginSum: 0,
         marginCount: 0,
       };
-    const { invoiceAmount, profit, margin } = computeProfit(r);
+    const { invoiceAmount, profit, margin, profitRevenue } = computeProfit(r);
     groups[key].count++;
     groups[key].totalQV += toNum(r.quotationValue);
     groups[key].totalInv += invoiceAmount;
     groups[key].totalProfit += profit;
-    if (invoiceAmount > 0) {
+    if (profitRevenue > 0) {
       groups[key].marginSum += margin;
       groups[key].marginCount++;
     }
@@ -483,7 +508,7 @@ router.get("/dashboard/by-section", async (req, res): Promise<void> => {
 });
 
 router.get("/dashboard/monthly-trend", async (req, res): Promise<void> => {
-  const allRows = await db.select().from(contractsTable);
+  const allRows = await withSupportProfitability(await db.select().from(contractsTable));
   const { contractId, sectionName, fromDate, toDate, activeOnly } = req.query as Record<
     string,
     string
@@ -1364,7 +1389,7 @@ router.get(
 );
 
 router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
-  const allRows = await db.select().from(contractsTable);
+  const allRows = await withSupportProfitability(await db.select().from(contractsTable));
   const { contractId, sectionName, fromDate, toDate, activeOnly } = req.query as Record<
     string,
     string
@@ -1532,7 +1557,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     str(r.invoiceDate) && r.srfSubmission !== "Cancelled";
 
   for (const r of rows) {
-    const { invoiceAmount, totalCost, profit } = computeProfit(r);
+    const { invoiceAmount, totalCost, profit, profitRevenue } = computeProfit(r);
     const poValue = toNum(r.poValue);
     totalPoAmount += poValue;
     totalInvoiceAmount += invoiceAmount;
@@ -1645,7 +1670,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
       if (!costMarginMonthly[monthKey])
         costMarginMonthly[monthKey] = { cost: 0, revenue: 0, profit: 0 };
       costMarginMonthly[monthKey].cost += totalCost;
-      costMarginMonthly[monthKey].revenue += invoiceAmount;
+      costMarginMonthly[monthKey].revenue += profitRevenue;
       costMarginMonthly[monthKey].profit += profit;
     }
     if (monthKey && SRF_BUCKETS.poReceived.matches(r)) {

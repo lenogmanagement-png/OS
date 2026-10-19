@@ -8,7 +8,8 @@
     "./schema": "./src/schema/index.ts",
     "./mcs-claims": "./src/mcsClaims.ts",
     "./samur-claims": "./src/samurClaims.ts",
-    "./permissions": "./src/permissions.ts"
+    "./permissions": "./src/permissions.ts",
+    "./support-services-cost-plans": "./src/supportServicesCostPlans.ts"
   },
   "scripts": {
     "push": "drizzle-kit push --config ./drizzle.config.ts",

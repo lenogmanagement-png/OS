@@ -82,6 +82,7 @@ import { AccrualTable } from "@/components/accrual-table";
 import { ManpowerUtilisationTable } from "@/components/manpower-utilisation-table";
 import { CommercialDashboard } from "@/pages/dashboard";
 import { ContractDashboardReport } from "@/components/contract-dashboard-report";
+import { SupportServicesCostPlanTab } from "@/components/support-services-cost-plan";
 import ContractInternalAnalysis from "@/components/contract-internal-analysis";
 import ContractForm from "@/pages/contract-form";
 import SrfList, {
@@ -122,6 +123,7 @@ const PARENT_TABS = [
   // hides outright, which reads better as a tab that is absent than as one
   // that opens on nothing.
   { id: "internal", label: "Internal Analysis", icon: BarChart3 },
+  { id: "cost-planning", label: "Cost Planning", icon: Coins },
 ] as const;
 /**
  * The SRF List group's sub-tabs. Their ids are unchanged from when they were
@@ -527,8 +529,11 @@ export default function ContractWorkspace() {
       .filter(isPaymentReceived)
       .reduce((s, r) => s + (r.invoiceAmount ?? 0), 0);
     const totalCost = sum((r) => r.totalCost);
-    const margin =
-      totalInvoiced > 0 ? (totalInvoiced - totalCost) / totalInvoiced : null;
+    const profitRevenue = sum((r) => r.supportServicesFinancials ? r.supportServicesFinancials.totalCost + r.supportServicesFinancials.profit : r.invoiceAmount);
+    const totalProfit = sum((r) => r.profit);
+    const margin = isSupportServices
+      ? (profitRevenue > 0 ? totalProfit / profitRevenue : null)
+      : (totalInvoiced > 0 ? (totalInvoiced - totalCost) / totalInvoiced : null);
     let ongoing = 0,
       closed = 0,
       cancelled = 0;
@@ -551,7 +556,7 @@ export default function ContractWorkspace() {
       closed,
       cancelled,
     };
-  }, [children.data]);
+  }, [children.data, isSupportServices]);
 
   useEffect(() => {
     if (!isLoading && contract && contract.parentContractId) {
@@ -671,7 +676,10 @@ export default function ContractWorkspace() {
         onValueChange={changeTab}
       >
         <TabsList className="h-9 flex-wrap gap-y-1">
-          {PARENT_TABS.filter((t) => t.id !== "internal" || !presenting).map((t) => {
+          {PARENT_TABS.filter((t) =>
+            (t.id !== "internal" || !presenting) &&
+            (t.id !== "cost-planning" || (isSupportServices && !presenting))
+          ).map((t) => {
             const Icon = t.icon;
             return (
               <TabsTrigger
@@ -1149,6 +1157,11 @@ export default function ContractWorkspace() {
             />
           )}
         </TabsContent>
+        {isSupportServices && (
+          <TabsContent value="cost-planning" forceMount className="mt-4 data-[state=inactive]:hidden">
+            <SupportServicesCostPlanTab key={id} contractId={id as number} manpower={manpower ?? []} manpowerLoading={mpLoading} presenting={presenting} />
+          </TabsContent>
+        )}
       </Tabs>
 
       {/* The SRF record itself, over the top of this page. Deliberately a

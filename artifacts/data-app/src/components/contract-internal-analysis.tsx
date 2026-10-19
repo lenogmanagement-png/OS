@@ -57,9 +57,8 @@ import {
  * describe the same set of records.
  *
  * Cost figures come from the server's own derivation (routes/contracts.ts
- * `computeFields`): `cost` is the entered base, `totalCost` is that base plus
- * the misc-cost percentage, and `profit`/`margin` are measured against the
- * invoice. Nothing is recomputed here, so this tab, the SRF list's Total Cost
+ * `computeFields`): Support Services uses profit over total cost plus profit; other SOR types use base cost plus misc against the invoice.
+ * Nothing is recomputed here, so this tab, the SRF list's Total Cost
  * column and the Overview's margin card can never drift apart.
  */
 
@@ -171,15 +170,19 @@ export default function ContractInternalAnalysis({
 
   // ── Headline cost and margin ─────────────────────────────────────────
   const kpi = useMemo(() => {
-    const baseCost = scoped.reduce((s, r) => s + num(r.cost), 0);
+    const hasSupportServices = scoped.some((r) => r.supportServicesFinancials);
+    const baseCost = scoped.reduce((s, r) => {
+      const f = r.supportServicesFinancials;
+      return s + (f ? f.basicSalary + f.statutoryContribution + f.overtimeCost : num(r.cost));
+    }, 0);
     const totalCost = scoped.reduce((s, r) => s + num(r.totalCost), 0);
-    const revenue = scoped.reduce((s, r) => s + num(r.invoiceAmount), 0);
+    const revenue = scoped.reduce((s, r) => s + num(r.supportServicesFinancials ? r.supportServicesFinancials.totalCost + r.supportServicesFinancials.profit : r.invoiceAmount), 0);
     // Profit is only meaningful where both a cost and an invoice exist, so it
     // is summed from the server's per-record figure rather than taken as
     // revenue − cost across the whole set: the latter would count an invoiced
     // SRF that nobody has costed yet as pure profit.
     const profit = scoped.reduce((s, r) => s + num(r.profit), 0);
-    const costed = scoped.filter((r) => num(r.cost) > 0);
+    const costed = scoped.filter((r) => num(r.supportServicesFinancials?.totalCost ?? r.cost) > 0);
     const notCosted = scoped.length - costed.length;
     const lossMaking = scoped.filter((r) => r.profit != null && r.profit < 0);
     const manhours = scoped.reduce(
@@ -190,6 +193,7 @@ export default function ContractInternalAnalysis({
       (r) => r.mcsHasOt || r.docOtForm || r.subOtForm,
     ).length;
     return {
+      hasSupportServices,
       baseCost,
       totalCost,
       // What the misc-cost percentage adds on top of the entered cost — the
@@ -223,7 +227,7 @@ export default function ContractInternalAnalysis({
         hours: 0,
       };
       cell.cost += num(r.totalCost);
-      cell.revenue += num(r.invoiceAmount);
+      cell.revenue += num(r.supportServicesFinancials ? r.supportServicesFinancials.totalCost + r.supportServicesFinancials.profit : r.invoiceAmount);
       cell.profit += num(r.profit);
       cell.hours += manhourBySrf.get(r.id) ?? 0;
       acc.set(mk, cell);
@@ -249,13 +253,13 @@ export default function ContractInternalAnalysis({
   const marginBySrf = useMemo(
     () =>
       scoped
-        .filter((r) => r.margin != null && num(r.invoiceAmount) > 0)
+        .filter((r) => r.margin != null && num(r.supportServicesFinancials ? r.supportServicesFinancials.totalCost + r.supportServicesFinancials.profit : r.invoiceAmount) > 0)
         .map((r) => ({
           label: srfLabel(r),
           margin: +(Number(r.margin) * 100).toFixed(1),
           profit: num(r.profit),
           cost: num(r.totalCost),
-          revenue: num(r.invoiceAmount),
+          revenue: num(r.supportServicesFinancials ? r.supportServicesFinancials.totalCost + r.supportServicesFinancials.profit : r.invoiceAmount),
         }))
         .sort((a, b) => a.margin - b.margin)
         .slice(0, 12),
@@ -278,7 +282,7 @@ export default function ContractInternalAnalysis({
         n: 0,
       };
       cell.cost += num(r.totalCost);
-      cell.revenue += num(r.invoiceAmount);
+      cell.revenue += num(r.supportServicesFinancials ? r.supportServicesFinancials.totalCost + r.supportServicesFinancials.profit : r.invoiceAmount);
       cell.profit += num(r.profit);
       cell.hours += manhourBySrf.get(r.id) ?? 0;
       cell.n += 1;
@@ -335,6 +339,14 @@ export default function ContractInternalAnalysis({
     const lines = new Map<string, number>();
     let itemised = 0;
     for (const r of scoped) {
+      if (r.supportServicesFinancials) {
+        const f = r.supportServicesFinancials;
+        for (const [label, value] of [["Basic Salary", f.basicSalary], ["Statutory Contribution", f.statutoryContribution], ["All OT", f.overtimeCost], ["Assigned Cost", f.assignedCost]] as const) {
+          lines.set(label, (lines.get(label) ?? 0) + value);
+          itemised += value;
+        }
+        continue;
+      }
       for (const person of (r.costListing ?? []) as any[]) {
         for (const line of COST_LINES) {
           const v = num(person?.[line.key]);
@@ -345,10 +357,7 @@ export default function ContractInternalAnalysis({
       }
     }
     const remainder = Math.max(0, kpi.totalCost - itemised);
-    const data: { name: string; value: number }[] = COST_LINES.map((l) => ({
-      name: l.label as string,
-      value: lines.get(l.label) ?? 0,
-    })).filter((d) => d.value > 0);
+    const data = [...lines].map(([name, value]) => ({ name, value })).filter((d) => d.value > 0);
     if (remainder > 0) data.push({ name: "Not itemised", value: remainder });
     return { data, itemised };
   }, [scoped, kpi.totalCost]);
@@ -507,25 +516,25 @@ export default function ContractInternalAnalysis({
         <KpiCard
           label="Total Cost"
           value={MYR(kpi.totalCost)}
-          sub={`Base ${MYR(kpi.baseCost)} + misc ${MYR(kpi.miscUplift)}`}
+          sub={`Base ${MYR(kpi.baseCost)} + ${kpi.hasSupportServices ? "assigned" : "misc"} ${MYR(kpi.miscUplift)}`}
           tone="amber"
         />
         <KpiCard
-          label="Revenue (Invoiced)"
+          label={kpi.hasSupportServices ? "Total Cost + Total Profit" : "Revenue (Invoiced)"}
           value={MYR(kpi.revenue)}
-          sub="Sum of invoice amounts"
+          sub={kpi.hasSupportServices ? "Calculated margin denominator" : "Sum of invoice amounts"}
           tone="blue"
         />
         <KpiCard
           label="Gross Profit"
           value={MYR(kpi.profit)}
-          sub="Only where both cost and invoice exist"
+          sub={kpi.hasSupportServices ? "(Total Cost + Management Fee) − Total Cost" : "Only where both cost and invoice exist"}
           tone={kpi.profit >= 0 ? "emerald" : "default"}
         />
         <KpiCard
           label="Overall Margin"
           value={PCT(kpi.margin)}
-          sub="Profit over invoiced revenue"
+          sub={kpi.hasSupportServices ? "Total Profit / (Total Cost + Total Profit)" : "Profit over invoiced revenue"}
           tone={(kpi.margin ?? 0) >= 0 ? "emerald" : "default"}
         />
       </div>
@@ -556,7 +565,7 @@ export default function ContractInternalAnalysis({
       {/* ── Cost against what it earned ──────────────────────────────── */}
       <ChartCard
         title="Cost vs Revenue vs Margin"
-        subtitle="Total cost and invoiced revenue per month, with the margin those two produce"
+        subtitle={kpi.hasSupportServices ? "Total cost and cost plus profit per month; margin is profit divided by cost plus profit" : "Total cost and invoiced revenue per month, with the margin those two produce"}
       >
         {byMonth.length === 0 ? (
           <EmptyChart />

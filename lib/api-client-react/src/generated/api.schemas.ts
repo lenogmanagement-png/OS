@@ -20,6 +20,17 @@ export type ContractContractOwnersItem = {
 };
 
 export interface Contract {
+  supportServicesFinancials?: {
+    managementFee: number;
+    assignedCost: number;
+    basicSalary: number;
+    statutoryContribution: number;
+    overtimeCost: number;
+    totalCost: number;
+    profit: number;
+    margin: number | null;
+    feeSource: "invoice" | "claim" | "quotation";
+  } | null;
   id: number;
   /** @nullable */
   parentContractId?: number | null;

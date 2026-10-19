@@ -80,3 +80,5 @@ export * from "./hrManpowerRemarks";
 export * from "./hrPotentialManpower";
 export * from "./documentRevisions";
 export * from "./contractAlignmentItems";
+
+export * from "./supportServicesCostPlans";

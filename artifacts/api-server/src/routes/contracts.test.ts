@@ -28,6 +28,9 @@ type Srf = {
   dateEnd?: string | null;
   jobCompleted?: string | null;
   cancelled?: boolean;
+  invoiceAmount?: number;
+  profit?: number;
+  supportServicesFinancials?: { managementFee: number; totalCost: number; profit: number };
 };
 
 async function rollup(srfs: Srf[]) {
@@ -53,6 +56,7 @@ async function rollup(srfs: Srf[]) {
     sql: () => ({}), isNotNull: () => ({}), inArray: () => ({}),
     and: () => ({}), desc: () => ({}),
     computeFields: (row: unknown) => row,
+    computeRows: async (rows: unknown[]) => rows,
     isPaid: () => false,
     isJobCompleted, hasStarted, isWithinJobPeriod,
   }) as Function;
@@ -92,4 +96,15 @@ test("ongoing counts only open, non-cancelled SRFs within their job window", asy
   assert.equal(result.srfOngoing, 2);
   assert.equal(result.srfYetToStart, 1);
   assert.equal(result.allSrfsClosed, false);
+});
+
+
+test("Support Services parent margin uses total profit over total cost plus profit and preserves invoice totals", async () => {
+  const result = await rollup([
+    { invoiceAmount: 10000, profit: 1000, supportServicesFinancials: { managementFee: 1000, totalCost: 9000, profit: 1000 } },
+    { invoiceAmount: 6000, profit: 500, supportServicesFinancials: { managementFee: 500, totalCost: 5500, profit: 500 } },
+  ]);
+  assert.equal(result.invoiceAmount, 16000);
+  assert.equal(result.profit, 1500);
+  assert.equal(result.margin, 1500 / 16000);
 });

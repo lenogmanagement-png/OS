@@ -1,3 +1,7 @@
+import {
+  getSupportProfitability,
+  supportProfitabilityKey,
+} from "@/lib/support-services-cost-plan-api";
 import { usesCustomSor, SOR_TYPES } from "@/lib/sor-types";
 import { useEffect, useRef, useMemo, useState, useCallback } from "react";
 import { useParams, useLocation, useSearch } from "wouter";
@@ -2986,6 +2990,8 @@ function Stage6({
   description,
   quotationAttention,
   computed,
+  profitabilityError,
+  retryProfitability,
   costLockedBy,
   invoiceStatus,
   invoiceRevision,
@@ -3009,10 +3015,14 @@ function Stage6({
   poNo?: string | null;
   description?: string | null;
   quotationAttention?: string | null;
+  profitabilityError?: string;
+  retryProfitability?: () => void;
   computed: {
     totalCost: number | null;
     profit: number | null;
     margin: number | null;
+    managementFee?: number | null;
+    assignedCost?: number | null;
   };
   /**
    * Where Cost comes from when it is not typed in.
@@ -3068,7 +3078,7 @@ function Stage6({
             presenting to a client: an empty box labelled "Cost" still says
             what is being tracked. The figures they feed (Total Cost, Profit,
             Margin) drop out of the row below at the same time. */}
-        {presenting ? null : costLockedBy ? (
+        {presenting || isSupportServices ? null : costLockedBy ? (
           <F label="Cost (MYR)">
             <Controller
               name="cost"
@@ -3108,7 +3118,7 @@ function Stage6({
             disabled={locked}
           />
         )}
-        {!presenting && (
+        {!presenting && !isSupportServices && (
           <Inp
             label="Misc Cost Rate (e.g. 0.10 = 10%)"
             name="miscCost"
@@ -3117,6 +3127,34 @@ function Stage6({
             placeholder="0.10"
             disabled={locked}
           />
+        )}
+        {isSupportServices && !presenting && (
+          <div className="sm:col-span-2 rounded-lg border bg-muted/30 p-3 space-y-1 text-sm">
+            {profitabilityError && (
+              <div role="alert" className="text-destructive">
+                <p>{profitabilityError}</p>
+                <Button type="button" variant="outline" size="sm" onClick={retryProfitability}>
+                  Retry cost calculation
+                </Button>
+              </div>
+            )}
+            <p className="font-medium">
+              Management Fee: {fmt(computed.managementFee ?? null)}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Assigned Cost: {fmt(computed.assignedCost ?? null)}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Total Cost = Basic Salary + Statutory Contribution + All OT + Assigned Cost.
+              Total Profit = (Total Cost + Management Fee) − Total Cost.
+              Margin = Total Profit / (Total Cost + Total Profit).
+            </p>
+            {computed.totalCost === 0 && computed.profit === 0 && (
+              <p className="text-xs text-muted-foreground">
+                Total cost plus total profit is zero; margin is not calculated.
+              </p>
+            )}
+          </div>
         )}
         <div className="sm:col-span-2 grid grid-cols-4 gap-3 mb-1">
           {[
@@ -4128,21 +4166,6 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
   const miscVal = watch("miscCost");
   const invVal = watch("invoiceAmount");
   const mcsClaimVal = watch("mcsClaimValue");
-  const computed = useMemo(() => {
-    const cost = Number(costVal) || 0;
-    const misc = Number(miscVal) || 0;
-    const inv = Number(invVal) || 0;
-    const mcsClaim = Number(mcsClaimVal) || 0;
-    // Invoice Amount isn't filled in until Stage 6, but the Final Claim Amount
-    // is already known once accepted in Stage 5 — use whichever revenue figure
-    // is actually available yet, so Profit/Margin aren't dead until Stage 6.
-    const revenue = inv > 0 ? inv : mcsClaim;
-    const totalCost = cost > 0 ? cost * (1 + misc) : null;
-    const profit =
-      totalCost !== null && revenue > 0 ? revenue - totalCost : null;
-    const margin = profit !== null && revenue > 0 ? profit / revenue : null;
-    return { totalCost, profit, margin };
-  }, [costVal, miscVal, invVal, mcsClaimVal]);
 
   const vals = watch();
   const isParentRecord = !vals.parentContractId;
@@ -4234,6 +4257,37 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
   const supportServicesClaimTotal = isSupportServicesRecord
     ? (supportServicesClaim?.total ?? null)
     : null;
+
+  const supportProfitability = useQuery({
+    queryKey: supportProfitabilityKey(id as number),
+    queryFn: () => getSupportProfitability(id!),
+    enabled: isSupportServicesRecord,
+  });
+  const computed = useMemo(() => {
+    if (isSupportServicesRecord) {
+      const financials = supportProfitability.data;
+      return {
+        totalCost: financials?.totalCost ?? null,
+        profit: financials?.profit ?? null,
+        margin: financials?.margin ?? null,
+        managementFee: financials?.managementFee ?? null,
+        assignedCost: financials?.assignedCost ?? null,
+      };
+    }
+    const cost = Number(costVal) || 0;
+    const misc = Number(miscVal) || 0;
+    const inv = Number(invVal) || 0;
+    const mcsClaim = Number(mcsClaimVal) || 0;
+    // Invoice Amount isn't filled in until Stage 6, but the Final Claim Amount
+    // is already known once accepted in Stage 5 — use whichever revenue figure
+    // is actually available yet, so Profit/Margin aren't dead until Stage 6.
+    const revenue = inv > 0 ? inv : mcsClaim;
+    const totalCost = cost > 0 ? cost * (1 + misc) : null;
+    const profit =
+      totalCost !== null && revenue > 0 ? revenue - totalCost : null;
+    const margin = profit !== null && revenue > 0 ? profit / revenue : null;
+    return { totalCost, profit, margin };
+  }, [costVal, miscVal, invVal, mcsClaimVal, isSupportServicesRecord, supportProfitability.data]);
 
   // Invoice Amount used to follow the claim total here. It no longer does:
   // the invoice takes the claim only through Import in the invoice stage.
@@ -4902,6 +4956,8 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                     description={vals.description}
                     quotationAttention={vals.quotationAttention}
                     computed={computed}
+                    profitabilityError={isSupportServicesRecord && supportProfitability.isError ? supportProfitability.error.message : undefined}
+                    retryProfitability={() => { void supportProfitability.refetch(); }}
                     costLockedBy={costLockedBy}
                     invoiceStatus={vals.invoiceStatus}
                     invoiceRevision={vals.invoiceRevision}

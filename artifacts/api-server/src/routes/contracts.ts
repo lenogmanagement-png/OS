@@ -58,6 +58,8 @@ import {
   isWithinJobPeriod,
 } from "../lib/srfRules";
 
+import { loadSupportServicesProfitability } from "../lib/supportServicesProfitability";
+
 const router: IRouter = Router();
 
 function toNum(v: unknown): number {
@@ -101,7 +103,7 @@ function addDaysStr(dateStr: string, days: number): string | null {
   return d.toISOString().slice(0, 10);
 }
 
-function computeFields(row: typeof contractsTable.$inferSelect) {
+function baseFields(row: typeof contractsTable.$inferSelect) {
   const cost = toNum(row.cost);
   const miscCost = toNum(row.miscCost);
   const totalCost = cost > 0 ? +(cost * (1 + miscCost)).toFixed(2) : null;
@@ -148,6 +150,26 @@ function computeFields(row: typeof contractsTable.$inferSelect) {
         ? row.updatedAt.toISOString()
         : row.updatedAt,
   };
+}
+
+async function computeRows(rows: (typeof contractsTable.$inferSelect)[]) {
+  const financials = await loadSupportServicesProfitability(rows);
+  return rows.map((row) => {
+    const base = baseFields(row);
+    const support = financials.get(row.id);
+    return support
+      ? {
+          ...base,
+          totalCost: support.totalCost,
+          profit: support.profit,
+          margin: support.margin,
+          supportServicesFinancials: support,
+        }
+      : { ...base, supportServicesFinancials: null };
+  });
+}
+async function computeFields(row: typeof contractsTable.$inferSelect) {
+  return (await computeRows([row]))[0];
 }
 
 async function logActivity(entry: {
@@ -228,6 +250,7 @@ router.get("/contracts", async (req, res): Promise<void> => {
       invoiceAmount: number;
       paidAmount: number;
       profit: number;
+      profitRevenue: number;
       received: number;
       closed: number;
       paid: number;
@@ -242,14 +265,16 @@ router.get("/contracts", async (req, res): Promise<void> => {
       .select()
       .from(contractsTable)
       .where(inArray(contractsTable.parentContractId, parentIds));
-    for (const child of children) {
+    const computedChildren = await computeRows(children);
+    for (const [index, child] of children.entries()) {
       if (!child.parentContractId || child.cancelled) continue; // cancelled SRFs excluded from totals, same rule as everywhere else
-      const computed = computeFields(child);
+      const computed = computedChildren[index];
       const entry = childTotals.get(child.parentContractId) ?? {
         poValue: 0,
         invoiceAmount: 0,
         paidAmount: 0,
         profit: 0,
+        profitRevenue: 0,
         received: 0,
         closed: 0,
         paid: 0,
@@ -261,6 +286,10 @@ router.get("/contracts", async (req, res): Promise<void> => {
       entry.poValue += computed.poValue ?? 0;
       entry.invoiceAmount += computed.invoiceAmount ?? 0;
       entry.profit += computed.profit ?? 0;
+      entry.profitRevenue +=
+        computed.supportServicesFinancials
+          ? computed.supportServicesFinancials.totalCost + computed.supportServicesFinancials.profit
+          : computed.invoiceAmount ?? 0;
       entry.received += 1;
       // Same rule used everywhere else for "is this SRF actually done" — see srf-stages.ts's isFullyComplete.
       const isClosed = child.srfSubmission === "Complete";
@@ -304,8 +333,8 @@ router.get("/contracts", async (req, res): Promise<void> => {
       childTotals.set(child.parentContractId, entry);
     }
   }
-  function withChildTotals(row: typeof contractsTable.$inferSelect) {
-    const computed = computeFields(row);
+  async function withChildTotals(row: typeof contractsTable.$inferSelect) {
+    const computed = await computeFields(row);
     if (row.parentContractId) return computed; // only parents get aggregated totals
     const totals = childTotals.get(row.id);
     if (!totals)
@@ -321,7 +350,7 @@ router.get("/contracts", async (req, res): Promise<void> => {
         srfPendingToSc: 0,
       };
     const margin =
-      totals.invoiceAmount > 0 ? totals.profit / totals.invoiceAmount : null;
+      totals.profitRevenue > 0 ? totals.profit / totals.profitRevenue : null;
     const allSrfsClosed =
       totals.received > 0 && totals.closed === totals.received;
     return {
@@ -350,12 +379,12 @@ router.get("/contracts", async (req, res): Promise<void> => {
       if (!seen.has(key)) seen.set(key, r);
     }
     res.json(
-      ListContractsResponse.parse([...seen.values()].map(computeFields)),
+      ListContractsResponse.parse(await computeRows([...seen.values()])),
     );
     return;
   }
 
-  res.json(ListContractsResponse.parse(rows.map(withChildTotals)));
+  res.json(ListContractsResponse.parse(await Promise.all(rows.map(withChildTotals))));
 });
 
 // All SRF child records across every parent contract (for the workflow board)
@@ -374,7 +403,7 @@ router.get("/contracts/srfs", async (_req, res): Promise<void> => {
       .from(contractsTable)
       .where(isNotNull(contractsTable.parentContractId))
       .orderBy(desc(contractsTable.updatedAt));
-    res.json(rows.map(computeFields));
+    res.json(await computeRows(rows));
     return;
   }
 
@@ -385,7 +414,7 @@ router.get("/contracts/srfs", async (_req, res): Promise<void> => {
     .from(contractsTable)
     .where(sql`${contractsTable.ctrNumber} IS NOT NULL`)
     .orderBy(desc(contractsTable.updatedAt));
-  res.json(rows.map(computeFields));
+  res.json(await computeRows(rows));
 });
 
 // Global search used to live here, contracts-only. It now spans every
@@ -443,7 +472,7 @@ router.get("/contracts/:id/children", async (req, res): Promise<void> => {
     }
   }
 
-  res.json(ListContractsResponse.parse(rows.map(computeFields)));
+  res.json(ListContractsResponse.parse(await computeRows(rows)));
 });
 
 /**
@@ -620,7 +649,17 @@ router.post("/contracts", async (req, res): Promise<void> => {
         : null,
     );
   }
-  res.status(201).json(GetContractResponse.parse(computeFields(row)));
+  res.status(201).json(GetContractResponse.parse(await computeFields(row)));
+});
+
+router.get("/contracts/:id/support-services-profitability", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: "Invalid SRF ID" }); return; }
+  const [row] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
+  if (!row) { res.status(404).json({ error: "Record not found" }); return; }
+  const financials = (await loadSupportServicesProfitability([row])).get(row.id);
+  if (!financials) { res.status(404).json({ error: "Profitability applies to Support Services SRFs only." }); return; }
+  res.json(financials);
 });
 
 router.get("/contracts/:id", async (req, res): Promise<void> => {
@@ -637,7 +676,7 @@ router.get("/contracts/:id", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Record not found" });
     return;
   }
-  res.json(GetContractResponse.parse(computeFields(row)));
+  res.json(GetContractResponse.parse(await computeFields(row)));
 });
 
 router.patch("/contracts/:id", async (req, res): Promise<void> => {
@@ -957,7 +996,7 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     action: "updated",
     summary: `${isSrfU ? "SRF" : "Contract"} ${labelOf(row)} updated`,
   });
-  const computed = computeFields(row);
+  const computed = await computeFields(row);
   broadcastContractUpdate(
     row.id,
     computed,
@@ -1191,7 +1230,7 @@ async function approveMcs(req: Request, res: Response): Promise<void> {
       action: "updated",
       summary: `Manpower Control Sheet approved for ${labelOf(updated)}${updated.mcsRevision ? ` (R${updated.mcsRevision})` : ""}`,
     });
-    res.json(computeFields(updated));
+    res.json(await computeFields(updated));
 }
 
 router.post("/contracts/:id/mcs-stage/approve", approveMcs);
@@ -1247,7 +1286,7 @@ router.post(
       action: "updated",
       summary: `Manpower Control Sheet revision R${revision + 1} started for ${labelOf(updated)}: ${reason}`,
     });
-    res.json(computeFields(updated));
+    res.json(await computeFields(updated));
   },
 );
 
@@ -1291,7 +1330,7 @@ router.post(
       action: "updated",
       summary: `Quotation review accepted for ${labelOf(row)}`,
     });
-    res.json(computeFields(row));
+    res.json(await computeFields(row));
   },
 );
 
@@ -1323,7 +1362,7 @@ router.post(
       action: "updated",
       summary: `Quotation review rejected for ${labelOf(row)} — back to Draft, same quotation number`,
     });
-    res.json(computeFields(row));
+    res.json(await computeFields(row));
   },
 );
 
@@ -1361,7 +1400,7 @@ router.post(
       action: "updated",
       summary: `Quotation submitted for ${labelOf(row)}`,
     });
-    res.json(computeFields(row));
+    res.json(await computeFields(row));
   },
 );
 
@@ -1427,7 +1466,7 @@ router.post(
       action: "updated",
       summary: `Client requested a revision for ${labelOf(row)} — now revision R${row.quotationRevision}`,
     });
-    res.json(computeFields(row));
+    res.json(await computeFields(row));
   },
 );
 
@@ -1642,7 +1681,7 @@ router.post(
       action: "updated",
       summary: `Invoice line items imported from the ${jc.label} for ${labelOf(updated)} (${lines.length} lines, MYR ${total.toFixed(2)})`,
     });
-    res.json(computeFields(updated));
+    res.json(await computeFields(updated));
   },
 );
 
@@ -1696,7 +1735,7 @@ router.post(
       action: "updated",
       summary: `Invoice finalised for ${labelOf(row)}`,
     });
-    res.json(computeFields(row));
+    res.json(await computeFields(row));
   },
 );
 
@@ -1744,7 +1783,7 @@ router.post(
       action: "updated",
       summary: `Invoice approved for ${labelOf(row)}`,
     });
-    res.json(computeFields(row));
+    res.json(await computeFields(row));
   },
 );
 
@@ -1808,7 +1847,7 @@ router.post(
       action: "updated",
       summary: `Invoice revision R${row.invoiceRevision} started for ${labelOf(row)}`,
     });
-    res.json(computeFields(cleared ?? row));
+    res.json(await computeFields(cleared ?? row));
   },
 );
 
@@ -1898,7 +1937,7 @@ router.post("/contracts/:id/partial-claim", async (req, res): Promise<void> => {
     summary: `Partial claim ${newRunningNumber} opened from SRF ${labelOf(existing)}`,
   });
 
-  res.status(201).json(GetContractResponse.parse(computeFields(row)));
+  res.status(201).json(GetContractResponse.parse(await computeFields(row)));
 });
 
 export default router;
