@@ -1,0 +1,66 @@
+type SheetPeriod = {
+  id: number;
+  month: number;
+  year: number;
+  dateFrom?: string | null;
+  dateTo?: string | null;
+};
+type PlottedEntry = Record<string, unknown> & {
+  mcsSheetId: number;
+  workerName: string;
+};
+
+function isoDay(value: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value
+    ? date
+    : null;
+}
+
+/** Last calendar day with positive plotted work, across every MCS range. */
+export function mcsCompletionDate(
+  sheets: SheetPeriod[],
+  entries: PlottedEntry[],
+): string | null {
+  const periods = new Map<number, { start: Date; end: Date }>();
+  for (const sheet of sheets) {
+    const custom = !!sheet.dateFrom && !!sheet.dateTo;
+    if (
+      !custom &&
+      (!Number.isInteger(sheet.year) ||
+        sheet.year < 1000 ||
+        sheet.year > 9999 ||
+        !Number.isInteger(sheet.month) ||
+        sheet.month < 1 ||
+        sheet.month > 12)
+    )
+      continue;
+    const start = custom
+      ? isoDay(sheet.dateFrom!)
+      : new Date(Date.UTC(sheet.year, sheet.month - 1, 1));
+    const end = custom
+      ? isoDay(sheet.dateTo!)
+      : new Date(Date.UTC(sheet.year, sheet.month, 0));
+    if (start && end && end >= start) periods.set(sheet.id, { start, end });
+  }
+  let latest: string | null = null;
+  for (const entry of entries) {
+    const period = periods.get(entry.mcsSheetId);
+    if (!period || !entry.workerName?.trim()) continue;
+    for (let day = 1; day <= 31; day++) {
+      const date = new Date(period.start);
+      date.setUTCDate(date.getUTCDate() + day - 1);
+      if (date > period.end) break;
+      const worked = ["Normal", "Ot", "SunPh", "Ph"].some((kind) => {
+        const hours = Number(entry[`day${day}${kind}`]);
+        return Number.isFinite(hours) && hours > 0;
+      });
+      if (!worked) continue;
+      const value = date.toISOString().slice(0, 10);
+      if (latest == null || value > latest) latest = value;
+    }
+  }
+  return latest;
+}

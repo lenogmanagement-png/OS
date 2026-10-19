@@ -57,38 +57,42 @@ export type PrintAreaKind =
  * Documents that are portalled to be a direct child of <body> (the CWC, the
  * toolbox and PPE forms) already get this from a CSS rule and don't need it.
  */
-function isolateForPrint(selector: string): () => void {
-  const el = document.querySelector<HTMLElement>(selector);
-  if (!el) return () => {};
-
-  const saved: Array<[HTMLElement, string | null]> = [];
-  const remember = (node: HTMLElement) =>
-    saved.push([node, node.getAttribute("style")]);
-
-  let node: HTMLElement = el;
-  while (node.parentElement && node !== document.body) {
-    const parent = node.parentElement;
-    for (const sibling of Array.from(parent.children)) {
-      if (sibling === node || !(sibling instanceof HTMLElement)) continue;
-      remember(sibling);
-      sibling.style.display = "none";
-    }
-    remember(parent);
-    parent.style.display = "block";
-    parent.style.padding = "0";
-    parent.style.margin = "0";
-    parent.style.maxWidth = "none";
-    parent.style.width = "auto";
-    parent.style.overflow = "visible";
-    node = parent;
+function isolateForPrint(elements: HTMLElement[]): () => void {
+  if (elements.length === 0) return () => {};
+  const paths = new Set<HTMLElement>();
+  for (const element of elements) {
+    for (
+      let node: HTMLElement | null = element;
+      node;
+      node = node.parentElement
+    )
+      paths.add(node);
   }
-
+  const saved = new Map<HTMLElement, string | null>();
+  const remember = (node: HTMLElement) => {
+    if (!saved.has(node)) saved.set(node, node.getAttribute("style"));
+  };
+  for (const element of elements) {
+    let node = element;
+    while (node.parentElement && node !== document.body) {
+      const parent = node.parentElement;
+      for (const sibling of Array.from(parent.children)) {
+        if (!(sibling instanceof HTMLElement) || paths.has(sibling)) continue;
+        remember(sibling);
+        sibling.style.display = "none";
+      }
+      remember(parent);
+      parent.style.display = "block";
+      parent.style.padding = "0";
+      parent.style.margin = "0";
+      parent.style.maxWidth = "none";
+      parent.style.width = "auto";
+      parent.style.overflow = "visible";
+      node = parent;
+    }
+  }
   return () => {
-    // Innermost last: restoring in reverse leaves the DOM exactly as found.
-    for (let i = saved.length - 1; i >= 0; i--) {
-      const entry = saved[i];
-      if (!entry) continue;
-      const [target, style] = entry;
+    for (const [target, style] of [...saved.entries()].reverse()) {
       if (style === null) target.removeAttribute("style");
       else target.setAttribute("style", style);
     }
@@ -111,13 +115,25 @@ function asFileName(name: string): string {
 
 export function printArea(
   kind: PrintAreaKind,
-  opts?: { isolate?: boolean; fileName?: string | null },
+  opts?: {
+    isolate?: boolean;
+    fileName?: string | null;
+    all?: boolean;
+    root?: HTMLElement | null;
+  },
 ) {
   const className = `printing-${kind}`;
   const body = document.body;
   body.classList.add(className);
 
-  const restore = opts?.isolate ? isolateForPrint(`.${kind}-print-area`) : null;
+  const printAreas = Array.from(
+    (opts?.root ?? document).querySelectorAll<HTMLElement>(
+      `.${kind}-print-area`,
+    ),
+  );
+  const restore = opts?.isolate
+    ? isolateForPrint(opts.all ? printAreas : printAreas.slice(0, 1))
+    : null;
 
   // Every browser seeds the "Save as PDF" filename from document.title, and
   // there is no other API for it — so naming the saved file means retitling
@@ -176,10 +192,13 @@ export function printArea(
  * nothing if an asset never arrives.
  */
 export function whenPrintAssetsReady(
-  selector: string,
+  selector: string | HTMLElement,
   timeoutMs = 5000,
 ): Promise<void> {
-  const root = document.querySelector<HTMLElement>(selector);
+  const root =
+    typeof selector === "string"
+      ? document.querySelector<HTMLElement>(selector)
+      : selector;
   if (!root) return Promise.resolve();
 
   const pending: Array<Promise<unknown>> = Array.from(

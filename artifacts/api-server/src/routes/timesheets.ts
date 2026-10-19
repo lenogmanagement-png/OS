@@ -1,3 +1,4 @@
+import { mcsCompletionDate } from "../lib/mcsCompletionDate";
 import { Router } from "express";
 import multer from "multer";
 import { db } from "@workspace/db";
@@ -631,6 +632,22 @@ router.get("/manpower-timesheets/:periodId/for-mcs", async (req, res) => {
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
+});
+
+// Derived from the saved grid rather than submission dates or the range's
+// unused trailing columns. CWC reads the same date for preview and printing.
+router.get("/mcs/completion-date", async (req, res) => {
+  const contractId = Number(req.query.contractId);
+  if (!Number.isInteger(contractId) || contractId <= 0)
+    return res.status(400).json({ error: "A valid contractId is required." });
+  const sheets = await db.select({
+    id: mcsSheets.id, month: mcsSheets.month, year: mcsSheets.year,
+    dateFrom: mcsSheets.dateFrom, dateTo: mcsSheets.dateTo,
+  }).from(mcsSheets).where(eq(mcsSheets.contractId, contractId));
+  if (sheets.length === 0) return res.json({ date: null });
+  const entries = await db.select().from(timesheetEntries)
+    .where(inArray(timesheetEntries.mcsSheetId, sheets.map((sheet) => sheet.id)));
+  return res.json({ date: mcsCompletionDate(sheets, entries) });
 });
 
 router.get("/mcs", async (req, res) => {
@@ -1619,9 +1636,13 @@ router.post("/mcs/:sheetId/cost/revise", async (req, res) => {
 router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
   try {
     const sheetId = Number(req.params["sheetId"]);
+    // A combined finalisation must also retire an old claim from a range
+    // whose workers were removed. Only a genuinely empty saved range may
+    // submit an empty claim; ordinary claim validation remains unchanged.
+    const emptyClaim = req.body?.value === 0 && Array.isArray(req.body?.lines) && req.body.lines.length === 0;
     let claim: ReturnType<typeof parseClaim>;
     try {
-      claim = parseClaim(req.body);
+      claim = emptyClaim ? { value: 0, lines: [], claimOverrides: {} } : parseClaim(req.body);
     } catch (err) {
       return res.status(400).json({ error: err instanceof Error ? err.message : "Invalid Final Claim" });
     }
@@ -1638,7 +1659,12 @@ router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
         .where(eq(contractsTable.id, sheet.contractId!)).for("update");
       if (!srf || !(await usesMcsStage(srf))) throw new Error("This SRF does not use an MCS claim.");
       if (srf.mcsDocStatus === "Approved") throw new McsLockedError(srf.mcsRevision);
-      if (await sorTypeOf(srf) === "Samur SOR") {
+      if (emptyClaim) {
+        const entries = await tx.select().from(timesheetEntries).where(eq(timesheetEntries.mcsSheetId, sheetId));
+        if (entries.some((entry) => entry.workerName?.trim()))
+          throw new SamurClaimError("A populated MCS range needs a complete Final Claim. Map its SoR rates before finalising.");
+      }
+      if (!emptyClaim && await sorTypeOf(srf) === "Samur SOR") {
         try {
           const [savedSheet] = await tx.select().from(mcsSheets).where(eq(mcsSheets.id, sheetId));
           const entries = await tx.select().from(timesheetEntries).where(eq(timesheetEntries.mcsSheetId, sheetId)).orderBy(timesheetEntries.id);
@@ -1660,7 +1686,7 @@ router.post("/mcs/:sheetId/accept-claim", async (req, res) => {
       }
       await tx.update(mcsSheets).set({
         claimOverrides: claim.claimOverrides,
-        claimSnapshot: {
+        claimSnapshot: emptyClaim ? null : {
           value: claim.value,
           lines: claim.lines,
           acceptedAt: new Date().toISOString(),

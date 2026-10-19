@@ -13,6 +13,7 @@ test("dashboard cards and charts open filtered dialogs without navigating", asyn
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const errors = [];
     const requests = [];
+    let drilldownRows = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.route("**/socket.io/**", (route) => route.abort());
     await page.route("**/api/**", (route) => {
@@ -27,7 +28,7 @@ test("dashboard cards and charts open filtered dialogs without navigating", asyn
       if (url.pathname === "/api/workspace/tasks") return json({ categories: [] });
       if (url.pathname === "/api/dashboard/commercial-summary/srfs") {
         requests.push(url.searchParams);
-        return json({ bucket: url.searchParams.get("bucket"), label: "Fixture SRFs", count: 0, rows: [] });
+        return json({ bucket: url.searchParams.get("bucket"), label: "Fixture SRFs", count: drilldownRows.length, rows: drilldownRows });
       }
       if (url.pathname === "/api/dashboard/commercial-summary") return json({
         kpis: Object.fromEntries([
@@ -70,7 +71,10 @@ test("dashboard cards and charts open filtered dialogs without navigating", asyn
       await dialog.waitFor({ state: "hidden" });
       assert.equal(await page.getByRole("button", { name: "Active contracts only", exact: true }).getAttribute("aria-pressed"), "true");
     }
-    await page.locator(".recharts-pie-sector").first().click();
+    const sector = page.locator(".recharts-pie-sector").first();
+    const box = await sector.boundingBox();
+    // Click the ring rather than its hollow centre.
+    await sector.click({ position: { x: box.width * 0.85, y: box.height * 0.5 } });
     await page.getByRole("dialog").getByText("No SRFs in this bucket under the current filters.").waitFor();
     assert.equal(page.url(), originalUrl);
     assert.equal(requests.at(-1).get("srfStatus"), "submitted");
@@ -80,6 +84,31 @@ test("dashboard cards and charts open filtered dialogs without navigating", asyn
     await page.getByRole("dialog").getByText("No SRFs in this bucket under the current filters.").waitFor();
     assert.equal(requests.at(-1).get("jobType"), "Maintenance");
     assert.equal(requests.at(-1).get("month"), "2026-10");
+    assert.equal(page.url(), originalUrl);
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    drilldownRows = [
+      { id: 7, parentContractId: 42, srfReference: "SRF-007", description: "Maintenance work",
+        quotationValue: "1234.50", poValue: "2000.00", srfSubmission: "Complete",
+        invoiceAmount: "1800.25", paymentStatus: "Sent for Payment" },
+      { id: 8, parentContractId: 42, srfReference: "SRF-008", description: null,
+        quotationValue: null, poValue: 0, srfSubmission: null,
+        invoiceAmount: null, paymentStatus: null },
+    ];
+    await page.locator('button[title="SRF Received"]').click();
+    const dialog = page.getByRole("dialog");
+    const reference = dialog.getByRole("link", { name: "SRF-007", exact: true });
+    await reference.waitFor();
+    assert.deepEqual(await dialog.getByRole("columnheader").allTextContents(), [
+      "SRF Reference", "Description", "Quotation Value", "PO Value", "SRF Submission", "Invoice Amount", "ERP Status",
+    ]);
+    assert.equal(await reference.getAttribute("href"), "/contracts/42?srf=7");
+    assert.deepEqual(await dialog.locator("tbody tr").first().locator("td").allTextContents(), [
+      "SRF-007", "Maintenance work", "RM 1,234.50", "RM 2,000.00", "Complete", "RM 1,800.25", "Sent for Payment",
+    ]);
+    assert.deepEqual(await dialog.locator("tbody tr").last().locator("td").allTextContents(), [
+      "SRF-008", "—", "—", "RM 0.00", "—", "—", "—",
+    ]);
     assert.equal(page.url(), originalUrl);
     assert.deepEqual(errors, []);
   } finally {

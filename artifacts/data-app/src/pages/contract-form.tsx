@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 import { CWCCertificate, type CWCContract } from "@/components/cwc-certificate";
 import { JCTTicket, type JCTContract } from "@/components/jct-ticket";
-import MCSEditor from "@/components/mcs-editor";
+import MCSEditor from "@/components/mcs-pages";
 import { SupportServicesClaim } from "@/components/support-services-claim";
 import {
   getClaim,
@@ -2892,8 +2892,11 @@ function buildJctRecord(
 function buildCwcRecord(
   record: FormValues & { mcsClaimValue?: number | null },
   claimTotal?: number | null,
+  mcs?: { contractId?: number; usesMcs: boolean },
 ): CWCContract {
   return {
+    contractId: mcs?.contractId,
+    usesMcs: mcs?.usesMcs,
     claimTotal: claimTotal ?? null,
     srfReference: record.srfReference,
     description: record.description,
@@ -4877,7 +4880,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                         />
                       </div>
                     ) : (
-                      <Stage5CWC record={buildCwcRecord(vals, supportServicesClaimTotal)} />
+                      <Stage5CWC record={buildCwcRecord(vals, supportServicesClaimTotal, { contractId, usesMcs: effectiveSorType !== "Support Services SoR" })} />
                     )}
                   </div>
                 )}

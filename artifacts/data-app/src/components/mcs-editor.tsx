@@ -1,3 +1,4 @@
+import { mcsRangeError } from "@/lib/mcs-periods";
 import { usesCustomSor } from "@/lib/sor-types";
 import { buildSamurClaim, samurHours, samurOvertimeHours, resolveSamurItem } from "@workspace/db/samur-claims";
 import {
@@ -6,6 +7,8 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useImperativeHandle,
+  type Ref,
   Fragment,
 } from "react";
 import {
@@ -374,17 +377,17 @@ const periodDayCount = (from: string, to: string): number => {
   return Math.min(31, Math.round((b - a) / 86_400_000) + 1);
 };
 
-const ocrStoreKey = (contractId?: number) =>
-  `mcs-ocr-drafts:${contractId ?? "standalone"}`;
+const ocrStoreKey = (contractId?: number, period?: string | number) =>
+  `mcs-ocr-drafts:${contractId ?? "standalone"}${period != null ? `:period:${period}` : ""}`;
 
 type OcrSession = {
   drafts: OcrDraft[];
   selected: number;
 };
 
-function loadOcrSession(contractId?: number): OcrSession | null {
+function loadOcrSession(contractId?: number, period?: string | number): OcrSession | null {
   try {
-    const raw = sessionStorage.getItem(ocrStoreKey(contractId));
+    const raw = sessionStorage.getItem(ocrStoreKey(contractId, period));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as OcrSession;
     if (!Array.isArray(parsed?.drafts) || parsed.drafts.length === 0) return null;
@@ -394,13 +397,13 @@ function loadOcrSession(contractId?: number): OcrSession | null {
   }
 }
 
-function saveOcrSession(contractId: number | undefined, session: OcrSession) {
+function saveOcrSession(contractId: number | undefined, session: OcrSession, period?: string | number) {
   try {
     if (session.drafts.length === 0) {
-      sessionStorage.removeItem(ocrStoreKey(contractId));
+      sessionStorage.removeItem(ocrStoreKey(contractId, period));
       return;
     }
-    sessionStorage.setItem(ocrStoreKey(contractId), JSON.stringify(session));
+    sessionStorage.setItem(ocrStoreKey(contractId, period), JSON.stringify(session));
   } catch {
     // Out of quota or storage disabled — the drafts still work for this
     // mount, they simply will not survive one.
@@ -490,6 +493,31 @@ type ClaimSubRow = {
   itemCode?: string | null;
   durationUnit?: string;
   unassigned?: boolean;
+};
+
+export type McsPeriodClaim = {
+  rows: {
+    idx: number; workerName: string; position: string; autoName: string;
+    resolvedName: string; selectValue: string; visibleSubRows: ClaimSubRow[]; workerTotal: number;
+  }[];
+  options: { id: number; itemDescription: string }[];
+  total: number;
+  cost: number | null;
+  supported: boolean;
+  isSamur: boolean;
+  readOnly: boolean;
+  loading: boolean;
+  error: string | null;
+  dateFrom: string | null;
+  dateTo: string | null;
+  month: number;
+  year: number;
+  setSor: (index: number, value: string) => void;
+  setQuantity: (key: string, value: number) => void;
+};
+export type McsPeriodController = {
+  save: () => Promise<boolean>;
+  accept: () => Promise<boolean>;
 };
 
 type StoredClaimSnapshot = {
@@ -994,18 +1022,7 @@ function mcsPeriodFromSrf(
   return { month, year, from: isoDay(start), to: isoDay(to) };
 }
 
-export default function MCSEditor({
-  contractId,
-  sorContractId,
-  sorType,
-  initialMonth,
-  initialYear,
-  srfDateStart,
-  srfDateEnd,
-  srfType,
-  defaultTab = "upload",
-  onMcsStageChange,
-}: {
+export type McsEditorProps = {
   contractId?: number;
   sorContractId?: number;
   sorType?: string | null;
@@ -1024,20 +1041,61 @@ export default function MCSEditor({
     cwcApproval?: string | null;
     srfSubmission?: string | null;
   }) => void;
+};
+
+export function McsPeriodEditor({
+  contractId,
+  sorContractId,
+  sorType,
+  initialMonth,
+  initialYear,
+  srfDateStart,
+  srfDateEnd,
+  srfType,
+  defaultTab = "upload",
+  onMcsStageChange,
+  initialSheetId,
+  initialDateFrom,
+  initialDateTo,
+  onAddDateRange,
+  onPeriodCleared,
+  onPeriodSaved,
+  migrateLegacyOcr = false,
+  sharedClaim = false,
+  batchBusy = false,
+  onClaimChange,
+  controllerRef,
+}: McsEditorProps & {
+  initialSheetId?: number;
+  initialDateFrom?: string | null;
+  initialDateTo?: string | null;
+  onAddDateRange?: (source: { id: number; month: number; year: number; dateFrom: string | null; dateTo: string | null }, range: { dateFrom: string; dateTo: string }) => Promise<void>;
+  onPeriodCleared?: () => void;
+  onPeriodSaved?: (period: { id: number; month: number; year: number; dateFrom: string | null; dateTo: string | null }) => void;
+  migrateLegacyOcr?: boolean;
+  sharedClaim?: boolean;
+  batchBusy?: boolean;
+  onClaimChange?: (claim: McsPeriodClaim) => void;
+  controllerRef?: Ref<McsPeriodController>;
 }) {
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
   const { canWrite } = useModulePermission();
   const qc = useQueryClient();
+  const periodRootRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [newRangeOpen, setNewRangeOpen] = useState(false);
+  const [newRangeFrom, setNewRangeFrom] = useState("");
+  const [newRangeTo, setNewRangeTo] = useState("");
+  const [addingRange, setAddingRange] = useState(false);
   const [acceptingClaim, setAcceptingClaim] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   // Restored from the session store on mount, so an unmount — a stage switch,
   // a navigation, a reload — is no longer a silent discard.
   const [ocrDrafts, setOcrDrafts] = useState<OcrDraft[]>(
-    () => loadOcrSession(contractId)?.drafts ?? [],
+    () => (loadOcrSession(contractId, initialSheetId ?? "draft") ?? (migrateLegacyOcr ? loadOcrSession(contractId) : null))?.drafts ?? [],
   );
   // The month/year printed on the last sheet read, when it disagrees with the
   // period the editor is on. Surfaced rather than applied — switching the
@@ -1068,7 +1126,7 @@ export default function MCSEditor({
     publicHolidaysConfigured: 0,
   });
   const [selectedDraft, setSelectedDraft] = useState(
-    () => loadOcrSession(contractId)?.selected ?? 0,
+    () => (loadOcrSession(contractId, initialSheetId ?? "draft") ?? (migrateLegacyOcr ? loadOcrSession(contractId) : null))?.selected ?? 0,
   );
   const skipAutoLoadRef = useRef(false);
   const loadRequestIdRef = useRef(0);
@@ -1147,7 +1205,7 @@ export default function MCSEditor({
   const usesMcsStage = (effectiveSorType === "Fixed SoR" || isDirectSor) && !!contractId;
   const { data: mcsStage } = useMcsStage(contractId, usesMcsStage);
   const mcsLocked = usesMcsStage && mcsStage?.status === "Approved";
-  const mcsReadOnly = mcsLocked || !canWrite;
+  const mcsReadOnly = mcsLocked || !canWrite || batchBusy;
   const mcsLockedRef = useRef(false);
   mcsLockedRef.current = mcsLocked;
 
@@ -1240,14 +1298,14 @@ export default function MCSEditor({
     initialYear ?? srfPeriod?.year ?? now.getFullYear(),
   );
   // Flexible date range overrides the fixed 15th–14th period.
-  const [dateFrom, setDateFrom] = useState<string>(srfPeriod?.from ?? "");
-  const [dateTo, setDateTo] = useState<string>(srfPeriod?.to ?? "");
+  const [dateFrom, setDateFrom] = useState<string>(initialSheetId ? (initialDateFrom ?? "") : (srfPeriod?.from ?? ""));
+  const [dateTo, setDateTo] = useState<string>(initialSheetId ? (initialDateTo ?? "") : (srfPeriod?.to ?? ""));
   // The SRF's dates usually arrive a render or two after this mounts (the
   // form resets asynchronously), so the defaults are applied once more when
   // they show up — but only while nothing has been loaded or edited, so a
   // saved sheet's own period and any manual change always win.
   const srfPeriodAppliedRef = useRef(false);
-  const [sheetId, setSheetId] = useState<number | null>(null);
+  const [sheetId, setSheetId] = useState<number | null>(initialSheetId ?? null);
   const [sheetClaimSnapshot, setSheetClaimSnapshot] = useState<StoredClaimSnapshot | null>(null);
   const sheetIdRef = useRef<number | null>(null);
   sheetIdRef.current = sheetId;
@@ -1989,8 +2047,11 @@ export default function MCSEditor({
   // Mirror the drafts into the session store on every change, so whatever
   // unmounts this component next finds them again on the way back.
   useEffect(() => {
-    saveOcrSession(contractId, { drafts: ocrDrafts, selected: selectedDraft });
-  }, [ocrDrafts, selectedDraft, contractId]);
+    saveOcrSession(contractId, { drafts: ocrDrafts, selected: selectedDraft }, sheetId ?? initialSheetId ?? "draft");
+    if (migrateLegacyOcr) {
+      try { sessionStorage.removeItem(ocrStoreKey(contractId)); } catch { /* Storage may be blocked. */ }
+    }
+  }, [ocrDrafts, selectedDraft, contractId, sheetId, initialSheetId, migrateLegacyOcr]);
 
   // Keep workersRef in sync so effects can read current workers without dep issues.
   useEffect(() => {
@@ -2006,7 +2067,7 @@ export default function MCSEditor({
       setSignedBy(null);
       setWorkers(emptyWorkers());
       setClaimOverrides({});
-      if (contractId && activeTab === "mcs") {
+      if (contractId && (activeTab === "mcs" || sharedClaim)) {
         autoLoadSheet(contractId, month, year);
       }
     }
@@ -2060,6 +2121,7 @@ export default function MCSEditor({
     if (!res.ok) throw new Error(sh?.error || "Failed to create the sheet");
     sheetIdRef.current = sh.id;
     setSheetId(sh.id);
+    onPeriodSaved?.({ id: sh.id, month, year, dateFrom: hasCustomRange ? dateFrom : null, dateTo: hasCustomRange ? dateTo : null });
     return { id: sh.id, created: true };
   };
 
@@ -2139,15 +2201,19 @@ export default function MCSEditor({
       );
       if (!res.ok) throw new Error("Failed to load the sheet");
       if (requestId !== loadRequestIdRef.current) return;
-      const sheets = await res.json();
+      const availableSheets = await res.json();
+      const selectedId = sheetIdRef.current ?? initialSheetId;
+      const sheets = selectedId != null
+        ? availableSheets.filter((sheet: { id: number }) => sheet.id === selectedId)
+        : availableSheets;
       if (requestId !== loadRequestIdRef.current) return;
       let sid: number;
       let sheetDateFrom: string | null = null;
       if (sheets.length > 0) {
         sid = sheets[0].id;
         sheetDateFrom = sheets[0].dateFrom ?? null;
-        if (sheets[0].dateFrom) setDateFrom(sheets[0].dateFrom);
-        if (sheets[0].dateTo) setDateTo(sheets[0].dateTo);
+        setDateFrom(sheets[0].dateFrom ?? "");
+        setDateTo(sheets[0].dateTo ?? "");
         applyPreparedBy(sheets[0]);
         applyCostState(sheets[0]);
         setClaimOverrides(sheets[0].claimOverrides ?? {});
@@ -2183,7 +2249,7 @@ export default function MCSEditor({
         variant: "destructive",
       });
     } finally {
-      setLoadingSheet(false);
+      if (requestId === loadRequestIdRef.current) setLoadingSheet(false);
     }
   };
 
@@ -2601,15 +2667,19 @@ export default function MCSEditor({
         `/api/mcs?month=${month}&year=${year}${contractFilter}`,
       );
       if (!res.ok) throw new Error("Failed to load the sheet");
-      const sheets = await res.json();
+      const availableSheets = await res.json();
+      const selectedId = sheetIdRef.current ?? initialSheetId;
+      const sheets = selectedId != null
+        ? availableSheets.filter((sheet: { id: number }) => sheet.id === selectedId)
+        : availableSheets;
       let sid: number;
       let sheetDateFrom: string | null = null;
       if (sheets.length > 0) {
         sid = sheets[0].id;
         setSheetId(sid);
         sheetDateFrom = sheets[0].dateFrom ?? null;
-        if (sheets[0].dateFrom) setDateFrom(sheets[0].dateFrom);
-        if (sheets[0].dateTo) setDateTo(sheets[0].dateTo);
+        setDateFrom(sheets[0].dateFrom ?? "");
+        setDateTo(sheets[0].dateTo ?? "");
         applyPreparedBy(sheets[0]);
         applyCostState(sheets[0]);
         setClaimOverrides(sheets[0].claimOverrides ?? {});
@@ -2711,6 +2781,7 @@ export default function MCSEditor({
       }));
       setClaimOverrides(savedOverrides);
       setWorkers([...workers]);
+      onPeriodSaved?.({ id: sid, month, year, dateFrom: hasCustomRange ? dateFrom : null, dateTo: hasCustomRange ? dateTo : null });
       if (usesMcsStage) onMcsStageChange?.({ mcsDocStatus: "", mcsApproved: false, cwcApproval: "" });
       if (!opts?.quiet)
         toast({
@@ -2727,6 +2798,9 @@ export default function MCSEditor({
       return false;
     } finally {
       setSaving(false);
+      // A failed save may already have written some entries. Refresh the
+      // derived CWC date from what actually reached the database as well.
+      if (contractId) await qc.invalidateQueries({ queryKey: ["mcs-completion-date", contractId] });
       // Saving a finalised Fixed SoR MCS sends it back to Draft.
       if (usesMcsStage && contractId) {
         await qc.invalidateQueries({ queryKey: mcsStageKey(contractId) });
@@ -2903,7 +2977,7 @@ export default function MCSEditor({
     },
   };
 
-  const acceptClaim = async (): Promise<boolean> => {
+  const acceptClaim = async (opts?: { quiet?: boolean }): Promise<boolean> => {
     const savedSheetId = sheetIdRef.current;
     if (!savedSheetId) return false;
     setAcceptingClaim(true);
@@ -2960,7 +3034,7 @@ export default function MCSEditor({
       onMcsStageChange?.(accepted);
       // Includes the ticket, invoice eligibility, stage badges and SRF totals.
       await qc.invalidateQueries();
-      toast({
+      if (!opts?.quiet) toast({
         title: usesMcsStage ? "Manpower Control Sheet finalised" : "Final Claim accepted",
         description: usesMcsStage
           ? `Combined Final Claim RM ${Number(accepted.mcsClaimValue).toLocaleString("en-MY", { minimumFractionDigits: 2 })} saved. Approve it to lock the sheet and release it to the invoice.`
@@ -2980,6 +3054,26 @@ export default function MCSEditor({
     }
   };
 
+  useImperativeHandle(controllerRef, () => ({
+    save: () => saveSheet({ quiet: true }),
+    accept: () => acceptClaim({ quiet: true }),
+  }));
+
+  useEffect(() => {
+    onClaimChange?.({
+      rows: claimRows, options: positionOptions, total: claimTotal,
+      cost: costUsed ? costTotal : null,
+      supported: usesMcsStage, isSamur: isSamurSor, readOnly: mcsReadOnly,
+      loading: loadingSheet || saving || acceptingClaim,
+      error: samurPreview.error, dateFrom: dateFrom || null, dateTo: dateTo || null, month, year,
+      setSor: setWorkerSor,
+      setQuantity: (key, value) => setClaimOverrides((previous) => ({ ...previous, [key]: round2(value) })),
+    });
+    // The callbacks above use stable state setters; publish when their data changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [claimRows, positionOptions, claimTotal, costUsed, costTotal, usesMcsStage, isSamurSor,
+    mcsReadOnly, loadingSheet, saving, acceptingClaim, samurPreview.error, dateFrom, dateTo, month, year]);
+
   const clearSheet = async () => {
     if (!sheetId) return;
     setSaving(true);
@@ -2987,10 +3081,12 @@ export default function MCSEditor({
       const res = await fetch(`/api/mcs/${sheetId}`, { method: "DELETE" });
       const result = await res.json().catch(() => null);
       if (!res.ok) throw new Error(result?.error || "Failed to discard the sheet");
+      sheetIdRef.current = null;
       setSheetId(null);
       setSignedBy(null);
       applyCostState(null);
       setWorkers(emptyWorkers());
+      onPeriodCleared?.();
       setClaimOverrides({});
       await qc.invalidateQueries();
       toast({
@@ -3012,10 +3108,10 @@ export default function MCSEditor({
     const w = workers[idx];
     if (w.id && sheetId) {
       await fetch(`/api/mcs/${sheetId}/entries/${w.id}`, { method: "DELETE" });
-      if (contractId)
-        await qc.invalidateQueries({
-          queryKey: getGetContractQueryKey(contractId),
-        });
+      if (contractId) {
+        await qc.invalidateQueries({ queryKey: getGetContractQueryKey(contractId) });
+        await qc.invalidateQueries({ queryKey: ["mcs-completion-date", contractId] });
+      }
     }
     setWorkers((prev) =>
       prev.map((row, i) => (i === idx ? emptyWorker() : row)),
@@ -3052,10 +3148,10 @@ export default function MCSEditor({
             method: "DELETE",
           });
       }
-      if (contractId)
-        await qc.invalidateQueries({
-          queryKey: getGetContractQueryKey(contractId),
-        });
+      if (contractId) {
+        await qc.invalidateQueries({ queryKey: getGetContractQueryKey(contractId) });
+        await qc.invalidateQueries({ queryKey: ["mcs-completion-date", contractId] });
+      }
       const next =
         pagesFor(workers.length) <= 1
           ? workers
@@ -3282,14 +3378,96 @@ export default function MCSEditor({
       </Button>
     );
 
+  const costAcceptance = showCostEstimate && costUsed && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 mt-2 rounded-md border border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30 px-3 py-2">
+                        <div className="text-xs">
+                          {costLocked ? (
+                            <>
+                              <span className="font-semibold text-amber-800 dark:text-amber-400">
+                                Final Cost R{costRevision} accepted and locked
+                              </span>
+                              <span className="text-muted-foreground">
+                                {" — RM "}
+                                {costMoney(costTotal)}
+                                {acceptedCost?.acceptedByName
+                                  ? ` by ${acceptedCost.acceptedByName}`
+                                  : ""}
+                                {acceptedCost
+                                  ? ` on ${new Date(acceptedCost.acceptedAt).toLocaleDateString("en-MY")}`
+                                  : ""}
+                                . This is the Cost shown in Stage 5.
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="font-semibold text-amber-800 dark:text-amber-400">
+                                Total cost RM {costMoney(costTotal)}
+                              </span>
+                              <span className="text-muted-foreground">
+                                {" — accepting writes this into Stage 5 Cost"}
+                                {" and locks it"}
+                                {costRevision > 0
+                                  ? `, as R${costRevision}`
+                                  : ""}
+                                . It does not change the invoice.
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {costHistory.length > 0 && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-8 text-xs"
+                              onClick={() => setCostHistoryOpen(true)}
+                            >
+                              History ({costHistory.length})
+                            </Button>
+                          )}
+                          {costLocked ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 gap-1.5 text-xs"
+                              disabled={acceptingCost}
+                              onClick={reviseCost}
+                            >
+                              {acceptingCost ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <PenLine className="w-3.5 h-3.5" />
+                              )}
+                              Revise Cost
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              className="h-8 gap-1.5 text-xs bg-amber-600 hover:bg-amber-700 text-white"
+                              disabled={acceptingCost}
+                              onClick={acceptCost}
+                            >
+                              {acceptingCost ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <CheckCircle className="w-3.5 h-3.5" />
+                              )}
+                              Accept Final Cost
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    );
+
   return (
-    <div className="border border-border rounded-xl overflow-hidden bg-card">
+    <div ref={periodRootRef} data-mcs-loading={loadingSheet ? "true" : "false"} className="border border-border rounded-xl overflow-hidden bg-card">
       {/* Header with tabs */}
       <div className="flex gap-0 border-b border-border">
         {(["upload", "mcs"] as const).map((tab) => (
           <button
             type="button"
             key={tab}
+            data-mcs-tab={tab}
             onClick={() => setActiveTab(tab)}
             className={`flex-1 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${activeTab === tab ? "border-primary text-primary bg-primary/5" : "border-transparent text-muted-foreground hover:text-foreground"}`}
           >
@@ -3310,6 +3488,7 @@ export default function MCSEditor({
                 </p>
                 <select
                   value={month}
+                  disabled={!!initialSheetId}
                   onChange={(e) => setMonth(Number(e.target.value))}
                   className="h-8 text-xs px-2 rounded-md border border-border bg-background"
                 >
@@ -3321,6 +3500,7 @@ export default function MCSEditor({
                 </select>
                 <select
                   value={year}
+                  disabled={!!initialSheetId}
                   onChange={(e) => setYear(Number(e.target.value))}
                   className="h-8 text-xs px-2 rounded-md border border-border bg-background"
                 >
@@ -4015,6 +4195,7 @@ export default function MCSEditor({
                 <Label className="text-xs mb-1 block">Period start month</Label>
                 <Select
                   value={String(month)}
+                  disabled={!!initialSheetId}
                   onValueChange={(v) => setMonth(Number(v))}
                 >
                   <SelectTrigger className="w-36">
@@ -4033,6 +4214,7 @@ export default function MCSEditor({
                 <Label className="text-xs mb-1 block">Year</Label>
                 <Select
                   value={String(year)}
+                  disabled={!!initialSheetId}
                   onValueChange={(v) => setYear(Number(v))}
                 >
                   <SelectTrigger className="w-28">
@@ -4099,7 +4281,26 @@ export default function MCSEditor({
               >
                 <Plus className="w-4 h-4" /> Add Page
               </Button>
-              {!effectiveSorContractId && signControl("default")}
+              {usesMcsStage && onAddDateRange && (
+                <Button
+                  variant="outline"
+                  disabled={mcsReadOnly || saving || addingRange || loadingSheet}
+                  className="gap-2"
+                  onClick={() => {
+                    const end = dateTo || `${year}-${String(month).padStart(2, "0")}-${new Date(year, month, 0).getDate()}`;
+                    const next = new Date(end + "T00:00:00Z");
+                    next.setUTCDate(next.getUTCDate() + 1);
+                    const from = next.toISOString().slice(0, 10);
+                    setNewRangeFrom(from);
+                    next.setUTCDate(next.getUTCDate() + 30);
+                    setNewRangeTo(next.toISOString().slice(0, 10));
+                    setNewRangeOpen(true);
+                  }}
+                >
+                  <Plus className="w-4 h-4" /> Add Page with Different Dates
+                </Button>
+              )}
+              {(!effectiveSorContractId || sharedClaim) && signControl("default")}
               <div className="flex-1" />
               <Button variant="outline" onClick={exportExcel} className="gap-2">
                 <FileSpreadsheet className="w-4 h-4" /> Export Excel
@@ -4109,6 +4310,7 @@ export default function MCSEditor({
                 onClick={() =>
                   printArea("mcs", {
                     isolate: true,
+                    root: periodRootRef.current,
                     fileName: meta.srfNo ? `MCS-${meta.srfNo}` : "MCS",
                   })
                 }
@@ -4980,7 +5182,8 @@ export default function MCSEditor({
 
             {isSamurSor && !mcsLocked && samurPreview.error && <p className="text-sm text-destructive" role="alert">{samurPreview.error}</p>}
             {/* Claim Summary — cross-referenced with Schedule of Rates */}
-            {effectiveSorContractId && effectiveSorType !== "Support Services SoR" ? (
+            {sharedClaim && <fieldset disabled={mcsReadOnly} className="contents">{costAcceptance}</fieldset>}
+            {!sharedClaim && effectiveSorContractId && effectiveSorType !== "Support Services SoR" ? (
               <div className="border border-border rounded-lg bg-card p-4">
                 <div className="flex flex-wrap items-center gap-2 mb-3">
                   <Calculator className="w-4 h-4 text-primary" />
@@ -4991,6 +5194,7 @@ export default function MCSEditor({
                   </span>
                   <Select
                     value={String(month)}
+                  disabled={!!initialSheetId}
                     onValueChange={(v) => setMonth(Number(v))}
                   >
                     <SelectTrigger className="h-7 w-32 text-xs">
@@ -5006,6 +5210,7 @@ export default function MCSEditor({
                   </Select>
                   <Select
                     value={String(year)}
+                  disabled={!!initialSheetId}
                     onValueChange={(v) => setYear(Number(v))}
                   >
                     <SelectTrigger className="h-7 w-24 text-xs">
@@ -5303,86 +5508,7 @@ export default function MCSEditor({
                     {/* Cost acceptance. Separate act from Accept Final
                         Claim, and mutually exclusive with it: whichever is
                         accepted last is what the invoice line items hold. */}
-                    {showCostEstimate && costUsed && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 mt-2 rounded-md border border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30 px-3 py-2">
-                        <div className="text-xs">
-                          {costLocked ? (
-                            <>
-                              <span className="font-semibold text-amber-800 dark:text-amber-400">
-                                Final Cost R{costRevision} accepted and locked
-                              </span>
-                              <span className="text-muted-foreground">
-                                {" — RM "}
-                                {costMoney(costTotal)}
-                                {acceptedCost?.acceptedByName
-                                  ? ` by ${acceptedCost.acceptedByName}`
-                                  : ""}
-                                {acceptedCost
-                                  ? ` on ${new Date(acceptedCost.acceptedAt).toLocaleDateString("en-MY")}`
-                                  : ""}
-                                . This is the Cost shown in Stage 5.
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <span className="font-semibold text-amber-800 dark:text-amber-400">
-                                Total cost RM {costMoney(costTotal)}
-                              </span>
-                              <span className="text-muted-foreground">
-                                {" — accepting writes this into Stage 5 Cost"}
-                                {" and locks it"}
-                                {costRevision > 0
-                                  ? `, as R${costRevision}`
-                                  : ""}
-                                . It does not change the invoice.
-                              </span>
-                            </>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {costHistory.length > 0 && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-8 text-xs"
-                              onClick={() => setCostHistoryOpen(true)}
-                            >
-                              History ({costHistory.length})
-                            </Button>
-                          )}
-                          {costLocked ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 gap-1.5 text-xs"
-                              disabled={acceptingCost}
-                              onClick={reviseCost}
-                            >
-                              {acceptingCost ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <PenLine className="w-3.5 h-3.5" />
-                              )}
-                              Revise Cost
-                            </Button>
-                          ) : (
-                            <Button
-                              size="sm"
-                              className="h-8 gap-1.5 text-xs bg-amber-600 hover:bg-amber-700 text-white"
-                              disabled={acceptingCost}
-                              onClick={acceptCost}
-                            >
-                              {acceptingCost ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <CheckCircle className="w-3.5 h-3.5" />
-                              )}
-                              Accept Final Cost
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    )}
+                    {costAcceptance}
 
                 </fieldset>
                     {usesMcsStage && mcsStage && contractId ? (
@@ -5439,6 +5565,92 @@ export default function MCSEditor({
           </div>
         )}
       </div>
+
+      <Dialog
+        open={newRangeOpen}
+        onOpenChange={(open) => {
+          if (!addingRange) setNewRangeOpen(open);
+        }}
+      >
+        <DialogContent className="max-w-md" aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle>Add MCS page with different dates</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            The current page will be saved first. The new page has its own dates and
+            worker hours under this SRF.
+          </p>
+          <div className="space-y-3">
+            <div>
+              <Label htmlFor={`mcs-range-from-${sheetId ?? "draft"}`}>
+                Date from
+              </Label>
+              <Input
+                id={`mcs-range-from-${sheetId ?? "draft"}`}
+                type="date"
+                value={newRangeFrom}
+                onChange={(event) => setNewRangeFrom(event.target.value)}
+                disabled={addingRange}
+              />
+            </div>
+            <div>
+              <Label htmlFor={`mcs-range-to-${sheetId ?? "draft"}`}>Date to</Label>
+              <Input
+                id={`mcs-range-to-${sheetId ?? "draft"}`}
+                type="date"
+                value={newRangeTo}
+                onChange={(event) => setNewRangeTo(event.target.value)}
+                disabled={addingRange}
+              />
+            </div>
+          </div>
+          <Button
+            disabled={addingRange || mcsReadOnly}
+            onClick={async () => {
+              const error = mcsRangeError(newRangeFrom, newRangeTo);
+              if (error) {
+                toast({
+                  title: "Check the dates",
+                  description: error,
+                  variant: "destructive",
+                });
+                return;
+              }
+              setAddingRange(true);
+              try {
+                if (!(await saveSheet({ quiet: true }))) return;
+                if (!sheetIdRef.current)
+                  throw new Error(
+                    "Save the current sheet before adding another page.",
+                  );
+                await onAddDateRange?.(
+                  {
+                    id: sheetIdRef.current,
+                    month,
+                    year,
+                    dateFrom: dateFrom || null,
+                    dateTo: dateTo || null,
+                  },
+                  { dateFrom: newRangeFrom, dateTo: newRangeTo },
+                );
+                setNewRangeOpen(false);
+              } catch (error) {
+                toast({
+                  title: "Couldn't add the page",
+                  description:
+                    error instanceof Error ? error.message : "Please try again.",
+                  variant: "destructive",
+                });
+              } finally {
+                setAddingRange(false);
+              }
+            }}
+          >
+            {addingRange && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Add
+            Page
+          </Button>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={verifiedPickerOpen} onOpenChange={setVerifiedPickerOpen}>
         <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">

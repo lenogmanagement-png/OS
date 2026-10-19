@@ -2261,7 +2261,7 @@ export function CommercialDashboard({
                         </tr>
                       ))}
                     </tbody>
-                    <tfoot className="bg-muted">
+                    <tfoot className="sticky bottom-0 z-10 bg-muted shadow-[0_-1px_0_0_hsl(var(--border))]">
                       <tr className="border-t border-border">
                         <th scope="row" colSpan={7} className="px-2 py-2 text-right font-semibold" style={{ color: TEXT }}>
                           Total Invoice Amount

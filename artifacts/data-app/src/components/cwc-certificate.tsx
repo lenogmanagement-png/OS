@@ -1,17 +1,17 @@
 import { useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
 import { printArea } from "@/lib/print-utils";
 import petronasLogo from "@/assets/petronas-logo.png";
 import contractorStamp from "@/assets/contractor-stamp.png";
-import {
-  SIGNATORY_NAME,
-  SIGNATORY_TITLE,
-} from "@/lib/document-signatory";
+import { SIGNATORY_NAME, SIGNATORY_TITLE } from "@/lib/document-signatory";
 import { SignatureMark } from "@/components/signature-mark";
 
 export type CWCContract = {
+  contractId?: number;
+  usesMcs?: boolean;
   srfReference?: string | null;
   description?: string | null;
   dateEnd?: string | null;
@@ -51,6 +51,10 @@ const MAX_LAYOUT_WIDTH_PX = 820;
 
 function formatMYDate(value: string | null | undefined): string {
   if (!value) return "—";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split("-");
+    return `${day}/${month}/${year}`;
+  }
   const d = new Date(value);
   if (isNaN(d.getTime())) return value;
   const dd = String(d.getDate()).padStart(2, "0");
@@ -62,6 +66,24 @@ function formatMYDate(value: string | null | undefined): string {
 export function CWCCertificate({ contract }: { contract: CWCContract }) {
   const c = contract;
   const printRef = useRef<HTMLDivElement>(null);
+  const usesMcs = c.usesMcs !== false;
+  const completion = useQuery<{ date: string | null }>({
+    queryKey: ["mcs-completion-date", c.contractId],
+    enabled: usesMcs && !!c.contractId,
+    queryFn: async () => {
+      const response = await fetch(
+        `/api/mcs/completion-date?contractId=${c.contractId}`,
+      );
+      if (!response.ok)
+        throw new Error("Could not load the MCS completion date.");
+      return response.json();
+    },
+  });
+  const completionPending =
+    usesMcs &&
+    !!c.contractId &&
+    (completion.isPending || completion.isFetching);
+  const completionError = usesMcs && completion.isError;
 
   /* The printed copy is laid out at a chosen width and then scaled onto the
      page with `zoom` (both driven by the CSS variables read in the
@@ -123,7 +145,9 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
 
   const srfNo = c.srfReference || "—";
   const desc = c.description || "—";
-  const dateComplete = formatMYDate(c.tsFromWorker ?? c.dateEnd);
+  const dateComplete = formatMYDate(
+    usesMcs ? completion.data?.date : (c.tsFromWorker ?? c.dateEnd),
+  );
   const ctrNo = c.ctrNumber || "—";
   const poNo = c.poNo || "—";
   // Claim first, whichever kind of claim this contract has: the MCS Final
@@ -421,10 +445,16 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
             variant="outline"
             className="h-7 text-xs gap-1"
             onClick={handlePrint}
+            disabled={completionPending || completionError}
           >
             <Printer className="w-3.5 h-3.5" /> Print / Save PDF
           </Button>
         </div>
+        {completionError && (
+          <p role="alert" className="px-4 pt-3 text-sm text-destructive">
+            Could not load the MCS completion date. Reopen this stage to retry.
+          </p>
+        )}
         <div className="p-4 bg-muted/50">{certContent}</div>
       </div>
 
@@ -479,9 +509,13 @@ export function CWCCertificate({ contract }: { contract: CWCContract }) {
             <p className="text-[10px] uppercase text-muted-foreground font-semibold">
               Date of Completion
             </p>
-            <p className="font-medium">{dateComplete}</p>
+            <p className="font-medium">
+              {completionPending ? "Loading…" : dateComplete}
+            </p>
             <p className="text-[10px] text-muted-foreground">
-              Source: TS from Worker / Date End
+              {usesMcs
+                ? "Source: Last plotted MCS work date across all pages"
+                : "Source: TS from Worker / Date End"}
             </p>
           </div>
           <div className="space-y-0.5">

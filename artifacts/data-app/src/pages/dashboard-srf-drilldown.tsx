@@ -14,22 +14,8 @@ import { Badge } from "@/components/ui/badge";
 import SrfList, { type ChildRecord } from "@/components/srf-list";
 
 /**
- * The table behind a dashboard KPI card.
- *
- * Reached by clicking "SRF Received", "Pending to SC", "Paid" and the rest.
- * The bucket is in the path and the dashboard's own filters — contract,
- * sub-contract, date range — ride along in the query string, so the rows here
- * are exactly the rows the card counted, under exactly the same filters.
- *
- * The rows are rendered with the SRF List itself rather than a lookalike
- * table, so everything that list does — inline editing, column filters, the
- * grouped view, Excel export — works here too, with one added column naming
- * each row's parent contract.
- *
- * Two things follow from reusing the real list. Inline edits save straight to
- * the record, the same as they do inside a contract; and the row locks the
- * list shows are driven by the parent contract's realtime room, which this
- * page does not join, so a row someone else has open is not marked here.
+ * Dashboard drill-downs share their query and filter handling. Pop-ups show a
+ * compact summary; saved standalone links retain the full SRF list.
  */
 
 interface DrilldownResponse {
@@ -40,6 +26,105 @@ interface DrilldownResponse {
     parentContractId?: number | null;
     parentContractName?: string | null;
   })[];
+}
+
+const money = (value: number | string | null | undefined) => {
+  if (value == null || value === "") return "—";
+  const amount = Number(value);
+  return Number.isFinite(amount)
+    ? `RM ${amount.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : "—";
+};
+
+function DrilldownTable({ rows }: { rows: DrilldownResponse["rows"] }) {
+  return (
+    <div className="overflow-auto rounded-lg border">
+      <table className="w-full text-xs border-collapse">
+        <thead className="bg-muted">
+          <tr className="border-b">
+            <th
+              scope="col"
+              className="px-3 py-2 text-left font-semibold whitespace-nowrap"
+            >
+              SRF Reference
+            </th>
+            <th scope="col" className="px-3 py-2 text-left font-semibold">
+              Description
+            </th>
+            <th
+              scope="col"
+              className="px-3 py-2 text-right font-semibold whitespace-nowrap"
+            >
+              Quotation Value
+            </th>
+            <th
+              scope="col"
+              className="px-3 py-2 text-right font-semibold whitespace-nowrap"
+            >
+              PO Value
+            </th>
+            <th
+              scope="col"
+              className="px-3 py-2 text-left font-semibold whitespace-nowrap"
+            >
+              SRF Submission
+            </th>
+            <th
+              scope="col"
+              className="px-3 py-2 text-right font-semibold whitespace-nowrap"
+            >
+              Invoice Amount
+            </th>
+            <th
+              scope="col"
+              className="px-3 py-2 text-left font-semibold whitespace-nowrap"
+            >
+              ERP Status
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={row.id}
+              className="border-b last:border-0 hover:bg-muted/20"
+            >
+              <td className="px-3 py-2 whitespace-nowrap">
+                <Link
+                  href={
+                    row.parentContractId != null
+                      ? `/contracts/${row.parentContractId}?srf=${row.id}`
+                      : `/contracts/${row.id}`
+                  }
+                  className="text-primary font-semibold hover:underline"
+                >
+                  {row.srfReference || "—"}
+                </Link>
+              </td>
+              <td className="px-3 py-2 min-w-[220px] whitespace-normal">
+                {row.description || "—"}
+              </td>
+              <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                {money(row.quotationValue)}
+              </td>
+              <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                {money(row.poValue)}
+              </td>
+              <td className="px-3 py-2 whitespace-nowrap">
+                {row.cancelled ? "Cancelled" : row.srfSubmission || "—"}
+              </td>
+              <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                {money(row.invoiceAmount)}
+              </td>
+              <td className="px-3 py-2 whitespace-nowrap">
+                {row.paymentStatus || "—"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 /** Mirrors the dashboard's own filter summary line. */
@@ -155,6 +240,8 @@ function DashboardSrfDrilldownContent({
         <div className="rounded-lg border p-12 text-center text-muted-foreground">
           No SRFs in this bucket under the current filters.
         </div>
+      ) : embedded ? (
+        <DrilldownTable rows={rows} />
       ) : (
         <SrfList
           records={rows}

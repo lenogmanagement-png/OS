@@ -824,6 +824,9 @@
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+  .mcs-period-page + .mcs-period-page .mcs-print-area {
+    break-before: page;
+  }
   @page mcs-a4 {
     size: A4 landscape;
     margin: 5mm;

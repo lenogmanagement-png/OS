@@ -89,9 +89,11 @@ export function McsStageBox({
   finaliseHint,
   onFinalise,
   onRecord,
+  combined = false,
 }: {
   srfId: number;
   stage: McsStage;
+  combined?: boolean;
   /** The sheet is loaded and its Final Claim has lines. */
   canFinalise: boolean;
   /** Why Finalise is unavailable, when it is. */
@@ -172,7 +174,7 @@ export function McsStageBox({
       icon: Lock,
       done: status === "Finalised" || status === "Approved",
       enabled: canWrite && status !== "Approved" && canFinalise,
-      title: "Save the sheet and submit its Final Claim",
+      title: combined ? "Save all date ranges and finalise the combined Final Claim" : "Save the sheet and submit its Final Claim",
       onClick: async () => {
         setFinalising(true);
         try {
@@ -215,11 +217,11 @@ export function McsStageBox({
 
   return (
     <div className="w-full rounded-lg border border-border bg-muted/20 p-3 space-y-2.5">
-      {stage.claimValue != null && (
+      {!combined && stage.claimValue != null && (
         <p className="text-xs">Combined Final Claim: <strong>RM {stage.claimValue.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
       )}
       {pendingPeriods.length > 0 && (
-        <p className="text-xs text-amber-700">Periods awaiting finalisation: {pendingPeriods.map((period) => `${period.year}-${String(period.month).padStart(2, "0")}`).join(", ")}</p>
+        <p className="text-xs text-amber-700">{combined ? "Finalise to include changes from all date ranges." : `Periods awaiting finalisation: ${pendingPeriods.map((period) => `${period.year}-${String(period.month).padStart(2, "0")}`).join(", ")}`}</p>
       )}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">

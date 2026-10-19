@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearch, useLocation } from "wouter";
 import { ArrowLeft, Link2 } from "lucide-react";
-import MCSEditor from "@/components/mcs-editor";
+import MCSEditor from "@/components/mcs-pages";
 
 export default function TimesheetMCS() {
   const [, navigate] = useLocation();
