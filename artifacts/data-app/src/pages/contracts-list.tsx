@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/components/auth-provider";
+import { usePresentationMode } from "@/components/presentation-mode";
 import { isContractSuperAdmin } from "@/lib/auth-api";
 import {
   Search,
@@ -12,7 +13,7 @@ import {
   Eye,
   Calendar,
   FileText,
-  DollarSign,
+  Filter,
   TrendingUp,
   LayoutGrid,
   List as ListIcon,
@@ -113,6 +114,7 @@ function naturalCompare(a: string, b: string): number {
 }
 
 function ParentCard({ c }: { c: ParentContract }) {
+  const { presenting } = usePresentationMode();
   const profitColor =
     c.profit != null && c.profit >= 0 ? "text-emerald-600" : "text-red-500";
   const lifecycle = contractLifecycleStatus(c, c.allSrfsClosed ?? null);
@@ -163,7 +165,9 @@ function ParentCard({ c }: { c: ParentContract }) {
         </div>
 
         {/* Financial summary */}
-        <div className="grid grid-cols-4 gap-3 border-t border-border pt-3">
+        <div
+          className={`grid ${presenting ? "grid-cols-3" : "grid-cols-4"} gap-3 border-t border-border pt-3`}
+        >
           <div>
             <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
               PO Value
@@ -186,23 +190,25 @@ function ParentCard({ c }: { c: ParentContract }) {
               {MYR(c.paidAmount)}
             </p>
           </div>
-          <div>
-            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
-              Profit
-            </p>
-            <p className={`text-sm font-bold tabular-nums ${profitColor}`}>
-              {MYR(c.profit)}
-            </p>
-          </div>
+          {!presenting && (
+            <div>
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
+                Profit
+              </p>
+              <p className={`text-sm font-bold tabular-nums ${profitColor}`}>
+                {MYR(c.profit)}
+              </p>
+            </div>
+          )}
         </div>
 
         {/* SRF breakdown, in the order an SRF moves through its life:
             received → yet to start / ongoing → pending close / closed →
-            pending to SC → paid. Received is every non-cancelled SRF and
-            Closed + Ongoing = Received. Ongoing is every SRF not yet closed;
-            Yet to Start and Pending Close are subsets of it, not further
-            states. Pending to SC is a subset of Closed, and Paid is by payment
-            status, independent of Closed. So these never sum to Received. */}
+            pending to SC → paid. Received is every non-cancelled SRF.
+            Ongoing includes only open SRFs within their job date window.
+            Yet to Start is open with a future start; Pending Close is job
+            completed but still open. Pending to SC is a subset of Closed,
+            and Paid is independent of Closed. These do not sum to Received. */}
         {hasSrfCounts && (
           <div className="flex flex-wrap justify-center gap-2 border-t border-border pt-3">
             <SrfCount
@@ -259,6 +265,7 @@ function ParentCard({ c }: { c: ParentContract }) {
 }
 
 function ParentListRow({ c }: { c: ParentContract }) {
+  const { presenting } = usePresentationMode();
   const profitColor =
     c.profit != null && c.profit >= 0 ? "text-emerald-600" : "text-red-500";
   const lifecycle = contractLifecycleStatus(c, c.allSrfsClosed ?? null);
@@ -307,14 +314,16 @@ function ParentListRow({ c }: { c: ParentContract }) {
             {MYR(c.invoiceAmount)}
           </p>
         </div>
-        <div className="w-20 text-right shrink-0">
-          <p className="text-[10px] text-muted-foreground uppercase tracking-wide">
-            Margin
-          </p>
-          <p className={`text-sm font-bold tabular-nums ${profitColor}`}>
-            {c.margin != null ? `${(c.margin * 100).toFixed(1)}%` : "—"}
-          </p>
-        </div>
+        {!presenting && (
+          <div className="w-20 text-right shrink-0">
+            <p className="text-[10px] text-muted-foreground uppercase tracking-wide">
+              Margin
+            </p>
+            <p className={`text-sm font-bold tabular-nums ${profitColor}`}>
+              {c.margin != null ? `${(c.margin * 100).toFixed(1)}%` : "—"}
+            </p>
+          </div>
+        )}
         <span className="text-[10px] text-muted-foreground/60 bg-muted px-2 py-0.5 rounded-full shrink-0 w-24 text-center">
           {c.paymentStatus || "Pending"}
         </span>
@@ -327,6 +336,7 @@ function ParentListRow({ c }: { c: ParentContract }) {
 export default function ContractsList() {
   const { user } = useAuth();
   const [search, setSearch] = useState("");
+  const [activeOnly, setActiveOnly] = useState(false);
   const [view, setView] = useState<"card" | "list">("card");
 
   const { data, isLoading, isError, error, refetch } = useQuery<
@@ -351,9 +361,15 @@ export default function ContractsList() {
 
   const rows = useMemo(() => {
     if (!data) return [];
+    const contracts = activeOnly
+      ? data.filter(
+          (c) =>
+            contractLifecycleStatus(c, c.allSrfsClosed ?? null) === "Ongoing",
+        )
+      : data;
     const filtered = !search
-      ? data
-      : data.filter(
+      ? contracts
+      : contracts.filter(
           (c) =>
             (c.ctrNumber || "").toLowerCase().includes(search.toLowerCase()) ||
             (c.srfReference || "")
@@ -367,7 +383,7 @@ export default function ContractsList() {
     return [...filtered].sort((a, b) =>
       naturalCompare(a.srfReference || "", b.srfReference || ""),
     );
-  }, [data, search]);
+  }, [data, search, activeOnly]);
 
   // Group by the year of Contract Start Date — most recent year first, with
   // anything missing a start date collected into its own "No Year" section
@@ -400,7 +416,7 @@ export default function ContractsList() {
           <p className="text-muted-foreground text-sm mt-0.5">
             {isLoading
               ? "Loading…"
-              : `${rows.length} active contract${rows.length !== 1 ? "s" : ""}`}
+              : `${rows.length}${activeOnly ? " active" : ""} contract${rows.length !== 1 ? "s" : ""}`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -435,6 +451,17 @@ export default function ContractsList() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
+        <Button
+          size="sm"
+          variant={activeOnly ? "default" : "outline"}
+          className="gap-1.5"
+          aria-pressed={activeOnly}
+          title="Show only contracts with Ongoing status"
+          onClick={() => setActiveOnly((value) => !value)}
+        >
+          <Filter className="w-3.5 h-3.5" />
+          Active contracts only
+        </Button>
         <div className="flex items-center gap-1 border border-border rounded-lg p-0.5">
           <button
             onClick={() => setView("card")}

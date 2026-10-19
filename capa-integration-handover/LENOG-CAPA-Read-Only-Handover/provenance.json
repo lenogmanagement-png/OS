@@ -1,0 +1,96 @@
+{
+  "createdUtc": "2026-10-17T15:35:39.212309+00:00",
+  "primaryReference": "capa-read-api.md",
+  "sourceFiles": [
+    {
+      "path": "docs/capa-read-api.md",
+      "sha256": "80023919eee4be221d7abc427366fb04b5c433a618fc4f6ab35ba94d1a046b8c"
+    },
+    {
+      "path": "artifacts/api-server/src/routes/capaRead.ts",
+      "sha256": "3cc65e3b2ce54a68ac27920820d6f8e6b45723a767c00118ec76209095ecc550"
+    },
+    {
+      "path": "artifacts/api-server/src/routes/index.ts",
+      "sha256": "4fadc5fe9575ce846de971d3bc0fbfbd41e4aa5364aa0a23292cadb4b1ad4b9d"
+    },
+    {
+      "path": "artifacts/api-server/src/app.ts",
+      "sha256": "9de587a6363046c428c659ab6b64a33ad9734b9f00086bf1fec0e1267a1556f0"
+    },
+    {
+      "path": "artifacts/api-server/src/middlewares/auth.ts",
+      "sha256": "729f610b02f6ee9a34f4cd2fc208eff301740cd42a099672f4f8b5703087777f"
+    },
+    {
+      "path": "lib/db/src/permissions.ts",
+      "sha256": "59f203a353b64548bae522329c475990da5962a848cd04a71b818be2dd673813"
+    },
+    {
+      "path": "lib/db/src/schema/oebt.ts",
+      "sha256": "ff66edac225e5fda7cb3a5c1bf0c78c8dd88a1d48c08e70f359560a13f73bb42"
+    },
+    {
+      "path": "lib/db/src/auth/session.ts",
+      "sha256": "6f167914f5de727eba612390226756de8a53006f5e46c635369d990ec65e259e"
+    },
+    {
+      "path": "artifacts/api-server/src/routes/ssoAuth.ts",
+      "sha256": "6c0d40711554f8def2ddfed10b77b9464b27c98c0920ecc99e79d3fca916db1f"
+    }
+  ],
+  "sourceRecordFields": [
+    "id",
+    "capaNo",
+    "runningNumber",
+    "dateIssued",
+    "capaType",
+    "issuedBy",
+    "issuedTo",
+    "nonconformityDescription",
+    "status",
+    "dateClosed",
+    "sourceOfProblem",
+    "reportDate",
+    "problemDescription",
+    "impactDepartment",
+    "errorDetectedBy",
+    "clientPicNames",
+    "dateOfOccurrence",
+    "problemIdentifiedBy",
+    "eventTitle",
+    "eventType",
+    "impactsForClient",
+    "impactsForLenog",
+    "teamTenureCapacity",
+    "executiveSummary",
+    "controlFailures",
+    "rootCause",
+    "correctiveActions",
+    "preventiveRequired",
+    "preventiveActions",
+    "closureRemarks",
+    "closureBullets",
+    "approvedByName",
+    "approvedByTitle",
+    "approvedDate",
+    "approverComments",
+    "createdAt",
+    "updatedAt"
+  ],
+  "capabilities": {
+    "approvalProgress": "not_tracked",
+    "approvalFields": "recorded_report_fields_only",
+    "attachments": "not_linked_to_capa",
+    "commentThreads": "not_tracked",
+    "comments": "approverComments_field_only",
+    "activityHistory": "not_tracked",
+    "auditHistory": "not_tracked"
+  },
+  "apiTestEvidence": "Prior Phase 2.1: 25 passed and API typecheck passed; not rerun for packaging.",
+  "productionEnvironmentVerified": false,
+  "externalAuthenticationImplemented": false,
+  "externalAccessEnabled": false,
+  "sourceDocumentationCopiedVerbatim": true,
+  "examplesContainOnlySyntheticData": true
+}

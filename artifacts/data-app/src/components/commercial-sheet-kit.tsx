@@ -244,6 +244,7 @@ export function SheetMoneyCard({
   value,
   icon: Icon,
   href,
+  onClick,
 }: {
   p: SheetPalette;
   label: string;
@@ -251,6 +252,7 @@ export function SheetMoneyCard({
   icon: LucideIcon;
   /** On screen these open the SRFs behind them; on paper they are plain. */
   href?: string;
+  onClick?: () => void;
 }) {
   const body = (
     <>
@@ -306,6 +308,17 @@ export function SheetMoneyCard({
       ? "0 3px 10px rgba(0,0,0,0.45)"
       : "0 1px 3px rgba(11,59,49,0.18)",
   };
+  if (onClick) return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{ ...style, width: "100%", cursor: "pointer", font: "inherit" }}
+      title={label}
+      aria-haspopup="dialog"
+    >
+      {body}
+    </button>
+  );
   if (!href) return <div style={style}>{body}</div>;
   return (
     <a href={href} style={{ ...style, textDecoration: "none" }} title={label}>
@@ -321,12 +334,14 @@ export function SheetKpi({
   value,
   icon: Icon,
   href,
+  onClick,
 }: {
   p: SheetPalette;
   label: string;
   value: number;
   icon: LucideIcon;
   href?: string;
+  onClick?: () => void;
 }) {
   const body = (
     <>
@@ -366,6 +381,17 @@ export function SheetKpi({
     textAlign: "center",
     display: "block",
   };
+  if (onClick) return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{ ...style, width: "100%", cursor: "pointer", font: "inherit" }}
+      title={label}
+      aria-haspopup="dialog"
+    >
+      {body}
+    </button>
+  );
   if (!href) return <div style={style}>{body}</div>;
   return (
     <a href={href} style={{ ...style, textDecoration: "none" }} title={label}>

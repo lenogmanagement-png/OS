@@ -4,6 +4,12 @@ import { useLocation, useParams, useSearch, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import SrfList, { type ChildRecord } from "@/components/srf-list";
 
@@ -39,6 +45,7 @@ interface DrilldownResponse {
 /** Mirrors the dashboard's own filter summary line. */
 function filterSummary(params: URLSearchParams): string | null {
   const parts: string[] = [];
+  if (params.get("activeOnly") === "true") parts.push("active contracts only");
   const section = params.get("sectionName");
   const from = params.get("fromDate");
   const to = params.get("toDate");
@@ -48,11 +55,18 @@ function filterSummary(params: URLSearchParams): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
-function DashboardSrfDrilldownPage() {
-  const params = useParams();
-  const searchString = useSearch();
+function DashboardSrfDrilldownContent({
+  bucket,
+  searchString,
+  embedded = false,
+}: {
+  bucket: string;
+  searchString: string;
+  embedded?: boolean;
+}) {
   const [, navigate] = useLocation();
-  const bucket = typeof params.bucket === "string" ? params.bucket : "";
+  const Title = embedded ? DialogTitle : "h1";
+  const Description = embedded ? DialogDescription : "p";
 
   const search = useMemo(
     () => new URLSearchParams(searchString),
@@ -98,30 +112,34 @@ function DashboardSrfDrilldownPage() {
   return (
     <div className="p-6 space-y-4">
       <div>
-        <Link
-          href="/dashboard"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
-        </Link>
-        <div className="flex items-center justify-between gap-4 mt-1">
+        {!embedded && (
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
+          </Link>
+        )}
+        <div className="flex items-center justify-between gap-4 mt-1 pr-6">
           <div>
-            <h1 className="text-2xl font-semibold flex items-center gap-2">
+            <Title className="text-2xl font-semibold flex items-center gap-2">
               <Layers className="h-5 w-5" />
               {query.data?.label ?? "SRF drill-down"}
               {query.data && (
                 <Badge variant="secondary">{query.data.count}</Badge>
               )}
-            </h1>
-            <p className="text-muted-foreground text-sm">
+            </Title>
+            <Description className="text-muted-foreground text-sm">
               Every SRF counted by this card
               {summary ? `, filtered by ${summary}` : ""}. Click a row's SRF
               reference to open it.
-            </p>
+            </Description>
           </div>
-          <Button variant="outline" onClick={() => navigate("/dashboard")}>
-            Back to dashboard
-          </Button>
+          {!embedded && (
+            <Button variant="outline" onClick={() => navigate("/dashboard")}>
+              Back to dashboard
+            </Button>
+          )}
         </div>
       </div>
 
@@ -154,6 +172,42 @@ function DashboardSrfDrilldownPage() {
         />
       )}
     </div>
+  );
+}
+
+export function DashboardSrfDrilldownDialog({
+  drilldown,
+  onClose,
+}: {
+  drilldown: { bucket: string; searchString: string } | null;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open={drilldown !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="w-[96vw] max-w-[96vw] max-h-[90vh] overflow-auto p-0">
+        <ClassicStyle>
+          {drilldown && (
+            <DashboardSrfDrilldownContent {...drilldown} embedded />
+          )}
+        </ClassicStyle>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DashboardSrfDrilldownPage() {
+  const params = useParams();
+  const searchString = useSearch();
+  return (
+    <DashboardSrfDrilldownContent
+      bucket={typeof params.bucket === "string" ? params.bucket : ""}
+      searchString={searchString}
+    />
   );
 }
 

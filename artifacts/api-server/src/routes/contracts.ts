@@ -265,10 +265,10 @@ router.get("/contracts", async (req, res): Promise<void> => {
       // Same rule used everywhere else for "is this SRF actually done" — see srf-stages.ts's isFullyComplete.
       const isClosed = child.srfSubmission === "Complete";
       if (isClosed) entry.closed += 1;
-      // Ongoing is read off the dates alone: past its start date and not yet
-      // past its end date, whatever its submission status. Cancelled SRFs
-      // were already skipped above.
-      if (isWithinJobPeriod(child)) entry.ongoing += 1;
+      // Complete submission closes an SRF even when its job dates still
+      // include today. Only open SRFs within their job window are ongoing.
+      // Cancelled SRFs were already skipped above.
+      if (!isClosed && isWithinJobPeriod(child)) entry.ongoing += 1;
       // Same paid rule as the Commercial Summary Dashboard, so the card and
       // the dashboard agree on legacy "Paid" rows as well as "Received Payment".
       // Same rule as the dashboard's "Not Started" slice: still open, job not
@@ -281,9 +281,8 @@ router.get("/contracts", async (req, res): Promise<void> => {
       }
       // Waiting on nothing but paperwork: the field work is signed off and
       // the SRF still isn't closed, so every remaining step (SC, invoice,
-      // payment, submission) is office-side. Deliberately overlaps `ongoing`
-      // — it names the subset of it that is actionable here, not a separate
-      // lifecycle state.
+      // payment, submission) is office-side. This can overlap `ongoing`
+      // when the SRF is still within its job window.
       if (child.jobCompleted === "Yes" && !isClosed) entry.pendingToClose += 1;
       // Pending to SC = the SRF has been submitted and the service
       // confirmation date still hasn't been keyed in. Both halves matter:

@@ -1028,6 +1028,7 @@ export function CommercialDarkReport({
   description?: string;
   /** The dashboard's live filters, passed straight to the same endpoint. */
   filters?: {
+    activeOnly?: string;
     contractId?: string;
     sectionName?: string;
     fromDate?: string;

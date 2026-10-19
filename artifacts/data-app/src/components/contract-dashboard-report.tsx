@@ -465,6 +465,7 @@ export function ContractDashboardReport({
    * filtered figures, or the page and the paper say different things.
    */
   filters?: {
+    activeOnly?: string;
     contractId?: string;
     sectionName?: string;
     fromDate?: string;

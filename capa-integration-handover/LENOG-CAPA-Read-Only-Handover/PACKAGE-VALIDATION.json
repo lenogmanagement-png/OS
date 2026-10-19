@@ -1,0 +1,18 @@
+{
+  "checks": {
+    "primaryReferenceMatchesSource": true,
+    "responseFieldParity": 37,
+    "capabilityParity": true,
+    "jsonSyntax": "checked",
+    "localSchemaReferences": "checked",
+    "fullSchemaValidation": "passed: JSON Schema 2020-12, OpenAPI 3.1 and all synthetic examples",
+    "syntheticExamplesOnly": true,
+    "credentialPatternScan": "checked",
+    "configurationDisabled": true,
+    "zipIntegrityAndExtraction": "verified by completed archive extraction and checksums",
+    "sourceFilesUnchanged": true,
+    "queryFieldParity": true
+  },
+  "apiTestsRerunDuringHandover": false,
+  "externalAuthenticationStillBlocked": true
+}

@@ -22,7 +22,8 @@ import {
   ErrorBar,
 } from "recharts";
 import { useState, useMemo } from "react";
-import { useLocation, Link } from "wouter";
+import { useLocation } from "wouter";
+import { DashboardSrfDrilldownDialog } from "@/pages/dashboard-srf-drilldown";
 import {
   RefreshCw,
   X,
@@ -40,6 +41,7 @@ import {
   DollarSign,
   type LucideIcon,
   ChevronDown,
+  Filter,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -1014,6 +1016,7 @@ export function CommercialDashboard({
   // Both filters take several values. Empty means "all" — the sentinel the
   // single-value pickers used is gone, since an empty list says it already.
   const [pickedContractIds, setContractIds] = useState<string[]>([]);
+  const [activeContractsOnly, setActiveContractsOnly] = useState(false);
   const [sectionNames, setSectionNames] = useState<string[]>([]);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -1021,6 +1024,7 @@ export function CommercialDashboard({
   // workspace embeds this dashboard under its own Generate Report button, and
   // two buttons producing the same document is worse than one.
   const [reportOpen, setReportOpen] = useState(false);
+  const [drilldown, setDrilldown] = useState<{ bucket: string; searchString: string } | null>(null);
 
   // Derived, never stored. Navigating between contracts re-renders this
   // component rather than remounting it — wouter keeps the same element for
@@ -1051,21 +1055,19 @@ export function CommercialDashboard({
   });
 
   const filters = useMemo(
-    () => ({ contractId, sectionName, fromDate, toDate }),
-    [contractId, sectionName, fromDate, toDate],
+    () => ({
+      contractId,
+      sectionName,
+      fromDate,
+      toDate,
+      activeOnly: activeContractsOnly ? "true" : "",
+    }),
+    [contractId, sectionName, fromDate, toDate, activeContractsOnly],
   );
   const qs = useMemo(() => buildQs(filters), [filters]);
 
-  /**
-   * Where a KPI card leads. The dashboard's active filters ride along, so the
-   * drill-down lists precisely the rows the card counted rather than the
-   * whole register.
-   */
-  const drilldownHref = useMemo(
-    () => (bucket: string) =>
-      `/dashboard/srfs/${bucket}${qs ? `?${qs}` : ""}`,
-    [qs],
-  );
+  // Keep the dashboard mounted so its filters, tab and scroll position survive.
+  const openDrilldown = (bucket: string) => setDrilldown({ bucket, searchString: qs });
 
   /**
    * Where a CHART slice leads.
@@ -1076,7 +1078,7 @@ export function CommercialDashboard({
    * alone decides which rows come back. The dashboard's own filters still
    * ride along, exactly as they do for a card.
    */
-  const chartHref = useMemo(
+  const chartFilters = useMemo(
     () =>
       (slice: Record<string, string | number | boolean | null | undefined>, bucket = "srfReceived") => {
         const p = new URLSearchParams(qs);
@@ -1085,20 +1087,19 @@ export function CommercialDashboard({
           p.set(k, String(v));
         }
         const search = p.toString();
-        return `/dashboard/srfs/${bucket}${search ? `?${search}` : ""}`;
+        return { bucket, searchString: search };
       },
     [qs],
   );
 
   // Recharts hands click payloads back in several shapes depending on the
-  // element; this pulls the row out of whichever one arrived. Navigating
-  // through the router rather than an <a> because the chart elements are SVG.
+  // element; every chart slice opens the same filtered drill-down dialog.
   const goToSlice = useMemo(
     () =>
       (slice: Record<string, string | number | boolean | null | undefined>, bucket?: string) => {
-        navigate(chartHref(slice, bucket));
+        setDrilldown(chartFilters(slice, bucket));
       },
-    [chartHref, navigate],
+    [chartFilters],
   );
 
   const hue = useBrandHues();
@@ -1154,12 +1155,14 @@ export function CommercialDashboard({
   // A pinned contract isn't a "filter" the user applied, so it neither
   // lights up the filter summary nor gets wiped by Clear.
   const hasFilters =
+    activeContractsOnly ||
     (!contractPinned && pickedContractIds.length > 0) ||
     sectionNames.length > 0 ||
     !!fromDate ||
     !!toDate;
 
   function clearFilters() {
+    setActiveContractsOnly(false);
     setContractIds([]);
     setSectionNames([]);
     setFromDate("");
@@ -1338,7 +1341,7 @@ export function CommercialDashboard({
         <div className="flex items-center gap-2 flex-wrap justify-between">
           <p className="text-[11px]" style={{ color: MUTED }}>
             {hasFilters
-              ? `Filtered by${
+              ? `Filtered by${activeContractsOnly ? " Active contracts only" : ""}${
                   !contractPinned && pickedContractIds.length > 0
                     ? ` Contract: ${
                         activeContract
@@ -1366,6 +1369,22 @@ export function CommercialDashboard({
               that does not say which contracts it covers is worse than one
               with no filters at all. See `.dashboard-export-hide`. */}
           <div className="dashboard-export-hide flex items-end gap-2 flex-wrap">
+            {!contractPinned && (
+              <button
+                type="button"
+                aria-pressed={activeContractsOnly}
+                onClick={() => setActiveContractsOnly((value) => !value)}
+                className="flex items-center gap-1.5 h-8 text-xs font-medium border rounded-md px-2.5 transition-colors"
+                style={{
+                  borderColor: activeContractsOnly ? hue.teal : BORDER,
+                  color: activeContractsOnly ? hue.teal : TEXT,
+                  backgroundColor: PANEL,
+                }}
+                title="Exclude closed contracts from the dashboard"
+              >
+                <Filter className="w-3.5 h-3.5" /> Active contracts only
+              </button>
+            )}
             {!contractPinned && (
               <MultiSelectFilter
                 label="Contract"
@@ -1588,21 +1607,21 @@ export function CommercialDashboard({
                   label="Pending to SC (RM)"
                   value={sheetMoney(d.kpis.pendingToScAmount)}
                   icon={Hourglass}
-                  href={drilldownHref("pendingToSc")}
+                  onClick={() => openDrilldown("pendingToSc")}
                 />
                 <SheetMoneyCard
                   p={sheet}
                   label="Pending Payment (RM)"
                   value={sheetMoney(d.kpis.pendingPaymentAmount)}
                   icon={CreditCard}
-                  href={drilldownHref("pendingPayment")}
+                  onClick={() => openDrilldown("pendingPayment")}
                 />
                 <SheetMoneyCard
                   p={sheet}
                   label="Total Paid (RM)"
                   value={sheetMoney(d.kpis.paidAmount)}
                   icon={Wallet}
-                  href={drilldownHref("paid")}
+                  onClick={() => openDrilldown("paid")}
                 />
               </div>
 
@@ -1744,13 +1763,13 @@ export function CommercialDashboard({
 
               {/* The seven counts. */}
               <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5">
-                <SheetKpi p={sheet} label="SRF Received" value={d.kpis.srfReceived} icon={FileText} href={drilldownHref("srfReceived")} />
-                <SheetKpi p={sheet} label="PO Received" value={d.kpis.poReceived} icon={Briefcase} href={drilldownHref("poReceived")} />
-                <SheetKpi p={sheet} label="On-Going Job" value={d.kpis.onGoingJob} icon={Activity} href={drilldownHref("onGoingJob")} />
-                <SheetKpi p={sheet} label="Completed Job" value={d.kpis.completedJob} icon={CheckCircle2} href={drilldownHref("completedJob")} />
-                <SheetKpi p={sheet} label="Pending To SC" value={d.kpis.pendingToSc} icon={Hourglass} href={drilldownHref("pendingToSc")} />
-                <SheetKpi p={sheet} label="Sent for Payment" value={d.kpis.sentForPayment} icon={Send} href={drilldownHref("sentForPayment")} />
-                <SheetKpi p={sheet} label="Paid" value={d.kpis.paid} icon={Wallet} href={drilldownHref("paid")} />
+                <SheetKpi p={sheet} label="SRF Received" value={d.kpis.srfReceived} icon={FileText} onClick={() => openDrilldown("srfReceived")} />
+                <SheetKpi p={sheet} label="PO Received" value={d.kpis.poReceived} icon={Briefcase} onClick={() => openDrilldown("poReceived")} />
+                <SheetKpi p={sheet} label="On-Going Job" value={d.kpis.onGoingJob} icon={Activity} onClick={() => openDrilldown("onGoingJob")} />
+                <SheetKpi p={sheet} label="Completed Job" value={d.kpis.completedJob} icon={CheckCircle2} onClick={() => openDrilldown("completedJob")} />
+                <SheetKpi p={sheet} label="Pending To SC" value={d.kpis.pendingToSc} icon={Hourglass} onClick={() => openDrilldown("pendingToSc")} />
+                <SheetKpi p={sheet} label="Sent for Payment" value={d.kpis.sentForPayment} icon={Send} onClick={() => openDrilldown("sentForPayment")} />
+                <SheetKpi p={sheet} label="Paid" value={d.kpis.paid} icon={Wallet} onClick={() => openDrilldown("paid")} />
               </div>
 
               {/* The three month series, one panel, as on the sheet. */}
@@ -2242,6 +2261,16 @@ export function CommercialDashboard({
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot className="bg-muted">
+                      <tr className="border-t border-border">
+                        <th scope="row" colSpan={7} className="px-2 py-2 text-right font-semibold" style={{ color: TEXT }}>
+                          Total Invoice Amount
+                        </th>
+                        <td className="px-2 py-2 text-right font-semibold tabular-nums" style={{ color: TEXT }}>
+                          {MYR(pendingSc.data.reduce((total, item) => total + (item.invoiceAmount ?? 0), 0), false)}
+                        </td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
               ) : (
@@ -2260,12 +2289,14 @@ export function CommercialDashboard({
         )}
       </div>
 
+      <DashboardSrfDrilldownDialog drilldown={drilldown} onClose={() => setDrilldown(null)} />
+
       <CommercialDarkReport
         filters={filters}
         title={
           activeContract
-            ? activeContract.description || activeContract.ctrNumber || undefined
-            : undefined
+            ? `${activeContract.description || activeContract.ctrNumber || "Contract"}${activeContractsOnly ? " · Active contracts only" : ""}`
+            : activeContractsOnly ? "Active Contracts" : undefined
         }
         open={darkReportOpen}
         onOpenChange={setDarkReportOpen}
@@ -2285,11 +2316,12 @@ export function CommercialDashboard({
                 undefined
               : pickedContractIds.length > 1
                 ? `${pickedContractIds.length} Contracts`
-                : "All Contracts"
+                : activeContractsOnly ? "Active Contracts" : "All Contracts"
           }
           subtitle={
             [
               activeContract?.ctrNumber,
+              activeContractsOnly ? "Active contracts only" : null,
               sectionNames.length > 0 ? sectionNames.join(", ") : null,
             ]
               .filter(Boolean)

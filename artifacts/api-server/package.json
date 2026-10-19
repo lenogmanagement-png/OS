@@ -9,7 +9,8 @@
     "start": "node --enable-source-maps ./dist/index.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:operation-report": "node ./test-operation-report.mjs",
-    "test:access-control": "node ./test-access-control.mjs"
+    "test:access-control": "node ./test-access-control.mjs",
+    "test:capa-read": "node ./test-capa-read.mjs"
   },
   "dependencies": {
     "@workspace/api-zod": "workspace:*",

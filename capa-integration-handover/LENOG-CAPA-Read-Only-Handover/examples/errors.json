@@ -1,0 +1,62 @@
+[
+  {
+    "status": 400,
+    "body": {
+      "error": "Invalid query parameters"
+    }
+  },
+  {
+    "status": 400,
+    "body": {
+      "error": "Invalid record ID or query parameters"
+    }
+  },
+  {
+    "status": 401,
+    "body": {
+      "error": "Not authenticated"
+    }
+  },
+  {
+    "status": 403,
+    "body": {
+      "error": "Account is not approved"
+    }
+  },
+  {
+    "status": 403,
+    "body": {
+      "error": "You don't have access to this module. Ask a super admin to grant it."
+    }
+  },
+  {
+    "status": 403,
+    "body": {
+      "error": "Cross-origin access is not enabled"
+    }
+  },
+  {
+    "status": 404,
+    "body": {
+      "error": "Not found"
+    }
+  },
+  {
+    "status": 404,
+    "body": {
+      "error": "CAPA record not found"
+    }
+  },
+  {
+    "status": 405,
+    "body": {
+      "error": "This CAPA API is read-only"
+    }
+  },
+  {
+    "status": 500,
+    "body": {
+      "error": "Unable to retrieve CAPA records"
+    }
+  }
+]

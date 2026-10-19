@@ -1,0 +1,11 @@
+OFFLINE SYNTHETIC REQUEST DESCRIPTIONS ONLY
+No host, cookie value, token or other credential is supplied. These lines do not execute requests.
+
+GET /api/integrations/capa/v1/reports?page=1&pageSize=25&status=Open&capaType=Data%20Entry
+GET /api/integrations/capa/v1/reports?q=Synthetic&issuedTo=Synthetic%20Owner&dateIssuedFrom=2026-01-01&dateIssuedTo=2026-12-31
+GET /api/integrations/capa/v1/reports/42
+HEAD /api/integrations/capa/v1/reports/42
+
+Current authentication is an OPS session in an approved isolated OPS development
+context. No external token flow exists yet. Do not run against production or
+collect/share OPS sessions in Management System.

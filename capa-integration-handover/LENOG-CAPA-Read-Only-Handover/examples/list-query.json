@@ -1,0 +1,10 @@
+{
+  "page": "1",
+  "pageSize": "25",
+  "q": "Synthetic",
+  "status": "Open",
+  "capaType": "Data Entry",
+  "issuedTo": "Synthetic Owner",
+  "dateIssuedFrom": "2026-01-01",
+  "dateIssuedTo": "2026-12-31"
+}

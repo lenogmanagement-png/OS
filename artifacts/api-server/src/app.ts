@@ -35,7 +35,12 @@ app.use(
 // `credentials: true` + reflecting the request origin (rather than "*") is
 // required for the session cookie to be sent on cross-origin requests
 // (e.g. the Vite dev server on a different port than the API in dev).
-app.use(cors({ origin: true, credentials: true }));
+app.use(cors((req, callback) => {
+  // Phase 2.1 does not enable a cross-origin credential flow for CAPA reads.
+  // Keep the existing OPS CORS behavior on every other path.
+  const capaReadPath = /^\/api\/integrations\/capa\/v1(?:\/|$)/i.test(req.url.split("?")[0]);
+  callback(null, capaReadPath ? { origin: false } : { origin: true, credentials: true });
+}));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());

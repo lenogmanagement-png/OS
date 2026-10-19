@@ -1,0 +1,38 @@
+field,json_type,nullable,meaning
+id,integer,no,Authoritative OPS record key
+capaNo,string,no,Printed reference preserved verbatim
+runningNumber,integer,no,Existing allocation/order value
+dateIssued,string,no,Stored report field; see primary contract
+capaType,string,no,Stored report field; see primary contract
+issuedBy,string,no,"Issuer free text, not a user ID"
+issuedTo,string,no,"Responsible party free text, not a user ID"
+nonconformityDescription,string,no,Stored report field; see primary contract
+status,string,no,Stored text; current workflow Open/Closed
+dateClosed,string|null,yes,Stored report field; see primary contract
+sourceOfProblem,string|null,yes,Stored report field; see primary contract
+reportDate,string|null,yes,Stored report field; see primary contract
+problemDescription,string|null,yes,Stored report field; see primary contract
+impactDepartment,string|null,yes,Stored report field; see primary contract
+errorDetectedBy,string|null,yes,Stored report field; see primary contract
+clientPicNames,string|null,yes,Stored report field; see primary contract
+dateOfOccurrence,string|null,yes,Stored report field; see primary contract
+problemIdentifiedBy,string|null,yes,Stored report field; see primary contract
+eventTitle,string|null,yes,Stored report field; see primary contract
+eventType,string|null,yes,Stored report field; see primary contract
+impactsForClient,string|null,yes,Stored report field; see primary contract
+impactsForLenog,string|null,yes,Stored report field; see primary contract
+teamTenureCapacity,string|null,yes,Stored report field; see primary contract
+executiveSummary,string|null,yes,Stored report field; see primary contract
+controlFailures,string|null,yes,Stored report field; see primary contract
+rootCause,string|null,yes,Stored report field; see primary contract
+correctiveActions,array|null,yes,"Action/byWhom/byDate array, stored as JSON"
+preventiveRequired,boolean,no,Whether preventive action marked required
+preventiveActions,array|null,yes,"Action/SMART/byWhom/byDate array, stored as JSON"
+closureRemarks,string|null,yes,Stored report field; see primary contract
+closureBullets,string|null,yes,Stored report field; see primary contract
+approvedByName,string|null,yes,"Recorded approver name, not authenticated sign-off"
+approvedByTitle,string|null,yes,Recorded approver title
+approvedDate,string|null,yes,"Recorded date, not approval progress"
+approverComments,string|null,yes,"One editable report field, not a thread"
+createdAt,string,no,"Creation timestamp, not audit history"
+updatedAt,string,no,"Latest update timestamp, not audit history"
