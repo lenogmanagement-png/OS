@@ -107,7 +107,7 @@ export function QuotationDocument({
   const isDirectSor = usesCustomSor(sorType);
 
   // One numbered "ITEM" row per position. For Support Services, grouping
-  // also includes the worker (or row id, as a fallback) so two different
+  // also includes the worker when one is named so two different
   // people sharing the same position each get their own separate numbered
   // group. For Fixed Rate there's no worker at all — every rate variant of
   // the same position (Daily Normal, Monthly, Hourly, OT, etc.) is meant
@@ -122,7 +122,7 @@ export function QuotationDocument({
     for (const row of rows) {
       const basePosition = row.parentPosition || row.position || "(item)";
       const groupKey = isSupportServices
-        ? `${basePosition}::${row.workerName || row.id}`
+        ? `${basePosition}::${row.workerName || ""}`
         : basePosition;
       const label =
         showWorkerNames && row.workerName

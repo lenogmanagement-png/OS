@@ -1018,25 +1018,26 @@ export default function ProposalTable({
     }
   };
 
-  // Support Services SoR flow — picking a Position + a specific Name
-  // generates up to 6 line items in one go. Basic Salary and Statutory
-  // Contribution use the person's own real numbers as the "quantity" (the
-  // SoR rate for these is normally RM1, so quantity × rate = the actual
-  // dollar amount for that person). Management Fee is always qty 1. Normal
-  // OT, Sun/PH OT, and Training Allocation start at qty 0 for the user to
-  // fill in by hand afterward — matching the existing inline qty-edit
-  // already in this table.
-  const [ssPosition, setSsPosition] = useState("");
+  // Support Services can quote a named worker from the roster or a position
+  // with a manually entered salary. Keep each mode's input separate.
+  const [ssMode, setSsMode] = useState<"existing" | "manual">("existing");
   const [ssPersonId, setSsPersonId] = useState("");
+  const [ssPosition, setSsPosition] = useState("");
+  const [ssBasicSalary, setSsBasicSalary] = useState("");
+  const [ssAdding, setSsAdding] = useState(false);
   const [addPickerValue, setAddPickerValue] = useState("");
+  const ssPerson = ssMode === "existing"
+    ? (parentManpower ?? []).find((person) => String(person.id) === ssPersonId)
+    : undefined;
+  const ssSalaryInput = ssMode === "existing"
+    ? (ssPerson ? String(ssPerson.salary ?? 0) : "")
+    : ssBasicSalary;
 
   const handleAddSupportServicesLine = async () => {
     const rateRow = (supportServicesSorData ?? []).find(
       (r: any) => r.itemDescription === ssPosition,
     );
-    const person = (parentManpower ?? []).find(
-      (m) => String(m.id) === ssPersonId,
-    );
+    if (readOnly || ssAdding) return;
     if (!rateRow) {
       toast({
         title: "Position not found in Support Services SoR",
@@ -1044,40 +1045,38 @@ export default function ProposalTable({
       });
       return;
     }
-    if (!person) {
-      toast({ title: "Select a name", variant: "destructive" });
+    if (ssMode === "existing" && !ssPerson?.name) {
+      toast({ title: "Select existing manpower", variant: "destructive" });
       return;
     }
+    const workerName = ssMode === "existing" ? ssPerson!.name! : null;
+    if (data.some((row) =>
+      (row.workerName || null) === workerName &&
+      (row.parentPosition || row.position) === ssPosition,
+    )) {
+      toast({ title: "This selection is already in the quotation", variant: "destructive" });
+      return;
+    }
+    const basicSalary = Number(ssSalaryInput);
+    if (!ssSalaryInput.trim() || !Number.isFinite(basicSalary) || basicSalary < 0) {
+      toast({ title: "Enter a valid basic salary (RM)", variant: "destructive" });
+      return;
+    }
+    const workerAge = ssPerson ? ssPerson.age ?? ageFromNric(ssPerson.nric) : null;
+    setSsAdding(true);
 
-    const personSalary = Number(person.salary) || 0;
-
-    // The seeded Statutory Contribution, from the same rules the Payroll
-    // Summary applies — employer EPF + SOCSO + EIS on this person's salary
-    // and age — rather than the flat 13% of basic this used to guess with,
-    // which matched none of the three. There is no OT quoted at this point
-    // (those two lines are created at qty 0 below), so the SOCSO/EIS base is
-    // the salary alone. The per-line calculator recomputes with OT once it is
-    // filled in, and can be adjusted from there.
-    //
-    // A failed lookup seeds 0 rather than blocking the whole six-line batch:
-    // the line is still created and the calculator on it will fill it in.
+    // Named workers use their roster age. Manual quotes use the calculator's
+    // existing unknown-age basis; either estimate can be adjusted on the line.
     let statutoryQty = 0;
     try {
-      const estimate = await qc.fetchQuery({
-        queryKey: statutoryEstimateKey(
-          personSalary,
-          0,
-          person.age ?? ageFromNric(person.nric),
-        ),
-        queryFn: () =>
-          fetchStatutoryEstimate({
-            basic: personSalary,
-            ot: 0,
-            age: person.age ?? ageFromNric(person.nric),
-          }),
-        staleTime: Infinity,
-      });
-      statutoryQty = estimate.total;
+      const estimate = basicSalary > 0
+        ? await qc.fetchQuery({
+            queryKey: statutoryEstimateKey(basicSalary, 0, workerAge),
+            queryFn: () => fetchStatutoryEstimate({ basic: basicSalary, ot: 0, age: workerAge }),
+            staleTime: Infinity,
+          })
+        : null;
+      statutoryQty = estimate?.total ?? 0;
     } catch {
       toast({
         title: "Statutory contribution left at 0",
@@ -1095,7 +1094,7 @@ export default function ProposalTable({
     }[] = [
       {
         rateType: "Basic Salary",
-        unitQty: personSalary,
+        unitQty: basicSalary,
         unitPrice: rateRow.basicSalaryRate,
         itemCode: rateRow.basicSalaryCode || "",
         durationUnit: "",
@@ -1149,7 +1148,7 @@ export default function ProposalTable({
             contractItemRate: line.unitPrice ?? 0,
             itemCode: line.itemCode,
             rateType: line.rateType,
-            workerName: person.name || "",
+            workerName,
             qty: "1",
             uom: "Pax",
             duration: String(line.unitQty),
@@ -1163,12 +1162,15 @@ export default function ProposalTable({
         queryKey: getGetProposalsByContractQueryKey(contractId, { category }),
       });
       toast({
-        title: `${lines.length} line items added for ${person.name || "this person"}`,
+        title: `${lines.length} line items added for ${workerName || ssPosition}`,
       });
       setSsPosition("");
       setSsPersonId("");
+      setSsBasicSalary("");
     } catch {
       toast({ title: "Failed to add lines", variant: "destructive" });
+    } finally {
+      setSsAdding(false);
     }
   };
 
@@ -1347,6 +1349,7 @@ export default function ProposalTable({
    * IC — the under-60 basis, which is what the claim also falls back to.
    */
   const workerAgeFor = (row: any): number | null => {
+    if (!row.workerName) return null;
     const person = (parentManpower ?? []).find(
       (m) => m.name === row.workerName && m.position === row.parentPosition,
     );
@@ -1355,6 +1358,7 @@ export default function ProposalTable({
   };
 
   const fullMonthlySalary = (row: any) => {
+    if (!row.workerName) return Number(row.duration) || 0;
     const person = (parentManpower ?? []).find(
       (m) => m.name === row.workerName && m.position === row.parentPosition,
     );
@@ -1430,41 +1434,91 @@ export default function ProposalTable({
           />
         </div>
         <div
-          className={`flex items-center gap-2 ${importOnly ? "hidden" : ""}`}
+          className={`flex items-center justify-end gap-2 flex-wrap ${importOnly ? "hidden" : ""}`}
         >
           {isSupportServices ? (
             <>
+              <Select
+                value={ssMode}
+                onValueChange={(value) => {
+                  setSsMode(value as "existing" | "manual");
+                  setSsPosition("");
+                  setSsPersonId("");
+                }}
+                disabled={readOnly || ssAdding}
+              >
+                <SelectTrigger aria-label="Quotation entry method" className="h-7 text-xs w-48">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="existing">Existing Manpower</SelectItem>
+                  <SelectItem value="manual">Position + Manual Salary</SelectItem>
+                </SelectContent>
+              </Select>
               <SearchableSelect
                 value={ssPosition}
-                onChange={setSsPosition}
-                options={(supportServicesSorData ?? []).map((r: any) => ({
-                  value: r.itemDescription,
-                  label: r.itemDescription,
-                }))}
+                onChange={(position) => {
+                  setSsPosition(position);
+                  setSsPersonId("");
+                }}
+                options={(supportServicesSorData ?? [])
+                  .filter((rate: any) => ssMode === "existing" || !data.some((row) =>
+                    !row.workerName && (row.parentPosition || row.position) === rate.itemDescription,
+                  ))
+                  .map((r: any) => ({ value: r.itemDescription, label: r.itemDescription }))}
                 placeholder="Select Position…"
                 searchPlaceholder="Search positions…"
-                emptyText="No matching position."
+                emptyText="No matching position available."
                 className="h-7 text-xs w-44"
+                disabled={readOnly || ssAdding}
               />
-              <SearchableSelect
-                value={ssPersonId}
-                onChange={setSsPersonId}
-                options={(parentManpower ?? []).map((m) => ({
-                  value: String(m.id),
-                  label: `${m.name || "(unnamed)"} — ${m.position}`,
-                }))}
-                placeholder="Select Name…"
-                searchPlaceholder="Search by name or position…"
-                emptyText="No matching manpower."
-                className="h-7 text-xs w-52"
+              {ssMode === "existing" && (
+                <SearchableSelect
+                  value={ssPersonId}
+                  onChange={setSsPersonId}
+                  options={(parentManpower ?? [])
+                    .filter((person) => person.name && !data.some((row) =>
+                      row.workerName === person.name &&
+                      (row.parentPosition || row.position) === ssPosition,
+                    ))
+                    .map((person) => ({
+                      value: String(person.id),
+                      label: `${person.name} — ${person.position}`,
+                    }))}
+                  placeholder="Select Name…"
+                  searchPlaceholder="Search by name or position…"
+                  emptyText="No matching manpower available."
+                  className="h-7 text-xs w-52"
+                  disabled={readOnly || ssAdding || !ssPosition}
+                />
+              )}
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                aria-label="Basic Salary (RM)"
+                placeholder="Basic Salary (RM)"
+                value={ssSalaryInput}
+                readOnly={ssMode === "existing"}
+                title={ssMode === "existing" ? "Basic salary from the selected manpower record" : undefined}
+                onChange={(e) => setSsBasicSalary(e.target.value)}
+                disabled={readOnly || ssAdding}
+                className="h-7 text-xs w-44"
               />
               <Button
                 size="sm"
                 className="h-7 text-xs gap-1"
-                disabled={!ssPosition || !ssPersonId}
+                type="button"
+                disabled={
+                  readOnly || ssAdding || !ssPosition || !ssSalaryInput.trim() ||
+                  (ssMode === "existing" && !ssPerson?.name) ||
+                  !Number.isFinite(Number(ssSalaryInput)) || Number(ssSalaryInput) < 0
+                }
                 onClick={handleAddSupportServicesLine}
               >
-                <Plus className="w-3.5 h-3.5" /> Add
+                {ssAdding
+                  ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  : <Plus className="w-3.5 h-3.5" />} Add
               </Button>
             </>
           ) : isDirectSor ? (
@@ -1779,7 +1833,7 @@ export default function ProposalTable({
                             {durEditId === row.id ? (
                               <Input
                                 type="number"
-                                step="0.5"
+                                step={isSupportServices ? "0.01" : "0.5"}
                                 autoFocus
                                 className="h-6 text-xs px-1 w-20 text-center mx-auto"
                                 value={durValue}
