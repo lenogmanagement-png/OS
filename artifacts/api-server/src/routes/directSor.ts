@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, asc, inArray } from "drizzle-orm";
 import { db, contractsTable, directSorItemsTable, directSorLinesTable } from "@workspace/db";
-import { isSamurHourType } from "@workspace/db/samur-claims";
+import { isSamurHourType, samurRateUnit } from "@workspace/db/samur-claims";
 import { requireContractSuperAdmin } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -23,7 +23,7 @@ function samurRateError(line: Record<string, unknown>): string | null {
   if (assigned && !isSamurHourType(line.mcsHourType)) return "Invalid MCS hours source for Samur SOR.";
   if ((assigned && (line.rate == null || line.rate === "")) ||
       (line.rate != null && line.rate !== "" && (!Number.isFinite(Number(line.rate)) || Number(line.rate) < 0)))
-    return "Enter a finite, non-negative hourly rate for Samur SOR.";
+    return "Enter a finite, non-negative rate for Samur SOR.";
   if (!String(line.label ?? "").trim()) return "A rate label is required.";
   return null;
 }
@@ -171,7 +171,7 @@ router.post("/direct-sor/:id/lines", requireContractSuperAdmin, async (req, res)
       label,
       itemCode: req.body?.itemCode || null,
       rate: req.body?.rate ?? null,
-      unit: samur ? "Hours" : req.body?.unit || null,
+      unit: samur ? samurRateUnit(req.body?.mcsHourType) : req.body?.unit || null,
       mcsHourType: samur ? req.body?.mcsHourType || null : null,
       sortOrder: nextSortOrder,
     })
@@ -195,7 +195,7 @@ router.patch("/direct-sor-lines/:id", requireContractSuperAdmin, async (req, res
   if (item && await isSamurItem(item.contractId)) {
     const error = samurRateError({ ...saved, ...patch });
     if (error) { res.status(400).json({ error }); return; }
-    patch.unit = "Hours";
+    patch.unit = samurRateUnit("mcsHourType" in patch ? patch.mcsHourType : saved.mcsHourType);
     if ("mcsHourType" in patch) patch.mcsHourType ||= null;
   } else {
     delete patch.mcsHourType;

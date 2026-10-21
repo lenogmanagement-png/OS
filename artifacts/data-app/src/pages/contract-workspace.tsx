@@ -1,4 +1,4 @@
-import { SAMUR_HOUR_SOURCES } from "@workspace/db/samur-claims";
+import { SAMUR_HOUR_SOURCES, samurRateUnit } from "@workspace/db/samur-claims";
 import { usesCustomSor } from "@/lib/sor-types";
 import { useState, useEffect, useMemo, Fragment } from "react";
 import { createPortal } from "react-dom";
@@ -3551,7 +3551,7 @@ function DirectSorTable({
             label: r.label || "",
             itemCode: r.itemCode || "",
             rate: r.rate != null ? String(r.rate) : "",
-            unit: isSamur ? "Hours" : r.unit || "",
+            unit: isSamur ? samurRateUnit(r.mcsHourType) : r.unit || "",
             ...(isSamur ? { mcsHourType: r.mcsHourType || "" } : {}),
           },
     save: async (key, f) => {
@@ -3569,7 +3569,7 @@ function DirectSorTable({
                 label: f.label,
                 itemCode: f.itemCode || null,
                 rate: f.rate ? Number(f.rate) : null,
-                unit: isSamur ? "Hours" : f.unit || null,
+                unit: isSamur ? samurRateUnit(f.mcsHourType) : f.unit || null,
                 ...(isSamur ? { mcsHourType: f.mcsHourType } : {}),
               }),
             });
@@ -3661,7 +3661,7 @@ function DirectSorTable({
           label: lineForm.label,
           itemCode: lineForm.itemCode || null,
           rate: lineForm.rate ? Number(lineForm.rate) : null,
-          unit: isSamur ? "Hours" : lineForm.unit || null,
+          unit: isSamur ? samurRateUnit(lineForm.mcsHourType) : lineForm.unit || null,
           ...(isSamur ? { mcsHourType: lineForm.mcsHourType } : {}),
         }),
       });
@@ -3695,7 +3695,7 @@ function DirectSorTable({
         <div>
           <h3 className="text-sm font-semibold">{isSamur ? "Samur Schedule of Rate" : "Direct Schedule of Rate"}</h3>
           <p className="text-[11px] text-muted-foreground mt-0.5">
-            {isSamur ? "Choose an MCS hours source for rates used in the Final Claim. Leave other rates Not assigned; they contribute no claim amount." : "Each position has its own list of rate lines, each with its own label, code, rate, and unit."}
+            {isSamur ? "Choose an MCS hours source, or Monthly (Assign 1 per pax) to charge once per worker in the Final Claim. Leave other rates Not assigned; they contribute no claim amount." : "Each position has its own list of rate lines, each with its own label, code, rate, and unit."}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -3878,7 +3878,7 @@ function DirectSorTable({
                                   {gridInput("rate", "0.00", lineEditForm, setLineEditForm, "number", { ...RM, center: true })}
                                 </td>
                                 <td className="p-0">
-                                  {isSamur ? <span className="px-2">Hours</span> : gridInput("unit", "Unit", lineEditForm, setLineEditForm)}
+                                  {isSamur ? <span className="px-2">{samurRateUnit(lineEditForm.mcsHourType)}</span> : gridInput("unit", "Unit", lineEditForm, setLineEditForm)}
                                 </td>
                                 {isSamur && <td className="px-2"><SamurHourSource value={lineEditForm.mcsHourType || ""} onChange={(value) => setLineEditForm((p) => ({ ...p, mcsHourType: value }))} /></td>}
                                 <td className="p-0"></td>
@@ -3904,7 +3904,7 @@ function DirectSorTable({
                                   )}
                                 </td>
                                 <td className="px-2 py-1.5 text-muted-foreground">
-                                  {isSamur ? "Hours" : line.unit || "—"}
+                                  {isSamur ? samurRateUnit(line.mcsHourType) : line.unit || "—"}
                                 </td>
                                 {isSamur && <td className="px-2 py-1.5">{SAMUR_HOUR_SOURCES.find((source) => source.value === line.mcsHourType)?.label || "Not assigned"}</td>}
                                 <td className="px-2 py-1.5">
@@ -3977,7 +3977,7 @@ function DirectSorTable({
                         <Label className="text-[10px]">Unit</Label>
                         <Input
                           readOnly={isSamur}
-                          value={isSamur ? "Hours" : lineForm.unit}
+                          value={isSamur ? samurRateUnit(lineForm.mcsHourType) : lineForm.unit}
                           onChange={(e) =>
                             setLineForm((p) => ({
                               ...p,

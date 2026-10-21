@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
-import { buildSamurClaim, samurHours, samurDaysFromEntry, samurOvertimeHours, isSamurHourType, type SamurRateItem } from "@workspace/db/samur-claims";
+import { buildSamurClaim, samurHours, samurDaysFromEntry, samurOvertimeHours, isSamurHourType, samurRateUnit, type SamurRateItem } from "@workspace/db/samur-claims";
 import { hoursForDay } from "./timesheetHours";
 import { claimTotal, parseClaim, combineClaims } from "@workspace/db/mcs-claims";
 
@@ -30,6 +30,23 @@ test("Samur uses explicit hourly sources, fractional hours and per-line invoice 
   assert.equal(claimTotal(lines), 260.19);
   assert.equal(parseClaim({ value: 260.19, lines }).value, 260.19);
   assert.equal(samurHours({ 1: { workingDay: 1 } } as any, period).normal, 0);
+});
+
+test("monthly source assigns exactly one per named pax without adding manhours", () => {
+  const monthly = { id: 8, label: "Monthly", rate: "5000.50", mcsHourType: "monthly" };
+  const rates = { ...item, lines: [...item.lines, monthly] };
+  const second = { ...worker, workerName: "Second Worker", days: {} };
+  const lines = buildSamurClaim([worker, second, { ...worker, workerName: "" }], [rates], period);
+  const monthlyLines = lines.filter((line) => line.rateType === "Monthly");
+  assert.equal(monthlyLines.length, 2);
+  assert.ok(monthlyLines.every((line) => line.duration === 1 && line.qty === 1 && line.durationUnit === "Month"));
+  assert.equal(claimTotal(monthlyLines), 10001);
+  assert.equal(claimTotal(lines), 10261.19);
+  assert.equal(samurHours(second.days, period).total, 0);
+  assert.equal(parseClaim({ value: claimTotal(lines), lines }).lines.filter((line) => line.durationUnit === "Month").length, 2);
+  const partial = buildSamurClaim([second], [rates], { ...period, dateFrom: "2026-10-01", dateTo: "2026-10-03" });
+  assert.equal(partial.find((line) => line.rateType === "Monthly")?.duration, 1);
+  assert.throws(() => buildSamurClaim([worker], [{ ...item, lines: [{ ...monthly, rate: null }] }], period), /monthly rate/);
 });
 
 test("Sunday and PH hours bill separate registered rates and All Hours includes each once", () => {
@@ -213,6 +230,13 @@ test("Samur claim follows plotted hours while Direct keeps manual quantities", (
   assert.equal(compute(true, { "entry:1:direct:1": 999 })[0].visibleSubRows[0].count, 14);
   assert.equal(compute(false, {})[0].visibleSubRows[0].count, 1);
   assert.equal(compute(false, { "entry:1:direct:1": 2 })[0].visibleSubRows[0].count, 2);
+  context.samurPreview.rows[0].lines.push(...buildSamurClaim([worker], [{ ...item, lines: [
+    { id: 8, label: "Monthly", rate: 5000, mcsHourType: "monthly" },
+  ] }], period));
+  const monthly = compute(true, { "samur:0:4": 99 })[0].visibleSubRows.at(-1);
+  assert.equal(monthly.count, 1);
+  assert.equal(monthly.value, 5000);
+  assert.equal(monthly.durationUnit, "Month");
 });
 
 test("Samur finalisation derives saved hours and rates, rejects stale totals and ignores supplied overrides", async () => {
@@ -224,10 +248,11 @@ test("Samur finalisation derives saved hours and rates, rejects stale totals and
   const contract: any = { id: 100, parentContractId: 99, mcsDocStatus: "Draft" };
   const sheet: any = { id: 10, contractId: 100, ...period, claimSnapshot: null };
   const entries = [{ id: 7, workerName: "Saved Worker", position: "Technician", sorItemId: 1, day1Normal: "8", day2Ph: "2" }];
+  const registeredRates = [{ ...item.lines[0], directSorItemId: 1 }, { id: 5, directSorItemId: 1, label: "Public Holiday", rate: "40", mcsHourType: "ph" }, { id: 6, directSorItemId: 1, label: "Unassigned", rate: "50", mcsHourType: null }];
   const otherLine = { workerName: "Earlier Worker", parentPosition: "Technician", itemCode: null, rateType: "Standard", qty: 1, uom: "Pax", duration: 2, durationUnit: "Hours", unitPrice: 10 };
   const db: any = {
     select: () => ({ from: (table: unknown) => ({ where: (condition: any) => {
-      const rows = table === contractsTable ? [contract] : table === timesheetEntries ? entries : table === directSorItemsTable ? [item] : table === directSorLinesTable ? [{ ...item.lines[0], directSorItemId: 1 }, { id: 5, directSorItemId: 1, label: "Public Holiday", rate: "40", mcsHourType: "ph" }, { id: 6, directSorItemId: 1, label: "Unassigned", rate: "50", mcsHourType: null }] : condition.column === "sheet" ? [sheet] : [{ snapshot: sheet.claimSnapshot }, { snapshot: { lines: [otherLine] } }];
+      const rows = table === contractsTable ? [contract] : table === timesheetEntries ? entries : table === directSorItemsTable ? [item] : table === directSorLinesTable ? registeredRates : condition.column === "sheet" ? [sheet] : [{ snapshot: sheet.claimSnapshot }, { snapshot: { lines: [otherLine] } }];
       return { then: (resolve: Function) => resolve(rows), for: async () => rows, orderBy: async () => rows };
     } }) }),
     update: (table: unknown) => ({ set: (patch: object) => ({ where: () => { const row = table === contractsTable ? contract : sheet; Object.assign(row, patch); return { returning: async () => [row] }; } }) }),
@@ -259,9 +284,17 @@ test("Samur finalisation derives saved hours and rates, rejects stale totals and
   assert.deepEqual(Object.keys(sheet.claimOverrides), []);
   assert.equal(contract.mcsClaimValue, "180.00");
   assert.equal(contract.mcsDocStatus, "Finalised");
+  registeredRates.push({ id: 7, directSorItemId: 1, label: "Monthly", rate: "5000", mcsHourType: "monthly" });
+  assert.equal(await finalise(160), 400);
+  assert.equal(await finalise(5160), 200);
+  const monthly = sheet.claimSnapshot.lines.find((line: any) => line.rateType === "Monthly");
+  assert.equal(monthly.duration, 1);
+  assert.equal(monthly.durationUnit, "Month");
+  assert.equal(monthly.unitPrice, 5000);
+  assert.equal(contract.mcsClaimValue, "5180.00");
 });
 
-test("rate registration saves Samur's source and forces hourly units while preserving Direct units", async () => {
+test("rate registration saves Samur sources and derives hourly or monthly units while preserving Direct units", async () => {
   const text = source("../routes/directSor.ts");
   const ast = ts.createSourceFile("directSor.ts", text, ts.ScriptTarget.Latest, true);
   const functions = ast.statements.filter((node) => ts.isFunctionDeclaration(node)).map((node) => node.getText(ast)).join("\n");
@@ -276,7 +309,7 @@ test("rate registration saves Samur's source and forces hourly units while prese
     insert: () => ({ values: (value: object) => ({ returning: async () => { saved = { id: 9, ...value }; return [saved]; } }) }),
     update: () => ({ set: (value: object) => ({ where: () => ({ returning: async () => { saved = { ...saved, ...value }; return [saved]; } }) }) }),
   };
-  const context = { db, contractsTable, directSorItemsTable, directSorLinesTable, isSamurHourType, eq: () => ({}) };
+  const context = { db, contractsTable, directSorItemsTable, directSorLinesTable, isSamurHourType, samurRateUnit, eq: () => ({}) };
   const post = evaluate(`${functions}; const handler=${handlerSource("/direct-sor/:id/lines")}; handler`, { ...context }) as Function;
   const patch = evaluate(`${functions}; const handler=${handlerSource("/direct-sor-lines/:id")}; handler`, { ...context }) as Function;
   const invoke = async (handler: Function, body: object) => {
@@ -293,8 +326,14 @@ test("rate registration saves Samur's source and forces hourly units while prese
   const updated = await invoke(patch, { mcsHourType: "sun_ph", unit: "Month" });
   assert.equal(updated.result.unit, "Hours"); assert.equal(updated.result.mcsHourType, "sun_ph");
   assert.equal((await invoke(patch, { mcsHourType: "ph" })).result.mcsHourType, "ph");
+  const monthly = await invoke(patch, { mcsHourType: "monthly" });
+  assert.equal(monthly.code, 200); assert.equal(monthly.result.unit, "Month");
+  assert.equal((await invoke(patch, { rate: 5000 })).result.unit, "Month");
+  assert.equal((await invoke(patch, { mcsHourType: "normal" })).result.unit, "Hours");
+  const monthlyCreated = await invoke(post, { label: "Monthly", rate: 5000, mcsHourType: "monthly" });
+  assert.equal(monthlyCreated.code, 201); assert.equal(monthlyCreated.result.unit, "Month");
   const cleared = await invoke(patch, { mcsHourType: "" });
-  assert.equal(cleared.code, 200); assert.equal(cleared.result.mcsHourType, null); assert.equal(cleared.result.rate, 10);
+  assert.equal(cleared.code, 200); assert.equal(cleared.result.mcsHourType, null); assert.equal(cleared.result.rate, 5000);
   assert.equal((await invoke(patch, { rate: -1 })).code, 400);
   assert.equal((await invoke(patch, { mcsHourType: "daily" })).code, 400);
   assert.equal((await invoke(post, { label: "Incomplete unassigned", rate: null })).code, 201);

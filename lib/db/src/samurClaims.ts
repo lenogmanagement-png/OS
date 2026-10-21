@@ -7,11 +7,12 @@ export const SAMUR_HOUR_SOURCES = [
   { value: "sun_ph", label: "Sunday OT Hours" },
   { value: "ph", label: "Public Holiday OT Hours" },
   { value: "total", label: "All Hours" },
+  { value: "monthly", label: "Monthly (Assign 1 per pax)" },
 ] as const;
 export type SamurHourType = (typeof SAMUR_HOUR_SOURCES)[number]["value"];
 export type SamurDay = { normal?: number | string | null; ot?: number | string | null; sunPh?: number | string | null; ph?: number | string | null };
 export type SamurPeriod = { month: number; year: number; dateFrom?: string | null; dateTo?: string | null };
-export type SamurTotals = Record<SamurHourType, number>;
+export type SamurTotals = Record<Exclude<SamurHourType, "monthly">, number>;
 export type SamurRateLine = {
   id: number; label: string; itemCode?: string | null;
   rate?: number | string | null; mcsHourType?: string | null;
@@ -24,6 +25,11 @@ export type SamurWorker = {
 
 export function isSamurHourType(value: unknown): value is SamurHourType {
   return SAMUR_HOUR_SOURCES.some((source) => source.value === value);
+}
+
+/** Monthly sources bill once per worker; other assignments use plotted hours. */
+export function samurRateUnit(source: unknown): "Month" | "Hours" {
+  return source === "monthly" ? "Month" : "Hours";
 }
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -97,7 +103,7 @@ export function buildSamurClaim(workers: SamurWorker[], items: SamurRateItem[], 
     return item.lines.map((line) => {
       const assigned = line.mcsHourType != null && line.mcsHourType !== "";
       if (assigned && !isSamurHourType(line.mcsHourType)) throw new Error(`The MCS hours source for Samur rate “${line.label}” is invalid.`);
-      if (assigned && (line.rate == null || line.rate === "")) throw new Error(`Enter an hourly rate for “${line.label}”.`);
+      if (assigned && (line.rate == null || line.rate === "")) throw new Error(`Enter ${line.mcsHourType === "monthly" ? "a monthly" : "an hourly"} rate for “${line.label}”.`);
       // An unassigned rate stays registered but has no billable hours. A blank
       // legacy rate also has no effect until somebody assigns an hour source.
       const savedRate = Number(line.rate);
@@ -105,8 +111,9 @@ export function buildSamurClaim(workers: SamurWorker[], items: SamurRateItem[], 
       return {
         workerName: worker.workerName.trim(), parentPosition: item.itemDescription,
         itemCode: line.itemCode ?? null, rateType: line.label,
-        qty: 1, uom: "Pax", duration: isSamurHourType(line.mcsHourType) ? totals[line.mcsHourType] : 0,
-        durationUnit: "Hours", unitPrice,
+        qty: 1, uom: "Pax",
+        duration: line.mcsHourType === "monthly" ? 1 : isSamurHourType(line.mcsHourType) && line.mcsHourType !== "monthly" ? totals[line.mcsHourType] : 0,
+        durationUnit: samurRateUnit(line.mcsHourType), unitPrice,
       };
     });
   });

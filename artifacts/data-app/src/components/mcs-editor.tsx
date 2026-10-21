@@ -1497,7 +1497,7 @@ export function McsPeriodEditor({
       const subRows: ClaimSubRow[] = lines.map((line, index) => ({
         label: line.rateType, rate: money(line.unitPrice), rateNum: line.unitPrice,
         count: line.duration, value: round2(line.duration * line.unitPrice),
-        key: `samur:${idx}:${index}`, itemCode: line.itemCode, durationUnit: "Hours",
+        key: `samur:${idx}:${index}`, itemCode: line.itemCode, durationUnit: line.durationUnit,
         unassigned: assignedSources?.[index] === false,
       }));
       return {
@@ -5257,7 +5257,7 @@ export function McsPeriodEditor({
                             Line Item Rate
                           </th>
                           <th className="px-2 py-1 text-right border border-border">
-                            {isSamurSor ? "Hours" : "Count"}
+                            {isSamurSor ? "Hours / Qty" : "Count"}
                           </th>
                           <th className="px-2 py-1 text-right border border-border">
                             Value (Line Item Rate × Count)
@@ -5398,6 +5398,7 @@ export function McsPeriodEditor({
                                     <td className="px-2 py-1 text-left border border-border">
                                       {sub.label}
                                       {sub.unassigned && <span className="block text-[10px] text-muted-foreground">Not assigned</span>}
+                                      {isSamurSor && sub.durationUnit === "Month" && <span className="block text-[10px] text-muted-foreground">Assign 1 per pax</span>}
                                     </td>
                                     <td className="px-2 py-1 text-right border border-border">
                                       {sub.rate}
@@ -5409,7 +5410,7 @@ export function McsPeriodEditor({
                                         min="0"
                                         value={sub.count}
                                         readOnly={isSamurSor}
-                                        title={sub.unassigned ? "Not assigned to MCS hours; no claim amount" : isSamurSor ? "Calculated from plotted MCS hours" : undefined}
+                                        title={sub.unassigned ? "Not assigned to MCS hours; no claim amount" : isSamurSor ? sub.durationUnit === "Month" ? "Assign 1 per pax" : "Calculated from plotted MCS hours" : undefined}
                                         onChange={(e) => {
                                           const val = parseFloat(
                                             e.target.value,

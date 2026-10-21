@@ -112,3 +112,13 @@ test("Samur export includes human-readable MCS sources and the Hours unit", () =
   assert.equal(rows[2]["MCS Hours Source"], "Not assigned");
   assert.ok(rows.every((row) => row.Unit === "Hours"));
 });
+
+
+test("Samur monthly export uses Month and Assign 1 per pax", () => {
+  const { rows } = readExport("Samur SOR", [{ itemDescription: "Technician", lines: [
+    { label: "Monthly", rate: 5000, mcsHourType: "monthly" },
+  ] }]);
+  assert.equal(rows[0].Unit, "Month");
+  assert.equal(rows[0]["MCS Hours Source"], "Monthly (Assign 1 per pax)");
+  assert.equal(rows[0]["Rate (RM)"], 5000);
+});

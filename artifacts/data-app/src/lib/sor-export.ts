@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import { SAMUR_HOUR_SOURCES } from "@workspace/db/samur-claims";
+import { SAMUR_HOUR_SOURCES, samurRateUnit } from "@workspace/db/samur-claims";
 
 interface RateRow {
   itemDescription: string;
@@ -84,7 +84,7 @@ export function buildSorWorkbook(sorType: string, data: RateRow[]) {
       return lines.map((line) => ({
         itemDescription: item.itemDescription,
         ...line,
-        unit: samur ? "Hours" : line.unit,
+        unit: samur ? samurRateUnit(line.mcsHourType) : line.unit,
         mcsHoursSource:
           SAMUR_HOUR_SOURCES.find((source) => source.value === line.mcsHourType)
             ?.label ?? "Not assigned",

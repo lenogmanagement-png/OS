@@ -152,6 +152,11 @@ export function McsCombinedClaim({
                             Not assigned
                           </span>
                         )}
+                        {claim.isSamur && line?.durationUnit === "Month" && (
+                          <span className="block text-[10px] text-muted-foreground">
+                            Assign 1 per pax
+                          </span>
+                        )}
                       </td>
                       <td className="border px-2 py-1 text-right whitespace-nowrap">
                         {line ? money(line.rateNum) : "—"}
@@ -167,6 +172,7 @@ export function McsCombinedClaim({
                             value={line.count}
                             disabled={claim.readOnly}
                             readOnly={claim.isSamur}
+                            title={claim.isSamur && line.durationUnit === "Month" ? "Assign 1 per pax" : undefined}
                             onChange={(event) =>
                               claim.setQuantity(
                                 line.key,
