@@ -90,6 +90,7 @@ import SrfList, {
 } from "@/components/srf-list";
 import { SrfImportDialog } from "@/components/srf-import-dialog";
 import { ManpowerImportDialog } from "@/components/manpower-import-dialog";
+import { SorExportButton } from "@/components/sor-export-button";
 import { SorImportDialog } from "@/components/sor-import-dialog";
 import { SupportServicesSorImportDialog } from "@/components/support-services-sor-import-dialog";
 import { DiscardAllSrfsDialog } from "@/components/discard-all-srfs-dialog";
@@ -2741,6 +2742,12 @@ function SorTable({
               className="pl-7 h-7 text-xs w-48"
             />
           </div>
+          <SorExportButton
+            sorType={"Fixed SoR"}
+            contractId={contractId}
+            data={data}
+            disabled={isLoading || bulk.editing || adding}
+          />
           {canEdit && data.length > 0 && (
             <BulkEditControls
               bulk={bulk}
@@ -3042,6 +3049,8 @@ function SupportServicesSorTable({
 
   const emptyRow = {
     itemDescription: "",
+    salaryRangeFrom: "",
+    salaryRangeTo: "",
     basicSalaryRate: "",
     basicSalaryCode: "",
     managementFeeRate: "",
@@ -3060,6 +3069,8 @@ function SupportServicesSorTable({
   function buildBody(f: Record<string, string>) {
     return {
       itemDescription: f.itemDescription,
+      salaryRangeFrom: f.salaryRangeFrom.trim() ? Number(f.salaryRangeFrom) : null,
+      salaryRangeTo: f.salaryRangeTo.trim() ? Number(f.salaryRangeTo) : null,
       basicSalaryRate: f.basicSalaryRate ? Number(f.basicSalaryRate) : null,
       basicSalaryCode: f.basicSalaryCode || null,
       managementFeeRate: f.managementFeeRate
@@ -3098,18 +3109,23 @@ function SupportServicesSorTable({
           body: JSON.stringify(buildBody(form)),
         },
       );
-      if (!res.ok) throw new Error("Failed to add");
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error || "Failed to add rate");
+      }
       invalidate();
       setForm(emptyRow);
       setAdding(false);
       toast({ title: "Rate added" });
-    } catch {
-      toast({ title: "Failed to add rate", variant: "destructive" });
+    } catch (error) {
+      toast({ title: error instanceof Error ? error.message : "Failed to add rate", variant: "destructive" });
     }
   };
 
   const toForm = (row: any): Record<string, string> => ({
       itemDescription: row.itemDescription || "",
+      salaryRangeFrom: row.salaryRangeFrom != null ? String(row.salaryRangeFrom) : "",
+      salaryRangeTo: row.salaryRangeTo != null ? String(row.salaryRangeTo) : "",
       basicSalaryRate:
         row.basicSalaryRate != null ? String(row.basicSalaryRate) : "",
       basicSalaryCode: row.basicSalaryCode || "",
@@ -3149,6 +3165,8 @@ function SupportServicesSorTable({
     rowLabel: (r) => r.itemDescription || "",
     fieldLabels: {
       itemDescription: "Position",
+      salaryRangeFrom: "Salary Range From (RM)",
+      salaryRangeTo: "Salary Range To (RM)",
       basicSalaryRate: "Basic Salary (RM)",
       basicSalaryCode: "Basic Salary – item code",
       managementFeeRate: "Monthly Management Fee (RM)",
@@ -3231,6 +3249,12 @@ function SupportServicesSorTable({
               className="pl-7 h-7 text-xs w-48"
             />
           </div>
+          <SorExportButton
+            sorType={"Support Services SoR"}
+            contractId={contractId}
+            data={data}
+            disabled={isLoading || bulk.editing || adding}
+          />
           {canEdit && data.length > 0 && (
             <BulkEditControls
               bulk={bulk}
@@ -3281,6 +3305,32 @@ function SupportServicesSorTable({
                 form,
                 setForm,
               )}
+            </div>
+            <div className="space-y-0.5 col-span-2">
+              <Label className="text-[10px]">Salary Range (RM)</Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  aria-label="Salary range from (RM)"
+                  placeholder="From RM"
+                  value={form.salaryRangeFrom}
+                  onChange={(e) => setForm((prev) => ({ ...prev, salaryRangeFrom: e.target.value }))}
+                  className="h-7 text-xs"
+                />
+                <span className="text-xs text-muted-foreground">to</span>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  aria-label="Salary range to (RM)"
+                  placeholder="To RM"
+                  value={form.salaryRangeTo}
+                  onChange={(e) => setForm((prev) => ({ ...prev, salaryRangeTo: e.target.value }))}
+                  className="h-7 text-xs"
+                />
+              </div>
             </div>
             {RATE_COLUMNS.map((c) => (
               <div className="space-y-0.5" key={c.key}>
@@ -3342,6 +3392,7 @@ function SupportServicesSorTable({
             <thead className="bg-emerald-700 text-[10px] uppercase tracking-wide text-white">
               <tr className="border-b border-border">
                 <th className="text-left px-3 py-2 font-semibold">Position</th>
+                <th className="text-center px-3 py-2 font-semibold min-w-[240px]">Salary Range (RM)</th>
                 {RATE_COLUMNS.map((c) => (
                   <th
                     key={c.key}
@@ -3373,6 +3424,27 @@ function SupportServicesSorTable({
                           setEditForm,
                         )}
                       </td>
+                      <td className="p-0">
+                        <div className="flex items-center">
+                          {(["salaryRangeFrom", "salaryRangeTo"] as const).map((key, index) => (
+                            <Fragment key={key}>
+                              {index === 1 && <span className="text-muted-foreground text-[11px]">to</span>}
+                              <div className="flex-1 min-w-0">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  aria-label={`${row.itemDescription} salary range ${index === 0 ? "from" : "to"} (RM)`}
+                                  placeholder={index === 0 ? "From RM" : "To RM"}
+                                  value={editForm[key]}
+                                  onChange={(e) => setEditForm((prev) => ({ ...prev, [key]: e.target.value }))}
+                                  className="w-full min-w-0 px-2 py-1.5 bg-transparent outline-none text-xs text-right tabular-nums hover:bg-muted/40 focus:bg-yellow-50 dark:focus:bg-yellow-400/20"
+                                />
+                              </div>
+                            </Fragment>
+                          ))}
+                        </div>
+                      </td>
                       {RATE_COLUMNS.map((c) =>
                         gridRateCell(c.key, c.codeKey, editForm, setEditForm),
                       )}
@@ -3382,6 +3454,11 @@ function SupportServicesSorTable({
                     <>
                       <td className="px-3 py-1.5 font-medium">
                         {row.itemDescription}
+                      </td>
+                      <td className="px-3 py-1.5 text-center whitespace-nowrap tabular-nums">
+                        {row.salaryRangeFrom != null && row.salaryRangeTo != null
+                          ? `RM ${Number(row.salaryRangeFrom).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} - RM ${Number(row.salaryRangeTo).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                          : "—"}
                       </td>
                       {RATE_COLUMNS.map((c) => (
                         <SorRateCell
@@ -3631,6 +3708,12 @@ function DirectSorTable({
               className="pl-7 h-7 text-xs w-48"
             />
           </div>
+          <SorExportButton
+            sorType={isSamur ? "Samur SOR" : "Direct SoR"}
+            contractId={contractId}
+            data={data}
+            disabled={isLoading || bulk.editing || addingItem || addingLineFor != null}
+          />
           {canEdit && data.length > 0 && (
             <BulkEditControls
               bulk={bulk}

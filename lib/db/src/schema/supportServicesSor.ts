@@ -19,6 +19,9 @@ export const supportServicesSorTable = pgTable("support_services_sor", {
   contractId: integer("contract_id").notNull(),
   itemDescription: text("item_description").notNull(), // Position
 
+  salaryRangeFrom: numeric("salary_range_from", { precision: 18, scale: 2 }),
+  salaryRangeTo: numeric("salary_range_to", { precision: 18, scale: 2 }),
+
   basicSalaryRate: numeric("basic_salary_rate", { precision: 18, scale: 2 }),
   basicSalaryCode: text("basic_salary_code"),
   managementFeeRate: numeric("management_fee_rate", {
