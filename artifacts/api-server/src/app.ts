@@ -36,10 +36,14 @@ app.use(
 // required for the session cookie to be sent on cross-origin requests
 // (e.g. the Vite dev server on a different port than the API in dev).
 app.use(cors((req, callback) => {
-  // Phase 2.1 does not enable a cross-origin credential flow for CAPA reads.
+  // Phase 2.1 does not enable a cross-origin credential flow for CAPA reads,
+  // and the Lenog integration API is server to server — no browser calls it.
   // Keep the existing OPS CORS behavior on every other path.
-  const capaReadPath = /^\/api\/integrations\/capa\/v1(?:\/|$)/i.test(req.url.split("?")[0]);
-  callback(null, capaReadPath ? { origin: false } : { origin: true, credentials: true });
+  const path = req.url.split("?")[0];
+  const noCors =
+    /^\/api\/integrations\/capa\/v1(?:\/|$)/i.test(path) ||
+    /^\/api\/lenog-integration\/v1(?:\/|$)/i.test(path);
+  callback(null, noCors ? { origin: false } : { origin: true, credentials: true });
 }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));

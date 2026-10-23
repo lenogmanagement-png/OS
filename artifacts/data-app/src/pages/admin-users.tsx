@@ -16,6 +16,7 @@ import {
   Users2,
   Briefcase,
   Settings,
+  Loader2,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -53,6 +54,8 @@ import {
   adminListSubDepartments,
   adminAddSubDepartment,
   adminDeleteSubDepartment,
+  adminGetLenogConnection,
+  adminTestLenogConnection,
   type PublicUser,
   type UserStatus,
   type ModuleKey,
@@ -920,6 +923,93 @@ function SubDepartmentsPanel() {
   );
 }
 
+function LenogConnectionPanel() {
+  const [expanded, setExpanded] = useState(false);
+
+  const { data: info } = useQuery({
+    queryKey: ["admin-lenog-connection"],
+    queryFn: adminGetLenogConnection,
+    enabled: expanded,
+  });
+
+  const test = useMutation({ mutationFn: adminTestLenogConnection });
+  const result = test.data;
+
+  return (
+    <Card>
+      <CardHeader
+        className="cursor-pointer flex-row items-center justify-between gap-4 py-4"
+        onClick={() => setExpanded((v) => !v)}
+      >
+        <div>
+          <p className="font-medium">Lenog Data Connection</p>
+          <p className="text-sm text-muted-foreground">
+            Server-to-server connection with Lenog. No data is exchanged yet.
+          </p>
+        </div>
+        {expanded ? (
+          <ChevronUp className="h-4 w-4" />
+        ) : (
+          <ChevronDown className="h-4 w-4" />
+        )}
+      </CardHeader>
+      {expanded && (
+        <CardContent className="pt-0 border-t space-y-4">
+          <div className="space-y-1.5 pt-4">
+            <Label>System API address</Label>
+            {info?.systemApiAddress ? (
+              <p className="text-sm font-mono break-all select-all bg-muted rounded px-2 py-1.5">
+                {info.systemApiAddress}
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {info ? "Lenog sign-in is not configured." : "Loading..."}
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Lenog's superadmin enters this under Systems → Edit → Data
+              connection to test Lenog → ODOS.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={test.isPending}
+              onClick={() => test.mutate()}
+              className="gap-1.5 shrink-0"
+            >
+              {test.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Test ODOS → Lenog
+            </Button>
+            {result?.ok === true && (
+              <p className="text-sm">
+                <Badge variant="default" className="mr-2">
+                  Connected
+                </Badge>
+                Lenog knows this system as{" "}
+                <span className="font-medium">{result.system.name}</span>.
+              </p>
+            )}
+            {result?.ok === false && (
+              <p className="text-sm">
+                <Badge variant="destructive" className="mr-2">
+                  Failed
+                </Badge>
+                {result.message}
+              </p>
+            )}
+            {test.isError && (
+              <p className="text-sm text-destructive">{String(test.error)}</p>
+            )}
+          </div>
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
 export default function AdminUsers() {
   const [tab, setTab] = useState<UserStatus | "all">("pending");
   // Sub-departments are admin housekeeping, not part of reviewing users —
@@ -956,11 +1046,13 @@ export default function AdminUsers() {
           <DialogHeader>
             <DialogTitle>User Settings</DialogTitle>
             <DialogDescription>
-              Sub-departments available to assign to users.
+              Sub-departments available to assign to users, and the Lenog
+              data connection.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             <SubDepartmentsPanel />
+            <LenogConnectionPanel />
           </div>
         </DialogContent>
       </Dialog>

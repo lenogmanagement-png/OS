@@ -48,6 +48,9 @@ import facilityFormsRouter from "./facilityForms";
 import facilityBookingsRouter from "./facilityBookings";
 import statutoryRouter from "./statutory";
 import transmittalsRouter from "./transmittals";
+import lenogIntegrationRouter, {
+  lenogConnectionAdminRouter,
+} from "./lenogIntegration";
 import { requireAuth, requireModule } from "../middlewares/auth";
 import { CONTRACT_API_PATHS } from "../lib/module-routes";
 const router: IRouter = Router();
@@ -62,6 +65,9 @@ router.use(ssoAuthRouter);
 // Development-only sign-in for the workspace preview. Refuses to run in
 // production; see the router for its guards.
 router.use(devLoginRouter);
+// Lenog's server calling this one. No session or cookie: each request
+// carries a Lenog-signed JWT, which the router verifies itself.
+router.use("/lenog-integration/v1", lenogIntegrationRouter);
 // Everything below requires an approved, authenticated user.
 // (adminUsersRouter layers requireSuperAdmin on top of this internally.)
 router.use(requireAuth);
@@ -79,6 +85,7 @@ router.use("/hr", requireModule("hr_administration"));
 router.use("/oebt", requireModule("oebt"));
 router.use("/facility", requireModule("facility_management"));
 router.use(adminUsersRouter);
+router.use(lenogConnectionAdminRouter);
 router.use(processOwnershipRouter);
 router.use(accountProfileRouter);
 router.use(searchRouter);

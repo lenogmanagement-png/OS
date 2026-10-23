@@ -83,14 +83,14 @@ const DEPARTMENTS = [
   "Human Resource",
 ];
 
-interface SsoSettings {
+export interface SsoSettings {
   issuer: URL;
   clientId: string;
   clientSecret: string;
   redirectUri: URL;
 }
 
-function readSettings(): SsoSettings | null {
+export function readSettings(): SsoSettings | null {
   const { SSO_ISSUER, SSO_CLIENT_ID, SSO_CLIENT_SECRET, SSO_REDIRECT_URI } =
     process.env;
   if (!SSO_ISSUER || !SSO_CLIENT_ID || !SSO_CLIENT_SECRET || !SSO_REDIRECT_URI)
@@ -119,7 +119,7 @@ function isLocalHttp(url: URL): boolean {
 
 let configurationPromise: Promise<oidc.Configuration> | null = null;
 
-function getConfiguration(settings: SsoSettings): Promise<oidc.Configuration> {
+export function getConfiguration(settings: SsoSettings): Promise<oidc.Configuration> {
   configurationPromise ??= oidc
     .discovery(
       settings.issuer,

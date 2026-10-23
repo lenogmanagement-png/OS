@@ -209,4 +209,30 @@ export function adminDeleteSubDepartment(id: number) {
   });
 }
 
+// Server-to-server data connection with Lenog (super admin). The test runs
+// on the server; no Lenog token or secret ever reaches the browser.
+export interface LenogConnectionInfo {
+  configured: boolean;
+  systemApiAddress: string | null;
+}
+
+export type LenogConnectionResult =
+  | {
+      ok: true;
+      issuer: string;
+      system: { id: number | null; name: string };
+      checkedAt: string;
+    }
+  | { ok: false; error: string; message: string; checkedAt: string };
+
+export function adminGetLenogConnection() {
+  return request<LenogConnectionInfo>("/api/admin/lenog-connection");
+}
+
+export function adminTestLenogConnection() {
+  return request<LenogConnectionResult>("/api/admin/lenog-connection/test", {
+    method: "POST",
+  });
+}
+
 export { AuthApiError };
