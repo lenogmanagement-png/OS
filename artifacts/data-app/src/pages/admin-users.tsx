@@ -56,6 +56,7 @@ import {
   adminDeleteSubDepartment,
   adminGetLenogConnection,
   adminTestLenogConnection,
+  adminTestTmsLink,
   type PublicUser,
   type UserStatus,
   type ModuleKey,
@@ -934,6 +935,7 @@ function LenogConnectionPanel() {
 
   const test = useMutation({ mutationFn: adminTestLenogConnection });
   const result = test.data;
+  const tmsTest = useMutation({ mutationFn: adminTestTmsLink });
 
   return (
     <Card>
@@ -944,7 +946,7 @@ function LenogConnectionPanel() {
         <div>
           <p className="font-medium">Lenog Data Connection</p>
           <p className="text-sm text-muted-foreground">
-            Server-to-server connection with Lenog. No data is exchanged yet.
+            Server-to-server connection with Lenog, and through it with TMS.
           </p>
         </div>
         {expanded ? (
@@ -1002,6 +1004,48 @@ function LenogConnectionPanel() {
             )}
             {test.isError && (
               <p className="text-sm text-destructive">{String(test.error)}</p>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={tmsTest.isPending}
+                onClick={() => tmsTest.mutate()}
+                className="gap-1.5 shrink-0"
+              >
+                {tmsTest.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                Test ODOS → TMS
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                Reads TMS data through Lenog. Shows only whether each kind
+                came through.
+              </p>
+            </div>
+            {tmsTest.data && (
+              <ul className="text-sm space-y-1">
+                {tmsTest.data.results.map((r) => (
+                  <li key={r.resource} className="flex items-start gap-2">
+                    <Badge
+                      variant={r.ok ? "default" : "destructive"}
+                      className="shrink-0"
+                    >
+                      {r.ok ? "OK" : "Failed"}
+                    </Badge>
+                    <span>
+                      <span className="font-medium">{r.resource}</span>
+                      {r.message && (
+                        <span className="text-muted-foreground"> — {r.message}</span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {tmsTest.isError && (
+              <p className="text-sm text-destructive">{String(tmsTest.error)}</p>
             )}
           </div>
         </CardContent>

@@ -19,6 +19,7 @@ let otherKey: CryptoKey;
 let origin: string;
 let server: http.Server;
 let lenog: http.Server;
+let integration: typeof import("./lenogIntegration");
 let checkLenogConnection: typeof import("./lenogIntegration").checkLenogConnection;
 
 const lenogState = {
@@ -30,6 +31,10 @@ const lenogState = {
   // How many status calls to answer 401 before accepting a token.
   rejectStatus: 0,
   issuedTokens: new Set<string>(),
+  // The relay: Lenog's link list and what its relay endpoint does.
+  links: [] as { id: number; clientId?: string; name: string; resources: string[] }[],
+  relayCalls: [] as string[],
+  relayAnswer: null as null | { status: number; body: unknown },
 };
 
 function startLenog(): Promise<void> {
@@ -120,6 +125,28 @@ function startLenog(): Promise<void> {
       });
       return;
     }
+    const bearer = req.headers.authorization?.replace(/^Bearer /, "");
+    const tokenOk = !!bearer && lenogState.issuedTokens.has(bearer);
+    if (url.pathname === "/api/integration/v1/links") {
+      if (!tokenOk) return json(401, { error: "invalid_token" });
+      json(200, { targets: lenogState.links });
+      return;
+    }
+    const relay = /^\/api\/integration\/v1\/relay\/(\d+)\/([a-z][a-z0-9-]*)$/.exec(url.pathname);
+    if (relay) {
+      if (!tokenOk) return json(401, { error: "invalid_token" });
+      lenogState.relayCalls.push(`${relay[1]}/${relay[2]}${url.search}`);
+      const link = lenogState.links.find((l) => l.id === Number(relay[1]));
+      if (!link) return json(404, { error: "unknown_system" });
+      if (!link.resources.includes(relay[2]))
+        return json(403, { error: "link_not_enabled" });
+      const answer = lenogState.relayAnswer ?? {
+        status: 200,
+        body: { items: [{ id: 1, title: "A TMS task" }], nextCursor: null },
+      };
+      json(answer.status, answer.body);
+      return;
+    }
     json(404, { error: "not_found" });
   });
   return new Promise((resolve) =>
@@ -164,7 +191,8 @@ before(async () => {
   await startLenog();
 
   const { default: app } = await import("../app");
-  ({ checkLenogConnection } = await import("./lenogIntegration"));
+  integration = await import("./lenogIntegration");
+  ({ checkLenogConnection } = integration);
   server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -179,6 +207,16 @@ after(async () => {
 });
 
 beforeEach(() => {
+  lenogState.links = [
+    {
+      id: 7,
+      clientId: "sys_Lhbcf2ZaaSakjpik",
+      name: "Task Management System",
+      resources: ["tasks", "workload", "attendance", "routine-work"],
+    },
+  ];
+  lenogState.relayCalls = [];
+  lenogState.relayAnswer = null;
   lenogState.grantSupported = true;
   lenogState.connectionOn = true;
   lenogState.rejectStatus = 0;
@@ -308,4 +346,70 @@ test("the admin connection endpoints need a signed-in super admin", async () => 
     method: "POST",
   });
   assert.equal(post.status, 401);
+});
+
+/* ── ODOS → TMS through Lenog's relay ─────────────────────────────────── */
+
+test("TMS data is read through Lenog's relay, found by client ID", async () => {
+  // Listed under another name: the stable client ID is what matches.
+  lenogState.links[0].name = "Lenog Task Management";
+  const result = await integration.fetchFromTms("tasks", {
+    updatedSince: "2026-10-01T00:00:00Z",
+    limit: "50",
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.ok && result.body, {
+    items: [{ id: 1, title: "A TMS task" }],
+    nextCursor: null,
+  });
+  assert.deepEqual(lenogState.relayCalls, [
+    "7/tasks?updatedSince=2026-10-01T00%3A00%3A00Z&limit=50",
+  ]);
+});
+
+test("without client IDs in /links, TMS is found by Lenog's name for it", async () => {
+  // Also a new ID: the cached lookup (ID 7) is refused as unknown_system,
+  // so ODOS looks the target up again and retries once.
+  lenogState.links = [
+    { id: 8, name: "Task Management System", resources: ["tasks"] },
+  ];
+  const result = await integration.fetchFromTms("tasks");
+  assert.equal(result.ok, true);
+  assert.deepEqual(lenogState.relayCalls, ["7/tasks", "8/tasks"]);
+});
+
+test("Lenog's and TMS's refusals come back as their codes", async () => {
+  lenogState.links[0].resources = ["tasks"];
+  const notLinked = await integration.fetchFromTms("attendance");
+  assert.ok(!notLinked.ok && notLinked.status === 403 && notLinked.error === "link_not_enabled");
+
+  lenogState.relayAnswer = { status: 403, body: { error: "forbidden_resource" } };
+  const forbidden = await integration.fetchFromTms("tasks");
+  assert.ok(!forbidden.ok && forbidden.error === "forbidden_resource");
+});
+
+test("TMS rejecting Lenog's token is not mistaken for ODOS's own", async () => {
+  // Warm the token, then make TMS reject: Lenog turns that into 502.
+  await integration.fetchFromTms("tasks");
+  const issuedBefore = lenogState.tokensIssued;
+  lenogState.relayAnswer = { status: 502, body: { error: "target_rejected" } };
+  const result = await integration.fetchFromTms("tasks");
+  assert.ok(!result.ok && result.status === 502 && result.error === "target_rejected");
+  assert.equal(lenogState.tokensIssued, issuedBefore);
+});
+
+test("the TMS link check reports each resource without its data", async () => {
+  lenogState.links[0].resources = ["tasks", "workload"];
+  const results = await integration.checkTmsLink();
+  assert.deepEqual(
+    results.map((r) => [r.resource, r.ok, r.error ?? null]),
+    [
+      ["tasks", true, null],
+      ["workload", true, null],
+      ["attendance", false, "link_not_enabled"],
+      ["routine-work", false, "link_not_enabled"],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(results), /A TMS task/);
+  assert.match(lenogState.relayCalls[1], /^7\/workload\?from=\d{4}-\d{2}-\d{2}&to=/);
 });

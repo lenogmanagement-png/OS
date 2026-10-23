@@ -235,4 +235,21 @@ export function adminTestLenogConnection() {
   });
 }
 
+// Reads one small page of each TMS resource through Lenog's relay and
+// reports only whether it came through, never the data.
+export interface TmsResourceCheck {
+  resource: string;
+  ok: boolean;
+  status: number | null;
+  error?: string;
+  message?: string;
+}
+
+export function adminTestTmsLink() {
+  return request<{ results: TmsResourceCheck[]; checkedAt: string }>(
+    "/api/admin/lenog-connection/test-tms",
+    { method: "POST" },
+  );
+}
+
 export { AuthApiError };
