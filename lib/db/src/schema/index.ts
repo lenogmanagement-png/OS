@@ -82,3 +82,4 @@ export * from "./documentRevisions";
 export * from "./contractAlignmentItems";
 
 export * from "./supportServicesCostPlans";
+export * from "./aiAssistantConversations";
