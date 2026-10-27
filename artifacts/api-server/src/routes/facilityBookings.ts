@@ -1,15 +1,13 @@
 import { Router, type IRouter } from "express";
-import { eq, and, ne, asc } from "drizzle-orm";
+import { eq, asc } from "drizzle-orm";
 import {
   db,
   facilityResourcesTable,
   facilityBookingsTable,
   insertFacilityResourceSchema,
-  insertFacilityBookingSchema,
-  bookingsOverlap,
-  bookingBlocks,
-  type FacilityBooking,
 } from "@workspace/db";
+import { saveFacilityBooking } from "./facilityBookingOperations";
+import { facilityRoute, facilityWorkflowFor, FacilityWorkflowError } from "./facilityWorkflow";
 import { requireModule } from "../middlewares/auth";
 
 /**
@@ -137,172 +135,17 @@ router.get("/facility/bookings", async (_req, res): Promise<void> => {
   res.json(rows);
 });
 
-/**
- * The clash check. Returns the first blocking booking of the same resource
- * whose interval overlaps, or null.
- *
- * Done in JS over that resource's blocking bookings rather than as a SQL
- * predicate: `bookingsOverlap` is the single definition of "overlap" the
- * client warns from too, and a resource has few enough live bookings that
- * fetching them costs nothing. `excludeId` is the booking being edited — a
- * booking always overlaps itself.
- */
-async function findClash(
-  resourceId: number,
-  candidate: {
-    startDate: string;
-    startTime: string;
-    endDate: string;
-    endTime: string;
-  },
-  excludeId?: number,
-): Promise<FacilityBooking | null> {
-  const existing = await db
-    .select()
-    .from(facilityBookingsTable)
-    .where(
-      excludeId
-        ? and(
-            eq(facilityBookingsTable.resourceId, resourceId),
-            ne(facilityBookingsTable.id, excludeId),
-          )
-        : eq(facilityBookingsTable.resourceId, resourceId),
-    );
-  return (
-    existing.find((b) => bookingBlocks(b.status) && bookingsOverlap(b, candidate)) ??
-    null
-  );
-}
+router.post("/facility/bookings", facilityRoute(async (req, res): Promise<void> => {
+  const result = await saveFacilityBooking(req.user!, req.body);
+  res.status(result.duplicate ? 200 : 201).json(result.booking);
+}));
 
-const clashMessage = (clash: FacilityBooking, resourceName: string) =>
-  `${resourceName} is already booked ${clash.startDate} ${clash.startTime}–${clash.endDate} ${clash.endTime}` +
-  `${clash.requestedBy ? ` by ${clash.requestedBy}` : ""} (${clash.status}: ${clash.purpose}).`;
-
-router.post("/facility/bookings", async (req, res): Promise<void> => {
-  const parsed = insertFacilityBookingSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
-  const [resource] = await db
-    .select()
-    .from(facilityResourcesTable)
-    .where(eq(facilityResourcesTable.id, parsed.data.resourceId));
-  if (!resource) {
-    res.status(404).json({ error: "Resource not found" });
-    return;
-  }
-  if (!resource.active) {
-    res.status(400).json({
-      error: `${resource.name} is retired and cannot take new bookings.`,
-    });
-    return;
-  }
-
-  if (bookingBlocks(parsed.data.status)) {
-    const clash = await findClash(parsed.data.resourceId, parsed.data);
-    if (clash) {
-      res.status(409).json({ error: clashMessage(clash, resource.name) });
-      return;
-    }
-  }
-
-  // Who asked and who decided both come from the session, never the body.
-  const {
-    requestedBy: _r,
-    requestedById: _ri,
-    decidedBy: _d,
-    decidedById: _di,
-    decidedAt: _da,
-    ...data
-  } = parsed.data;
-  const [created] = await db
-    .insert(facilityBookingsTable)
-    .values({
-      ...(data as any),
-      requestedBy: displayName(req.user) || req.user?.email || null,
-      requestedById: req.user?.id ?? null,
-    })
-    .returning();
-  res.status(201).json(created);
-});
-
-router.patch("/facility/bookings/:id", async (req, res): Promise<void> => {
+router.patch("/facility/bookings/:id", facilityRoute(async (req, res): Promise<void> => {
   const id = Number(req.params.id);
-  if (!Number.isInteger(id)) {
-    res.status(400).json({ error: "Invalid id" });
-    return;
-  }
-  const [existing] = await db
-    .select()
-    .from(facilityBookingsTable)
-    .where(eq(facilityBookingsTable.id, id));
-  if (!existing) {
-    res.status(404).json({ error: "Booking not found" });
-    return;
-  }
-  const parsed = insertFacilityBookingSchema.safeParse({
-    ...existing,
-    ...req.body,
-  });
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
-  const [resource] = await db
-    .select()
-    .from(facilityResourcesTable)
-    .where(eq(facilityResourcesTable.id, parsed.data.resourceId));
-  if (!resource) {
-    res.status(404).json({ error: "Resource not found" });
-    return;
-  }
-
-  // Only re-checked when the booking still holds the resource: moving one to
-  // Cancelled must always be possible, whatever else is in the slot.
-  if (bookingBlocks(parsed.data.status)) {
-    const clash = await findClash(parsed.data.resourceId, parsed.data, id);
-    if (clash) {
-      res.status(409).json({ error: clashMessage(clash, resource.name) });
-      return;
-    }
-  }
-
-  const {
-    requestedBy: _r,
-    requestedById: _ri,
-    decidedBy: _d,
-    decidedById: _di,
-    decidedAt: _da,
-    ...data
-  } = parsed.data;
-
-  // A decision is stamped by whoever made it, at the moment they made it —
-  // and cleared if the booking goes back to Pending, so the stamp never
-  // outlives the decision it recorded.
-  const decided =
-    parsed.data.status !== existing.status &&
-    ["Approved", "Rejected"].includes(parsed.data.status)
-      ? {
-          decidedBy: displayName(req.user) || req.user?.email || null,
-          decidedById: req.user?.id ?? null,
-          decidedAt: new Date(),
-        }
-      : parsed.data.status === "Pending"
-        ? { decidedBy: null, decidedById: null, decidedAt: null }
-        : {
-            decidedBy: existing.decidedBy,
-            decidedById: existing.decidedById,
-            decidedAt: existing.decidedAt,
-          };
-
-  const [updated] = await db
-    .update(facilityBookingsTable)
-    .set({ ...(data as any), ...decided })
-    .where(eq(facilityBookingsTable.id, id))
-    .returning();
-  res.json(updated);
-});
+  if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) throw new FacilityWorkflowError(400, 'Invalid id');
+  const result = await saveFacilityBooking(req.user!, req.body, id);
+  res.json(result.booking);
+}));
 
 router.delete("/facility/bookings/:id", async (req, res): Promise<void> => {
   if (req.user?.role !== "super_admin") {
@@ -315,6 +158,11 @@ router.delete("/facility/bookings/:id", async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) {
     res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const [existing] = await db.select().from(facilityBookingsTable).where(eq(facilityBookingsTable.id, id));
+  if (existing?.formSubmissionId && await facilityWorkflowFor(db, existing.formSubmissionId)) {
+    res.status(409).json({ error: "Managed reservations are retained for request history." });
     return;
   }
   const [deleted] = await db

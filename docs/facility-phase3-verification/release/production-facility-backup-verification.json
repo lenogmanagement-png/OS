@@ -1,0 +1,26 @@
+{
+  "passed": true,
+  "tables": {
+    "facility_bookings": {
+      "count": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "facility_form_submissions": {
+      "count": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "facility_form_templates": {
+      "count": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "facility_resources": {
+      "count": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    }
+  },
+  "backupBytes": 28210,
+  "backupSha256": "5fd3bed0494b689d0f416af811a722edded2d416202ee1faf27fa5dd3ae4110e",
+  "scope": "Facility only; no unrelated OPS tables or accounts exported",
+  "durableOffHostBackupOrProviderRestorePointVerified": false,
+  "productionWritesPerformed": false
+}

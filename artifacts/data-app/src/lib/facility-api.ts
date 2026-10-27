@@ -24,18 +24,15 @@ export const FORM_CATEGORY_LABELS: Record<FormCategory, string> = {
   facility_booking: "Facility Booking",
 };
 
-export const FORM_FIELD_TYPES = [
-  "text",
-  "textarea",
-  "number",
-  "date",
-  "time",
-  "select",
-  "checkbox",
-  "email",
-  "phone",
-] as const;
-export type FormFieldType = (typeof FORM_FIELD_TYPES)[number];
+export {
+  FORM_FIELD_TYPES,
+  type FormFieldDef,
+  type FormFieldType,
+} from "../../../../lib/db/src/facility-form-rules";
+import type {
+  FormFieldDef,
+  FormFieldType,
+} from "../../../../lib/db/src/facility-form-rules";
 
 export const FORM_FIELD_TYPE_LABELS: Record<FormFieldType, string> = {
   text: "Short text",
@@ -47,17 +44,9 @@ export const FORM_FIELD_TYPE_LABELS: Record<FormFieldType, string> = {
   checkbox: "Checkbox",
   email: "Email",
   phone: "Phone",
+  radio: "Multiple choice (one answer)",
+  multiselect: "Multiple choice (several answers)",
 };
-
-export interface FormFieldDef {
-  key: string;
-  label: string;
-  type: FormFieldType;
-  required: boolean;
-  placeholder?: string;
-  helpText?: string;
-  options?: string[];
-}
 
 export const FORM_TEMPLATE_STATUSES = [
   "Draft",
@@ -378,3 +367,83 @@ export function fieldKeyFor(label: string, taken: string[]): string {
 }
 
 export { FacilityApiError };
+
+// My Requests uses the existing submissions. No independent request lifecycle.
+export type AvailableFacilityForm = Pick<FormTemplate, "id" | "name" | "description" | "category" | "status" | "fields" | "updatedAt" | "isBookingForm">;
+export interface MyFacilityRequest {
+  workflow?: FacilityWorkflow | null;
+  id: number;
+  reference: string;
+  templateId: number;
+  formName: string;
+  category: FormCategory;
+  createdAt: string;
+  status: BookingStatus | import("../../../../lib/db/src/facility-workflow-rules").FacilityRequestStatus | null;
+}
+export interface MyFacilityRequestDetails extends MyFacilityRequest {
+  history?: FacilityWorkflowEvent[];
+  values: Record<string, unknown>;
+  fieldSnapshot: FormFieldDef[] | null;
+  currentFields: FormFieldDef[];
+  remark: string | null;
+}
+export interface MyFacilityRequestDirectory {
+  items: MyFacilityRequest[];
+  total: number;
+  page: number;
+  pageSize: number;
+  lifecycleEnabled?: boolean;
+  summary: { total: number; pending: number; inProgress: number | null; completed: number; closed?:number; rejected?:number };
+}
+export function listMyFacilityForms() {
+  return request<AvailableFacilityForm[]>("/api/facility/my-requests/templates");
+}
+export function listMyFacilityRequests(filters: {
+  page: number; pageSize: number; search: string; category: string; status: string; sort: string; direction: string;
+}, signal?: AbortSignal) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) if (value !== "") query.set(key, String(value));
+  return request<MyFacilityRequestDirectory>(`/api/facility/my-requests?${query}`, { signal });
+}
+export function getMyFacilityRequest(id: number) {
+  return request<MyFacilityRequestDetails>(`/api/facility/my-requests/${id}`);
+}
+export function submitMyFacilityRequest(input: { templateId: number; templateUpdatedAt: string; values: Record<string, unknown>; remark?: string | null }) {
+  return request<{ submission: FormSubmission & { reference: string }; duplicate: boolean }>("/api/facility/my-requests", {
+    method: "POST", body: JSON.stringify(input),
+  });
+}
+
+// Workflow status is authoritative; legacy rows retain their booking status.
+export interface FacilityWorkflow {
+  submissionId: number; formName: string; category: FormCategory;
+  approvalRequired: boolean; status: import('../../../../lib/db/src/facility-workflow-rules').FacilityRequestStatus;
+  intakeChannel: "request" | "booking"; approvalDecision: "approved" | "rejected" | null; decidedById: number | null; decidedAt: string | null; decisionRemarks: string | null;
+  assigneeId: number | null; primaryBookingId: number | null; revision: number;
+  completionRemarks: string | null; closureRemarks: string | null; rejectionRemarks: string | null;
+  createdAt: string; updatedAt: string;
+}
+export interface FacilityWorkflowEvent { id:number; actorName:string; type:string; visibility:'employee'|'internal'; remarks:string; createdAt:string }
+export interface FacilityStaffMapping { userId:number; categories:FormCategory[]; coordinate:boolean; process:boolean; close:boolean }
+export interface FacilityApproverMapping { userId:number;categories:FormCategory[];enabled:boolean;updatedAt:string }
+export interface FacilityManagementAccess { staff:FacilityStaffMapping|null; canConfigure:boolean; canApprove:boolean; approver:FacilityApproverMapping|null; canManageApprovers:boolean; approvalNotice:string }
+export interface FacilityManagementDirectory { items:{workflow:FacilityWorkflow;reference:string;submittedBy:string|null;submittedAt:string;assigneeName:string|null}[];total:number;page:number;pageSize:number;summary:{status:string;count:number}[] }
+export interface FacilityManagementDetails { workflow:FacilityWorkflow;submission:FormSubmission;history:FacilityWorkflowEvent[];reference:string;assignees:{id:number;name:string}[] }
+export interface FacilityManagementConfiguration { approvers:FacilityApproverMapping[];staff:FacilityStaffMapping[];policies:{templateId:number;approvalRequired:boolean}[];templates:{id:number;name:string;category:FormCategory}[];users:{id:number;name:string;canWrite:boolean}[] }
+export const facilityManagementAccess = () => request<FacilityManagementAccess>('/api/facility/request-management/access');
+export function listFacilityManagedRequests(filters:Record<string,string|number>,signal?:AbortSignal){const q=new URLSearchParams();for(const [k,v]of Object.entries(filters))if(v!=='')q.set(k,String(v));return request<FacilityManagementDirectory>('/api/facility/request-management?'+q,{signal});}
+export const facilityManagedRequest = (id:number) => request<FacilityManagementDetails>(`/api/facility/request-management/${id}`);
+export const facilityManagementConfiguration = () => request<FacilityManagementConfiguration>('/api/facility/request-management/configuration');
+export const updateFacilityStaff = (id:number,body:Omit<FacilityStaffMapping,'userId'>) => request(`/api/facility/request-management/configuration/staff/${id}`,{method:'PATCH',body:JSON.stringify(body)});
+export const updateFacilityFormPolicy = (id:number,approvalRequired:boolean) => request(`/api/facility/request-management/configuration/forms/${id}`,{method:'PATCH',body:JSON.stringify({approvalRequired})});
+export const facilityRequestAction = (id:number,action:'assignment'|'transition'|'comments',body:unknown) => request(`/api/facility/request-management/${id}/${action}`,{method:'POST',body:JSON.stringify(body)});
+export const commentOnMyFacilityRequest = (id:number,remarks:string) => request(`/api/facility/my-requests/${id}/comments`,{method:'POST',body:JSON.stringify({remarks})});
+
+export const updateFacilityApprover = (id:number, body:{categories:FormCategory[];enabled:boolean;remarks:string;expectedUpdatedAt?:string|null}) => request(`/api/facility/request-management/configuration/approvers/${id}`,{method:"PATCH",body:JSON.stringify(body)});
+
+export interface FacilityApproverHistory {
+  items:{id:number;actorId:number;actorName:string;type:string;targetId:number;metadata:Record<string,unknown>;createdAt:string}[];
+  total:number;page:number;pageSize:number;
+}
+export const facilityApproverHistory=(page:number)=>request<FacilityApproverHistory>(`/api/facility/request-management/configuration/approvers/history?page=${page}`);
+export const replaceFacilityApprover=(body:{fromUserId:number;toUserId:number;categories:FormCategory[];remarks:string;expectedUpdatedAt:string;expectedTargetUpdatedAt:string|null})=>request('/api/facility/request-management/configuration/approvers/replace',{method:'POST',body:JSON.stringify(body)});

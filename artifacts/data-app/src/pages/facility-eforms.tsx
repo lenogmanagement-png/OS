@@ -1,3 +1,11 @@
+import { FacilityNavigation } from "@/components/facility-navigation";
+import { FacilityFormRenderer as FormRenderer } from "@/components/facility-form-renderer";
+import { useCanWrite } from "@/components/module-scope";
+import {
+  formDefinitionErrors,
+  validateFormValues,
+  visibleFormFields,
+} from "../../../../lib/db/src/facility-form-rules";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -12,6 +20,14 @@ import {
   Eye,
   Send,
   GripVertical,
+  Truck,
+  Package,
+  ShoppingBag,
+  CalendarDays,
+  ArrowUpRight,
+  Loader2,
+  Layers,
+  Inbox,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -90,6 +106,36 @@ import {
  *    the Fill button is disabled here so the rule is visible before the click.
  */
 
+const CATEGORY_LABELS: Record<FormCategory, string> = {
+  ...FORM_CATEGORY_LABELS,
+  office: "Office Procurement",
+};
+const CATEGORY_DETAILS = {
+  transport: {
+    icon: Truck,
+    description: "Travel, vehicles and transport needs",
+    accent: "bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300",
+  },
+  logistics: {
+    icon: Package,
+    description: "Deliveries, movements and logistics",
+    accent:
+      "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
+  },
+  office: {
+    icon: ShoppingBag,
+    description: "Office supplies and procurement",
+    accent:
+      "bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300",
+  },
+  facility_booking: {
+    icon: CalendarDays,
+    description: "Facilities, spaces and equipment",
+    accent:
+      "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+  },
+};
+
 const CATEGORY_STYLES: Record<FormCategory, string> = {
   transport: "bg-sky-100 text-sky-800 dark:bg-sky-400/20 dark:text-sky-200",
   logistics:
@@ -108,7 +154,13 @@ const STATUS_STYLES: Record<FormTemplateStatus, string> = {
     "bg-orange-100 text-orange-800 dark:bg-orange-400/20 dark:text-orange-200",
 };
 
-function Pill({ className, children }: { className: string; children: string }) {
+function Pill({
+  className,
+  children,
+}: {
+  className: string;
+  children: string;
+}) {
   return (
     <span
       className={`inline-block px-1.5 py-0.5 rounded-full text-[10px] font-medium whitespace-nowrap ${className}`}
@@ -146,17 +198,19 @@ function SummaryCard({
           ? `${hint} — click to ${active ? "clear this filter" : "show only these"}`
           : hint
       }
-      className={`group flex items-center gap-2 rounded-md border bg-card pl-0 pr-3 py-1.5 min-w-[150px] text-left transition-colors ${
+      className={`group flex items-center gap-3 rounded-xl border bg-card pl-0 pr-4 py-4 min-w-0 text-left transition-colors ${
         onClick ? "hover:bg-muted/40" : "cursor-default"
       } ${active ? "border-primary ring-1 ring-primary bg-primary/5" : "border-border"}`}
     >
       <span className={`w-1 self-stretch rounded-l-md ${accent}`} />
       <div className="pl-1 flex-1">
-        <div className="text-[10px] uppercase tracking-wide text-muted-foreground leading-none flex items-center gap-1">
+        <div className="text-xs font-medium text-muted-foreground leading-none flex items-center gap-1">
           {label}
           {active && <X className="w-2.5 h-2.5 text-primary" />}
         </div>
-        <div className={`text-base font-semibold leading-tight ${tone}`}>
+        <div
+          className={`mt-2 text-2xl font-semibold tabular-nums leading-tight ${tone}`}
+        >
           {value}
         </div>
       </div>
@@ -171,6 +225,7 @@ const emptyField = (taken: string[]): FormFieldDef => ({
   label: "",
   type: "text",
   required: false,
+  validation: {},
 });
 
 /** One row of the field builder. */
@@ -178,7 +233,8 @@ function FieldEditor({
   field,
   index,
   count,
-  otherKeys,
+  previousFields,
+  error,
   onChange,
   onMove,
   onRemove,
@@ -186,7 +242,8 @@ function FieldEditor({
   field: FormFieldDef;
   index: number;
   count: number;
-  otherKeys: string[];
+  previousFields: FormFieldDef[];
+  error?: string;
   onChange: (next: FormFieldDef) => void;
   onMove: (dir: -1 | 1) => void;
   onRemove: () => void;
@@ -206,12 +263,7 @@ function FieldEditor({
                 onChange({
                   ...field,
                   label,
-                  // The key follows the label only while the field is still
-                  // being named. Once it has one, it is frozen — submissions
-                  // store their answers under it.
-                  key: field.label.trim()
-                    ? field.key
-                    : fieldKeyFor(label || "field", otherKeys),
+                  key: field.key,
                 });
               }}
             />
@@ -224,7 +276,10 @@ function FieldEditor({
                 onChange({
                   ...field,
                   type: v as FormFieldType,
-                  options: v === "select" ? (field.options ?? [""]) : undefined,
+                  options: ["select", "radio", "multiselect"].includes(v)
+                    ? (field.options ?? [])
+                    : undefined,
+                  validation: {},
                 })
               }
             >
@@ -296,12 +351,12 @@ function FieldEditor({
         </div>
       </div>
 
-      {field.type === "select" && (
+      {["select", "radio", "multiselect"].includes(field.type) && (
         <div className="space-y-1.5 pl-6">
           <Label className="text-xs">Options (one per line)</Label>
           <Textarea
             rows={3}
-            value={(field.options ?? []).join("\n")}
+            defaultValue={(field.options ?? []).join("\n")}
             placeholder={"Sedan\nVan\n4x4"}
             onChange={(e) =>
               onChange({
@@ -316,6 +371,132 @@ function FieldEditor({
         </div>
       )}
 
+      <div className="grid gap-3 pl-6 sm:grid-cols-2">
+        <div className="space-y-2">
+          <Label className="text-xs">Validation rules</Label>
+          {(["number"].includes(field.type)
+            ? ["min", "max"]
+            : ["text", "textarea", "email", "phone"].includes(field.type)
+              ? ["minLength", "maxLength"]
+              : []
+          ).map((rule) => (
+            <label
+              key={rule}
+              className="flex items-center justify-between gap-2 text-xs text-muted-foreground"
+            >
+              {
+                {
+                  min: "Minimum value",
+                  max: "Maximum value",
+                  minLength: "Minimum characters",
+                  maxLength: "Maximum characters",
+                }[rule]
+              }
+              <Input
+                aria-label={`${field.label || "Question"} ${rule}`}
+                type="number"
+                className="h-8 w-24"
+                value={
+                  field.validation?.[
+                    rule as keyof NonNullable<FormFieldDef["validation"]>
+                  ] ?? ""
+                }
+                onChange={(e) =>
+                  onChange({
+                    ...field,
+                    validation: {
+                      ...field.validation,
+                      [rule]:
+                        e.target.value === ""
+                          ? undefined
+                          : Number(e.target.value),
+                    },
+                  })
+                }
+              />
+            </label>
+          ))}
+          <label className="flex items-center gap-2 text-xs">
+            <Checkbox
+              checked={!!field.validation}
+              onCheckedChange={(v) =>
+                onChange({ ...field, validation: v ? {} : undefined })
+              }
+            />{" "}
+            Validate answer format and limits
+          </label>
+        </div>
+        <div className="space-y-2">
+          <Label className="text-xs">Show this question</Label>
+          <select
+            aria-label={`${field.label || "Question"} condition question`}
+            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+            value={field.showWhen?.fieldKey ?? ""}
+            onChange={(e) =>
+              onChange({
+                ...field,
+                showWhen: e.target.value
+                  ? { fieldKey: e.target.value, operator: "equals", value: "" }
+                  : undefined,
+              })
+            }
+          >
+            <option value="">Always visible</option>
+            {previousFields.map((f) => (
+              <option key={f.key} value={f.key}>
+                {f.label || "Untitled question"}
+              </option>
+            ))}
+          </select>
+          {field.showWhen && (
+            <>
+              <select
+                aria-label={`${field.label} condition operator`}
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                value={field.showWhen.operator}
+                onChange={(e) =>
+                  onChange({
+                    ...field,
+                    showWhen: {
+                      ...field.showWhen!,
+                      operator: e.target.value as NonNullable<
+                        FormFieldDef["showWhen"]
+                      >["operator"],
+                    },
+                  })
+                }
+              >
+                <option value="equals">Answer equals</option>
+                <option value="not_equals">Answer does not equal</option>
+                <option value="includes">Answer includes</option>
+                <option value="not_empty">Has an answer</option>
+              </select>
+              {field.showWhen.operator !== "not_empty" && (
+                <Input
+                  aria-label={`${field.label} condition value`}
+                  placeholder="Matching value (checkbox: true or false)"
+                  value={String(field.showWhen.value ?? "")}
+                  onChange={(e) =>
+                    onChange({
+                      ...field,
+                      showWhen: { ...field.showWhen!, value: e.target.value },
+                    })
+                  }
+                />
+              )}
+            </>
+          )}
+          <p className="text-[11px] text-muted-foreground">
+            Conditions use an earlier question. Hidden questions are not
+            required.
+          </p>
+        </div>
+      </div>
+      {error && (
+        <p role="alert" className="pl-6 text-xs text-destructive">
+          {error}
+        </p>
+      )}
       <div className="flex items-center gap-2 pl-6">
         <Checkbox
           id={`req-${field.key}`}
@@ -333,112 +514,16 @@ function FieldEditor({
   );
 }
 
-/** Draws a template's fields as the form people actually fill in. */
-function FormRenderer({
-  fields,
-  values,
-  onChange,
-  disabled = false,
-}: {
-  fields: FormFieldDef[];
-  values: Record<string, unknown>;
-  onChange: (key: string, value: unknown) => void;
-  disabled?: boolean;
-}) {
-  if (fields.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground py-4 text-center">
-        This form has no questions yet.
-      </p>
-    );
-  }
-  return (
-    <div className="space-y-4">
-      {fields.map((f) => {
-        const value = values[f.key];
-        const common = {
-          id: f.key,
-          disabled,
-          placeholder: f.placeholder,
-        };
-        return (
-          <div key={f.key} className="space-y-1.5">
-            <Label htmlFor={f.key}>
-              {f.label || <span className="italic">Untitled</span>}
-              {f.required && <span className="text-destructive"> *</span>}
-            </Label>
-            {f.type === "textarea" ? (
-              <Textarea
-                {...common}
-                rows={3}
-                value={(value as string) ?? ""}
-                onChange={(e) => onChange(f.key, e.target.value)}
-              />
-            ) : f.type === "select" ? (
-              <Select
-                value={(value as string) ?? ""}
-                disabled={disabled}
-                onValueChange={(v) => onChange(f.key, v)}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder={f.placeholder || "Select…"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {(f.options ?? []).map((o) => (
-                    <SelectItem key={o} value={o}>
-                      {o}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : f.type === "checkbox" ? (
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id={f.key}
-                  disabled={disabled}
-                  checked={value === true}
-                  onCheckedChange={(v) => onChange(f.key, v === true)}
-                />
-                <Label htmlFor={f.key} className="text-sm font-normal">
-                  {f.placeholder || "Yes"}
-                </Label>
-              </div>
-            ) : (
-              <Input
-                {...common}
-                type={
-                  f.type === "number"
-                    ? "number"
-                    : f.type === "date"
-                      ? "date"
-                      : f.type === "time"
-                        ? "time"
-                        : f.type === "email"
-                          ? "email"
-                          : f.type === "phone"
-                            ? "tel"
-                            : "text"
-                }
-                value={(value as string) ?? ""}
-                onChange={(e) => onChange(f.key, e.target.value)}
-              />
-            )}
-            {f.helpText && (
-              <p className="text-xs text-muted-foreground">{f.helpText}</p>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/* ── Page ──────────────────────────────────────────────────────────── */
-
 export default function FacilityEformsPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { user } = useAuth();
+  const canWrite = useCanWrite();
+  const [previewValues, setPreviewValues] = useState<Record<string, unknown>>(
+    {},
+  );
+  const [builderAttempted, setBuilderAttempted] = useState(false);
+  const [builderServerError, setBuilderServerError] = useState("");
 
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
@@ -464,19 +549,28 @@ export default function FacilityEformsPage() {
     useState<FormTemplate | null>(null);
   const [pendingDelete, setPendingDelete] = useState<FormTemplate | null>(null);
 
-  const { data: templates, isLoading } = useQuery({
+  const {
+    data: templates,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["facility-form-templates"],
     queryFn: listFormTemplates,
   });
   const all = useMemo(() => templates ?? [], [templates]);
 
-  const { data: submissions } = useQuery({
-    queryKey: ["facility-form-submissions", viewingSubmissions?.id],
+  const {
+    data: submissions,
+    isLoading: submissionsLoading,
+    isError: submissionsError,
+  } = useQuery({
+    queryKey: ["facility-form-submissions", user?.id, viewingSubmissions?.id],
     queryFn: () => listFormSubmissions(viewingSubmissions!.id),
     enabled: !!viewingSubmissions,
   });
 
-  const canDelete = user?.role === "super_admin";
+  const canDelete = canWrite && user?.role === "super_admin";
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["facility-form-templates"] });
@@ -491,28 +585,31 @@ export default function FacilityEformsPage() {
     });
   }
 
-  const templatePayload = () => ({
+  const definitionErrors = formDefinitionErrors(fields);
+
+  const templatePayload = (status: FormTemplateStatus) => ({
     name: name.trim(),
     category,
     description: description.trim() || null,
-    status: templateStatus,
-    // A field never made it past being named — dropped rather than saved as
-    // an unlabelled question nobody can answer.
-    fields: fields.filter((f) => f.label.trim()),
+    status,
+    fields,
     isBookingForm,
   });
 
   const saveTemplate = useMutation({
-    mutationFn: () =>
+    mutationFn: (status: FormTemplateStatus) =>
       editing
-        ? updateFormTemplate(editing.id, templatePayload())
-        : createFormTemplate(templatePayload()),
+        ? updateFormTemplate(editing.id, templatePayload(status))
+        : createFormTemplate(templatePayload(status)),
     onSuccess: () => {
       invalidate();
       setBuilderOpen(false);
       toast({ title: editing ? "Template updated" : "Template created" });
     },
-    onError: (err: unknown) => failed(err, "Failed to save template"),
+    onError: (err: unknown) => {
+      setBuilderServerError(err instanceof Error ? err.message : String(err));
+      failed(err, "Failed to save template");
+    },
   });
 
   const removeTemplate = useMutation({
@@ -549,7 +646,19 @@ export default function FacilityEformsPage() {
     onError: (err: unknown) => failed(err, "Failed to delete"),
   });
 
+  function saveBuilder(status: FormTemplateStatus) {
+    setBuilderAttempted(true);
+    setBuilderServerError("");
+    if (!canWrite || !name.trim() || Object.keys(definitionErrors).length)
+      return;
+    saveTemplate.mutate(status);
+  }
+
   function openNew() {
+    if (!canWrite) return;
+    setBuilderAttempted(false);
+    setBuilderServerError("");
+    setPreviewValues({});
     setEditing(null);
     setName("");
     setCategory("transport");
@@ -561,6 +670,10 @@ export default function FacilityEformsPage() {
   }
 
   function openEdit(t: FormTemplate) {
+    if (!canWrite) return;
+    setBuilderAttempted(false);
+    setBuilderServerError("");
+    setPreviewValues({});
     setEditing(t);
     setName(t.name);
     setCategory(t.category);
@@ -572,6 +685,7 @@ export default function FacilityEformsPage() {
   }
 
   function openFill(t: FormTemplate) {
+    if (!canWrite) return;
     setFilling(t);
     // Checkboxes start explicitly false rather than absent, so an untouched
     // box submits as "no" instead of reading as an unanswered question.
@@ -590,7 +704,10 @@ export default function FacilityEformsPage() {
       draft: all.filter((t) => t.status === "Draft").length,
       submissions: all.reduce((s, t) => s + t.submissionCount, 0),
       byCategory: Object.fromEntries(
-        FORM_CATEGORIES.map((c) => [c, all.filter((t) => t.category === c).length]),
+        FORM_CATEGORIES.map((c) => [
+          c,
+          all.filter((t) => t.category === c).length,
+        ]),
       ) as Record<FormCategory, number>,
     }),
     [all],
@@ -606,7 +723,7 @@ export default function FacilityEformsPage() {
         if (!needle) return true;
         return [
           t.name,
-          FORM_CATEGORY_LABELS[t.category],
+          CATEGORY_LABELS[t.category],
           t.description,
           t.status,
           t.createdBy,
@@ -630,109 +747,165 @@ export default function FacilityEformsPage() {
     setStatusFilter([]);
   }
 
-  const fillMissing = (filling?.fields ?? []).filter((f) => {
-    if (!f.required) return false;
-    const v = fillValues[f.key];
-    if (f.type === "checkbox") return v === undefined || v === null;
-    return v === undefined || v === null || String(v).trim() === "";
-  });
+  const fillErrors = validateFormValues(filling?.fields ?? [], fillValues);
 
   return (
-    <div className="p-6 space-y-4">
-      <div className="flex items-start justify-between gap-4">
+    <div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-8">
+      <FacilityNavigation />
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold flex items-center gap-2">
-            <FileStack className="h-5 w-5" /> E-Form Templates
+          <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+            Facility Management
+          </p>
+          <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight sm:text-3xl">
+            <span className="rounded-xl bg-primary/10 p-2.5 text-primary">
+              <FileStack className="h-6 w-6" />
+            </span>
+            E-Form Templates
           </h1>
-          <p className="text-muted-foreground">
-            Build the transport, logistics, office and facility-booking forms,
-            then fill them in digitally — no paper, no separate form tool.
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+            Create consistent digital forms for everyday operations. Browse a
+            category, manage your templates, and review submitted answers.
           </p>
         </div>
-        <Button onClick={openNew} className="gap-1.5">
+        <Button
+          disabled={!canWrite || isLoading || isError}
+          onClick={openNew}
+          className="gap-2 self-start sm:self-auto"
+        >
           <Plus className="h-4 w-4" /> New Template
         </Button>
       </div>
-
-      <div className="border rounded-lg bg-card">
-        <div className="px-3 py-2 border-b flex flex-wrap items-stretch gap-2">
-          <SummaryCard
-            label="Templates"
-            hint="Every e-form template built"
-            value={summary.total}
-            accent="bg-slate-400"
-            tone="text-foreground"
-            active={false}
-          />
-          <SummaryCard
-            label="Published"
-            hint="Live and accepting submissions"
-            value={summary.published}
-            accent="bg-emerald-500"
-            tone="text-emerald-700 dark:text-emerald-300"
-            active={false}
-          />
-          <SummaryCard
-            label="Draft"
-            hint="Still being built — cannot be filled in yet"
-            value={summary.draft}
-            accent="bg-slate-300"
-            tone="text-muted-foreground"
-            active={false}
-          />
-          <SummaryCard
-            label="Submissions"
-            hint="Forms filled in across every template"
-            value={summary.submissions}
-            accent="bg-indigo-400"
-            tone="text-indigo-700 dark:text-indigo-300"
-            active={false}
-          />
-          {FORM_CATEGORIES.map((c) => (
-            <SummaryCard
-              key={c}
-              label={FORM_CATEGORY_LABELS[c]}
-              hint={`Templates in the ${FORM_CATEGORY_LABELS[c]} category`}
-              value={summary.byCategory[c]}
-              accent={
-                c === "transport"
-                  ? "bg-sky-400"
-                  : c === "logistics"
-                    ? "bg-amber-400"
-                    : c === "office"
-                      ? "bg-violet-400"
-                      : "bg-emerald-400"
-              }
-              tone="text-foreground"
-              active={cardFilter === c}
-              onClick={() => setCardFilter((cur) => (cur === c ? null : c))}
-            />
-          ))}
+      <div
+        className="grid grid-cols-2 gap-3 lg:grid-cols-4"
+        aria-label="Template statistics"
+      >
+        <SummaryCard
+          label="Total templates"
+          hint="All templates"
+          value={isLoading || isError ? "—" : summary.total}
+          accent="bg-slate-400"
+          tone="text-foreground"
+          active={false}
+        />
+        <SummaryCard
+          label="Published"
+          hint="Accepting submissions"
+          value={isLoading || isError ? "—" : summary.published}
+          accent="bg-emerald-500"
+          tone="text-emerald-700 dark:text-emerald-300"
+          active={statusFilter.length === 1 && statusFilter[0] === "Published"}
+          onClick={() =>
+            setStatusFilter((cur) =>
+              cur.length === 1 && cur[0] === "Published" ? [] : ["Published"],
+            )
+          }
+        />
+        <SummaryCard
+          label="Draft"
+          hint="Templates in preparation"
+          value={isLoading || isError ? "—" : summary.draft}
+          accent="bg-amber-400"
+          tone="text-foreground"
+          active={statusFilter.length === 1 && statusFilter[0] === "Draft"}
+          onClick={() =>
+            setStatusFilter((cur) =>
+              cur.length === 1 && cur[0] === "Draft" ? [] : ["Draft"],
+            )
+          }
+        />
+        <SummaryCard
+          label="Submissions"
+          hint="Answers received across all templates"
+          value={isLoading || isError ? "—" : summary.submissions}
+          accent="bg-indigo-400"
+          tone="text-foreground"
+          active={false}
+        />
+      </div>
+      <section aria-label="Form categories" className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold">Browse by category</h2>
+          <span className="text-xs text-muted-foreground">
+            Select a category to filter templates
+          </span>
         </div>
-
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {FORM_CATEGORIES.map((c) => {
+            const { icon: Icon, description, accent } = CATEGORY_DETAILS[c];
+            return (
+              <button
+                key={c}
+                type="button"
+                aria-pressed={cardFilter === c}
+                onClick={() => {
+                  setCardFilter((cur) => (cur === c ? null : c));
+                  setCategoryFilter([]);
+                }}
+                className={`group rounded-xl border bg-card p-5 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${cardFilter === c ? "border-primary ring-1 ring-primary" : "border-border"}`}
+              >
+                <div className="mb-4 flex items-center justify-between">
+                  <span className={`rounded-xl p-3 ${accent}`}>
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                </div>
+                <h3 className="font-semibold">{CATEGORY_LABELS[c]}</h3>
+                <p className="mt-1 min-h-10 text-xs leading-5 text-muted-foreground">
+                  {description}
+                </p>
+                <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">
+                  <span className="font-semibold tabular-nums text-foreground">
+                    {isLoading || isError ? "—" : summary.byCategory[c]}
+                  </span>{" "}
+                  templates{" "}
+                  <span className="float-right text-primary">
+                    {cardFilter === c ? "Selected" : "Browse forms"}
+                  </span>
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+      <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+        <div className="flex items-center justify-between border-b px-4 py-4">
+          <div>
+            <h2 className="text-base font-semibold">Template directory</h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {cardFilter ? CATEGORY_LABELS[cardFilter] : "All categories"} ·
+              Draft, published and archived forms
+            </p>
+          </div>
+          <Layers className="h-5 w-5 text-muted-foreground" />
+        </div>
         <div className="px-3 py-2 border-b flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px] max-w-xs">
+          <div className="relative min-w-[200px] flex-1">
             <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search templates"
               placeholder="Search templates and questions..."
-              className="pl-7 h-7 text-xs"
+              className="pl-8 h-9 text-sm"
             />
           </div>
           <MultiSelectFilter
             label="Category"
-            className="h-7 text-xs w-[190px]"
+            className="h-9 text-xs w-[190px]"
             selected={categoryFilter}
-            onChange={setCategoryFilter}
+            onChange={(v) => {
+              setCategoryFilter(v);
+              setCardFilter(null);
+            }}
             options={FORM_CATEGORIES.map((c) => ({
               value: c,
-              label: FORM_CATEGORY_LABELS[c],
+              label: CATEGORY_LABELS[c],
             }))}
           />
           <MultiSelectFilter
             label="Status"
-            className="h-7 text-xs w-[170px]"
+            className="h-9 text-xs w-[170px]"
             selected={statusFilter}
             onChange={setStatusFilter}
             options={FORM_TEMPLATE_STATUSES.map((s) => ({
@@ -750,8 +923,8 @@ export default function FacilityEformsPage() {
           )}
         </div>
 
-        <div className="overflow-auto max-h-[calc(100vh-24rem)]">
-          <table className="w-full text-[11px] border-collapse [&_th]:border-r [&_th]:border-border/60 [&_td]:border-r [&_td]:border-border/60">
+        <div className="overflow-auto max-h-[65vh]">
+          <table className="w-full text-xs border-collapse [&_th]:border-r [&_th]:border-border/60 [&_td]:border-r [&_td]:border-border/60">
             <thead className="sticky top-0 z-20 bg-muted shadow-[0_1px_0_0_hsl(var(--border))]">
               <tr className="border-b border-border bg-muted">
                 <th className="text-center px-2 py-2 font-semibold text-muted-foreground sticky left-0 bg-muted z-10 w-10">
@@ -789,17 +962,70 @@ export default function FacilityEformsPage() {
             <tbody>
               {isLoading && (
                 <tr>
-                  <td colSpan={10} className="text-center text-muted-foreground py-8 border-r-0">
-                    Loading…
+                  <td
+                    colSpan={10}
+                    className="text-center text-muted-foreground py-8 border-r-0"
+                  >
+                    <span
+                      role="status"
+                      className="inline-flex items-center gap-2"
+                    >
+                      <Loader2 className="h-4 w-4 animate-spin" /> Loading
+                      templates…
+                    </span>
                   </td>
                 </tr>
               )}
-              {!isLoading && rows.length === 0 && (
+              {isError && (
                 <tr>
-                  <td colSpan={10} className="text-center text-muted-foreground py-8 border-r-0">
-                    {filtersActive
-                      ? "No templates match these filters."
-                      : "No e-form templates built yet."}
+                  <td colSpan={10} className="p-8 text-center">
+                    <p role="alert" className="text-sm text-destructive">
+                      Unable to load templates.
+                    </p>
+                    <Button
+                      variant="outline"
+                      className="mt-3"
+                      onClick={() => refetch()}
+                    >
+                      Retry
+                    </Button>
+                  </td>
+                </tr>
+              )}
+              {!isLoading && !isError && rows.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={10}
+                    className="text-center text-muted-foreground py-8 border-r-0"
+                  >
+                    <Inbox className="mx-auto mb-3 h-8 w-8 text-muted-foreground/60" />
+                    <p className="text-sm font-medium text-foreground">
+                      {filtersActive
+                        ? "No matching templates"
+                        : "Your template directory is ready"}
+                    </p>
+                    <p className="mt-1 text-xs">
+                      {filtersActive
+                        ? "Try another search or clear your filters."
+                        : "Create your first template to start collecting digital forms."}
+                    </p>
+                    {filtersActive ? (
+                      <Button
+                        variant="outline"
+                        className="mt-4"
+                        onClick={clearFilters}
+                      >
+                        Clear filters
+                      </Button>
+                    ) : (
+                      <Button
+                        disabled={!canWrite}
+                        className="mt-4"
+                        onClick={openNew}
+                      >
+                        Create template
+                      </Button>
+                    )}
                   </td>
                 </tr>
               )}
@@ -815,7 +1041,7 @@ export default function FacilityEformsPage() {
                   }`}
                 >
                   <td
-                    className={`px-2 py-1.5 text-center text-muted-foreground sticky left-0 z-10 ${
+                    className={`px-3 py-3 text-center text-muted-foreground sticky left-0 z-10 ${
                       t.status === "Archived"
                         ? "bg-muted/40"
                         : i % 2
@@ -825,7 +1051,7 @@ export default function FacilityEformsPage() {
                   >
                     {i + 1}
                   </td>
-                  <td className="px-2 py-1.5 font-medium">
+                  <td className="px-3 py-3 font-medium">
                     {t.name}
                     {t.isBookingForm && (
                       <span className="ml-1.5 text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">
@@ -833,12 +1059,12 @@ export default function FacilityEformsPage() {
                       </span>
                     )}
                   </td>
-                  <td className="px-2 py-1.5 text-center">
+                  <td className="px-3 py-3 text-center">
                     <Pill className={CATEGORY_STYLES[t.category]}>
-                      {FORM_CATEGORY_LABELS[t.category]}
+                      {CATEGORY_LABELS[t.category]}
                     </Pill>
                   </td>
-                  <td className="px-2 py-1.5">
+                  <td className="px-3 py-3">
                     {t.description ? (
                       <span className="block whitespace-normal leading-tight max-w-[360px]">
                         {t.description}
@@ -847,10 +1073,10 @@ export default function FacilityEformsPage() {
                       <span className="text-muted-foreground">—</span>
                     )}
                   </td>
-                  <td className="px-2 py-1.5 text-center tabular-nums">
+                  <td className="px-3 py-3 text-center tabular-nums">
                     {(t.fields ?? []).length}
                   </td>
-                  <td className="px-2 py-1.5">
+                  <td className="px-3 py-3">
                     {(t.fields ?? []).length ? (
                       <span className="flex flex-wrap gap-1 max-w-[320px]">
                         {(t.fields ?? []).slice(0, 6).map((f) => (
@@ -875,10 +1101,10 @@ export default function FacilityEformsPage() {
                       <span className="text-muted-foreground">—</span>
                     )}
                   </td>
-                  <td className="px-2 py-1.5 text-center">
+                  <td className="px-3 py-3 text-center">
                     <Pill className={STATUS_STYLES[t.status]}>{t.status}</Pill>
                   </td>
-                  <td className="px-2 py-1.5 text-center tabular-nums">
+                  <td className="px-3 py-3 text-center tabular-nums">
                     {t.submissionCount > 0 ? (
                       <button
                         className="text-primary hover:underline font-medium"
@@ -890,18 +1116,18 @@ export default function FacilityEformsPage() {
                       <span className="text-muted-foreground">0</span>
                     )}
                   </td>
-                  <td className="px-2 py-1.5 whitespace-nowrap">
+                  <td className="px-3 py-3 whitespace-nowrap">
                     {t.createdBy || (
                       <span className="text-muted-foreground">—</span>
                     )}
                   </td>
-                  <td className="px-2 py-1.5 text-center border-r-0">
+                  <td className="px-3 py-3 text-center border-r-0">
                     <div className="flex items-center justify-center gap-0.5">
                       <Button
                         size="icon"
                         variant="ghost"
                         className="h-6 w-6"
-                        disabled={t.status !== "Published"}
+                        disabled={!canWrite || t.status !== "Published"}
                         onClick={() => openFill(t)}
                         title={
                           t.status === "Published"
@@ -924,6 +1150,7 @@ export default function FacilityEformsPage() {
                         size="icon"
                         variant="ghost"
                         className="h-6 w-6"
+                        disabled={!canWrite}
                         onClick={() => openEdit(t)}
                         title="Edit template"
                       >
@@ -962,15 +1189,35 @@ export default function FacilityEformsPage() {
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-5 py-2">
-            <div className="grid grid-cols-3 gap-4">
-              <div className="space-y-1.5 col-span-2">
+            {builderAttempted && Object.keys(definitionErrors).length > 0 && (
+              <p role="alert" className="text-sm text-destructive">
+                Correct the highlighted questions before saving.
+              </p>
+            )}
+            {builderServerError && (
+              <p role="alert" className="text-sm text-destructive">
+                {builderServerError}
+              </p>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="tpl-name">Template Name</Label>
                 <Input
                   id="tpl-name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Transport Request Form"
+                  aria-invalid={builderAttempted && !name.trim()}
+                  aria-describedby="template-name-error"
                 />
+                {builderAttempted && !name.trim() && (
+                  <p
+                    id="template-name-error"
+                    className="text-xs text-destructive"
+                  >
+                    Template name is required.
+                  </p>
+                )}
               </div>
               <div className="space-y-1.5">
                 <Label>Category</Label>
@@ -984,7 +1231,7 @@ export default function FacilityEformsPage() {
                   <SelectContent>
                     {FORM_CATEGORIES.map((c) => (
                       <SelectItem key={c} value={c}>
-                        {FORM_CATEGORY_LABELS[c]}
+                        {CATEGORY_LABELS[c]}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1003,7 +1250,7 @@ export default function FacilityEformsPage() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-4 items-start">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
               <div className="space-y-1.5">
                 <Label>Status</Label>
                 <Select
@@ -1080,7 +1327,12 @@ export default function FacilityEformsPage() {
                     field={f}
                     index={i}
                     count={fields.length}
-                    otherKeys={fields.filter((_, j) => j !== i).map((x) => x.key)}
+                    previousFields={fields.slice(0, i)}
+                    error={
+                      builderAttempted && Object.hasOwn(definitionErrors, f.key)
+                        ? definitionErrors[f.key]
+                        : undefined
+                    }
                     onChange={(next) =>
                       setFields((cur) =>
                         cur.map((x, j) => (j === i ? next : x)),
@@ -1105,13 +1357,22 @@ export default function FacilityEformsPage() {
 
             {fields.some((f) => f.label.trim()) && (
               <div className="border-t pt-4 space-y-3">
-                <h3 className="text-sm font-semibold">Preview</h3>
-                <div className="rounded-md border border-border bg-muted/30 p-4">
+                <h3 className="text-sm font-semibold">Live preview</h3>
+                <p className="text-xs text-muted-foreground">
+                  Try answers to check validation and conditional questions.
+                  Preview answers are never saved.
+                </p>
+                <div
+                  role="region"
+                  aria-label="Live form preview"
+                  className="rounded-md border border-border bg-muted/30 p-4"
+                >
                   <FormRenderer
                     fields={fields.filter((f) => f.label.trim())}
-                    values={{}}
-                    onChange={() => {}}
-                    disabled
+                    values={previewValues}
+                    onChange={(key, value) =>
+                      setPreviewValues((cur) => ({ ...cur, [key]: value }))
+                    }
                   />
                 </div>
               </div>
@@ -1121,11 +1382,30 @@ export default function FacilityEformsPage() {
             <Button variant="outline" onClick={() => setBuilderOpen(false)}>
               Cancel
             </Button>
+            {templateStatus === "Archived" && (
+              <Button
+                variant="outline"
+                disabled={!canWrite || saveTemplate.isPending}
+                onClick={() => saveBuilder("Archived")}
+              >
+                Save archived
+              </Button>
+            )}
             <Button
-              disabled={!name.trim() || saveTemplate.isPending}
-              onClick={() => saveTemplate.mutate()}
+              variant="outline"
+              disabled={!canWrite || saveTemplate.isPending}
+              onClick={() => saveBuilder("Draft")}
             >
-              {editing ? "Save changes" : "Create template"}
+              Save as Draft
+            </Button>
+            <Button
+              disabled={!canWrite || saveTemplate.isPending}
+              onClick={() => saveBuilder("Published")}
+            >
+              {saveTemplate.isPending && (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              )}{" "}
+              Publish
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1159,9 +1439,14 @@ export default function FacilityEformsPage() {
                 onChange={(e) => setFillRemark(e.target.value)}
               />
             </div>
-            {fillMissing.length > 0 && (
+            {Object.keys(fillErrors).length > 0 && (
               <p className="text-xs text-destructive">
-                Still required: {fillMissing.map((f) => f.label).join(", ")}
+                {Object.entries(fillErrors)
+                  .map(
+                    ([key, error]) =>
+                      `${filling?.fields.find((f) => f.key === key)?.label}: ${error}`,
+                  )
+                  .join(" ")}
               </p>
             )}
           </div>
@@ -1170,7 +1455,11 @@ export default function FacilityEformsPage() {
               Cancel
             </Button>
             <Button
-              disabled={fillMissing.length > 0 || submitForm.isPending}
+              disabled={
+                !canWrite ||
+                Object.keys(fillErrors).length > 0 ||
+                submitForm.isPending
+              }
               onClick={() => submitForm.mutate()}
             >
               Submit
@@ -1186,21 +1475,38 @@ export default function FacilityEformsPage() {
       >
         <DialogContent className="max-w-4xl max-h-[88vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>
-              Submissions — {viewingSubmissions?.name}
-            </DialogTitle>
+            <DialogTitle>Submissions — {viewingSubmissions?.name}</DialogTitle>
           </DialogHeader>
           <div className="py-2 space-y-3">
-            {(submissions ?? []).length === 0 && (
-              <p className="text-sm text-muted-foreground text-center py-8">
-                Nobody has filled this form in yet.
+            {user?.role !== "super_admin" && <p className="text-xs text-muted-foreground">Only your submissions are shown.</p>}
+            {submissionsLoading && (
+              <p
+                role="status"
+                className="flex items-center gap-2 text-sm text-muted-foreground"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading
+                submissions…
               </p>
             )}
+            {submissionsError && (
+              <p role="alert" className="text-sm text-destructive">
+                Could not load submissions. Close and reopen to retry.
+              </p>
+            )}
+            {!submissionsLoading &&
+              !submissionsError &&
+              (submissions ?? []).length === 0 && (
+                <p className="text-sm text-muted-foreground text-center py-8">
+                  {user?.role === "super_admin" ? "Nobody has filled this form in yet." : "You have not submitted this form yet."}
+                </p>
+              )}
             {(submissions ?? []).map((s) => {
               // The questions as they stood when this was filled in, so an
               // edited template never relabels an old answer.
-              const shape =
-                s.fieldSnapshot ?? viewingSubmissions?.fields ?? [];
+              const shape = visibleFormFields(
+                s.fieldSnapshot ?? viewingSubmissions?.fields ?? [],
+                s.values,
+              );
               return (
                 <div
                   key={s.id}
@@ -1240,7 +1546,9 @@ export default function FacilityEformsPage() {
                                   v === null ||
                                   String(v).trim() === ""
                                 ? "—"
-                                : String(v)}
+                                : Array.isArray(v)
+                                  ? v.join(", ")
+                                  : String(v)}
                           </dd>
                         </div>
                       );
@@ -1264,9 +1572,7 @@ export default function FacilityEformsPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              Delete "{pendingDelete?.name}"?
-            </AlertDialogTitle>
+            <AlertDialogTitle>Delete "{pendingDelete?.name}"?</AlertDialogTitle>
             <AlertDialogDescription>
               {pendingDelete?.submissionCount
                 ? `This will also delete all ${pendingDelete.submissionCount} submission(s) made against it. Archiving the template keeps them.`

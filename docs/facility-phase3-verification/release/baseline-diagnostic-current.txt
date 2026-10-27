@@ -1,0 +1,11 @@
+✔ Contract Management: a single grant shows only its module and survives reload (1564.680687ms)
+✔ refresh, focus and periodic revalidation update grants and view-only without a logout (1411.502191ms)
+✔ admin directory includes unassigned LOS accounts and saves exact grants without overlapping edits (1955.191735ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5358.518447

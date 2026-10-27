@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, desc } from "drizzle-orm";
+import { and, eq, desc } from "drizzle-orm";
 import {
   db,
   facilityFormTemplatesTable,
@@ -8,6 +8,10 @@ import {
   insertFacilityFormSubmissionSchema,
   type FormFieldDef,
 } from "@workspace/db";
+import { validateFormValues, visibleFormValues } from "../../../../lib/db/src/facility-form-rules";
+import { enrolFacilitySubmission, facilityRoute, FacilityWorkflowError, facilityRetainsRecord } from "./facilityWorkflow";
+import facilityRequestManagementRouter from "./facilityRequestManagement";
+import facilityRequestsRouter from "./facilityRequests";
 import { requireModule } from "../middlewares/auth";
 
 /**
@@ -119,6 +123,10 @@ router.delete("/facility/form-templates/:id", async (req, res): Promise<void> =>
     res.status(400).json({ error: "Invalid id" });
     return;
   }
+  if (await facilityRetainsRecord(id, "template")) {
+    res.status(409).json({error:"Managed requests and configured workflows are retained. Archive this template instead."});
+    return;
+  }
   const [deleted] = await db
     .delete(facilityFormTemplatesTable)
     .where(eq(facilityFormTemplatesTable.id, id))
@@ -133,14 +141,16 @@ router.delete("/facility/form-templates/:id", async (req, res): Promise<void> =>
 /** Submissions, newest first. `?templateId=` narrows to one form. */
 router.get("/facility/form-submissions", async (req, res): Promise<void> => {
   const { templateId } = req.query;
-  let where;
+  // The existing module grant permits form access, not access to colleagues' private answers.
+  // Super admins retain their existing administrative visibility.
+  let where = req.user?.role === "super_admin" ? undefined : eq(facilityFormSubmissionsTable.submittedById, req.user!.id);
   if (templateId !== undefined) {
     const id = Number(templateId);
     if (!Number.isInteger(id)) {
       res.status(400).json({ error: "Invalid templateId" });
       return;
     }
-    where = eq(facilityFormSubmissionsTable.templateId, id);
+    where = and(where, eq(facilityFormSubmissionsTable.templateId, id));
   }
   const rows = await db
     .select()
@@ -150,25 +160,22 @@ router.get("/facility/form-submissions", async (req, res): Promise<void> => {
   res.json(rows);
 });
 
-router.post("/facility/form-submissions", async (req, res): Promise<void> => {
+router.post("/facility/form-submissions", facilityRoute(async (req, res): Promise<void> => {
   const parsed = insertFacilityFormSubmissionSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const [template] = await db
+  const created = await db.transaction(async (tx) => {
+  const [template] = await tx
     .select()
     .from(facilityFormTemplatesTable)
     .where(eq(facilityFormTemplatesTable.id, parsed.data.templateId));
   if (!template) {
-    res.status(404).json({ error: "Template not found" });
-    return;
+    throw new FacilityWorkflowError(404, "Template not found");
   }
   if (template.status !== "Published") {
-    res.status(400).json({
-      error: `"${template.name}" is ${template.status.toLowerCase()} — only a published form can be filled in.`,
-    });
-    return;
+    throw new FacilityWorkflowError(400, 'Only a published form can be filled in.');
   }
 
   // Required fields are checked here rather than in the Zod schema because
@@ -176,34 +183,29 @@ router.post("/facility/form-submissions", async (req, res): Promise<void> => {
   // know it without the template in hand.
   const fields = (template.fields ?? []) as FormFieldDef[];
   const values = parsed.data.values as Record<string, unknown>;
-  const missing = fields
-    .filter((f) => {
-      if (!f.required) return false;
-      const v = values[f.key];
-      // An unticked checkbox is a real answer ("no"), not a missing one.
-      if (f.type === "checkbox") return v === undefined || v === null;
-      return v === undefined || v === null || String(v).trim() === "";
-    })
-    .map((f) => f.label);
-  if (missing.length) {
-    res.status(400).json({ error: `Required: ${missing.join(", ")}` });
-    return;
+  const fieldErrors = validateFormValues(fields, values);
+  if (Object.keys(fieldErrors).length) {
+    throw new FacilityWorkflowError(400, 'Please correct the highlighted answers.', fieldErrors);
   }
 
   const { submittedBy: _s, submittedById: _i, ...data } = parsed.data;
-  const [created] = await db
+  const [created] = await tx
     .insert(facilityFormSubmissionsTable)
     .values({
       ...(data as any),
       // The questions as they stood at submission time. Templates get edited;
       // without this a March answer is re-read against September's labels.
       fieldSnapshot: fields,
+      values: visibleFormValues(fields, values),
       submittedBy: displayName(req.user) || req.user?.email || null,
       submittedById: req.user?.id ?? null,
     })
     .returning();
+  await enrolFacilitySubmission(tx, created, template, req.user!, template.isBookingForm ? "booking" : "request");
+  return created;
+  });
   res.status(201).json(created);
-});
+}));
 
 router.delete(
   "/facility/form-submissions/:id",
@@ -219,6 +221,10 @@ router.delete(
       res.status(400).json({ error: "Invalid id" });
       return;
     }
+    if (await facilityRetainsRecord(id, "submission")) {
+      res.status(409).json({error:"Managed submissions are retained for request history."});
+      return;
+    }
     const [deleted] = await db
       .delete(facilityFormSubmissionsTable)
       .where(eq(facilityFormSubmissionsTable.id, id))
@@ -230,5 +236,8 @@ router.delete(
     res.json({ ok: true });
   },
 );
+
+router.use(facilityRequestManagementRouter);
+router.use(facilityRequestsRouter);
 
 export default router;

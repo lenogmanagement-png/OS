@@ -1,3 +1,4 @@
+import { usersTable } from "./users";
 import {
   pgTable,
   serial,
@@ -8,7 +9,9 @@ import {
   jsonb,
   timestamp,
   index,
+  check,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -46,31 +49,17 @@ export const FORM_CATEGORY_LABELS: Record<FormCategory, string> = {
   facility_booking: "Facility Booking",
 };
 
-/** Field kinds the builder offers and the renderer knows how to draw. */
-export const FORM_FIELD_TYPES = [
-  "text",
-  "textarea",
-  "number",
-  "date",
-  "time",
-  "select",
-  "checkbox",
-  "email",
-  "phone",
-] as const;
-export type FormFieldType = (typeof FORM_FIELD_TYPES)[number];
-
-export interface FormFieldDef {
-  /** Stable within the template; the key a submission's values are stored under. */
-  key: string;
-  label: string;
-  type: FormFieldType;
-  required: boolean;
-  placeholder?: string;
-  helpText?: string;
-  /** Only meaningful for `select`. */
-  options?: string[];
-}
+// Optional field metadata lives in the existing JSONB definition; no table change.
+import {
+  FORM_FIELD_TYPES,
+  formDefinitionErrors,
+  type FormFieldDef,
+} from "../facility-form-rules";
+export {
+  FORM_FIELD_TYPES,
+  type FormFieldDef,
+  type FormFieldType,
+} from "../facility-form-rules";
 
 export const FORM_TEMPLATE_STATUSES = ["Draft", "Published", "Archived"] as const;
 export type FormTemplateStatus = (typeof FORM_TEMPLATE_STATUSES)[number];
@@ -286,6 +275,21 @@ export const formFieldDefSchema = z.object({
   placeholder: z.string().optional(),
   helpText: z.string().optional(),
   options: z.array(z.string()).optional(),
+  validation: z
+    .object({
+      min: z.number().finite().optional(),
+      max: z.number().finite().optional(),
+      minLength: z.number().int().nonnegative().optional(),
+      maxLength: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
+  showWhen: z
+    .object({
+      fieldKey: required("Condition question"),
+      operator: z.enum(["equals", "not_equals", "includes", "not_empty"]),
+      value: z.union([z.string(), z.boolean()]).optional(),
+    })
+    .optional(),
 });
 
 export const insertFacilityFormTemplateSchema = createInsertSchema(
@@ -302,17 +306,17 @@ export const insertFacilityFormTemplateSchema = createInsertSchema(
     createdBy: z.string().trim().nullable().optional(),
     createdById: z.number().int().nullable().optional(),
   })
-  .refine(
-    (v) => new Set(v.fields.map((f) => f.key)).size === v.fields.length,
-    { path: ["fields"], message: "Two fields cannot share the same key" },
-  )
-  .refine(
-    // A select with nothing to select from renders as a dead control, and the
-    // builder has no other way to catch it.
-    (v) =>
-      v.fields.every((f) => f.type !== "select" || (f.options?.length ?? 0) > 0),
-    { path: ["fields"], message: "A dropdown field needs at least one option" },
-  );
+  .superRefine((v, ctx) => {
+    const errors = formDefinitionErrors(v.fields);
+    v.fields.forEach((field, i) => {
+      if (Object.hasOwn(errors, field.key))
+        ctx.addIssue({
+          code: "custom",
+          path: ["fields", i],
+          message: errors[field.key],
+        });
+    });
+  });
 
 export const insertFacilityFormSubmissionSchema = createInsertSchema(
   facilityFormSubmissionsTable,
@@ -430,3 +434,83 @@ export type FacilityFormSubmission =
   typeof facilityFormSubmissionsTable.$inferSelect;
 export type FacilityResource = typeof facilityResourcesTable.$inferSelect;
 export type FacilityBooking = typeof facilityBookingsTable.$inferSelect;
+
+// Phase 3 adds state around existing submissions; historical submissions are never backfilled.
+export const facilityRequestStaffTable = pgTable("facility_request_staff", {
+  userId: integer("user_id").primaryKey(),
+  categories: text("categories").array().notNull(),
+  coordinate: boolean("coordinate").notNull().default(false),
+  process: boolean("process").notNull().default(false),
+  close: boolean("close").notNull().default(false),
+  configuredById: integer("configured_by_id").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => ({ scope: check("facility_staff_scope_check", sql`cardinality(${t.categories}) > 0 AND ${t.categories} <@ ARRAY['transport','logistics','office','facility_booking']::text[]`) }));
+export const facilityFormWorkflowPoliciesTable = pgTable("facility_form_workflow_policies", {
+  templateId: integer("template_id").primaryKey().references(() => facilityFormTemplatesTable.id, { onDelete: "restrict" }),
+  approvalRequired: boolean("approval_required").notNull().default(false),
+  configuredById: integer("configured_by_id").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const facilityRequestWorkflowsTable = pgTable("facility_request_workflows", {
+  submissionId: integer("submission_id").primaryKey().references(() => facilityFormSubmissionsTable.id, { onDelete: "restrict" }),
+  formName: text("form_name").notNull(),
+  category: text("category").notNull(),
+  approvalRequired: boolean("approval_required").notNull(),
+  intakeChannel: text("intake_channel").notNull().default("request"),
+  approvalDecision: text("approval_decision"),
+  decidedById: integer("decided_by_id").references(() => usersTable.id, { onDelete: "restrict" }),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  decisionRemarks: text("decision_remarks"),
+  status: text("status").notNull().default("Submitted"),
+  assigneeId: integer("assignee_id"),
+  primaryBookingId: integer("primary_booking_id").unique().references(() => facilityBookingsTable.id, { onDelete: "restrict" }),
+  revision: integer("revision").notNull().default(0),
+  completionRemarks: text("completion_remarks"),
+  closureRemarks: text("closure_remarks"),
+  rejectionRemarks: text("rejection_remarks"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => ({ queue: index("facility_request_queue_idx").on(t.category, t.status), assignee: index("facility_request_assignee_idx").on(t.assigneeId),
+ intakeCheck: check("facility_request_workflows_intake_channel_check", sql`${t.intakeChannel} IN ('request','booking')`),
+ decisionValueCheck: check("facility_request_workflows_approval_decision_check", sql`${t.approvalDecision} IN ('approved','rejected')`),
+ decisionCheck: check("facility_workflow_decision_check", sql`(${t.approvalDecision} IS NULL AND ${t.decidedById} IS NULL AND ${t.decidedAt} IS NULL AND ${t.decisionRemarks} IS NULL) OR (${t.approvalDecision} IS NOT NULL AND ${t.decidedById} IS NOT NULL AND ${t.decidedAt} IS NOT NULL AND ${t.decisionRemarks} IS NOT NULL AND length(trim(${t.decisionRemarks})) > 0)`),
+ state: check("facility_workflow_status_check", sql`${t.status} IN ('Submitted','Under Review','Awaiting Approval','In Progress','Completed','Closed','Rejected')`),
+ revisionCheck: check("facility_workflow_revision_check", sql`${t.revision} >= 0`),
+ approvalCheck: check("facility_workflow_approval_check", sql`${t.status} NOT IN ('In Progress','Completed','Closed') OR NOT ${t.approvalRequired} OR (${t.approvalDecision} = 'approved' AND ${t.approvalDecision} IS NOT NULL)`),
+ pendingCheck: check("facility_workflow_pending_check", sql`${t.status} <> 'Awaiting Approval' OR ${t.approvalRequired}`),
+ completionCheck: check("facility_workflow_completion_check", sql`${t.status} NOT IN ('Completed','Closed') OR (${t.completionRemarks} IS NOT NULL AND length(trim(${t.completionRemarks})) > 0)`),
+ closureCheck: check("facility_workflow_closure_check", sql`${t.status} <> 'Closed' OR (${t.closureRemarks} IS NOT NULL AND length(trim(${t.closureRemarks})) > 0)`),
+ rejectionCheck: check("facility_workflow_rejection_check", sql`${t.status} <> 'Rejected' OR (${t.rejectionRemarks} IS NOT NULL AND length(trim(${t.rejectionRemarks})) > 0)`)
+}));
+export const facilityRequestEventsTable = pgTable("facility_request_events", {
+  id: serial("id").primaryKey(),
+  submissionId: integer("submission_id").notNull().references(() => facilityRequestWorkflowsTable.submissionId, { onDelete: "restrict" }),
+  actorId: integer("actor_id").notNull(),
+  actorName: text("actor_name").notNull(),
+  type: text("type").notNull(),
+  visibility: text("visibility").notNull().default("employee"),
+  remarks: text("remarks").notNull(),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => ({ history: index("facility_request_history_idx").on(t.submissionId, t.id), visibilityCheck: check("facility_event_visibility_check", sql`${t.visibility} IN ('employee','internal')`) }));
+export const facilityRequestConfigEventsTable = pgTable("facility_request_config_events", {
+  id: serial("id").primaryKey(), actorId: integer("actor_id").notNull(),
+  type: text("type").notNull(), targetId: integer("target_id").notNull(),
+  metadata: jsonb("metadata").$type<Record<string,unknown>>().notNull(),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
+});
+
+export const facilityApprovalConfigurationAuthoritiesTable = pgTable("facility_approval_configuration_authorities", {
+  userId: integer("user_id").primaryKey().references(() => usersTable.id, { onDelete: "restrict" }),
+  authorityReference: text("authority_reference").notNull(),
+  verifiedById: integer("verified_by_id").notNull().references(() => usersTable.id, { onDelete: "restrict" }),
+  verifiedAt: timestamp("verified_at", {withTimezone:true}).notNull().defaultNow(),
+  enabled: boolean("enabled").notNull().default(true),
+}, t => ({referenceCheck:check("facility_approval_configuration_autho_authority_reference_check",sql`length(trim(${t.authorityReference})) > 0`),verificationCheck:check("facility_approval_configuration_authorities_check",sql`${t.userId} <> ${t.verifiedById}`)}));
+export const facilityRequestApproversTable = pgTable("facility_request_approvers", {
+  userId: integer("user_id").primaryKey().references(() => usersTable.id, { onDelete: "restrict" }),
+  categories: text("categories").array().notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  configuredById: integer("configured_by_id").notNull().references(() => usersTable.id, { onDelete: "restrict" }),
+  updatedAt: timestamp("updated_at", {withTimezone:true}).notNull().defaultNow(),
+}, t => ({ scope:check("facility_request_approvers_categories_check",sql`cardinality(${t.categories}) > 0 AND ${t.categories} <@ ARRAY['transport','logistics','office','facility_booking']::text[]`)}));

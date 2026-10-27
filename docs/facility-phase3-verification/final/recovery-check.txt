@@ -1,0 +1,1 @@
+PASS: disposable PostgreSQL dump/restore preserved every row in all 11 Facility tables. No existing or production records copied.

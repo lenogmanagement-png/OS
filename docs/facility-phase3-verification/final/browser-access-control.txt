@@ -1,0 +1,59 @@
+✖ Contract Management: a single grant shows only its module and survives reload (31459.454854ms)
+✔ HR Contract Administration: a single grant shows only its module and survives reload (773.287634ms)
+✔ OEBT: a single grant shows only its module and survives reload (696.353805ms)
+✔ Operation Report: a single grant shows only its module and survives reload (739.522739ms)
+✔ Facility Management: a single grant shows only its module and survives reload (792.915807ms)
+✔ System: a single grant shows only its module and survives reload (685.251473ms)
+✔ all granted employee modules appear without ADMIN; super admin and DC boundaries are preserved (2009.439882ms)
+✔ ungranted direct URLs render denial without requesting module data (6118.086335ms)
+✔ LOS users with no grants land on their profile; other modules do not require Contract access (1383.974735ms)
+✖ refresh, focus and periodic revalidation update grants and view-only without a logout (6126.312213ms)
+✔ logout and portal re-entry reload saved grants; stale /me cannot undo logout (1162.325635ms)
+✔ temporary /me network failure preserves a signed-in user and can recover (633.299473ms)
+✖ admin directory includes unassigned LOS accounts and saves exact grants without overlapping edits (30508.586774ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 10
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 83174.729319
+
+✖ failing tests:
+
+test at artifacts/data-app/test-access-control.mjs:88:43
+✖ Contract Management: a single grant shows only its module and survives reload (31459.454854ms)
+  page.waitForSelector: Timeout 30000ms exceeded.
+  Call log:
+  [2m  - waiting for locator('[data-slot="sidebar-content"]') to be visible[22m
+  
+      at checkSidebar (/home/runner/workspace/artifacts/data-app/test-access-control.mjs:75:14)
+      at TestContext.<anonymous> (/home/runner/workspace/artifacts/data-app/test-access-control.mjs:92:11) {
+    name: 'TimeoutError'
+  }
+
+test at artifacts/data-app/test-access-control.mjs:135:1
+✖ refresh, focus and periodic revalidation update grants and view-only without a logout (6126.312213ms)
+  AssertionError [ERR_ASSERTION]: Condition did not become true
+      at eventually (file:///home/runner/workspace/artifacts/data-app/test-access-control.mjs:85:10)
+      at async TestContext.<anonymous> (file:///home/runner/workspace/artifacts/data-app/test-access-control.mjs:153:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+
+test at artifacts/data-app/test-access-control.mjs:194:1
+✖ admin directory includes unassigned LOS accounts and saves exact grants without overlapping edits (30508.586774ms)
+  locator.waitFor: Timeout 30000ms exceeded.
+  Call log:
+  [2m  - waiting for getByText('Unassigned Department', { exact: true }) to be visible[22m
+  
+      at TestContext.<anonymous> (/home/runner/workspace/artifacts/data-app/test-access-control.mjs:200:68) {
+    name: 'TimeoutError'
+  }

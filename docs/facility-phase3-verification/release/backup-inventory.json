@@ -1,0 +1,29 @@
+{
+  "backups": [
+    {
+      "name": "production_backup_20260708.sql",
+      "bytes": 1275067,
+      "modifiedAt": "2026-08-13T07:04:14.110Z",
+      "postgresqlHeaderPresent": true,
+      "fullRestoreVerified": false
+    },
+    {
+      "name": "tmp/odos-production-backup-2026-09-17T1341.dump",
+      "bytes": 4642950,
+      "modifiedAt": "2026-09-17T05:42:16.620Z",
+      "archiveListReadable": true,
+      "fullArchiveDecodePassed": true,
+      "decodeExitCode": 0
+    },
+    {
+      "name": "tmp/workspace-db-backup-20260925T0829Z.dump",
+      "bytes": 4634101,
+      "modifiedAt": "2026-09-25T08:29:14.610Z",
+      "archiveListReadable": true,
+      "fullArchiveDecodePassed": true,
+      "decodeExitCode": 0
+    }
+  ],
+  "productionCurrencyOrRestorePointVerified": false,
+  "productionRestoreNotPerformed": true
+}

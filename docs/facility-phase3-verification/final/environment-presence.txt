@@ -1,0 +1,7 @@
+Current workspace variable presence only (not published environment verification):
+DATABASE_URL: present
+SSO_ISSUER: present
+SSO_CLIENT_ID: present
+SSO_CLIENT_SECRET: present
+SSO_REDIRECT_URI: present
+No values disclosed. Live LENOG redirect, identity claims, production secrets and production DB were not exercised.

@@ -1,3 +1,5 @@
+import { FacilityFormRenderer } from "@/components/facility-form-renderer";
+import { validateFormValues } from "../../../../lib/db/src/facility-form-rules";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -292,6 +294,9 @@ export default function FacilityBookingsPage() {
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
   const [form, setForm] = useState<BookingForm>(emptyBookingForm());
   /** The booking form template chosen alongside, and its answers. */
+  const requestedSubmission = Number(new URLSearchParams(window.location.search).get("request"));
+  const linkedRequestId = Number.isSafeInteger(requestedSubmission) && requestedSubmission > 0 ? requestedSubmission : null;
+  const [pendingAttachId, setPendingAttachId] = useState<number | null>(null);
   const [attachTemplateId, setAttachTemplateId] = useState<string>("");
   const [attachValues, setAttachValues] = useState<Record<string, unknown>>({});
 
@@ -396,13 +401,14 @@ export default function FacilityBookingsPage() {
       // The attached e-form is submitted first: the booking stores its id, so
       // it has to exist before the booking row does. Editing keeps whatever
       // form was already attached rather than re-submitting it.
-      let submissionId = editingBooking?.formSubmissionId ?? null;
-      if (!editingBooking && attachTemplate) {
+      let submissionId = editingBooking?.formSubmissionId ?? linkedRequestId ?? pendingAttachId;
+      if (!editingBooking && attachTemplate && !submissionId) {
         const submission = await createFormSubmission({
           templateId: attachTemplate.id,
           values: attachValues,
         });
         submissionId = submission.id;
+        setPendingAttachId(submission.id);
       }
       return editingBooking
         ? updateBooking(editingBooking.id, bookingPayload(submissionId))
@@ -473,6 +479,7 @@ export default function FacilityBookingsPage() {
   });
 
   function openNewBooking() {
+    setPendingAttachId(null);
     setEditingBooking(null);
     setForm(emptyBookingForm());
     setAttachTemplateId("");
@@ -618,20 +625,13 @@ export default function FacilityBookingsPage() {
     setPurposeFilter("");
   }
 
-  const attachMissing = (attachTemplate?.fields ?? []).filter(
-    (f: FormFieldDef) => {
-      if (!f.required) return false;
-      const v = attachValues[f.key];
-      if (f.type === "checkbox") return v === undefined || v === null;
-      return v === undefined || v === null || String(v).trim() === "";
-    },
-  );
+  const attachErrors = validateFormValues(attachTemplate?.fields ?? [], attachValues);
 
   const canSaveBooking =
     !!form.resourceId &&
     !!form.purpose.trim() &&
     !invalidRange &&
-    attachMissing.length === 0 &&
+    Object.keys(attachErrors).length === 0 &&
     !saveBooking.isPending;
 
   return (
@@ -1327,15 +1327,19 @@ export default function FacilityBookingsPage() {
 
             {/* An e-form template marked "use as booking form" can ride along,
                 carrying the extra questions a department asks. */}
-            {!editingBooking && bookingForms.length > 0 && (
+            {linkedRequestId && !editingBooking && <p className="rounded border p-3 text-sm">Primary reservation for FM-{String(linkedRequestId).padStart(6,"0")}. The original request answers will be retained.</p>}
+            {pendingAttachId && !editingBooking && <p className="rounded border p-3 text-sm">Your form is recorded as FM-{String(pendingAttachId).padStart(6,"0")}. If workflow review is required, open Request Management before creating its reservation. Retrying here reuses this form.</p>}
+            {!editingBooking && !linkedRequestId && bookingForms.length > 0 && (
               <div className="border-t pt-4 space-y-3">
                 <div className="space-y-1.5">
                   <Label>Attach a booking request form</Label>
                   <Select
                     value={attachTemplateId || "none"}
                     onValueChange={(v) => {
+                      setPendingAttachId(null);
                       setAttachTemplateId(v === "none" ? "" : v);
-                      setAttachValues({});
+                      const template = bookingForms.find(t => String(t.id) === v);
+                      setAttachValues(Object.fromEntries((template?.fields ?? []).filter(f => f.type === "checkbox").map(f => [f.key, false])));
                     }}
                   >
                     <SelectTrigger>
@@ -1353,105 +1357,9 @@ export default function FacilityBookingsPage() {
                 </div>
                 {attachTemplate && (
                   <div className="rounded-md border border-border p-3 space-y-4">
-                    {(attachTemplate.fields ?? []).map((f: FormFieldDef) => (
-                      <div key={f.key} className="space-y-1.5">
-                        <Label htmlFor={`att-${f.key}`}>
-                          {f.label}
-                          {f.required && (
-                            <span className="text-destructive"> *</span>
-                          )}
-                        </Label>
-                        {f.type === "textarea" ? (
-                          <Textarea
-                            id={`att-${f.key}`}
-                            rows={2}
-                            placeholder={f.placeholder}
-                            value={(attachValues[f.key] as string) ?? ""}
-                            onChange={(e) =>
-                              setAttachValues((cur) => ({
-                                ...cur,
-                                [f.key]: e.target.value,
-                              }))
-                            }
-                          />
-                        ) : f.type === "select" ? (
-                          <Select
-                            value={(attachValues[f.key] as string) ?? ""}
-                            onValueChange={(v) =>
-                              setAttachValues((cur) => ({ ...cur, [f.key]: v }))
-                            }
-                          >
-                            <SelectTrigger>
-                              <SelectValue
-                                placeholder={f.placeholder || "Select…"}
-                              />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {(f.options ?? []).map((o) => (
-                                <SelectItem key={o} value={o}>
-                                  {o}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        ) : f.type === "checkbox" ? (
-                          <div className="flex items-center gap-2">
-                            <Checkbox
-                              id={`att-${f.key}`}
-                              checked={attachValues[f.key] === true}
-                              onCheckedChange={(v) =>
-                                setAttachValues((cur) => ({
-                                  ...cur,
-                                  [f.key]: v === true,
-                                }))
-                              }
-                            />
-                            <Label
-                              htmlFor={`att-${f.key}`}
-                              className="text-sm font-normal"
-                            >
-                              {f.placeholder || "Yes"}
-                            </Label>
-                          </div>
-                        ) : (
-                          <Input
-                            id={`att-${f.key}`}
-                            type={
-                              f.type === "number"
-                                ? "number"
-                                : f.type === "date"
-                                  ? "date"
-                                  : f.type === "time"
-                                    ? "time"
-                                    : f.type === "email"
-                                      ? "email"
-                                      : f.type === "phone"
-                                        ? "tel"
-                                        : "text"
-                            }
-                            placeholder={f.placeholder}
-                            value={(attachValues[f.key] as string) ?? ""}
-                            onChange={(e) =>
-                              setAttachValues((cur) => ({
-                                ...cur,
-                                [f.key]: e.target.value,
-                              }))
-                            }
-                          />
-                        )}
-                        {f.helpText && (
-                          <p className="text-xs text-muted-foreground">
-                            {f.helpText}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                    {attachMissing.length > 0 && (
-                      <p className="text-xs text-destructive">
-                        Still required:{" "}
-                        {attachMissing.map((f) => f.label).join(", ")}
-                      </p>
-                    )}
+                    <FacilityFormRenderer disabled={pendingAttachId !== null} fields={attachTemplate.fields ?? []} values={attachValues}
+                      onChange={(key, value) => setAttachValues(cur => ({ ...cur, [key]: value }))} />
+                    {Object.keys(attachErrors).length > 0 && <p className="text-xs text-muted-foreground">Complete the required questions and correct invalid answers to continue.</p>}
                   </div>
                 )}
               </div>

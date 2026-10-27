@@ -31,6 +31,8 @@ import OebtCapa from "@/pages/oebt-capa";
 import OebtClientFeedback from "@/pages/oebt-client-feedback";
 import OebtWorkloadCalendar from "@/pages/oebt-workload-calendar";
 import OebtWorkloadDashboard, { OebtWorkloadUpdate } from "@/pages/oebt-workload";
+import FacilityRequestManagement from "@/pages/facility-request-management";
+import FacilityMyRequests from "@/pages/facility-my-requests";
 import FacilityEforms from "@/pages/facility-eforms";
 import FacilityBookings from "@/pages/facility-bookings";
 import OperationReport from "@/pages/operation-report";
@@ -290,6 +292,12 @@ function AuthenticatedRouter() {
         {/* Facility Management — a module of its own, gated on
             requireModule("facility_management") the same way the server gates
             both of its routers. */}
+        <Route path="/facility/request-management">
+          <ModuleRoute moduleKey="facility_management" component={FacilityRequestManagement} />
+        </Route>
+        <Route path="/facility/my-requests">
+          <ModuleRoute moduleKey="facility_management" component={FacilityMyRequests} />
+        </Route>
         <Route path="/facility/e-forms">
           <ModuleRoute moduleKey="facility_management" component={FacilityEforms} />
         </Route>

@@ -1,0 +1,13 @@
+▶ Facility migration preserves populated legacy/Phase 3 records and validates constraints
+  ✔ legacy rows and relationships survive both migrations (7.400801ms)
+  ✔ foreign keys and approval decision constraints fail closed (5.475401ms)
+  ✔ migration replay preserves records and pending approvals without default grants (2.996132ms)
+✔ Facility migration preserves populated legacy/Phase 3 records and validates constraints (63.497981ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 70.1708

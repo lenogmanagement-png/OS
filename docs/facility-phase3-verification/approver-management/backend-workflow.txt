@@ -1,0 +1,22 @@
+▶ Facility Phase 3 real database and API regression
+  ✔ existing grants confer neither staff nor approval authority; configuration is explicit (183.435666ms)
+  ✔ new submissions reuse IDs and snapshots; historical submissions remain unenrolled (87.469336ms)
+  ✔ backend ownership, queue scope and comment visibility cannot be bypassed (145.023797ms)
+  ✔ valid transitions, assignment, stale writes, completion and closure remarks (300.704194ms)
+  ✔ per-form approval snapshot fails closed; admins and staff cannot approve, reject or bypass (163.81446ms)
+  ✔ legacy submission endpoint also enrolls new requests; concurrent reservations serialize (201.369825ms)
+  ✔ legacy booking attachment works after migration without staff elevation and blocks confirmation before approval (134.530545ms)
+  ✔ verified existing authority configures category approvers; admin and staff cannot bootstrap; decisions are audited and immutable (700.248169ms)
+  ✔ future reservations cannot complete early, approval metadata cannot be spoofed, and disabled configuration authority is denied (213.314642ms)
+  ✔ My Requests uses authoritative lifecycle for counts, filters and stable sorting while retaining historical records (138.213887ms)
+  ✔ Manage Approvers separates super-admin capabilities, supports atomic category replacement and exposes immutable configuration history (1051.106021ms)
+  ✔ audit and retention preserve records and historical booking behavior (41.848949ms)
+✔ Facility Phase 3 real database and API regression (3368.633782ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3380.770364

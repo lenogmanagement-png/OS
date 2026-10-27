@@ -1,0 +1,4 @@
+
+> @workspace/data-app@0.0.0 typecheck /home/runner/workspace/artifacts/data-app
+> tsc -p tsconfig.json --noEmit
+

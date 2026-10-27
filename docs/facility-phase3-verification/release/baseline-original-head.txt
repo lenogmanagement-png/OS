@@ -1,0 +1,50 @@
+DIAGNOSTIC page error: Cannot read properties of undefined (reading 'find')
+✖ Contract Management: a single grant shows only its module and survives reload (32809.247244ms)
+✖ refresh, focus and periodic revalidation update grants and view-only without a logout (6455.193998ms)
+✖ admin directory includes unassigned LOS accounts and saves exact grants without overlapping edits (30725.720928ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 0
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 70877.406488
+
+✖ failing tests:
+
+test at ../../../tmp/facility-release-access-diagnostic-original.mjs:88:43
+✖ Contract Management: a single grant shows only its module and survives reload (32809.247244ms)
+  page.waitForSelector: Timeout 30000ms exceeded.
+  Call log:
+  [2m  - waiting for locator('[data-slot="sidebar-content"]') to be visible[22m
+  
+      at checkSidebar (/tmp/facility-release-access-diagnostic-original.mjs:75:14)
+      at TestContext.<anonymous> (/tmp/facility-release-access-diagnostic-original.mjs:92:11) {
+    name: 'TimeoutError'
+  }
+
+test at ../../../tmp/facility-release-access-diagnostic-original.mjs:135:1
+✖ refresh, focus and periodic revalidation update grants and view-only without a logout (6455.193998ms)
+  AssertionError [ERR_ASSERTION]: Condition did not become true
+      at eventually (file:///tmp/facility-release-access-diagnostic-original.mjs:85:10)
+      at async TestContext.<anonymous> (file:///tmp/facility-release-access-diagnostic-original.mjs:153:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+
+test at ../../../tmp/facility-release-access-diagnostic-original.mjs:194:1
+✖ admin directory includes unassigned LOS accounts and saves exact grants without overlapping edits (30725.720928ms)
+  locator.waitFor: Timeout 30000ms exceeded.
+  Call log:
+  [2m  - waiting for getByText('Unassigned Department', { exact: true }) to be visible[22m
+  
+      at TestContext.<anonymous> (/tmp/facility-release-access-diagnostic-original.mjs:200:68) {
+    name: 'TimeoutError'
+  }

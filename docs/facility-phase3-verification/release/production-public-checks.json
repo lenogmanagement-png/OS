@@ -1,0 +1,27 @@
+{
+  "source": "Public origin from configured SSO redirect URI",
+  "authenticatedSignInPerformed": false,
+  "requests": [
+    {
+      "path": "/api/healthz",
+      "status": 200
+    },
+    {
+      "path": "/api/auth/sso/config",
+      "status": 200,
+      "ssoEnabled": true
+    },
+    {
+      "path": "/api/auth/me",
+      "status": 401
+    },
+    {
+      "path": "/api/facility/my-requests",
+      "status": 401
+    },
+    {
+      "path": "/api/facility/request-management/access",
+      "status": 401
+    }
+  ]
+}

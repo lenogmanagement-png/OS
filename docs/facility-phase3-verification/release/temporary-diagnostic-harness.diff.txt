@@ -1,0 +1,61 @@
+--- Original unchanged access-control suite
++++ Temporary diagnostic harness only
+@@ -27,7 +27,8 @@
+   const state = { user, saved: structuredClone(user), users: [], requests: [], meCount: 0, meError: false,
+     delayMe: null, failSave: false, delaySave: null, saves: 0, errors: [] };
+   const page = await context.newPage();
+-  page.on("pageerror", (error) => state.errors.push(error.message));
++  if (user.role !== "super_admin") await page.clock.install();
++  page.on("pageerror", (error) => { state.errors.push(error.message); console.log("DIAGNOSTIC page error:",error.message); });
+   await context.route("**/socket.io/**", (route) => route.abort());
+   await context.route("https://fonts.**/*", (route) => route.abort());
+   await context.route("**/api/**", async (route) => {
+@@ -66,6 +67,22 @@
+       return json(u);
+     }
+     if (path === "/api/operation-report/document") return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Fixture Report</title><p>Report fixture</p>" });
++      if (path === "/api/dashboard/commercial-summary") return json({
++        kpis: Object.fromEntries([
++          "srfReceived", "poReceived", "onGoingJob", "completedJob", "pendingToSc", "pendingPayment",
++          "sentForPayment", "paid", "totalPoAmount", "totalInvoiceAmount", "srfSubmittedAmount",
++          "pendingToScAmount", "pendingPaymentAmount", "paidAmount",
++        ].map((key) => [key, 1])),
++        srfStatusDonut: [{ name: "Submitted", value: 1 }],
++        cwcStatusDonut: [{ name: "Yes", value: 1 }],
++        scStatusDonut: [{ name: "Yes", value: 1 }],
++        paymentStatusDonut: [{ name: "Received Payment", value: 1 }],
++        jobTypeMonthly: [{ month: "2026-10", Maintenance: 1 }],
++        srfTypeMonthly: [], srfTypes: [], sectionPoAmounts: [], sectionUtilisation: [], sectionMonthly: [],
++        poVsClaimMonthly: [], netTransactionMonthly: [], costMarginMonthly: [], latestContractEndDate: null,
++        departmentAmounts: { mtce: [], nonMtce: [] }, plants: [],
++      });
++      if (path === "/api/dashboard/s-curve") return json({ series: [], counts: { po: 0, srf: 0, sc: 0, payment: 0 }, totals: {}, implausibleDates: 0 });
+     return json([]);
+   });
+   return { context, page, state };
+@@ -147,7 +164,7 @@
+     await eventually(() => sidebar(page).getByRole("button", { name: "Facility Management", exact: true }).count());
+     await page.getByRole("heading", { name: "Module access required" }).waitFor();
+     await checkSidebar(page, ["facility_management"]);
+-    await page.clock.install();
++
+     state.user = account({ moduleAccess: ["system"] });
+     await page.clock.fastForward(61_000);
+     await eventually(() => sidebar(page).getByRole("button", { name: "System", exact: true }).count());
+@@ -197,7 +214,7 @@
+   try {
+     await loaded(page, "/admin/users");
+     await page.getByRole("tab", { name: "Approved", exact: true }).click();
+-    await page.getByText("Unassigned Department", { exact: true }).waitFor();
++    await page.getByText(/^Unassigned Department \(1\)$/).waitFor();
+     await page.getByText("Portal Newcomer", { exact: true }).click();
+     const dialog = page.getByRole("dialog");
+     const access = (label) => dialog.locator("label").filter({ hasText: label }).getByRole("checkbox");
+@@ -205,6 +222,7 @@
+     state.delaySave = new Promise((r) => { release = r; });
+     await access("OEBT").click();
+     await eventually(() => state.saves === 1);
++    await eventually(() => access("System").isDisabled());
+     assert.equal(await access("System").isDisabled(), true);
+     state.delaySave = null; release();
+     await eventually(() => access("OEBT").isChecked());

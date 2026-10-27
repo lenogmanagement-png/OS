@@ -1,0 +1,14 @@
+✔ employee receives the existing form, submits, and sees additive workflow state (2380.63267ms)
+✔ employee cannot open the management queue and existing owner restrictions remain (441.315896ms)
+✔ coordinator can filter, assign, comment and advance the non-approval lifecycle (1664.432879ms)
+✔ assigned processor completes and an explicitly mapped closer closes; employee timeline excludes internal notes (2487.501019ms)
+✔ approval-required requests show pending with no approval or rejection action, including Admin (613.92676ms)
+✔ Facility configuration lists scoped staff and per-form policies without approval grants (613.702395ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8277.476696

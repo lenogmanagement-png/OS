@@ -1,0 +1,27 @@
+{
+  "source": "Current workspace environment; published secret store not independently available",
+  "presence": {
+    "SSO_ISSUER": true,
+    "SSO_CLIENT_ID": true,
+    "SSO_CLIENT_SECRET": true,
+    "SSO_REDIRECT_URI": true
+  },
+  "realSignInTested": false,
+  "configuration": {
+    "issuerHttps": true,
+    "redirectHttps": true,
+    "callbackPathMatches": true,
+    "redirectHasQueryOrFragment": false,
+    "redirectIsWorkspaceHost": false,
+    "redirectUsesReplitPublishedHost": true
+  },
+  "discoveryStatus": 200,
+  "metadata": {
+    "issuerMatches": true,
+    "authorizationEndpointHttps": true,
+    "tokenEndpointHttps": true,
+    "pkceS256Advertised": true
+  },
+  "jwksStatus": 200,
+  "publicSigningKeysPresent": true
+}

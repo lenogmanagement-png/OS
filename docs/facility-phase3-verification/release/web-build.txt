@@ -1,0 +1,36 @@
+
+> @workspace/data-app@0.0.0 build /home/runner/workspace/artifacts/data-app
+> vite build --config vite.config.ts
+
+vite v7.3.2 building client environment for production...
+transforming...
+src/components/ui/tooltip.tsx (2:0): Error when using sourcemap for reporting an error: Can't resolve original location of error.
+src/components/ui/sidebar.tsx (2:0): Error when using sourcemap for reporting an error: Can't resolve original location of error.
+src/components/ui/collapsible.tsx (2:0): Error when using sourcemap for reporting an error: Can't resolve original location of error.
+src/components/ui/dropdown-menu.tsx (2:0): Error when using sourcemap for reporting an error: Can't resolve original location of error.
+src/components/ui/select.tsx (2:0): Error when using sourcemap for reporting an error: Can't resolve original location of error.
+src/components/ui/label.tsx (2:0): Error when using sourcemap for reporting an error: Can't resolve original location of error.
+src/components/ui/command.tsx (2:0): Error when using sourcemap for reporting an error: Can't resolve original location of error.
+src/components/ui/sheet.tsx (2:0): Error when using sourcemap for reporting an error: Can't resolve original location of error.
+✓ 3051 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/public/index.html                                                                 1.06 kB │ gzip:   0.56 kB
+dist/public/assets/petronas-logo-Dd24Q1nv.png                                         12.43 kB
+dist/public/assets/Lenog Company Header (Labuan)_page-0001 - Copy111-CpCIDtfx.jpg     20.09 kB
+dist/public/assets/contractor-stamp-DauG9Z9k.png                                      23.80 kB
+dist/public/assets/lenog-logo-mfvh_i4H.png                                            27.57 kB
+dist/public/assets/lenog-mark-Q902eqVx.png                                            48.00 kB
+dist/public/assets/logo lenog-K-OcDaJ2.jpeg                                          107.93 kB
+dist/public/assets/lenog-header-CY6Lpgie.jpg                                         169.33 kB
+dist/public/assets/faiq-signature-DsQ-xZ7N.png                                       261.00 kB
+dist/public/assets/pdf.worker.min-DEtVeC4l.mjs                                     1,255.07 kB
+dist/public/assets/index-DyCjdcpW.css                                                215.63 kB │ gzip:  32.80 kB
+dist/public/assets/exceljs.min-B_8IaCXU.js                                           936.98 kB │ gzip: 269.33 kB
+dist/public/assets/index-DFiv9Nm4.js                                               3,453.24 kB │ gzip: 958.58 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 17.46s
