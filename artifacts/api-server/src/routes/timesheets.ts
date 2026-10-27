@@ -1224,9 +1224,10 @@ function rateLineFrom(
   position: string | null,
 ): McsCostLine {
   const hourlyRate = num(l["hourlyRate"]);
-  const hoursPerDay = num(l["hoursPerDay"]);
+  const period = l["period"] === "ta" ? "ta" : "normal";
+  const hoursPerDay = period === "ta" ? 11 : num(l["hoursPerDay"]);
   const otMultiplier = num(l["otMultiplier"]);
-  const sunPhMultiplier = num(l["sunPhMultiplier"]);
+  const sunPhMultiplier = period === "ta" ? 2 : num(l["sunPhMultiplier"]);
   const workingDays = num(l["workingDays"]);
   const normalHours = num(l["normalHours"]);
   const otHours = num(l["otHours"]);
@@ -1235,6 +1236,7 @@ function rateLineFrom(
     workerName,
     position,
     source: "rate",
+    period,
     hourlyRate,
     hoursPerDay,
     otMultiplier,

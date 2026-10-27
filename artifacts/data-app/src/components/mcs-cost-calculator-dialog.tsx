@@ -35,6 +35,7 @@ export const DEFAULT_SUN_PH_MULTIPLIER = 2;
 
 /** The rate and multipliers a worker's cost is worked out from. */
 export interface CostInput {
+  period?: "normal" | "ta";
   hourlyRate: number;
   hoursPerDay: number;
   otMultiplier: number;
@@ -84,7 +85,9 @@ export default function McsCostCalculatorDialog({
   onOpenChange,
   workerName,
   position,
-  totals,
+  totals: normalTotals,
+  taTotals,
+  allowTaPeriod = false,
   input,
   onApply,
   onClear,
@@ -94,12 +97,15 @@ export default function McsCostCalculatorDialog({
   workerName: string;
   position: string;
   totals: CostCalculatorTotals;
+  taTotals?: CostCalculatorTotals;
+  allowTaPeriod?: boolean;
   /** What this worker already has, or the last rate used, to start from. */
   input: CostInput;
   onApply: (input: CostInput) => void;
   /** Present only once this worker actually carries a rate. */
   onClear?: () => void;
 }) {
+  const [period, setPeriod] = useState<"normal" | "ta">("normal");
   const [rate, setRate] = useState("");
   const [hoursPerDay, setHoursPerDay] = useState("");
   const [otMultiplier, setOtMultiplier] = useState("");
@@ -109,19 +115,23 @@ export default function McsCostCalculatorDialog({
   // rate rather than whatever the last one was left on.
   useEffect(() => {
     if (!open) return;
+    setPeriod(allowTaPeriod ? input.period ?? "normal" : "normal");
     setRate(input.hourlyRate ? String(input.hourlyRate) : "");
-    setHoursPerDay(String(input.hoursPerDay));
+    setHoursPerDay(String(input.period === "ta" ? DEFAULT_HOURS_PER_DAY : input.hoursPerDay));
     setOtMultiplier(String(input.otMultiplier));
     setSunPhMultiplier(String(input.sunPhMultiplier));
     // Only on open: typing must not be overwritten by a re-render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  const isTa = allowTaPeriod && period === "ta";
+  const totals = isTa && taTotals ? taTotals : normalTotals;
   const current: CostInput = {
+    period: isTa ? "ta" : "normal",
     hourlyRate: num(rate),
-    hoursPerDay: num(hoursPerDay, DEFAULT_HOURS_PER_DAY),
+    hoursPerDay: isTa ? 11 : num(hoursPerDay, DEFAULT_HOURS_PER_DAY),
     otMultiplier: num(otMultiplier, DEFAULT_OT_MULTIPLIER),
-    sunPhMultiplier: num(sunPhMultiplier, DEFAULT_SUN_PH_MULTIPLIER),
+    sunPhMultiplier: isTa ? 2 : num(sunPhMultiplier, DEFAULT_SUN_PH_MULTIPLIER),
   };
 
   const lines = useMemo(() => {
@@ -149,14 +159,14 @@ export default function McsCostCalculatorDialog({
         amount: totals.ot * r * current.otMultiplier,
       },
       {
-        label: "Sun / PH OT",
+        label: isTa ? "Sunday / PH hours" : "Sun / PH OT",
         qty: totals.sunPh,
         unit: "h",
         basis: `RM ${money(r)} × ${current.sunPhMultiplier}`,
         amount: totals.sunPh * r * current.sunPhMultiplier,
       },
     ];
-  }, [current.hourlyRate, current.hoursPerDay, current.otMultiplier, current.sunPhMultiplier, totals]);
+  }, [current.hourlyRate, current.hoursPerDay, current.otMultiplier, current.sunPhMultiplier, totals, isTa]);
 
   const total = round2(lines.reduce((sum, l) => sum + l.amount, 0));
   const nothingLogged =
@@ -182,6 +192,23 @@ export default function McsCostCalculatorDialog({
         </DialogHeader>
 
         <div className="space-y-4">
+          {allowTaPeriod && (
+            <div className="space-y-2">
+              <Label>Costing period</Label>
+              <div className="grid grid-cols-2 gap-2" role="group" aria-label="Costing period">
+                {(["normal", "ta"] as const).map((value) => (
+                  <Button key={value} type="button" variant={period === value ? "default" : "outline"}
+                    aria-pressed={period === value} onClick={() => setPeriod(value)}>
+                    {value === "normal" ? "Normal Period" : "TA Period"}
+                  </Button>
+                ))}
+              </div>
+              {isTa && <p className="text-xs text-muted-foreground">
+                Full weekdays and Saturdays: 11 hours/day. Worked Sundays/PH: 11 hours at 2.0×.
+                Costed OT excludes the first 3 hours each weekday and first 5 hours each Saturday.
+              </p>}
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="mcs-calc-rate">Normal hourly rate (RM)</Label>
             <Input
@@ -202,7 +229,8 @@ export default function McsCostCalculatorDialog({
               <Input
                 id="mcs-calc-hpd"
                 inputMode="decimal"
-                value={hoursPerDay}
+                value={isTa ? "11" : hoursPerDay}
+                disabled={isTa}
                 onChange={(e) => setHoursPerDay(e.target.value)}
                 className="h-8"
               />
@@ -226,7 +254,8 @@ export default function McsCostCalculatorDialog({
               <Input
                 id="mcs-calc-sunph"
                 inputMode="decimal"
-                value={sunPhMultiplier}
+                value={isTa ? "2" : sunPhMultiplier}
+                disabled={isTa}
                 onChange={(e) => setSunPhMultiplier(e.target.value)}
                 className="h-8"
               />

@@ -72,6 +72,8 @@ export type McsCostLine = {
   position: string | null;
   /** Which of the three costing routes produced this. Absent means "rate". */
   source?: "rate" | "payroll" | "manual";
+  /** Costing period; older estimates use the normal calculation. */
+  period?: "normal" | "ta";
   /** The normal hourly rate the calculator was given. */
   hourlyRate: number;
   /** Hours in a full working day — 8 unless someone changed it. */

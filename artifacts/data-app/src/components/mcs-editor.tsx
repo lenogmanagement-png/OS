@@ -1,3 +1,4 @@
+import { taCostTotals } from "@/lib/mcs-ta-cost";
 import { mcsRangeError } from "@/lib/mcs-periods";
 import { usesCustomSor } from "@/lib/sor-types";
 import { buildSamurClaim, samurHours, samurOvertimeHours, resolveSamurItem } from "@workspace/db/samur-claims";
@@ -866,6 +867,7 @@ function costLinesFor(
   workers: WorkerRow[],
   inputs: Record<string, CostInput>,
   picks: Record<string, CostPick> = {},
+  calendar?: { month: number; year: number; dateFrom: string | null },
 ): McsCostLine[] {
   const lines: McsCostLine[] = [];
   for (const w of workers) {
@@ -903,7 +905,9 @@ function costLinesFor(
 
     const input = inputs[key];
     if (!input) continue;
-    const s = sumWorker(w);
+    const s = input.period === "ta" && calendar
+      ? taCostTotals(Object.entries(w.days).map(([d, day]) => ({ ...day, dayOfWeek: periodDateFor(Number(d), calendar.month, calendar.year, calendar.dateFrom).getDay() })))
+      : sumWorker(w);
     const totals = {
       workingDays: s.workingDays,
       normal: s.normal,
@@ -1800,8 +1804,8 @@ export function McsPeriodEditor({
   // correcting an hour moves a rate-priced cost with it, so what is offered
   // for acceptance is never stale.
   const liveCostLines: McsCostLine[] = useMemo(
-    () => costLinesFor(workers, costInputs, costPicks),
-    [workers, costInputs, costPicks],
+    () => costLinesFor(workers, costInputs, costPicks, { month, year, dateFrom: hasCustomRange ? dateFrom : null }),
+    [workers, costInputs, costPicks, month, year, hasCustomRange, dateFrom],
   );
 
   const costLocked = acceptedCost != null;
@@ -1862,6 +1866,7 @@ export function McsPeriodEditor({
         continue;
       }
       inputs[costNameKey(l.workerName)] = {
+        period: l.period ?? "normal",
         hourlyRate: l.hourlyRate,
         hoursPerDay: l.hoursPerDay,
         otMultiplier: l.otMultiplier,
@@ -1884,7 +1889,7 @@ export function McsPeriodEditor({
       await fetch(`/api/mcs/${id}/cost`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lines: costLinesFor(workers, inputs, picks) }),
+        body: JSON.stringify({ lines: costLinesFor(workers, inputs, picks, { month, year, dateFrom: hasCustomRange ? dateFrom : null }) }),
       });
     } catch {
       // non-critical — the estimate is recomputed from the grid on next use
@@ -5714,6 +5719,10 @@ export function McsPeriodEditor({
           workerName={workers[calcWorkerIndex]?.workerName ?? ""}
           position={workers[calcWorkerIndex]?.position ?? ""}
           totals={sumWorker(workers[calcWorkerIndex] ?? emptyWorker())}
+          allowTaPeriod={effectiveSorType === "Fixed SoR"}
+          taTotals={taCostTotals(Object.entries(workers[calcWorkerIndex]?.days ?? {}).map(([d, day]) => ({
+            ...day, dayOfWeek: periodDateFor(Number(d), month, year, hasCustomRange ? dateFrom : null).getDay(),
+          })))}
           // Each worker's rate is their own. The dialog opens on this
           // worker's saved rate, or on nothing — never carried over from
           // whoever was costed last, which would quietly reprice someone.
@@ -5809,7 +5818,7 @@ export function McsPeriodEditor({
                     <tbody>
                       {rev.lines.map((l, i) => (
                         <tr key={i} className="border-t">
-                          <td className="px-2 py-1">{l.workerName}</td>
+                          <td className="px-2 py-1">{l.workerName}{l.period === "ta" && <span className="block text-muted-foreground">TA Period</span>}</td>
                           <td className="px-2 py-1 text-right tabular-nums">
                             {costMoney(l.hourlyRate)}
                           </td>
