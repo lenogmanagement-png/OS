@@ -1,3 +1,4 @@
+import { withMcsInvoicePeriods } from "../lib/mcsInvoicePeriods";
 import { Router, type IRouter, type Request, type Response } from "express";
 import {
   eq,
@@ -1615,12 +1616,16 @@ router.post(
       return;
     }
 
-    const lines = jc.isSupportServices
+    const sourceLines = jc.isSupportServices
       ? await supportServicesInvoiceLines(row.id)
       : (row.jobCompletionLines ?? []).map((l) => ({
           ...l,
           totalAmount: claimTotal([l]),
         }));
+    const showMcsDates = (row.type ?? "").toLowerCase().includes("daily") && await sorTypeOf(row) === "Fixed SoR";
+    const periods = showMcsDates ? await db.select().from(mcsSheets)
+      .where(eq(mcsSheets.contractId, row.id)).orderBy(mcsSheets.year, mcsSheets.month, mcsSheets.id) : [];
+    const lines = withMcsInvoicePeriods(sourceLines, periods);
     if (lines.length === 0) {
       res.status(400).json({
         error: jc.isSupportServices
@@ -1648,6 +1653,8 @@ router.post(
           category: "invoice",
           workerName: l.workerName,
           parentPosition: l.parentPosition,
+          serviceDateFrom: l.serviceDateFrom,
+          serviceDateTo: l.serviceDateTo,
           itemCode: l.itemCode ?? null,
           rateType: l.rateType,
           qty: String(l.qty),

@@ -1,3 +1,5 @@
+import { withMcsInvoicePeriods } from "../lib/mcsInvoicePeriods";
+import { sorTypeOf } from "../lib/mcsStage";
 import { Router, type IRouter } from "express";
 import { eq, and } from "drizzle-orm";
 import { assertProposalUnlocked, handleLocked } from "../lib/documentRevisions";
@@ -313,6 +315,19 @@ router.get("/contracts/:id/proposals", async (req, res): Promise<void> => {
     .from(manpowerProposalsTable)
     .where(filter)
     .orderBy(manpowerProposalsTable.createdAt);
+  // Older imports have no captured dates. Recover them only from unchanged
+  // snapshots accepted before that import, with an exact line match.
+  if (category === "invoice" && rows.some((line) => !line.serviceDateFrom && !line.isManuallyEdited)) {
+    const [srf] = await db.select().from(contractsTable).where(eq(contractsTable.id, contractId));
+    if (srf?.invoiceImportedAt && (srf.type ?? "").toLowerCase().includes("daily") && await sorTypeOf(srf) === "Fixed SoR") {
+      const periods = await db.select().from(mcsSheets).where(eq(mcsSheets.contractId, contractId))
+        .orderBy(mcsSheets.year, mcsSheets.month, mcsSheets.id);
+      const recovered = withMcsInvoicePeriods(rows, periods.filter((period) =>
+        period.claimSnapshot && new Date(period.claimSnapshot.acceptedAt) <= srf.invoiceImportedAt!));
+      res.json(rows.map((line, index) => computeProposal(line.serviceDateFrom || line.isManuallyEdited ? line : recovered[index])));
+      return;
+    }
+  }
   res.json(rows.map(computeProposal));
 });
 

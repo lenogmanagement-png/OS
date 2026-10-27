@@ -1324,6 +1324,8 @@ export const GetProposalsByContractQueryParams = zod.object({
 });
 
 export const GetProposalsByContractResponseItem = zod.object({
+  serviceDateFrom: zod.string().nullish(),
+  serviceDateTo: zod.string().nullish(),
   id: zod.number(),
   contractId: zod.number(),
   category: zod.enum(["quotation", "invoice"]),
@@ -1428,6 +1430,8 @@ export const UpdateProposalBody = zod.object({
 });
 
 export const UpdateProposalResponse = zod.object({
+  serviceDateFrom: zod.string().nullish(),
+  serviceDateTo: zod.string().nullish(),
   id: zod.number(),
   contractId: zod.number(),
   category: zod.enum(["quotation", "invoice"]),

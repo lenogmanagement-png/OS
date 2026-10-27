@@ -802,12 +802,15 @@ export default function ProposalTable({
       const pos = row.parentPosition || row.position || "(no group)";
       // Invoice lines synced from MCS are per-worker — group by worker so two
       // people in the same position don't get merged into one row group.
-      const key = row.workerName ? `${row.workerName} — ${pos}` : pos;
+      const period = variant === "invoice" && row.serviceDateFrom && row.serviceDateTo
+        ? ` (${row.serviceDateFrom.split("-").reverse().join("/")} to ${row.serviceDateTo.split("-").reverse().join("/")})`
+        : "";
+      const key = (row.workerName ? `${row.workerName} — ${pos}` : pos) + period;
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(row);
     }
     return Array.from(map.entries());
-  }, [data]);
+  }, [data, variant]);
 
   /**
    * Height of exactly the first two position/worker blocks, so the line items

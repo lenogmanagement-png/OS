@@ -1043,6 +1043,8 @@ components:
         proposedSalary: { type: number, nullable: true }
         itemCode: { type: string, nullable: true }
         parentPosition: { type: string, nullable: true }
+        serviceDateFrom: { type: string, nullable: true }
+        serviceDateTo: { type: string, nullable: true }
         rateType: { type: string, nullable: true }
         qty: { type: number, nullable: true }
         uom: { type: string, nullable: true }

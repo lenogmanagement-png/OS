@@ -538,6 +538,8 @@ export const ManpowerProposalCategory = {
 } as const;
 
 export interface ManpowerProposal {
+  serviceDateFrom?: string | null;
+  serviceDateTo?: string | null;
   id: number;
   contractId: number;
   category: ManpowerProposalCategory;

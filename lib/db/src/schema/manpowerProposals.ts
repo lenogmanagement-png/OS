@@ -24,6 +24,9 @@ export const manpowerProposalsTable = pgTable("manpower_proposals", {
   // MCS Final Claim (which is per-worker, unlike quotation lines which are
   // per-SoR-position only). Printed as "(NAME: ...)" on the invoice.
   workerName: text("worker_name"),
+  /** MCS range captured when a Daily Manpower Fixed SoR invoice is imported. */
+  serviceDateFrom: text("service_date_from"),
+  serviceDateTo: text("service_date_to"),
   rateType: text("rate_type"), // e.g. "Daily Normal", "Month", "Hourly Normal", "OT Normal", "OT Sun/PH"
   qty: numeric("qty", { precision: 10, scale: 2 }).notNull().default("0"),
   uom: text("uom").notNull().default("Pax"),

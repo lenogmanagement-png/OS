@@ -1,3 +1,4 @@
+import { invoicePages } from "@/lib/invoice-pagination";
 import { usesCustomSor } from "@/lib/sor-types";
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
@@ -17,6 +18,8 @@ type ProposalRow = {
   id: number;
   parentPosition?: string | null;
   position: string;
+  serviceDateFrom?: string | null;
+  serviceDateTo?: string | null;
   workerName?: string | null;
   itemCode?: string | null;
   rateType?: string | null;
@@ -46,12 +49,6 @@ function formatInvoiceDate(value: string | null | undefined): string {
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const yyyy = d.getFullYear();
   return `${dd}/${mm}/${yyyy}`;
-}
-
-function chunk<T>(arr: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-  return out;
 }
 
 export type InvoiceDocumentProps = {
@@ -119,15 +116,17 @@ export function InvoiceDocument({
   const groups = (() => {
     const map = new Map<string, ProposalRow[]>();
     for (const row of rows) {
-      const key =
-        row.workerName || row.parentPosition || row.position || "(item)";
+      const worker = row.workerName || row.parentPosition || row.position || "(item)";
+      const key = row.serviceDateFrom && row.serviceDateTo
+        ? JSON.stringify([worker, row.parentPosition || row.position, row.serviceDateFrom, row.serviceDateTo])
+        : worker;
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(row);
     }
     return Array.from(map.entries());
   })();
 
-  const pages = chunk(groups, ITEMS_PER_PAGE);
+  const pages = invoicePages(groups, ITEMS_PER_PAGE);
   const grandTotal = rows.reduce(
     (sum, r) => sum + (Number(r.totalAmount) || 0),
     0,
@@ -488,6 +487,9 @@ function InvoiceItemGroup({
 }) {
   const position = rows[0]?.parentPosition || rows[0]?.position || "";
   const hasWorkerName = !!rows[0]?.workerName;
+  const dateRange = rows[0]?.serviceDateFrom && rows[0]?.serviceDateTo
+    ? ` (${formatInvoiceDate(rows[0].serviceDateFrom)} to ${formatInvoiceDate(rows[0].serviceDateTo)})`
+    : "";
   const useUnitColumns = isSupportServices || isDirectSor;
   return (
     <>
@@ -504,10 +506,10 @@ function InvoiceItemGroup({
         >
           {hasWorkerName && (
             <span className="font-bold block">
-              (NAME: {worker.toUpperCase()})
+              (NAME: {(rows[0]?.workerName || worker).toUpperCase()})
             </span>
           )}
-          <span className="font-bold">{position}</span>
+          <span className="font-bold">{position}{dateRange}</span>
         </td>
       </tr>
       {rows.map((row) => {
