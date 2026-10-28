@@ -45,7 +45,7 @@ export type FormCategory = (typeof FORM_CATEGORIES)[number];
 export const FORM_CATEGORY_LABELS: Record<FormCategory, string> = {
   transport: "Transport",
   logistics: "Logistics",
-  office: "Office",
+  office: "Office Procurement",
   facility_booking: "Facility Booking",
 };
 

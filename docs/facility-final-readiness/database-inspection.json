@@ -1,0 +1,173 @@
+{
+  "inspectedAt": "2026-10-28T00:38:33.724Z",
+  "connections": {
+    "DATABASE_URL": {
+      "readOnly": "on",
+      "tables": [
+        "facility_bookings",
+        "facility_form_submissions",
+        "facility_form_templates",
+        "facility_resources"
+      ],
+      "counts": {
+        "facility_bookings": 0,
+        "facility_form_submissions": 0,
+        "facility_form_templates": 0,
+        "facility_resources": 0
+      },
+      "accounts": [
+        {
+          "id": 2,
+          "email": "faiq@lenog.com.my",
+          "role": "super_admin",
+          "status": "approved"
+        }
+      ],
+      "constraints": [
+        {
+          "table_name": "facility_bookings",
+          "conname": "facility_bookings_form_submission_id_facility_form_submissions_",
+          "contype": "f",
+          "convalidated": true,
+          "definition": "FOREIGN KEY (form_submission_id) REFERENCES facility_form_submissions(id) ON DELETE SET NULL"
+        },
+        {
+          "table_name": "facility_bookings",
+          "conname": "facility_bookings_pkey",
+          "contype": "p",
+          "convalidated": true,
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "table_name": "facility_bookings",
+          "conname": "facility_bookings_resource_id_facility_resources_id_fk",
+          "contype": "f",
+          "convalidated": true,
+          "definition": "FOREIGN KEY (resource_id) REFERENCES facility_resources(id) ON DELETE RESTRICT"
+        },
+        {
+          "table_name": "facility_form_submissions",
+          "conname": "facility_form_submissions_pkey",
+          "contype": "p",
+          "convalidated": true,
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "table_name": "facility_form_submissions",
+          "conname": "facility_form_submissions_template_id_facility_form_templates_i",
+          "contype": "f",
+          "convalidated": true,
+          "definition": "FOREIGN KEY (template_id) REFERENCES facility_form_templates(id) ON DELETE CASCADE"
+        },
+        {
+          "table_name": "facility_form_templates",
+          "conname": "facility_form_templates_pkey",
+          "contype": "p",
+          "convalidated": true,
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "table_name": "facility_resources",
+          "conname": "facility_resources_pkey",
+          "contype": "p",
+          "convalidated": true,
+          "definition": "PRIMARY KEY (id)"
+        }
+      ],
+      "orphans": {
+        "resources": "0",
+        "attachments": "0"
+      }
+    },
+    "PROD_DATABASE_URL": {
+      "readOnly": "on",
+      "tables": [
+        "facility_bookings",
+        "facility_form_submissions",
+        "facility_form_templates",
+        "facility_resources"
+      ],
+      "counts": {
+        "facility_bookings": 0,
+        "facility_form_submissions": 0,
+        "facility_form_templates": 0,
+        "facility_resources": 0
+      },
+      "accounts": [
+        {
+          "id": 2,
+          "email": "faiq@lenog.com.my",
+          "role": "super_admin",
+          "status": "approved"
+        },
+        {
+          "id": 100027,
+          "email": "adam@lenog.com.my",
+          "role": "super_admin",
+          "status": "approved"
+        }
+      ],
+      "constraints": [
+        {
+          "table_name": "facility_bookings",
+          "conname": "facility_bookings_form_submission_id_facility_form_submissions_",
+          "contype": "f",
+          "convalidated": true,
+          "definition": "FOREIGN KEY (form_submission_id) REFERENCES facility_form_submissions(id) ON DELETE SET NULL"
+        },
+        {
+          "table_name": "facility_bookings",
+          "conname": "facility_bookings_pkey",
+          "contype": "p",
+          "convalidated": true,
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "table_name": "facility_bookings",
+          "conname": "facility_bookings_resource_id_facility_resources_id_fk",
+          "contype": "f",
+          "convalidated": true,
+          "definition": "FOREIGN KEY (resource_id) REFERENCES facility_resources(id) ON DELETE RESTRICT"
+        },
+        {
+          "table_name": "facility_form_submissions",
+          "conname": "facility_form_submissions_pkey",
+          "contype": "p",
+          "convalidated": true,
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "table_name": "facility_form_submissions",
+          "conname": "facility_form_submissions_template_id_facility_form_templates_i",
+          "contype": "f",
+          "convalidated": true,
+          "definition": "FOREIGN KEY (template_id) REFERENCES facility_form_templates(id) ON DELETE CASCADE"
+        },
+        {
+          "table_name": "facility_form_templates",
+          "conname": "facility_form_templates_pkey",
+          "contype": "p",
+          "convalidated": true,
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "table_name": "facility_resources",
+          "conname": "facility_resources_pkey",
+          "contype": "p",
+          "convalidated": true,
+          "definition": "PRIMARY KEY (id)"
+        }
+      ],
+      "orphans": {
+        "resources": "0",
+        "attachments": "0"
+      }
+    }
+  },
+  "runningDevelopment": {
+    "pid": "437",
+    "resolvedFrom": "DATABASE_URL",
+    "matchesWorkspaceDevelopment": true,
+    "matchesProductionCopy": false
+  }
+}

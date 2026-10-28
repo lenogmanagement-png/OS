@@ -1,0 +1,14 @@
+{
+  "available": true,
+  "durableOffHostRestorePointVerified": false,
+  "bytes": 28210,
+  "sha256": "5fd3bed0494b689d0f416af811a722edded2d416202ee1faf27fa5dd3ae4110e",
+  "fullArchiveDecodePassed": true,
+  "restoredCounts": {
+    "facility_bookings": 0,
+    "facility_form_submissions": 0,
+    "facility_form_templates": 0,
+    "facility_resources": 0
+  },
+  "restoredCountsMatchCurrentProduction": true
+}

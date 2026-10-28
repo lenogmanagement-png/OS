@@ -1,0 +1,19 @@
+✔ employee receives the existing form, submits, and sees additive workflow state (2252.662357ms)
+✔ employee cannot open the management queue and existing owner restrictions remain (430.312475ms)
+✔ coordinator can filter, assign, comment and advance the non-approval lifecycle (1536.112278ms)
+✔ assigned processor completes and an explicitly mapped closer closes; employee timeline excludes internal notes (2467.623314ms)
+✔ approval-required requests show pending with no approval or rejection action, including Admin (515.511414ms)
+✔ Facility configuration lists scoped staff and per-form policies without approval grants (543.935748ms)
+✔ designated approver approves and rejects with mandatory remarks; employee sees the recorded decision (2257.592607ms)
+✔ approval configuration defaults locked for admin and is editable only by independently verified existing authority (1359.859018ms)
+✔ mobile My Requests shows real lifecycle totals and filters without page overflow (439.202599ms)
+✔ existing Booking System form attachment creates a real reservation after migration (2075.114877ms)
+✔ verified configuration administrator adds, replaces and removes category approvers through Manage Approvers with visible history (1685.319281ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15640.890526

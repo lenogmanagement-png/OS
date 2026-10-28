@@ -88,7 +88,7 @@ export async function enrolFacilitySubmission(
     .select()
     .from(policies)
     .where(eq(policies.templateId, template.id));
-  await tx
+  const registered = await tx
     .insert(workflows)
     .values({
       submissionId: submission.id,
@@ -96,7 +96,11 @@ export async function enrolFacilitySubmission(
       category: template.category,
       approvalRequired: policy?.approvalRequired ?? false,
       intakeChannel,
-    });
+    })
+    .onConflictDoNothing({ target: workflows.submissionId })
+    .returning({ submissionId: workflows.submissionId });
+  // A retry must preserve the first policy snapshot and its single submission event.
+  if (!registered.length) return;
   await facilityEvent(
     tx,
     submission.id,

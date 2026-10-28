@@ -54,6 +54,11 @@ export default function FacilityRequestManagement() {
     [assigned, setAssigned] = useState(false);
   const [sort, setSort] = useState("reference"),
     [direction, setDirection] = useState("desc");
+  const [templateFilter, setTemplateFilter] = useState(""),
+    [requesterFilter, setRequesterFilter] = useState(""),
+    [assigneeFilter, setAssigneeFilter] = useState(""),
+    [submittedFrom, setSubmittedFrom] = useState(""),
+    [submittedTo, setSubmittedTo] = useState("");
   const [selected, setSelected] = useState<number | null>(null),
     [remarks, setRemarks] = useState(""),
     [assignee, setAssignee] = useState(""),
@@ -93,6 +98,7 @@ export default function FacilityRequestManagement() {
       assigned,
       sort,
       direction,
+      templateFilter, requesterFilter, assigneeFilter, submittedFrom, submittedTo,
     ],
     queryFn: ({ signal }) =>
       listFacilityManagedRequests(
@@ -105,6 +111,8 @@ export default function FacilityRequestManagement() {
           assignedToMe: String(assigned),
           sort,
           direction,
+          templateId: templateFilter, requesterId: requesterFilter,
+          assigneeId: assigneeFilter, submittedFrom, submittedTo,
         },
         signal,
       ),
@@ -292,7 +300,7 @@ export default function FacilityRequestManagement() {
               <Input
                 aria-label="Search managed requests"
                 value={search}
-                placeholder="Search reference or form"
+                placeholder="Search reference, form or requester"
                 maxLength={200}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -331,6 +339,33 @@ export default function FacilityRequestManagement() {
                 ))}
               </select>
               <label className="flex items-center gap-2 text-sm">
+                <span>Template</span>
+                <select aria-label="Managed request template" className={selectStyle} value={templateFilter} onChange={e=>{setTemplateFilter(e.target.value);setPage(1);}}>
+                  <option value="">All templates</option>
+                  {directory.data?.filterOptions?.templates.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <span>Requester</span>
+                <select aria-label="Managed request requester" className={selectStyle} value={requesterFilter} onChange={e=>{setRequesterFilter(e.target.value);setPage(1);}}>
+                  <option value="">All requesters</option>
+                  {directory.data?.filterOptions?.requesters.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <span>Assignee</span>
+                <select aria-label="Managed request assignee" className={selectStyle} value={assigneeFilter} onChange={e=>{setAssigneeFilter(e.target.value);setPage(1);}}>
+                  <option value="">All assignees</option>
+                  {directory.data?.filterOptions?.assignees.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-sm">From (UTC)
+                <Input aria-label="Submitted from" type="date" className="w-auto" value={submittedFrom} onChange={e=>{setSubmittedFrom(e.target.value);setPage(1);}} />
+              </label>
+              <label className="flex items-center gap-2 text-sm">To (UTC)
+                <Input aria-label="Submitted to" type="date" className="w-auto" value={submittedTo} onChange={e=>{setSubmittedTo(e.target.value);setPage(1);}} />
+              </label>
+              <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
                   checked={assigned}
@@ -348,6 +383,8 @@ export default function FacilityRequestManagement() {
                   setCategory("");
                   setStatus("");
                   setAssigned(false);
+                  setTemplateFilter(""); setRequesterFilter(""); setAssigneeFilter("");
+                  setSubmittedFrom(""); setSubmittedTo("");
                   setPage(1);
                 }}
               >

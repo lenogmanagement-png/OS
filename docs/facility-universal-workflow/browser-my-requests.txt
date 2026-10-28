@@ -1,0 +1,17 @@
+✔ My Requests dashboard uses owned records, supported status totals and server pagination/search/sort (4860.580564ms)
+✔ rapid pagination stays selected across initialization, unchanged searches and cancelled search updates (6680.147043ms)
+✔ published form completion validates conditions, resists double clicks and creates a request without a booking (2604.138137ms)
+✔ previous requests display preserved question snapshots and answers (663.787993ms)
+✔ view-only and ungranted employees retain the existing access boundaries (1024.2788ms)
+✔ Facility-local navigation links templates and My Requests without changing global navigation (535.696069ms)
+✔ empty and loading states are truthful and the mobile directory does not overflow the page (422.966852ms)
+✔ failed request loads allow retry without inventing counts (7864.647435ms)
+✔ changing the signed-in account does not reuse another employee's cached request directory (557.580207ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 25272.979694

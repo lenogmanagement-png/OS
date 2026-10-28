@@ -48,6 +48,12 @@ const directoryColumns = {
 const effectiveRequestStatus = (ready: boolean) => ready
   ? sql<string | null>`COALESCE((SELECT w.status FROM facility_request_workflows w WHERE w.submission_id = ${submissions.id}), ${bookingStatus})`
   : bookingStatus;
+const effectiveFormName = (ready: boolean) => ready
+  ? sql<string>`COALESCE((SELECT w.form_name FROM facility_request_workflows w WHERE w.submission_id = ${submissions.id}), ${templates.name})`
+  : sql<string>`${templates.name}`;
+const effectiveCategory = (ready: boolean) => ready
+  ? sql<string>`COALESCE((SELECT w.category FROM facility_request_workflows w WHERE w.submission_id = ${submissions.id}), ${templates.category})`
+  : sql<string>`${templates.category}`;
 const pageNumber = (value: unknown, fallback: number, maximum: number) => {
   if (value === undefined) return fallback;
   return typeof value === "string" &&
@@ -90,8 +96,8 @@ router.get("/facility/my-requests", async (req, res): Promise<void> => {
     direction = req.query.direction ?? "desc";
   const columns = {
     id: submissions.id,
-    formName: templates.name,
-    category: templates.category,
+    formName: effectiveFormName(false),
+    category: effectiveCategory(false),
     createdAt: submissions.createdAt,
     status: bookingStatus,
   };
@@ -117,11 +123,15 @@ router.get("/facility/my-requests", async (req, res): Promise<void> => {
   }
   const lifecycleEnabled = await facilityWorkflowReady();
   const requestStatus = effectiveRequestStatus(lifecycleEnabled);
+  const formName = effectiveFormName(lifecycleEnabled);
+  const formCategory = effectiveCategory(lifecycleEnabled);
   columns.status = requestStatus;
+  columns.formName = formName;
+  columns.category = formCategory;
   // Ownership is always part of the SQL predicate, including for super admins in My Requests.
   const owner = eq(submissions.submittedById, req.user!.id);
   const predicates = [owner];
-  if (category) predicates.push(eq(templates.category, String(category)));
+  if (category) predicates.push(eq(formCategory, String(category)));
   if (status)
     predicates.push(
       status === "untracked"
@@ -133,7 +143,7 @@ router.get("/facility/my-requests", async (req, res): Promise<void> => {
     const literal = search.replace(/[\\%_]/g, "\\$&");
     predicates.push(
       or(
-        ilike(templates.name, `%${literal}%`),
+        ilike(formName, `%${literal}%`),
         ilike(
           sql<string>`'FM-' || lpad(${submissions.id}::text, greatest(6, length(${submissions.id}::text)), '0')`,
           `%${literal}%`,
@@ -145,7 +155,7 @@ router.get("/facility/my-requests", async (req, res): Promise<void> => {
   const order = direction === "asc" ? asc : desc;
   const [rows, [filtered], [summary]] = await Promise.all([
     db
-      .select({...directoryColumns, status: requestStatus})
+      .select({...directoryColumns, formName, category: formCategory, status: requestStatus})
       .from(submissions)
       .innerJoin(templates, eq(templates.id, submissions.templateId))
       .where(where)
@@ -199,10 +209,13 @@ router.get("/facility/my-requests/:id", async (req, res): Promise<void> => {
     res.status(400).json({ error: "Invalid request ID." });
     return;
   }
+  const lifecycleEnabled = await facilityWorkflowReady();
   const [row] = await db
     .select({
       ...directoryColumns,
-      status: effectiveRequestStatus(await facilityWorkflowReady()),
+      formName: effectiveFormName(lifecycleEnabled),
+      category: effectiveCategory(lifecycleEnabled),
+      status: effectiveRequestStatus(lifecycleEnabled),
       values: submissions.values,
       fieldSnapshot: submissions.fieldSnapshot,
       currentFields: templates.fields,

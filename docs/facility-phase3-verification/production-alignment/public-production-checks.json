@@ -1,0 +1,49 @@
+{
+  "secretsPresent": {
+    "SSO_ISSUER": true,
+    "SSO_CLIENT_ID": true,
+    "SSO_CLIENT_SECRET": true,
+    "SSO_REDIRECT_URI": true
+  },
+  "realSignInPerformed": false,
+  "settings": {
+    "https": true,
+    "callbackPathCorrect": true
+  },
+  "requests": [
+    {
+      "path": "/api/healthz",
+      "status": 200
+    },
+    {
+      "path": "/api/auth/sso/config",
+      "status": 200,
+      "enabled": true
+    },
+    {
+      "path": "/api/auth/me",
+      "status": 401
+    },
+    {
+      "path": "/api/facility/form-templates",
+      "status": 401
+    },
+    {
+      "path": "/api/facility/request-management/access",
+      "status": 401
+    },
+    {
+      "path": "/facility/e-forms",
+      "status": 200,
+      "spaDocument": true,
+      "assetReferences": [
+        "/assets/index-B9B6OZAd.js",
+        "/assets/index-DyCjdcpW.css"
+      ]
+    }
+  ],
+  "discoveryStatus": 200,
+  "issuerMatches": true,
+  "pkceS256": true,
+  "jwksStatus": 200
+}

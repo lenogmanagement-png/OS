@@ -330,13 +330,21 @@ router.get(
           search: z.string().trim().max(200).default(""),
           status: z.enum(FACILITY_REQUEST_STATUSES).optional(),
           category: z.enum(FORM_CATEGORIES).optional(),
+          templateId: idSchema.optional(),
+          requesterId: idSchema.optional(),
+          assigneeId: idSchema.optional(),
+          submittedFrom: z.iso.date().optional(),
+          submittedTo: z.iso.date().optional(),
           assignedToMe: z.enum(["true", "false"]).optional(),
           sort: z
             .enum(["reference", "formName", "status"])
             .default("reference"),
           direction: z.enum(["asc", "desc"]).default("desc"),
         })
-        .strict(),
+        .strict()
+        .refine(q => !q.submittedFrom || !q.submittedTo || q.submittedFrom <= q.submittedTo, {
+          message: "The submission end date must be on or after the start date.",
+        }),
       req.query,
     );
     const staffScope = mapping ? and(
@@ -347,13 +355,18 @@ router.get(
     const scope = [or(staffScope, approvalScope)!];
     if (q.assignedToMe === "true") scope.push(eq(workflows.assigneeId, req.user!.id));
     const literal = q.search.replace(/[\\%_]/g, "\\$&");
-    const where = and(
+    const filteredScope = and(
       ...scope,
-      q.status ? eq(workflows.status, q.status) : undefined,
       q.category ? eq(workflows.category, q.category) : undefined,
+      q.templateId ? eq(submissions.templateId, q.templateId) : undefined,
+      q.requesterId ? eq(submissions.submittedById, q.requesterId) : undefined,
+      q.assigneeId ? eq(workflows.assigneeId, q.assigneeId) : undefined,
+      q.submittedFrom ? sql`${submissions.createdAt} >= (${q.submittedFrom}::date::timestamp AT TIME ZONE 'UTC')` : undefined,
+      q.submittedTo ? sql`${submissions.createdAt} < ((${q.submittedTo}::date + 1)::timestamp AT TIME ZONE 'UTC')` : undefined,
       q.search
         ? or(
             ilike(workflows.formName, `%${literal}%`),
+            ilike(submissions.submittedBy, `%${literal}%`),
             ilike(
               sql<string>`'FM-' || lpad(${workflows.submissionId}::text, greatest(6,length(${workflows.submissionId}::text)), '0')`,
               `%${literal}%`,
@@ -361,6 +374,7 @@ router.get(
           )
         : undefined,
     );
+    const where = and(filteredScope, q.status ? eq(workflows.status, q.status) : undefined);
     const sortColumn =
       q.sort === "formName"
         ? workflows.formName
@@ -368,7 +382,7 @@ router.get(
           ? workflows.status
           : workflows.submissionId;
     const order = q.direction === "asc" ? asc : desc;
-    const [items, [total], summary] = await Promise.all([
+    const [items, [total], summary, choices] = await Promise.all([
       db
         .select({
           workflow: workflows,
@@ -385,12 +399,25 @@ router.get(
         .orderBy(order(sortColumn), order(workflows.submissionId))
         .limit(q.pageSize)
         .offset((q.page - 1) * q.pageSize),
-      db.select({ total: count() }).from(workflows).where(where),
+      db.select({ total: count() }).from(workflows)
+        .innerJoin(submissions, eq(workflows.submissionId, submissions.id)).where(where),
       db
         .select({ status: workflows.status, count: count() })
         .from(workflows)
-        .where(and(...scope))
+        .innerJoin(submissions, eq(workflows.submissionId, submissions.id))
+        .where(filteredScope)
         .groupBy(workflows.status),
+      // Derive options from visible requests, never from the global user directory.
+      // New templates appear automatically after their first scoped submission.
+      db.selectDistinct({
+        templateId: submissions.templateId, formName: workflows.formName,
+        requesterId: submissions.submittedById, requesterName: submissions.submittedBy,
+        assigneeId: workflows.assigneeId,
+        assigneeName: sql<string | null>`nullif(concat_ws(' ',${usersTable.firstName},${usersTable.lastName}), '')`,
+      }).from(workflows)
+        .innerJoin(submissions, eq(workflows.submissionId, submissions.id))
+        .leftJoin(usersTable, eq(usersTable.id, workflows.assigneeId))
+        .where(and(...scope)),
     ]);
     res.json({
       items: items.map((row) => ({
@@ -401,6 +428,11 @@ router.get(
       page: q.page,
       pageSize: q.pageSize,
       summary,
+      filterOptions: {
+        templates: [...new Map(choices.map(r => [r.templateId, { id: r.templateId, name: r.formName }])).values()].sort((a,b) => a.name.localeCompare(b.name)),
+        requesters: [...new Map(choices.filter(r => r.requesterId !== null).map(r => [r.requesterId!, { id: r.requesterId!, name: r.requesterName || `Employee #${r.requesterId}` }])).values()].sort((a,b) => a.name.localeCompare(b.name)),
+        assignees: [...new Map(choices.filter(r => r.assigneeId !== null).map(r => [r.assigneeId!, { id: r.assigneeId!, name: r.assigneeName || `Employee #${r.assigneeId}` }])).values()].sort((a,b) => a.name.localeCompare(b.name)),
+      },
     });
   }),
 );

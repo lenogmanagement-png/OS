@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "bytes": 3458842,
+  "sha256": "f135a97438d4c4d861e3200fe08e44273288718c2e33623d762a351648823bab",
+  "markers": {
+    "Manage Approvers": true,
+    "Browse by category": true,
+    "/api/facility/form-templates": true,
+    "/api/facility/request-management/configuration/approvers/history": true
+  },
+  "authenticatedDashboardInspected": false,
+  "productionWritesPerformed": false
+}

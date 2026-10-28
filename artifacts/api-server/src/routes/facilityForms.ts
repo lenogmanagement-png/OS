@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, eq, desc } from "drizzle-orm";
+import { and, eq, desc, gte, isNull, sql } from "drizzle-orm";
 import {
   db,
   facilityFormTemplatesTable,
@@ -167,10 +167,14 @@ router.post("/facility/form-submissions", facilityRoute(async (req, res): Promis
     return;
   }
   const created = await db.transaction(async (tx) => {
+  // Share the My Requests intake lock: retries through either entry point reuse
+  // the original submission, snapshot and workflow rather than creating copies.
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${req.user!.id}::int, ${parsed.data.templateId}::int)`);
   const [template] = await tx
     .select()
     .from(facilityFormTemplatesTable)
-    .where(eq(facilityFormTemplatesTable.id, parsed.data.templateId));
+    .where(eq(facilityFormTemplatesTable.id, parsed.data.templateId))
+    .for("share");
   if (!template) {
     throw new FacilityWorkflowError(404, "Template not found");
   }
@@ -189,6 +193,17 @@ router.post("/facility/form-submissions", facilityRoute(async (req, res): Promis
   }
 
   const { submittedBy: _s, submittedById: _i, ...data } = parsed.data;
+  const visibleValues = visibleFormValues(fields, values);
+  const remark = data.remark?.trim() || null;
+  const [recent] = await tx.select().from(facilityFormSubmissionsTable).where(and(
+    eq(facilityFormSubmissionsTable.submittedById, req.user!.id),
+    eq(facilityFormSubmissionsTable.templateId, template.id),
+    eq(facilityFormSubmissionsTable.values, visibleValues),
+    eq(facilityFormSubmissionsTable.fieldSnapshot, fields),
+    remark === null ? isNull(facilityFormSubmissionsTable.remark) : eq(facilityFormSubmissionsTable.remark, remark),
+    gte(facilityFormSubmissionsTable.createdAt, new Date(Date.now() - 120_000)),
+  )).orderBy(desc(facilityFormSubmissionsTable.id)).limit(1);
+  if (recent) return { submission: recent, duplicate: true };
   const [created] = await tx
     .insert(facilityFormSubmissionsTable)
     .values({
@@ -196,15 +211,16 @@ router.post("/facility/form-submissions", facilityRoute(async (req, res): Promis
       // The questions as they stood at submission time. Templates get edited;
       // without this a March answer is re-read against September's labels.
       fieldSnapshot: fields,
-      values: visibleFormValues(fields, values),
+      values: visibleValues,
+      remark,
       submittedBy: displayName(req.user) || req.user?.email || null,
       submittedById: req.user?.id ?? null,
     })
     .returning();
   await enrolFacilitySubmission(tx, created, template, req.user!, template.isBookingForm ? "booking" : "request");
-  return created;
+  return { submission: created, duplicate: false };
   });
-  res.status(201).json(created);
+  res.status(created.duplicate ? 200 : 201).json(created.submission);
 }));
 
 router.delete(

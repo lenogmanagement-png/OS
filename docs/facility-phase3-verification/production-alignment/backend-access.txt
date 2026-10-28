@@ -1,0 +1,16 @@
+✔ policy matrix preserves grants, role boundaries, statuses and legacy NULL (37.611792ms)
+✔ real module middleware agrees with sidebar policy, including view-only and ADMIN (1075.746435ms)
+✔ actual API denies every Contract path before uploads or database access (1453.344295ms)
+✔ cost-plan writes require Contract write access before any database access (93.030108ms)
+✔ all existing Contract router endpoints are covered by the API module gate (14.003065ms)
+✔ actual other module APIs deny absent grants and ADMIN stays role-only (456.231553ms)
+✔ shared endpoints keep their intended access independent of Contract grants (76.359525ms)
+✔ permission writes persist exact valid grants, reject typos and never grant ADMIN (126.258813ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4276.039136

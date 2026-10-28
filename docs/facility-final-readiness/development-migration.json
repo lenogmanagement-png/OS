@@ -1,0 +1,90 @@
+{
+  "at": "2026-10-28T00:40:09.132Z",
+  "environment": "confirmed development DATABASE_URL only",
+  "productionModified": false,
+  "backupSha256": "a052a455802c6b3f33cfa318e325eb54d3abb48faf5a79fc228332fec976e53d",
+  "before": {
+    "facility_form_templates": {
+      "count": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "facility_form_submissions": {
+      "count": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "facility_resources": {
+      "count": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "facility_bookings": {
+      "count": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    }
+  },
+  "restored": {
+    "facility_form_templates": {
+      "count": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "facility_form_submissions": {
+      "count": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "facility_resources": {
+      "count": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "facility_bookings": {
+      "count": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    }
+  },
+  "restoreVerified": true,
+  "migrations": [
+    {
+      "file": "20261027_facility_request_management.sql",
+      "sha256": "74348cb073d3f4182ef5fa1d041364c386ffa45b3ebeda909f14ac215735f0f8"
+    },
+    {
+      "file": "20261027_facility_request_approvals.sql",
+      "sha256": "60c2b6c28358656f1ee90b9b9e1add8161afd19b8f1abebc2252b3fbed3fae66"
+    }
+  ],
+  "after": {
+    "facility_form_templates": {
+      "count": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "facility_form_submissions": {
+      "count": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "facility_resources": {
+      "count": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "facility_bookings": {
+      "count": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    }
+  },
+  "grants": {
+    "staff": "0",
+    "approvers": "0",
+    "authorities": "0"
+  },
+  "committed": true,
+  "tables": [
+    "facility_approval_configuration_authorities",
+    "facility_bookings",
+    "facility_form_submissions",
+    "facility_form_templates",
+    "facility_form_workflow_policies",
+    "facility_request_approvers",
+    "facility_request_config_events",
+    "facility_request_events",
+    "facility_request_staff",
+    "facility_request_workflows",
+    "facility_resources"
+  ]
+}

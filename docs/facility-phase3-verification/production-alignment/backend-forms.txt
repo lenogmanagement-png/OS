@@ -1,0 +1,19 @@
+✔ legacy field keys, schema, false checkbox answers and presence-only semantics remain compatible (3.410026ms)
+✔ conditions hide required questions and descendants, strip hidden answers, and accept false comparisons (0.64339ms)
+✔ server rules reject invalid numbers, dates, formats, choice values and duplicates (0.864473ms)
+✔ definition validation rejects cycles, forward references, missing options and inverted limits (1.994985ms)
+✔ existing template directory and historical snapshots are returned without writes (89.952432ms)
+✔ enhanced submission validates on server, stamps session identity and keeps complete field snapshot (75.89861ms)
+✔ Draft and Archived templates cannot accept submissions (40.723892ms)
+✔ draft, publish and edit preserve template ID, existing field keys and original creator (38.046229ms)
+✔ anonymous, unapproved, absent grants and view-only writes are denied; deletion stays super-admin only (108.73073ms)
+✔ booking creation retains the attached submission relationship and existing clash check (32.582311ms)
+✔ legacy dropdown definitions are not retroactively tightened and arbitrary stable keys validate safely (3.352995ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 976.530061

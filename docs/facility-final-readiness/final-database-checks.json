@@ -1,0 +1,110 @@
+{
+  "at": "2026-10-28T00:40:54.687Z",
+  "environments": {
+    "development": {
+      "readOnly": "on",
+      "tables": [
+        "facility_approval_configuration_authorities",
+        "facility_bookings",
+        "facility_form_submissions",
+        "facility_form_templates",
+        "facility_form_workflow_policies",
+        "facility_request_approvers",
+        "facility_request_config_events",
+        "facility_request_events",
+        "facility_request_staff",
+        "facility_request_workflows",
+        "facility_resources"
+      ],
+      "legacy": {
+        "facility_form_templates": {
+          "count": 0,
+          "hash": "d41d8cd98f00b204e9800998ecf8427e"
+        },
+        "facility_form_submissions": {
+          "count": 0,
+          "hash": "d41d8cd98f00b204e9800998ecf8427e"
+        },
+        "facility_resources": {
+          "count": 0,
+          "hash": "d41d8cd98f00b204e9800998ecf8427e"
+        },
+        "facility_bookings": {
+          "count": 0,
+          "hash": "d41d8cd98f00b204e9800998ecf8427e"
+        }
+      },
+      "unvalidatedConstraints": [],
+      "processOwners": [],
+      "phase3Ready": true,
+      "grants": {
+        "staff": 0,
+        "approvers": 0,
+        "authorities": 0
+      }
+    },
+    "productionCopy": {
+      "readOnly": "on",
+      "tables": [
+        "facility_bookings",
+        "facility_form_submissions",
+        "facility_form_templates",
+        "facility_resources"
+      ],
+      "legacy": {
+        "facility_form_templates": {
+          "count": 0,
+          "hash": "d41d8cd98f00b204e9800998ecf8427e"
+        },
+        "facility_form_submissions": {
+          "count": 0,
+          "hash": "d41d8cd98f00b204e9800998ecf8427e"
+        },
+        "facility_resources": {
+          "count": 0,
+          "hash": "d41d8cd98f00b204e9800998ecf8427e"
+        },
+        "facility_bookings": {
+          "count": 0,
+          "hash": "d41d8cd98f00b204e9800998ecf8427e"
+        }
+      },
+      "unvalidatedConstraints": [],
+      "processOwners": []
+    },
+    "productionBackupRestore": {
+      "readOnly": "on",
+      "tables": [
+        "facility_bookings",
+        "facility_form_submissions",
+        "facility_form_templates",
+        "facility_resources"
+      ],
+      "legacy": {
+        "facility_form_templates": {
+          "count": 0,
+          "hash": "d41d8cd98f00b204e9800998ecf8427e"
+        },
+        "facility_form_submissions": {
+          "count": 0,
+          "hash": "d41d8cd98f00b204e9800998ecf8427e"
+        },
+        "facility_resources": {
+          "count": 0,
+          "hash": "d41d8cd98f00b204e9800998ecf8427e"
+        },
+        "facility_bookings": {
+          "count": 0,
+          "hash": "d41d8cd98f00b204e9800998ecf8427e"
+        }
+      },
+      "unvalidatedConstraints": []
+    }
+  },
+  "productionBackup": {
+    "sha256": "dd59c3b3bf39ccf0edfb41c1e2a8a02361e0a9d411376963b40e131677702bad",
+    "bytes": 14207,
+    "restoredCountsAndHashesMatch": true,
+    "durableOffHostRecoveryVerified": false
+  }
+}

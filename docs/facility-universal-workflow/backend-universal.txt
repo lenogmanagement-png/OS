@@ -1,0 +1,16 @@
+✔ transport: two dynamically created templates register once across both intake APIs (159.754328ms)
+✔ logistics: two dynamically created templates register once across both intake APIs (104.629886ms)
+✔ office: two dynamically created templates register once across both intake APIs (111.888351ms)
+✔ facility_booking: two dynamically created templates register once across both intake APIs (107.957337ms)
+✔ management filters, date bounds, pagination and counts retain authorization scope (62.280722ms)
+✔ one authoritative lifecycle updates both directories, including assignment and closure (161.376981ms)
+✔ template edits affect future requests while both modules retain existing workflow snapshots (426.090808ms)
+✔ historical answers stay intact and E-Form submission does not reserve resources (70.552558ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1212.579471

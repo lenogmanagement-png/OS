@@ -1,0 +1,16 @@
+✔ dashboard shows API counts, all categories, working category/status filters and search (3369.709883ms)
+✔ builder preserves IDs and keys, validates inline, previews conditions, and supports draft/publish (3889.162528ms)
+✔ enhanced form validates conditional questions and multiple selections, legacy snapshots stay readable (2579.119046ms)
+✔ booking attachment renders enhanced questions and retains formSubmissionId (2855.530222ms)
+✔ view-only users can inspect submissions while template and submission mutation actions stay disabled (704.42014ms)
+✔ loading, real empty state and narrow viewport render without invented statistics or overflow (585.115516ms)
+✔ failed template loads display a retry state without presenting zero statistics as real data (7943.649899ms)
+✔ builder configures new choice options, validation limits and conditional visibility without changing allocated keys (2318.005958ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 24304.979575

@@ -20,7 +20,7 @@ export type FormCategory = (typeof FORM_CATEGORIES)[number];
 export const FORM_CATEGORY_LABELS: Record<FormCategory, string> = {
   transport: "Transport",
   logistics: "Logistics",
-  office: "Office",
+  office: "Office Procurement",
   facility_booking: "Facility Booking",
 };
 
@@ -427,7 +427,7 @@ export interface FacilityWorkflowEvent { id:number; actorName:string; type:strin
 export interface FacilityStaffMapping { userId:number; categories:FormCategory[]; coordinate:boolean; process:boolean; close:boolean }
 export interface FacilityApproverMapping { userId:number;categories:FormCategory[];enabled:boolean;updatedAt:string }
 export interface FacilityManagementAccess { staff:FacilityStaffMapping|null; canConfigure:boolean; canApprove:boolean; approver:FacilityApproverMapping|null; canManageApprovers:boolean; approvalNotice:string }
-export interface FacilityManagementDirectory { items:{workflow:FacilityWorkflow;reference:string;submittedBy:string|null;submittedAt:string;assigneeName:string|null}[];total:number;page:number;pageSize:number;summary:{status:string;count:number}[] }
+export interface FacilityManagementDirectory { items:{workflow:FacilityWorkflow;reference:string;submittedBy:string|null;submittedAt:string;assigneeName:string|null}[];total:number;page:number;pageSize:number;summary:{status:string;count:number}[];filterOptions?:{templates:{id:number;name:string}[];requesters:{id:number;name:string}[];assignees:{id:number;name:string}[]} }
 export interface FacilityManagementDetails { workflow:FacilityWorkflow;submission:FormSubmission;history:FacilityWorkflowEvent[];reference:string;assignees:{id:number;name:string}[] }
 export interface FacilityManagementConfiguration { approvers:FacilityApproverMapping[];staff:FacilityStaffMapping[];policies:{templateId:number;approvalRequired:boolean}[];templates:{id:number;name:string;category:FormCategory}[];users:{id:number;name:string;canWrite:boolean}[] }
 export const facilityManagementAccess = () => request<FacilityManagementAccess>('/api/facility/request-management/access');

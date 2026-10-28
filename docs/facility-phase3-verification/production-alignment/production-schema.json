@@ -1,0 +1,88 @@
+{
+  "readOnly": "on",
+  "constraints": [
+    {
+      "table_name": "facility_bookings",
+      "conname": "facility_bookings_form_submission_id_facility_form_submissions_",
+      "convalidated": true,
+      "definition": "FOREIGN KEY (form_submission_id) REFERENCES facility_form_submissions(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "facility_bookings",
+      "conname": "facility_bookings_pkey",
+      "convalidated": true,
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "facility_bookings",
+      "conname": "facility_bookings_resource_id_facility_resources_id_fk",
+      "convalidated": true,
+      "definition": "FOREIGN KEY (resource_id) REFERENCES facility_resources(id) ON DELETE RESTRICT"
+    },
+    {
+      "table_name": "facility_form_submissions",
+      "conname": "facility_form_submissions_pkey",
+      "convalidated": true,
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "facility_form_submissions",
+      "conname": "facility_form_submissions_template_id_facility_form_templates_i",
+      "convalidated": true,
+      "definition": "FOREIGN KEY (template_id) REFERENCES facility_form_templates(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "facility_form_templates",
+      "conname": "facility_form_templates_pkey",
+      "convalidated": true,
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "facility_resources",
+      "conname": "facility_resources_pkey",
+      "convalidated": true,
+      "definition": "PRIMARY KEY (id)"
+    }
+  ],
+  "indexes": [
+    {
+      "table_name": "facility_bookings",
+      "indisvalid": true,
+      "definition": "CREATE UNIQUE INDEX facility_bookings_pkey ON public.facility_bookings USING btree (id)"
+    },
+    {
+      "table_name": "facility_bookings",
+      "indisvalid": true,
+      "definition": "CREATE INDEX facility_bookings_resource_idx ON public.facility_bookings USING btree (resource_id)"
+    },
+    {
+      "table_name": "facility_bookings",
+      "indisvalid": true,
+      "definition": "CREATE INDEX facility_bookings_start_idx ON public.facility_bookings USING btree (start_date)"
+    },
+    {
+      "table_name": "facility_form_submissions",
+      "indisvalid": true,
+      "definition": "CREATE UNIQUE INDEX facility_form_submissions_pkey ON public.facility_form_submissions USING btree (id)"
+    },
+    {
+      "table_name": "facility_form_submissions",
+      "indisvalid": true,
+      "definition": "CREATE INDEX facility_form_submissions_template_idx ON public.facility_form_submissions USING btree (template_id)"
+    },
+    {
+      "table_name": "facility_form_templates",
+      "indisvalid": true,
+      "definition": "CREATE UNIQUE INDEX facility_form_templates_pkey ON public.facility_form_templates USING btree (id)"
+    },
+    {
+      "table_name": "facility_resources",
+      "indisvalid": true,
+      "definition": "CREATE UNIQUE INDEX facility_resources_pkey ON public.facility_resources USING btree (id)"
+    }
+  ],
+  "identityIntegrity": {
+    "links": 21,
+    "orphans": 0
+  }
+}

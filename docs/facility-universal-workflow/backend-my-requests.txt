@@ -1,0 +1,20 @@
+✔ published template picker filters on Published in SQL, independent of client parameters (48.404405ms)
+✔ directory, filtered count and statistics all apply the authenticated owner in SQL (12.570344ms)
+✔ status filtering uses only an existing booking status or the absence of tracking (27.478975ms)
+✔ details and legacy submission reads cannot bypass ownership; super admin legacy visibility remains (44.860011ms)
+✔ invalid sort, status, identifiers and pagination are rejected before database access (100.241456ms)
+✔ anonymous, unapproved, ungranted, and view-only writes are blocked before queries (76.201745ms)
+✔ submission uses existing table, validated visible values, session ownership and complete snapshots; no booking writes (13.599157ms)
+✔ recent identical retry returns original submission and reference without inserting again (13.671169ms)
+✔ conditional required questions and unpublished forms fail without inserts (25.096496ms)
+✔ references are stable and collision-free for existing submission primary keys (0.246176ms)
+✔ simultaneous identical submissions wait for the transaction lock and create only one record (16.981842ms)
+✔ stale or missing template versions cannot submit answers against different questions (31.578875ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1321.039379

@@ -1,0 +1,13 @@
+✔ transport: multiple templates share references, answers and lifecycle across both dashboards (3043.237435ms)
+✔ logistics: multiple templates share references, answers and lifecycle across both dashboards (2019.655129ms)
+✔ office: multiple templates share references, answers and lifecycle across both dashboards (2191.70172ms)
+✔ facility_booking: multiple templates share references, answers and lifecycle across both dashboards (2067.71579ms)
+✔ a future template submits through the browser and date/template/requester filters use its actual record (9149.001179ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18549.937512

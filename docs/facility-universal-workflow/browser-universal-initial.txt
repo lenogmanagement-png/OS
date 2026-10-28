@@ -1,0 +1,25 @@
+✔ transport: multiple templates share references, answers and lifecycle across both dashboards (2612.669705ms)
+✔ logistics: multiple templates share references, answers and lifecycle across both dashboards (1890.971542ms)
+✖ office: multiple templates share references, answers and lifecycle across both dashboards (11011.26536ms)
+✔ facility_booking: multiple templates share references, answers and lifecycle across both dashboards (1966.564091ms)
+✔ a future template submits through the browser and date/template/requester filters use its actual record (9367.554245ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 4
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 26918.865358
+
+✖ failing tests:
+
+test at artifacts/data-app/test-facility-universal.mjs:57:3
+✖ office: multiple templates share references, answers and lifecycle across both dashboards (11011.26536ms)
+  locator.waitFor: Timeout 10000ms exceeded.
+  Call log:
+  [2m  - waiting for getByRole('region', { name: 'Managed request directory', exact: true }).getByText('1 requests · Page 1 of 1', { exact: true }) to be visible[22m
+  
+      at TestContext.<anonymous> (/home/runner/workspace/artifacts/data-app/test-facility-universal.mjs:96:12) {
+    name: 'TimeoutError'
+  }
