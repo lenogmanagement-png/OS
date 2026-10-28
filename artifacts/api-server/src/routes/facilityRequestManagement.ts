@@ -23,6 +23,7 @@ import {
   facilityFormTemplatesTable as templates,
   usersTable,
   facilityRequestApproversTable as approvers,
+  facilityRequestArchivesTable as archives,
 } from "@workspace/db";
 import { hasModuleAccess, canWriteModule } from "@workspace/db/permissions";
 import { FACILITY_REQUEST_STATUSES } from "../../../../lib/db/src/facility-workflow-rules";
@@ -39,6 +40,7 @@ import {
   facilityApproverFor,
   canManageFacilityApprovers,
 } from "./facilityWorkflow";
+import { activeFacilityRequest, canDeleteFacilityRequests, facilityArchiveFor, requireActiveFacilityRequest, facilityArchiveReady } from "./facilityRequestArchives";
 const router: IRouter = Router();
 router.use(
   "/facility/request-management",
@@ -80,6 +82,8 @@ async function scoped(
   const workflow = await facilityWorkflowFor(tx, id, lock);
   if (!workflow)
     throw new FacilityWorkflowError(404, "Managed request not found.");
+  if (await canDeleteFacilityRequests(tx, user!)) return workflow;
+  if (await facilityArchiveFor(tx, id)) throw new FacilityWorkflowError(404, "Managed request not found.");
   const mapping = await facilityStaffFor(tx, user!);
   const approval = await facilityApproverFor(tx, user!);
   const staffAccess = mapping?.categories.includes(workflow.category) && (mapping.coordinate || mapping.close || workflow.assigneeId === user!.id);
@@ -94,6 +98,8 @@ router.get(
     const mapping = await facilityStaffFor(db, req.user!);
     const approval = await facilityApproverFor(db, req.user!);
     res.json({
+      canDelete: await canDeleteFacilityRequests(db, req.user!),
+      deletionSchemaReady: await facilityArchiveReady(),
       staff: mapping ?? null,
       canConfigure: req.user!.role === "super_admin",
       approver: approval ?? null,
@@ -304,7 +310,7 @@ router.post(
       const targetValues={categories:[...new Set([...(target?.enabled?target.categories:[]),...categories])],enabled:true,configuredById:req.user!.id,updatedAt:stamp};
       await tx.update(approvers).set(sourceValues).where(eq(approvers.userId,body.fromUserId));
       await tx.insert(approvers).values({userId:body.toUserId,...targetValues}).onConflictDoUpdate({target:approvers.userId,set:targetValues});
-      const [pending]=await tx.select({total:count()}).from(workflows).where(and(eq(workflows.status,"Awaiting Approval"),inArray(workflows.category,categories)));
+      const [pending]=await tx.select({total:count()}).from(workflows).where(and(eq(workflows.status,"Awaiting Approval"),inArray(workflows.category,categories),await activeFacilityRequest(workflows.submissionId,tx)));
       await tx.insert(configEvents).values({actorId:req.user!.id,type:"approver_replacement",targetId:body.fromUserId,metadata:{
         fromUserId:body.fromUserId,toUserId:body.toUserId,categories,remarks:body.remarks,
         previous:{source,target:target??null},current:{source:sourceValues,target:targetValues},pendingRequests:Number(pending?.total??0),
@@ -320,11 +326,13 @@ router.get(
     await ready();
     const mapping = await facilityStaffFor(db, req.user!);
     const approval = await facilityApproverFor(db, req.user!);
-    if (!mapping && !approval)
+    const deletionAdmin = await canDeleteFacilityRequests(db, req.user!);
+    if (!mapping && !approval && !deletionAdmin)
       throw new FacilityWorkflowError(403, "Request Management requires an explicit Facility staff or approver mapping.");
     const q = parse(
       z
         .object({
+          view: z.enum(["active", "deleted"]).default("active"),
           page: z.coerce.number().int().min(1).max(1000000).default(1),
           pageSize: z.coerce.number().int().min(1).max(50).default(10),
           search: z.string().trim().max(200).default(""),
@@ -352,7 +360,9 @@ router.get(
       !mapping.coordinate && !mapping.close ? eq(workflows.assigneeId, req.user!.id) : undefined,
     ) : undefined;
     const approvalScope = approval ? inArray(workflows.category, approval.categories) : undefined;
-    const scope = [or(staffScope, approvalScope)!];
+    if (q.view === "deleted" && !deletionAdmin) throw new FacilityWorkflowError(403, "Explicit Facility deletion authority is required.");
+    const active = await activeFacilityRequest(submissions.id);
+    const scope = [deletionAdmin ? sql`true` : or(staffScope, approvalScope)!, q.view === "deleted" ? sql`NOT (${active})` : active];
     if (q.assignedToMe === "true") scope.push(eq(workflows.assigneeId, req.user!.id));
     const literal = q.search.replace(/[\\%_]/g, "\\$&");
     const filteredScope = and(
@@ -465,6 +475,7 @@ router.get(
         ),
       );
     res.json({
+      archive: await facilityArchiveFor(db, id),
       workflow,
       submission,
       history,
@@ -496,6 +507,7 @@ router.post(
     );
     await db.transaction(async (tx) => {
       const w = await scoped(id, req.user, tx, true);
+      await requireActiveFacilityRequest(tx, id);
       await requireFacilityStaff(tx, req.user!, w.category, "coordinate");
       if (["Closed", "Rejected", "Completed"].includes(w.status))
         throw new FacilityWorkflowError(
@@ -577,6 +589,7 @@ router.post(
     );
     await db.transaction(async (tx) => {
       const w = await scoped(id, req.user, tx, true);
+      await requireActiveFacilityRequest(tx, id);
       if (["Closed", "Rejected"].includes(w.status))
         throw new FacilityWorkflowError(409, "This request is closed.");
       await facilityEvent(
@@ -612,6 +625,7 @@ router.post(
         );
       if (!w || !submission)
         throw new FacilityWorkflowError(404, "Managed request not found.");
+      await requireActiveFacilityRequest(tx, id);
       if (["Closed", "Rejected"].includes(w.status))
         throw new FacilityWorkflowError(409, "This request is closed.");
       await facilityEvent(tx, id, req.user!, "comment", body.remarks);
@@ -619,4 +633,28 @@ router.post(
     res.status(201).json({ ok: true });
   }),
 );
+router.post("/facility/request-management/:id/:archiveAction", facilityRoute(async (req, res) => {
+  await ready();
+  const action = parse(z.enum(["soft-delete", "restore"]), req.params.archiveAction);
+  const id = parse(idSchema, req.params.id);
+  await db.transaction(async tx => {
+    if (!await canDeleteFacilityRequests(tx, req.user!))
+      throw new FacilityWorkflowError(403, "Explicit, independently verified Facility deletion authority is required.");
+    const body = parse(z.object({revision:revisionSchema,reason:remark,confirmation:z.string()}).strict(), req.body);
+    if (body.confirmation !== ref(id)) throw new FacilityWorkflowError(400,"Type the exact request reference to confirm.");
+    const w = await facilityWorkflowFor(tx,id,true);
+    if (!w) throw new FacilityWorkflowError(404,"Managed request not found.");
+    if (w.revision !== body.revision) throw new FacilityWorkflowError(409,"Request changed. Refresh before trying again.");
+    const previous = await facilityArchiveFor(tx,id);
+    if ((action === "restore") !== !!previous) throw new FacilityWorkflowError(409,"Request archive state changed. Refresh before trying again.");
+    const deleted = action === "soft-delete";
+    if (deleted) {
+      const values = {deleted:true,deletedById:req.user!.id,deletedAt:new Date(),reason:body.reason};
+      await tx.insert(archives).values({submissionId:id,...values}).onConflictDoUpdate({target:archives.submissionId,set:values});
+    } else await tx.update(archives).set({deleted:false}).where(eq(archives.submissionId,id));
+    await tx.update(workflows).set({revision:w.revision+1,updatedAt:new Date()}).where(eq(workflows.submissionId,id));
+    await facilityEvent(tx,id,req.user!,deleted?"administrative_delete":"administrative_restore",body.reason,{previousArchive:previous,status:w.status},"internal");
+  });
+  res.json({ok:true});
+}));
 export default router;

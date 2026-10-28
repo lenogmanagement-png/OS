@@ -27,6 +27,7 @@ import {
   visibleFormValues,
 } from "../../../../lib/db/src/facility-form-rules";
 
+import { activeFacilityRequest } from "./facilityRequestArchives";
 const router: IRouter = Router();
 router.use("/facility/my-requests", requireModule("facility_management"));
 
@@ -129,7 +130,7 @@ router.get("/facility/my-requests", async (req, res): Promise<void> => {
   columns.formName = formName;
   columns.category = formCategory;
   // Ownership is always part of the SQL predicate, including for super admins in My Requests.
-  const owner = eq(submissions.submittedById, req.user!.id);
+  const owner = and(eq(submissions.submittedById, req.user!.id), await activeFacilityRequest(submissions.id))!;
   const predicates = [owner];
   if (category) predicates.push(eq(formCategory, String(category)));
   if (status)
@@ -224,7 +225,7 @@ router.get("/facility/my-requests/:id", async (req, res): Promise<void> => {
     .from(submissions)
     .innerJoin(templates, eq(templates.id, submissions.templateId))
     .where(
-      and(eq(submissions.id, id), eq(submissions.submittedById, req.user!.id)),
+      and(eq(submissions.id, id), eq(submissions.submittedById, req.user!.id), await activeFacilityRequest(submissions.id)),
     )
     .limit(1);
   // Same response for nonexistent and somebody else's request: no existence leak.
@@ -297,6 +298,7 @@ router.post("/facility/my-requests", async (req, res): Promise<void> => {
           remark === null
             ? isNull(submissions.remark)
             : eq(submissions.remark, remark),
+          await activeFacilityRequest(submissions.id, tx),
           gte(submissions.createdAt, new Date(Date.now() - 120_000)),
         ),
       )

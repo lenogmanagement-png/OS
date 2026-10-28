@@ -47,6 +47,13 @@ export default function FacilityRequestManagement() {
   const canWrite = useCanWrite();
   const { toast } = useToast();
   const cache = useQueryClient();
+  const [deletedView, setDeletedView] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<{id:number;reference:string;formName:string;requester:string;status:string;revision:number;restore:boolean}|null>(null);
+  const [archiveReason, setArchiveReason] = useState("");
+  const [archiveConfirmation, setArchiveConfirmation] = useState("");
+  const openArchive = (target:NonNullable<typeof archiveTarget>) => {
+    setArchiveReason(""); setArchiveConfirmation(""); setArchiveTarget(target);
+  };
   const [search, setSearch] = useState(""),
     [category, setCategory] = useState(""),
     [status, setStatus] = useState(""),
@@ -92,6 +99,7 @@ export default function FacilityRequestManagement() {
       "facility-management-directory",
       user?.id,
       search,
+      deletedView,
       category,
       status,
       page,
@@ -103,6 +111,7 @@ export default function FacilityRequestManagement() {
     queryFn: ({ signal }) =>
       listFacilityManagedRequests(
         {
+          view: deletedView ? "deleted" : "active",
           search,
           category,
           status,
@@ -116,7 +125,7 @@ export default function FacilityRequestManagement() {
         },
         signal,
       ),
-    enabled: !!mapping || !!access.data?.canApprove,
+    enabled: !!mapping || !!access.data?.canApprove || !!access.data?.canDelete,
   });
   const details = useQuery({
     queryKey: ["facility-management-details", user?.id, selected],
@@ -147,7 +156,20 @@ export default function FacilityRequestManagement() {
       cache.invalidateQueries({ queryKey: ["facility-management-config"] }),
       cache.invalidateQueries({ queryKey: ["facility-approver-history"] }),
       cache.invalidateQueries({ queryKey: ["facility-my-requests"] }),
+      cache.invalidateQueries({ queryKey: ["facility-form-templates"] }),
+      cache.invalidateQueries({ queryKey: ["facility-form-submissions"] }),
     ]);
+  const archiveAction = useMutation({
+    mutationFn: () => facilityRequestAction(archiveTarget!.id, archiveTarget!.restore ? "restore" : "soft-delete", {
+      revision:archiveTarget!.revision,reason:archiveReason,confirmation:archiveConfirmation,
+    }),
+    onSuccess: async () => {
+      const restored = archiveTarget?.restore;
+      setArchiveTarget(null); setSelected(null);
+      await refresh();
+      toast({title:restored ? "Request restored" : "Request administratively deleted",description:"Submission and historical records are preserved."});
+    }, onError:error,
+  });
   const action = useMutation({
     mutationFn: ({
       action,
@@ -247,6 +269,7 @@ export default function FacilityRequestManagement() {
             closure.
           </p>
         </div>
+        {access.data?.canDelete && <Button variant="outline" onClick={()=>{setDeletedView(v=>!v);setPage(1);setStatus("");}}>{deletedView ? "Active Requests" : "Deleted Requests"}</Button>}
         {access.data?.canManageApprovers && <Button variant="outline" onClick={()=>setConfigure(true)}>Manage Approvers</Button>}
         {(access.data?.canConfigure || access.data?.canManageApprovers) && (
           <Button variant="outline" onClick={() => setConfigure(true)}>
@@ -268,7 +291,7 @@ export default function FacilityRequestManagement() {
           {access.data.approvalNotice}
         </p>
       )}
-      {access.data && !mapping && !access.data.canApprove && (
+      {access.data && !mapping && !access.data.canApprove && !access.data.canDelete && (
         <p className="rounded-lg border p-5">
           An explicit Facility staff mapping is required to view the management
           queue. Employees can continue using{" "}
@@ -279,8 +302,9 @@ export default function FacilityRequestManagement() {
           authority.
         </p>
       )}
-      {(mapping || access.data?.canApprove) && (
+      {(mapping || access.data?.canApprove || access.data?.canDelete) && (
         <>
+          {deletedView && <p role="status">Deleted Requests — administratively archived records. Inspect or restore them here.</p>}
           <section
             aria-label="Managed request statistics"
             className="grid grid-cols-2 gap-3 lg:grid-cols-6"
@@ -489,6 +513,7 @@ export default function FacilityRequestManagement() {
                             >
                               Review request
                             </Button>
+                            {access.data?.canDelete && <Button variant={deletedView ? "outline" : "destructive"} onClick={()=>openArchive({id:r.workflow.submissionId,reference:r.reference,formName:r.workflow.formName,requester:r.submittedBy??"Unknown",status:r.workflow.status,revision:r.workflow.revision,restore:deletedView})}>{deletedView ? "Restore Request" : "Delete Request"}</Button>}
                           </td>
                         </tr>
                       ))}
@@ -533,6 +558,30 @@ export default function FacilityRequestManagement() {
           </section>
         </>
       )}
+      <Dialog open={archiveTarget !== null} onOpenChange={open=>{if(!open && !archiveAction.isPending)setArchiveTarget(null);}}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>{archiveTarget?.restore ? "Restore Request" : "Delete Request"}</DialogTitle></DialogHeader>
+          {archiveTarget && <>
+            <dl className="space-y-2 text-sm">
+              <div><dt>Request reference</dt><dd>{archiveTarget.reference}</dd></div>
+              <div><dt>Template</dt><dd>{archiveTarget.formName}</dd></div>
+              <div><dt>Requester</dt><dd>{archiveTarget.requester}</dd></div>
+              <div><dt>Status</dt><dd>{archiveTarget.status}</dd></div>
+            </dl>
+            <p className="text-sm">{archiveTarget.restore ? "Restore this request to operational directories and counters." : "Administratively archive this request and remove it from operational directories and counters. The original submission, answers, attachments and history are preserved. An authorized administrator can restore it."}</p>
+            <label className="text-sm">{archiveTarget.restore ? "Restoration reason" : "Deletion reason"} (required)
+              <Textarea aria-label={archiveTarget.restore ? "Restoration reason" : "Deletion reason"} required maxLength={5000} value={archiveReason} onChange={e=>setArchiveReason(e.target.value)} disabled={archiveAction.isPending}/>
+            </label>
+            <label className="text-sm">Type {archiveTarget.reference} to confirm
+              <Input aria-label="Confirm request reference" value={archiveConfirmation} onChange={e=>setArchiveConfirmation(e.target.value)} disabled={archiveAction.isPending}/>
+            </label>
+            <div className="flex gap-3">
+              <Button variant="outline" disabled={archiveAction.isPending} onClick={()=>setArchiveTarget(null)}>Cancel</Button>
+              <Button variant={archiveTarget.restore ? "default" : "destructive"} disabled={archiveAction.isPending || !archiveReason.trim() || archiveConfirmation!==archiveTarget.reference} onClick={()=>archiveAction.mutate()}>{archiveAction.isPending ? "Saving…" : archiveTarget.restore ? "Confirm restore" : "Confirm delete"}</Button>
+            </div>
+          </>}
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={selected !== null}
         onOpenChange={(open) => {
@@ -553,6 +602,8 @@ export default function FacilityRequestManagement() {
             details.data &&
             w && (
               <>
+                {access.data?.canDelete && <Button variant={details.data.archive ? "outline" : "destructive"} onClick={()=>openArchive({id:w.submissionId,reference:details.data!.reference,formName:w.formName,requester:details.data!.submission.submittedBy??"Unknown",status:w.status,revision:w.revision,restore:!!details.data!.archive})}>{details.data.archive ? "Restore Request" : "Delete Request"}</Button>}
+                {details.data.archive && <p className="rounded border p-3">Administratively deleted by user #{details.data.archive.deletedById} on {new Date(details.data.archive.deletedAt).toLocaleString()}. Reason: {details.data.archive.reason}. Historical records are preserved.</p>}
                 <p className="font-medium">
                   {w.formName} · {w.status}
                 </p>
@@ -596,7 +647,7 @@ export default function FacilityRequestManagement() {
                     </div>
                   ))}
                 </section>
-                {!["Closed", "Rejected"].includes(w.status) && canWrite && (
+                {!details.data.archive && !["Closed", "Rejected"].includes(w.status) && canWrite && (
                   <div className="space-y-3 border-t pt-4">
                     <label className="block text-sm">
                       Remarks or comment

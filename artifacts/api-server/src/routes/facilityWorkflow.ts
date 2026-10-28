@@ -20,6 +20,7 @@ import {
   facilityTransitionError,
   type FacilityRequestStatus,
 } from "../../../../lib/db/src/facility-workflow-rules";
+import { requireActiveFacilityRequest } from "./facilityRequestArchives";
 export type FacilityExecutor = Pick<
   typeof db,
   "execute" | "select" | "insert" | "update"
@@ -188,6 +189,7 @@ export async function transitionFacilityRequest(
   const current = await facilityWorkflowFor(tx, id, true);
   if (!current)
     throw new FacilityWorkflowError(404, "Managed request not found.");
+  await requireActiveFacilityRequest(tx, id);
   const isDecision = current.status === "Awaiting Approval" && (next === "In Progress" || next === "Rejected");
   if (next === "Rejected" || isDecision) {
     const mapping = await facilityApproverFor(tx, actor);

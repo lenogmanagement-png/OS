@@ -21,6 +21,7 @@ import { requireModule } from "../middlewares/auth";
  * copy. Only `Published` templates accept submissions, so a half-built form
  * can never collect real answers.
  */
+import { activeFacilityRequest } from "./facilityRequestArchives";
 const router: IRouter = Router();
 
 router.use("/facility/form-templates", requireModule("facility_management"));
@@ -40,7 +41,8 @@ router.get("/facility/form-templates", async (_req, res): Promise<void> => {
       id: facilityFormSubmissionsTable.id,
       templateId: facilityFormSubmissionsTable.templateId,
     })
-    .from(facilityFormSubmissionsTable);
+    .from(facilityFormSubmissionsTable)
+    .where(await activeFacilityRequest(facilityFormSubmissionsTable.id));
   const counts = new Map<number, number>();
   for (const s of submissions) {
     counts.set(s.templateId, (counts.get(s.templateId) ?? 0) + 1);
@@ -155,7 +157,7 @@ router.get("/facility/form-submissions", async (req, res): Promise<void> => {
   const rows = await db
     .select()
     .from(facilityFormSubmissionsTable)
-    .where(where)
+    .where(and(where, await activeFacilityRequest(facilityFormSubmissionsTable.id)))
     .orderBy(desc(facilityFormSubmissionsTable.id));
   res.json(rows);
 });
@@ -201,6 +203,7 @@ router.post("/facility/form-submissions", facilityRoute(async (req, res): Promis
     eq(facilityFormSubmissionsTable.values, visibleValues),
     eq(facilityFormSubmissionsTable.fieldSnapshot, fields),
     remark === null ? isNull(facilityFormSubmissionsTable.remark) : eq(facilityFormSubmissionsTable.remark, remark),
+    await activeFacilityRequest(facilityFormSubmissionsTable.id, tx),
     gte(facilityFormSubmissionsTable.createdAt, new Date(Date.now() - 120_000)),
   )).orderBy(desc(facilityFormSubmissionsTable.id)).limit(1);
   if (recent) return { submission: recent, duplicate: true };

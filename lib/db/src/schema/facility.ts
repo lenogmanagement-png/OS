@@ -514,3 +514,19 @@ export const facilityRequestApproversTable = pgTable("facility_request_approvers
   configuredById: integer("configured_by_id").notNull().references(() => usersTable.id, { onDelete: "restrict" }),
   updatedAt: timestamp("updated_at", {withTimezone:true}).notNull().defaultNow(),
 }, t => ({ scope:check("facility_request_approvers_categories_check",sql`cardinality(${t.categories}) > 0 AND ${t.categories} <@ ARRAY['transport','logistics','office','facility_booking']::text[]`)}));
+
+// Dedicated, independently verified permission; no application grant endpoint.
+export const facilityRequestDeletionAuthoritiesTable = pgTable("facility_request_deletion_authorities", {
+  userId: integer("user_id").primaryKey().references(() => usersTable.id, { onDelete: "restrict" }),
+  authorityReference: text("authority_reference").notNull(),
+  verifiedById: integer("verified_by_id").notNull().references(() => usersTable.id, { onDelete: "restrict" }),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull().defaultNow(),
+  enabled: boolean("enabled").notNull().default(true),
+}, t => ({ evidence: check("facility_deletion_authority_evidence", sql`length(trim(${t.authorityReference})) > 0 AND ${t.userId} <> ${t.verifiedById}`) }));
+export const facilityRequestArchivesTable = pgTable("facility_request_archives", {
+  submissionId: integer("submission_id").primaryKey().references(() => facilityRequestWorkflowsTable.submissionId, { onDelete: "restrict" }),
+  deleted: boolean("deleted").notNull().default(true),
+  deletedById: integer("deleted_by_id").notNull().references(() => usersTable.id, { onDelete: "restrict" }),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow(),
+  reason: text("reason").notNull(),
+}, t => ({ reasonCheck: check("facility_archive_reason", sql`length(trim(${t.reason})) BETWEEN 1 AND 5000`) }));

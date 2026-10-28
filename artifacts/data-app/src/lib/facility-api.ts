@@ -426,9 +426,9 @@ export interface FacilityWorkflow {
 export interface FacilityWorkflowEvent { id:number; actorName:string; type:string; visibility:'employee'|'internal'; remarks:string; createdAt:string }
 export interface FacilityStaffMapping { userId:number; categories:FormCategory[]; coordinate:boolean; process:boolean; close:boolean }
 export interface FacilityApproverMapping { userId:number;categories:FormCategory[];enabled:boolean;updatedAt:string }
-export interface FacilityManagementAccess { staff:FacilityStaffMapping|null; canConfigure:boolean; canApprove:boolean; approver:FacilityApproverMapping|null; canManageApprovers:boolean; approvalNotice:string }
+export interface FacilityManagementAccess { canDelete:boolean; deletionSchemaReady:boolean; staff:FacilityStaffMapping|null; canConfigure:boolean; canApprove:boolean; approver:FacilityApproverMapping|null; canManageApprovers:boolean; approvalNotice:string }
 export interface FacilityManagementDirectory { items:{workflow:FacilityWorkflow;reference:string;submittedBy:string|null;submittedAt:string;assigneeName:string|null}[];total:number;page:number;pageSize:number;summary:{status:string;count:number}[];filterOptions?:{templates:{id:number;name:string}[];requesters:{id:number;name:string}[];assignees:{id:number;name:string}[]} }
-export interface FacilityManagementDetails { workflow:FacilityWorkflow;submission:FormSubmission;history:FacilityWorkflowEvent[];reference:string;assignees:{id:number;name:string}[] }
+export interface FacilityManagementDetails { archive:{deletedById:number;deletedAt:string;reason:string}|null; workflow:FacilityWorkflow;submission:FormSubmission;history:FacilityWorkflowEvent[];reference:string;assignees:{id:number;name:string}[] }
 export interface FacilityManagementConfiguration { approvers:FacilityApproverMapping[];staff:FacilityStaffMapping[];policies:{templateId:number;approvalRequired:boolean}[];templates:{id:number;name:string;category:FormCategory}[];users:{id:number;name:string;canWrite:boolean}[] }
 export const facilityManagementAccess = () => request<FacilityManagementAccess>('/api/facility/request-management/access');
 export function listFacilityManagedRequests(filters:Record<string,string|number>,signal?:AbortSignal){const q=new URLSearchParams();for(const [k,v]of Object.entries(filters))if(v!=='')q.set(k,String(v));return request<FacilityManagementDirectory>('/api/facility/request-management?'+q,{signal});}
@@ -436,7 +436,7 @@ export const facilityManagedRequest = (id:number) => request<FacilityManagementD
 export const facilityManagementConfiguration = () => request<FacilityManagementConfiguration>('/api/facility/request-management/configuration');
 export const updateFacilityStaff = (id:number,body:Omit<FacilityStaffMapping,'userId'>) => request(`/api/facility/request-management/configuration/staff/${id}`,{method:'PATCH',body:JSON.stringify(body)});
 export const updateFacilityFormPolicy = (id:number,approvalRequired:boolean) => request(`/api/facility/request-management/configuration/forms/${id}`,{method:'PATCH',body:JSON.stringify({approvalRequired})});
-export const facilityRequestAction = (id:number,action:'assignment'|'transition'|'comments',body:unknown) => request(`/api/facility/request-management/${id}/${action}`,{method:'POST',body:JSON.stringify(body)});
+export const facilityRequestAction = (id:number,action:'assignment'|'transition'|'comments'|'soft-delete'|'restore',body:unknown) => request(`/api/facility/request-management/${id}/${action}`,{method:'POST',body:JSON.stringify(body)});
 export const commentOnMyFacilityRequest = (id:number,remarks:string) => request(`/api/facility/my-requests/${id}/comments`,{method:'POST',body:JSON.stringify({remarks})});
 
 export const updateFacilityApprover = (id:number, body:{categories:FormCategory[];enabled:boolean;remarks:string;expectedUpdatedAt?:string|null}) => request(`/api/facility/request-management/configuration/approvers/${id}`,{method:"PATCH",body:JSON.stringify(body)});
