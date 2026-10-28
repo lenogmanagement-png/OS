@@ -164,6 +164,18 @@ export default function FacilityRequestManagement() {
     },
     onError: error,
   });
+  const assignment = useMutation({
+    mutationFn: (body: {
+      assigneeId: number;
+      revision: number;
+      remarks: string;
+    }) => facilityRequestAction(selected!, "assignment", body),
+    onSuccess: async (_result, body) => {
+      setRemarks((current) => (current === body.remarks ? "" : current));
+      await refresh();
+    },
+    onError: error,
+  });
   const saveConfig = useMutation({
     mutationFn: (kind: "staff" | "policy" | "approver") =>
       kind === "approver" ? updateFacilityApprover(Number(approverId), {categories:approverCategories,enabled:approverEnabled,remarks:approverRemarks,expectedUpdatedAt:config.data?.approvers.find(a=>a.userId===Number(approverId))?.updatedAt??null}) : kind === "staff"
@@ -195,6 +207,9 @@ export default function FacilityRequestManagement() {
     return `${m.enabled?"Enabled":"Disabled"} · ${categoryNames(m.categories)}`;
   };
   const w = details.data?.workflow;
+  const selectedAssignee = details.data?.assignees.find(
+    (candidate) => String(candidate.id) === assignee,
+  );
   const next =
     w?.status === "Submitted"
       ? "Under Review"
@@ -637,21 +652,34 @@ export default function FacilityRequestManagement() {
                           </select>
                           <Button
                             disabled={
-                              !assignee || !remarks.trim() || action.isPending
+                              !selectedAssignee ||
+                              !remarks.trim() ||
+                              assignment.isPending
                             }
                             onClick={() =>
-                              action.mutate({
-                                action: "assignment",
-                                body: {
-                                  assigneeId: Number(assignee),
-                                  revision: w.revision,
-                                  remarks,
-                                },
+                              assignment.mutate({
+                                assigneeId: selectedAssignee!.id,
+                                revision: w.revision,
+                                remarks,
                               })
                             }
                           >
                             Assign request
                           </Button>
+                          <p
+                            aria-live="polite"
+                            className="self-center text-xs text-muted-foreground"
+                          >
+                            {assignment.isPending
+                              ? "Saving assignment…"
+                              : !selectedAssignee
+                                ? details.data.assignees.length
+                                  ? "Choose an authorized processor."
+                                  : "No authorized processors are configured for this category."
+                                : !remarks.trim()
+                                  ? "Enter remarks to enable assignment."
+                                  : "Ready to assign."}
+                          </p>
                         </div>
                       )}
                     {mayTransition && (
