@@ -11,6 +11,7 @@ import {
   useGetProposalsByContract,
   getGetProposalsByContractQueryKey,
 } from "@workspace/api-client-react";
+import { SamurJctDocument } from "./samur-jct-document";
 import lenogHeader from "@/assets/lenog-header.jpg";
 import contractorStamp from "@/assets/contractor-stamp.png";
 
@@ -164,8 +165,15 @@ type JctSignature = {
   signedAt: string;
 };
 
-export function JCTTicket({ contract }: { contract: JCTContract }) {
+export function JCTTicket({
+  contract,
+  sorType,
+}: {
+  contract: JCTContract;
+  sorType?: string | null;
+}) {
   const c = contract;
+  const isSamur = sorType === "Samur SOR";
   const { user } = useAuth();
   const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
@@ -185,6 +193,27 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
       },
       enabled: !!c.contractId,
     });
+
+  const {
+    data: plottedDates,
+    isPending: datesLoading,
+    isError: datesError,
+    refetch: refetchDates,
+  } = useQuery<{
+    startDate: string | null;
+    date: string | null;
+  }>({
+    queryKey: ["mcs-completion-date", c.contractId],
+    enabled: isSamur && !!c.contractId,
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/mcs/completion-date?contractId=${c.contractId}`,
+        { credentials: "include" },
+      );
+      if (!res.ok) throw new Error("Failed to load plotted MCS dates");
+      return res.json();
+    },
+  });
 
   const signTicket = async () => {
     if (!c.contractId) return;
@@ -290,6 +319,21 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
       ? jobCompletionLines
       : invoiceLines;
   const summaryRows = useMemo(() => {
+    if (isSamur) {
+      return [
+        {
+          description: "Original Purchase Order (PO)",
+          value: c.poValue ?? null,
+        },
+        {
+          description: "Variation Order (VO)",
+          value:
+            c.poValue != null && c.mcsClaimValue != null
+              ? Math.round((c.poValue - c.mcsClaimValue) * 100) / 100
+              : null,
+        },
+      ];
+    }
     const rows = (proposals ?? []) as ProposalRow[];
     const grouped = new Map<
       string,
@@ -320,9 +364,19 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
     if (built.length === 0 && finalValue != null)
       return [{ description: c.description ?? "", value: finalValue }];
     return built;
-  }, [proposals, finalValue, c.description]);
+  }, [
+    proposals,
+    finalValue,
+    c.description,
+    isSamur,
+    c.poValue,
+    c.mcsClaimValue,
+  ]);
 
-  const summaryTotal = summaryRows.reduce((s, r) => s + r.value, 0);
+  // Samur's requested VO is PO minus claim; its total is the claim itself.
+  const summaryTotal = isSamur
+    ? (c.mcsClaimValue ?? null)
+    : summaryRows.reduce((s, r) => s + (r.value ?? 0), 0);
   const paddedRows = [
     ...summaryRows,
     ...Array.from(
@@ -331,11 +385,22 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
     ),
   ];
 
-  const jctNo = jctNumber(c.runningNumber);
-  const completionDate = c.tsFromWorker ?? c.dateEnd ?? null;
+  const runningNo = jctNumber(c.runningNumber);
+  const jctNo =
+    isSamur && runningNo ? `JCT-LNG-MTCE-ROTA-${runningNo}` : runningNo;
+  const workStartDate = isSamur
+    ? (plottedDates?.startDate ?? null)
+    : c.dateStart;
+  const completionDate = isSamur
+    ? (plottedDates?.date ?? null)
+    : (c.tsFromWorker ?? c.dateEnd ?? null);
   // The day the ticket was raised: the signing date once signed, so a
   // reprint months later still shows the date it was actually issued.
-  const jctDate = signature ? formatMYDate(signature.signedAt) : todayStr();
+  const jctDate = isSamur
+    ? formatMYDate(completionDate)
+    : signature
+      ? formatMYDate(signature.signedAt)
+      : todayStr();
 
   /* Same fit-to-A4 machinery as the CWC: the sheet is laid out at a width
      chosen by measuring the real DOM, then scaled onto the page with `zoom`,
@@ -373,14 +438,14 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
     }
     // Same rule as the MCS and the CWC: the document kind, then the SRF.
     printArea("jct", {
-      fileName: jctNo ? `JCT-${jctNo}` : "JCT",
+      fileName: jctNo ? (isSamur ? jctNo : `JCT-${jctNo}`) : "JCT",
     });
   };
 
   const label = "border border-black px-1.5 py-1 align-middle";
   const value = "border border-black px-1.5 py-1 align-middle";
 
-  const ticketContent = (
+  const directTicketContent = (
     <div className="bg-white text-black mx-auto w-full max-w-[820px] p-6 [font-family:Arial,Helvetica,sans-serif] text-[10px] leading-tight">
       <img src={lenogHeader} alt="Lenog" className="w-full h-auto block" />
 
@@ -638,6 +703,20 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
     </div>
   );
 
+  const ticketContent = isSamur ? (
+    <SamurJctDocument
+      contract={c}
+      jctNo={jctNo}
+      startDate={workStartDate}
+      completionDate={completionDate}
+      signature={signature}
+      rows={summaryRows}
+      total={summaryTotal}
+    />
+  ) : (
+    directTicketContent
+  );
+
   return (
     <div className="space-y-4">
       <div className="bg-card border rounded-lg overflow-hidden">
@@ -698,11 +777,20 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
               variant="outline"
               className="h-7 text-xs gap-1"
               onClick={handlePrint}
+              disabled={isSamur && (datesLoading || datesError)}
             >
               <Printer className="w-3.5 h-3.5" /> Print / Save PDF
             </Button>
           </div>
         </div>
+        {isSamur && datesError && (
+          <div className="px-4 py-2 text-sm text-destructive">
+            Could not load plotted MCS dates.{" "}
+            <Button variant="link" onClick={() => refetchDates()}>
+              Retry
+            </Button>
+          </div>
+        )}
         <div className="p-4 bg-muted/50">{ticketContent}</div>
       </div>
 
@@ -734,35 +822,68 @@ export function JCTTicket({ contract }: { contract: JCTContract }) {
         </div>
         <div className="p-4 grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
           {[
-            ["JCT No.", jctNo, "SRF Running Number, padded to 3 digits"],
-            ["OPU/HCU", c.client ?? "", "Client"],
             [
-              "Location/Area",
-              c.subLocation || c.plant || "",
-              "Sub Location → Plant",
+              "JCT No.",
+              jctNo,
+              isSamur
+                ? "JCT-LNG-MTCE-ROTA- + SRF Running Number"
+                : "SRF Running Number, padded to 3 digits",
+            ],
+            [
+              isSamur ? "Project Name" : "OPU/HCU",
+              isSamur ? (c.contractTitle ?? "") : (c.client ?? ""),
+              isSamur ? "Parent contract’s Description" : "Client",
+            ],
+            ...(isSamur
+              ? [
+                  [
+                    "Date",
+                    jctDate,
+                    "Job completion — last date with plotted MCS work",
+                  ],
+                ]
+              : []),
+            [
+              isSamur ? "Location" : "Location/Area",
+              isSamur ? (c.plant ?? "") : c.subLocation || c.plant || "",
+              isSamur ? "Plant" : "Sub Location → Plant",
             ],
             [
               "Contract Title",
               c.contractTitle ?? "",
               "Parent contract's Description",
             ],
-            ["Person In Charge", c.requester ?? "", "Requester"],
+            [
+              "Person In Charge",
+              isSamur ? "VELENTINO SIKAYUN JR" : (c.requester ?? ""),
+              isSamur ? "Samur SOR designated person in charge" : "Requester",
+            ],
             ["PO/RO No.", c.poNo ?? "", "PO Number"],
             [
               "PO/RO Value",
               c.poValue != null ? `RM ${money(c.poValue)}` : "",
               "PO Value",
             ],
-            ["Work Start Date", formatMYDate(c.dateStart), "Date Start"],
+            [
+              "Work Start Date",
+              formatMYDate(workStartDate),
+              isSamur ? "First date with plotted MCS work" : "Date Start",
+            ],
             [
               "Completion Date",
               formatMYDate(completionDate),
-              "TS from Worker → Date End",
+              isSamur
+                ? "Last date with plotted MCS work"
+                : "TS from Worker → Date End",
             ],
             [
               "Summary Total",
-              summaryRows.length ? `RM ${money(summaryTotal)}` : "",
-              "MCS Final Claim, one row per rate line",
+              summaryRows.length && summaryTotal != null
+                ? `RM ${money(summaryTotal)}`
+                : "",
+              isSamur
+                ? "Final Claim Amount"
+                : "MCS Final Claim, one row per rate line",
             ],
           ].map(([title, val, source]) => (
             <div key={title} className="space-y-0.5">

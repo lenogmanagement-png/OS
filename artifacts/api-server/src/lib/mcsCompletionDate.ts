@@ -19,11 +19,11 @@ function isoDay(value: string): Date | null {
     : null;
 }
 
-/** Last calendar day with positive plotted work, across every MCS range. */
-export function mcsCompletionDate(
+/** First and last calendar days with positive work, across every MCS range. */
+export function mcsPlottedDates(
   sheets: SheetPeriod[],
   entries: PlottedEntry[],
-): string | null {
+): { startDate: string | null; date: string | null } {
   const periods = new Map<number, { start: Date; end: Date }>();
   for (const sheet of sheets) {
     const custom = !!sheet.dateFrom && !!sheet.dateTo;
@@ -45,6 +45,7 @@ export function mcsCompletionDate(
       : new Date(Date.UTC(sheet.year, sheet.month, 0));
     if (start && end && end >= start) periods.set(sheet.id, { start, end });
   }
+  let earliest: string | null = null;
   let latest: string | null = null;
   for (const entry of entries) {
     const period = periods.get(entry.mcsSheetId);
@@ -59,8 +60,14 @@ export function mcsCompletionDate(
       });
       if (!worked) continue;
       const value = date.toISOString().slice(0, 10);
+      if (earliest == null || value < earliest) earliest = value;
       if (latest == null || value > latest) latest = value;
     }
   }
-  return latest;
+  return { startDate: earliest, date: latest };
+}
+
+/** Last calendar day with positive plotted work, across every MCS range. */
+export function mcsCompletionDate(sheets: SheetPeriod[], entries: PlottedEntry[]): string | null {
+  return mcsPlottedDates(sheets, entries).date;
 }

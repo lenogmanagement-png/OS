@@ -1,4 +1,4 @@
-import { mcsCompletionDate } from "../lib/mcsCompletionDate";
+import { mcsPlottedDates } from "../lib/mcsCompletionDate";
 import { Router } from "express";
 import multer from "multer";
 import { db } from "@workspace/db";
@@ -644,10 +644,10 @@ router.get("/mcs/completion-date", async (req, res) => {
     id: mcsSheets.id, month: mcsSheets.month, year: mcsSheets.year,
     dateFrom: mcsSheets.dateFrom, dateTo: mcsSheets.dateTo,
   }).from(mcsSheets).where(eq(mcsSheets.contractId, contractId));
-  if (sheets.length === 0) return res.json({ date: null });
+  if (sheets.length === 0) return res.json({ date: null, startDate: null });
   const entries = await db.select().from(timesheetEntries)
     .where(inArray(timesheetEntries.mcsSheetId, sheets.map((sheet) => sheet.id)));
-  return res.json({ date: mcsCompletionDate(sheets, entries) });
+  return res.json(mcsPlottedDates(sheets, entries));
 });
 
 router.get("/mcs", async (req, res) => {

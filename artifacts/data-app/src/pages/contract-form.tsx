@@ -4926,6 +4926,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                     {usesCustomSor(effectiveSorType) ? (
                       <div className="sm:col-span-2 mt-4">
                         <JCTTicket
+                          sorType={effectiveSorType}
                           contract={buildJctRecord(
                             vals,
                             contractId,

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mcsCompletionDate } from "./mcsCompletionDate";
+import { mcsCompletionDate, mcsPlottedDates } from "./mcsCompletionDate";
 
 const sheet = { id: 1, month: 10, year: 2026, dateFrom: "2026-10-01", dateTo: "2026-10-31" };
 const entry = (fields: Record<string, unknown>, mcsSheetId = 1) => ({ mcsSheetId, workerName: "Worker", ...fields });
@@ -46,7 +46,7 @@ async function endpoint(contractId: unknown) {
   const entries = [entry({ day12Normal: 8 }), entry({ day31Normal: 8 }, 2)];
   let queries = 0;
   const handler = runInNewContext(handlerCode, {
-    mcsSheets, timesheetEntries, mcsCompletionDate,
+    mcsSheets, timesheetEntries, mcsPlottedDates,
     eq: (field: string, value: unknown) => ({ field, values: [value] }),
     inArray: (field: string, values: unknown[]) => ({ field, values }),
     db: { select: () => ({ from: (table: unknown) => ({ where: async (filter: { field: string; values: unknown[] }) => {
@@ -65,6 +65,7 @@ test("completion endpoint scopes plotted work to the requested SRF", async () =>
   const response = await endpoint("7");
   assert.equal(response.status, 200);
   assert.equal(response.body.date, "2026-10-12");
+  assert.equal(response.body.startDate, "2026-10-12");
   assert.equal(response.queries, 2);
 });
 
@@ -77,4 +78,14 @@ test("completion endpoint handles missing MCS pages and rejects invalid SRF IDs"
     assert.equal(invalid.status, 400);
     assert.equal(invalid.queries, 0);
   }
+});
+
+
+test("JCT dates span the first and last actual work across unordered ranges", () => {
+  const later = { ...sheet, id: 2, dateFrom: "2026-11-10", dateTo: "2026-11-20" };
+  assert.deepEqual(mcsPlottedDates([later, sheet], [
+    entry({ day6Ph: 2 }, 2), entry({ day3Normal: 8, day1Normal: 0 }),
+  ]), { startDate: "2026-10-03", date: "2026-11-15" });
+  assert.deepEqual(mcsPlottedDates([sheet], [entry({ day1Normal: 0 })]), { startDate: null, date: null });
+  assert.deepEqual(mcsPlottedDates([{ ...sheet, dateFrom: "2026-12-25", dateTo: "2027-01-10" }], [entry({ day2Normal: 8, day10Ph: 2 })]), { startDate: "2026-12-26", date: "2027-01-03" });
 });
