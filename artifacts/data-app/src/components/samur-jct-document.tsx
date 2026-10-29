@@ -1,5 +1,6 @@
 import type { JCTContract } from "./jct-ticket";
 import petronasLogo from "@/assets/samur-jct-logo.png";
+import contractorStamp from "@/assets/contractor-stamp.png";
 
 type Signature = {
   signedByUserId: number;
@@ -101,15 +102,30 @@ export function SamurJctDocument({
             <td rowSpan={2} className={cell}>
               Warranty (If Yes, kindly specify)
             </td>
-            <td className={cell}>Yes:</td>
+            <td className={cell}>
+              <div className="flex items-center justify-between">
+                <span>Yes</span>
+                <span
+                  role="img"
+                  aria-label="Yes, unchecked"
+                  className="inline-flex h-3 w-3 shrink-0 items-center justify-center border border-black"
+                />
+              </div>
+            </td>
             <td className={cell}>Work Start Date</td>
             <td className={cell}>{date(startDate)}</td>
           </tr>
           <tr>
             <td className={cell}>
-              <div className="flex justify-between">
+              <div className="flex items-center justify-between">
                 <span>No</span>
-                <span>✓</span>
+                <span
+                  role="img"
+                  aria-label="No, checked"
+                  className="inline-flex h-3 w-3 shrink-0 items-center justify-center border border-black leading-none"
+                >
+                  ✓
+                </span>
               </div>
             </td>
             <td className={cell}>Completion Date</td>
@@ -210,16 +226,22 @@ export function SamurJctDocument({
             <div className="bg-[#d9e2f3] border-b border-black text-center py-3">
               Prepared by:
             </div>
-            <div className="h-[112px] flex items-center justify-center px-3">
+            <div className="h-[112px] flex items-center justify-center gap-3 px-3">
               {signature && (
                 <img
                   src={`/api/signatures/user/${signature.signedByUserId}/file`}
                   alt={`Signature of ${signature.signedByName}`}
-                  className="max-h-[100px] max-w-full object-contain"
+                  className="max-h-[100px] max-w-[50%] object-contain"
                 />
               )}
+              <img
+                src={contractorStamp}
+                alt="Company Stamp"
+                className="h-20 max-w-[45%] object-contain mix-blend-multiply"
+              />
             </div>
             <div className="px-5 pb-2 space-y-1">
+              <div className="border-t border-black" />
               <p>Name: {signature?.signedByName ?? ""}</p>
               <p>Position: {signature?.signedByPosition ?? ""}</p>
               <p>Date: {date(signature?.signedAt)}</p>
@@ -231,6 +253,7 @@ export function SamurJctDocument({
             </div>
             <div className="h-[112px]" />
             <div className="px-5 pb-2 space-y-1">
+              <div className="border-t border-black" />
               <p>Name:</p>
               <p>Position:</p>
               <p>Date:</p>

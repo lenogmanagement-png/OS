@@ -329,7 +329,7 @@ export function JCTTicket({
           description: "Variation Order (VO)",
           value:
             c.poValue != null && c.mcsClaimValue != null
-              ? Math.round((c.poValue - c.mcsClaimValue) * 100) / 100
+              ? Math.round((c.mcsClaimValue - c.poValue) * 100) / 100
               : null,
         },
       ];
@@ -373,7 +373,7 @@ export function JCTTicket({
     c.mcsClaimValue,
   ]);
 
-  // Samur's requested VO is PO minus claim; its total is the claim itself.
+  // Samur's VO is claim minus PO; its total is the claim itself.
   const summaryTotal = isSamur
     ? (c.mcsClaimValue ?? null)
     : summaryRows.reduce((s, r) => s + (r.value ?? 0), 0);
