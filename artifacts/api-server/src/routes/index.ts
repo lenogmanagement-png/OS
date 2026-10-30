@@ -51,6 +51,7 @@ import transmittalsRouter from "./transmittals";
 import lenogIntegrationRouter, {
   lenogConnectionAdminRouter,
 } from "./lenogIntegration";
+import hrmsSyncRouter, { hrmsSyncAdminRouter } from "./hrmsSync";
 import { requireAuth, requireModule } from "../middlewares/auth";
 import { CONTRACT_API_PATHS } from "../lib/module-routes";
 const router: IRouter = Router();
@@ -68,6 +69,9 @@ router.use(devLoginRouter);
 // Lenog's server calling this one. No session or cookie: each request
 // carries a Lenog-signed JWT, which the router verifies itself.
 router.use("/lenog-integration/v1", lenogIntegrationRouter);
+// HRMS's server pushing External Manpower changes. No session: each request
+// carries an HMAC signature over its body, which the router verifies itself.
+router.use("/integrations/hrms/v1", hrmsSyncRouter);
 // Everything below requires an approved, authenticated user.
 // (adminUsersRouter layers requireSuperAdmin on top of this internally.)
 router.use(requireAuth);
@@ -86,6 +90,7 @@ router.use("/oebt", requireModule("oebt"));
 router.use("/facility", requireModule("facility_management"));
 router.use(adminUsersRouter);
 router.use(lenogConnectionAdminRouter);
+router.use(hrmsSyncAdminRouter);
 router.use(processOwnershipRouter);
 router.use(accountProfileRouter);
 router.use(searchRouter);

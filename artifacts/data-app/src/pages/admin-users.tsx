@@ -57,6 +57,8 @@ import {
   adminGetLenogConnection,
   adminTestLenogConnection,
   adminTestTmsLink,
+  adminGetHrmsSync,
+  adminPullFromHrms,
   type PublicUser,
   type UserStatus,
   type ModuleKey,
@@ -1054,6 +1056,145 @@ function LenogConnectionPanel() {
   );
 }
 
+function HrmsSyncPanel() {
+  const [expanded, setExpanded] = useState(false);
+  const qc = useQueryClient();
+
+  const { data: info } = useQuery({
+    queryKey: ["admin-hrms-sync"],
+    queryFn: adminGetHrmsSync,
+    enabled: expanded,
+  });
+
+  const pull = useMutation({
+    mutationFn: adminPullFromHrms,
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-hrms-sync"] });
+      void qc.invalidateQueries({ queryKey: ["hr-manpower-database"] });
+    },
+  });
+  const result = pull.data ?? info?.lastPull ?? null;
+  const when = (iso: string) => new Date(iso).toLocaleString();
+
+  return (
+    <Card>
+      <CardHeader
+        className="cursor-pointer flex-row items-center justify-between gap-4 py-4"
+        onClick={() => setExpanded((v) => !v)}
+      >
+        <div>
+          <p className="font-medium">HRMS External Manpower Sync</p>
+          <p className="text-sm text-muted-foreground">
+            HRMS's External Manpower Database, received into the Overall
+            Manpower Database.
+          </p>
+        </div>
+        {expanded ? (
+          <ChevronUp className="h-4 w-4" />
+        ) : (
+          <ChevronDown className="h-4 w-4" />
+        )}
+      </CardHeader>
+      {expanded && (
+        <CardContent className="pt-0 border-t space-y-4">
+          {!info ? (
+            <p className="text-sm text-muted-foreground pt-4">Loading...</p>
+          ) : (
+            <>
+              <div className="space-y-1.5 pt-4">
+                <Label>Push address (HRMS's ODOS_SYNC_URL)</Label>
+                {info.pushUrl ? (
+                  <p className="text-sm font-mono break-all select-all bg-muted rounded px-2 py-1.5">
+                    {info.pushUrl}
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Unknown until Lenog sign-in is configured.
+                  </p>
+                )}
+                {!info.configured && (
+                  <p className="text-sm text-destructive">
+                    ODOS_SYNC_SECRET is not set in this project's Secrets, so
+                    nothing is received.
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
+                {[
+                  ["People from HRMS", info.people.live],
+                  ["Linked contract workers", info.linkedPlacements],
+                  ["Not on a contract", info.people.notOnContract],
+                  ["Deleted in HRMS", info.people.deleted],
+                ].map(([label, n]) => (
+                  <div key={label} className="rounded border px-2 py-1.5">
+                    <p className="text-lg font-semibold tabular-nums">{n}</p>
+                    <p className="text-[11px] text-muted-foreground">{label}</p>
+                  </div>
+                ))}
+              </div>
+
+              <p className="text-xs text-muted-foreground">
+                Last push from HRMS:{" "}
+                {info.lastPush
+                  ? `${info.lastPush.event} (${info.lastPush.outcome}), ${when(info.lastPush.at)}`
+                  : "none since the server started"}
+              </p>
+
+              <div className="space-y-2">
+                <div className="flex items-center gap-3">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={pull.isPending || !info.configured}
+                    onClick={() => pull.mutate()}
+                    className="gap-1.5 shrink-0"
+                  >
+                    {pull.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Pull from HRMS now
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    Fetches HRMS's full list. The published app also does this
+                    every 15 minutes.
+                  </p>
+                </div>
+                {result?.ok === true && (
+                  <p className="text-sm">
+                    <Badge variant="default" className="mr-2">
+                      OK
+                    </Badge>
+                    {result.received} received, {result.applied} updated,{" "}
+                    {result.deleted} removed, {result.linkedByIc} newly linked
+                    by IC — {when(result.finishedAt)}.
+                    {result.deletionsWithheld > 0 && (
+                      <span className="block text-destructive mt-1">
+                        HRMS's list left out {result.deletionsWithheld} linked
+                        people at once. That looks like a fault in HRMS rather
+                        than deletions, so none of them were set to Inactive.
+                      </span>
+                    )}
+                  </p>
+                )}
+                {result?.ok === false && (
+                  <p className="text-sm">
+                    <Badge variant="destructive" className="mr-2">
+                      Failed
+                    </Badge>
+                    {result.message}
+                  </p>
+                )}
+                {pull.isError && (
+                  <p className="text-sm text-destructive">{String(pull.error)}</p>
+                )}
+              </div>
+            </>
+          )}
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
 export default function AdminUsers() {
   const [tab, setTab] = useState<UserStatus | "all">("pending");
   // Sub-departments are admin housekeeping, not part of reviewing users —
@@ -1090,13 +1231,14 @@ export default function AdminUsers() {
           <DialogHeader>
             <DialogTitle>User Settings</DialogTitle>
             <DialogDescription>
-              Sub-departments available to assign to users, and the Lenog
-              data connection.
+              Sub-departments available to assign to users, the Lenog data
+              connection, and the HRMS manpower sync.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             <SubDepartmentsPanel />
             <LenogConnectionPanel />
+            <HrmsSyncPanel />
           </div>
         </DialogContent>
       </Dialog>

@@ -1,6 +1,7 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { initRealtime } from "./realtime";
+import { startHrmsPullTimer } from "./lib/hrmsSync";
 
 const rawPort = process.env["PORT"];
 
@@ -26,3 +27,4 @@ const server = app.listen(port, (err) => {
 });
 
 initRealtime(server);
+startHrmsPullTimer();

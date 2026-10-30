@@ -5,6 +5,7 @@ import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { attachUser } from "./middlewares/auth";
+import { HRMS_PUSH_PATH, type RawBodyRequest } from "./lib/hrmsSync";
 
 const app: Express = express();
 
@@ -42,10 +43,20 @@ app.use(cors((req, callback) => {
   const path = req.url.split("?")[0];
   const noCors =
     /^\/api\/integrations\/capa\/v1(?:\/|$)/i.test(path) ||
+    /^\/api\/integrations\/hrms\/v1(?:\/|$)/i.test(path) ||
     /^\/api\/lenog-integration\/v1(?:\/|$)/i.test(path);
   callback(null, noCors ? { origin: false } : { origin: true, credentials: true });
 }));
-app.use(express.json());
+app.use(
+  express.json({
+    // HRMS signs the exact bytes it sent, so its push keeps them for the
+    // signature check (lib/hrmsSync.ts) — re-serialised JSON would not match.
+    verify: (req, _res, buf) => {
+      if (req.url?.split("?")[0].toLowerCase() === HRMS_PUSH_PATH)
+        (req as RawBodyRequest).rawBody = buf;
+    },
+  }),
+);
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use(attachUser);

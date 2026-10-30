@@ -5,6 +5,7 @@ import {
   contractsTable,
   manpowerTable,
   hrManpowerRemarksTable,
+  hrmsExternalManpowerTable,
 } from "@workspace/db";
 import { requireModule } from "../middlewares/auth";
 import { linkedIdentities, manpowerIdentity } from "./manpower";
@@ -77,6 +78,45 @@ async function masterContracts(
 }
 
 /**
+ * What HRMS sent for the person a placement is linked to (lib/hrmsSync.ts).
+ * HRMS owns the placement's position, attached-to, contract owner, contract
+ * dates, phone and remark, and the sync has already written those onto it.
+ * Name, IC and salary stay ODOS's — the contract side matches and
+ * calculates on them — so HRMS's values are carried here for the page to
+ * show beside them, with the HRMS-only fields (term, level, employer
+ * contributions, allowances). Read-only: HRMS is where they are edited.
+ */
+const HRMS_COLUMNS = {
+  hrmsId: hrmsExternalManpowerTable.hrmsId,
+  deletedAt: hrmsExternalManpowerTable.deletedAt,
+  name: hrmsExternalManpowerTable.name,
+  icNumber: hrmsExternalManpowerTable.icNumber,
+  phone: hrmsExternalManpowerTable.phone,
+  position: hrmsExternalManpowerTable.position,
+  attachedTo: hrmsExternalManpowerTable.attachedToName,
+  contractPic: hrmsExternalManpowerTable.contractPic,
+  contractTerm: hrmsExternalManpowerTable.contractTerm,
+  level: hrmsExternalManpowerTable.level,
+  age: hrmsExternalManpowerTable.age,
+  basicSalary: hrmsExternalManpowerTable.basicSalary,
+  basicEpf: hrmsExternalManpowerTable.basicEpf,
+  basicSocso: hrmsExternalManpowerTable.basicSocso,
+  basicEis: hrmsExternalManpowerTable.basicEis,
+  otherAllowances: hrmsExternalManpowerTable.otherAllowances,
+  contractStartDate: hrmsExternalManpowerTable.contractStartDate,
+  contractEndDate: hrmsExternalManpowerTable.contractEndDate,
+  remark: hrmsExternalManpowerTable.remark,
+};
+
+type HrmsColumns = { [K in keyof typeof HRMS_COLUMNS]: (typeof HRMS_COLUMNS)[K]["_"]["data"] | null };
+
+function hrmsView(h: HrmsColumns | null) {
+  if (!h || h.hrmsId == null) return null;
+  const { deletedAt, ...fields } = h;
+  return { ...fields, status: deletedAt ? ("removed" as const) : ("linked" as const) };
+}
+
+/**
  * `GET /api/hr/manpower-database` — HR Contract Administration → Overall
  * Manpower Database: every worker on every contract's Active Manpower list,
  * in one place — except contracts that are finished with (asked for
@@ -124,12 +164,17 @@ router.get("/hr/manpower-database", async (_req, res): Promise<void> => {
         remark: hrManpowerRemarksTable.remark,
         remarkUpdatedBy: hrManpowerRemarksTable.updatedByName,
         remarkUpdatedAt: hrManpowerRemarksTable.updatedAt,
+        hrms: HRMS_COLUMNS,
       })
       .from(manpowerTable)
       .leftJoin(contractsTable, eq(contractsTable.id, manpowerTable.contractId))
       .leftJoin(
         hrManpowerRemarksTable,
         eq(hrManpowerRemarksTable.manpowerId, manpowerTable.id),
+      )
+      .leftJoin(
+        hrmsExternalManpowerTable,
+        eq(hrmsExternalManpowerTable.hrmsId, manpowerTable.hrmsId),
       )
       .where(isNull(manpowerTable.discardedAt))
       .orderBy(asc(manpowerTable.name), asc(manpowerTable.id)),
@@ -154,9 +199,10 @@ router.get("/hr/manpower-database", async (_req, res): Promise<void> => {
       })
       .map((r) => {
         const id = masterOf(r);
-        const { nric, contractRowId, ...row } = r;
+        const { nric, contractRowId, hrms, ...row } = r;
         return {
           ...row,
+          hrms: hrmsView(hrms),
           ...manpowerIdentity(nric, linked.get(row.id)),
           contractFound: contractRowId != null,
           /** The master contract's start date — what the register is ordered by. */
@@ -194,13 +240,22 @@ router.put(
 
     // Only a worker the database actually lists can carry a remark.
     const [worker] = await db
-      .select({ id: manpowerTable.id })
+      .select({ id: manpowerTable.id, hrmsDeletedAt: hrmsExternalManpowerTable.deletedAt, hrmsId: hrmsExternalManpowerTable.hrmsId })
       .from(manpowerTable)
+      .leftJoin(
+        hrmsExternalManpowerTable,
+        eq(hrmsExternalManpowerTable.hrmsId, manpowerTable.hrmsId),
+      )
       .where(
         and(eq(manpowerTable.id, manpowerId), isNull(manpowerTable.discardedAt)),
       );
     if (!worker) {
       res.status(404).json({ error: "Worker not found" });
+      return;
+    }
+    // HRMS's remark arrives with every sync; one written here would be lost.
+    if (worker.hrmsId != null && worker.hrmsDeletedAt == null) {
+      res.status(409).json({ error: "This worker's remark comes from HRMS. Change it there." });
       return;
     }
 
@@ -230,5 +285,27 @@ router.put(
     });
   },
 );
+
+/**
+ * `GET /api/hr/manpower-database/hrms-unplaced` — people in HRMS's External
+ * Manpower Database who are on no ODOS contract: no live placement links to
+ * them. ODOS can't create a placement without a contract, so they are listed
+ * here until someone adds them to one — with the same IC, which links them on
+ * the next sync. Basic salary rides along under the same reasoning as the
+ * main list's.
+ */
+router.get("/hr/manpower-database/hrms-unplaced", async (_req, res): Promise<void> => {
+  const rows = await db
+    .select(HRMS_COLUMNS)
+    .from(hrmsExternalManpowerTable)
+    .where(
+      and(
+        isNull(hrmsExternalManpowerTable.deletedAt),
+        sql`not exists (select 1 from ${manpowerTable} where ${manpowerTable.hrmsId} = ${hrmsExternalManpowerTable.hrmsId} and ${manpowerTable.discardedAt} is null)`,
+      ),
+    )
+    .orderBy(asc(hrmsExternalManpowerTable.name), asc(hrmsExternalManpowerTable.hrmsId));
+  res.json(rows.map((r) => hrmsView(r)!));
+});
 
 export default router;

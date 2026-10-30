@@ -8,6 +8,36 @@
  * writes is the remark on the Expiring Soon tab.
  */
 
+/**
+ * What HRMS's External Manpower Database holds for a person (the server's
+ * lib/hrmsSync.ts receives it). On a linked worker HRMS has already written
+ * its position, attached to, contract owner (Contract PIC), contract dates,
+ * phone and remark onto the row; name, IC and salary stay ODOS's, and HRMS's
+ * are here to show beside them. Money as 2 dp strings, like `salary`.
+ */
+export interface HrmsPerson {
+  hrmsId: number;
+  /** "removed": deleted in HRMS — the worker was set Inactive and no longer follows it. */
+  status: "linked" | "removed";
+  name: string | null;
+  icNumber: string | null;
+  phone: string | null;
+  position: string | null;
+  attachedTo: string | null;
+  contractPic: string | null;
+  contractTerm: string | null;
+  level: string | null;
+  age: number | null;
+  basicSalary: string | null;
+  basicEpf: string | null;
+  basicSocso: string | null;
+  basicEis: string | null;
+  otherAllowances: string | null;
+  contractStartDate: string | null;
+  contractEndDate: string | null;
+  remark: string | null;
+}
+
 export interface ManpowerDatabaseRow {
   id: number;
   name: string | null;
@@ -41,6 +71,8 @@ export interface ManpowerDatabaseRow {
   remark: string | null;
   remarkUpdatedBy: string | null;
   remarkUpdatedAt: string | null;
+  /** The HRMS person this worker is linked to, or null when not linked. */
+  hrms: HrmsPerson | null;
 }
 
 export type RemarkState = Pick<
@@ -62,6 +94,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function listManpowerDatabase(): Promise<ManpowerDatabaseRow[]> {
   return request<ManpowerDatabaseRow[]>("/api/hr/manpower-database");
+}
+
+/** People in HRMS who are on no ODOS contract. */
+export function listHrmsUnplaced(): Promise<HrmsPerson[]> {
+  return request<HrmsPerson[]>("/api/hr/manpower-database/hrms-unplaced");
+}
+
+/** IC numbers compared the way the sync links them: letters and digits only. */
+export function sameIc(a: string | null, b: string | null): boolean {
+  const key = (v: string | null) => (v ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+  return key(a) === key(b);
 }
 
 /** Saves a worker's remark; a blank one clears it. */

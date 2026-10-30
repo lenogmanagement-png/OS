@@ -252,4 +252,38 @@ export function adminTestTmsLink() {
   );
 }
 
+/* HRMS External Manpower sync (server: lib/hrmsSync.ts). Counts and what
+   the sync last did — never a record. */
+export type HrmsPullResult =
+  | {
+      ok: true;
+      seq: number;
+      received: number;
+      applied: number;
+      unreadable: number;
+      deleted: number;
+      linkedByIc: number;
+      deletionsWithheld: number;
+      finishedAt: string;
+    }
+  | { ok: false; error: string; message: string; finishedAt: string };
+
+export interface HrmsSyncInfo {
+  configured: boolean;
+  pushUrl: string | null;
+  snapshotUrl: string | null;
+  people: { live: number; deleted: number; notOnContract: number; lastSeq: number | null };
+  linkedPlacements: number;
+  lastPush: { event: string; outcome: string; at: string } | null;
+  lastPull: HrmsPullResult | null;
+}
+
+export function adminGetHrmsSync() {
+  return request<HrmsSyncInfo>("/api/admin/hrms-sync");
+}
+
+export function adminPullFromHrms() {
+  return request<HrmsPullResult>("/api/admin/hrms-sync/pull", { method: "POST" });
+}
+
 export { AuthApiError };

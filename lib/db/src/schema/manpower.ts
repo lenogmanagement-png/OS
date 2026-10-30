@@ -66,6 +66,16 @@ export const manpowerTable = pgTable("manpower", {
    */
   discardedAt: timestamp("discarded_at", { withTimezone: true }),
 
+  /**
+   * The HRMS External Manpower person this placement belongs to
+   * (`hrms_external_manpower.hrms_id`). Nullable and additive; set only by the
+   * HRMS sync, never from a create or update body. While it points at a live
+   * HRMS record, HRMS owns `HRMS_OWNED_MANPOWER_FIELDS` below and the sync
+   * overwrites them. Pointing at a deleted HRMS record means "removed in
+   * HRMS": the sync made the row Inactive and no longer touches it.
+   */
+  hrmsId: integer("hrms_id"),
+
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -82,7 +92,30 @@ export const insertManpowerSchema = createInsertSchema(manpowerTable).omit({
   // Written only by the discard/restore endpoints — never from a create or
   // update body, which would let a normal edit hide a record.
   discardedAt: true,
+  // Written only by the HRMS sync.
+  hrmsId: true,
 });
+
+/**
+ * The columns HRMS overwrites on a placement linked to it, and that the Active
+ * Manpower editor therefore leaves alone on such a row (plus the phone in
+ * `manpower_personal_details` and the remark in `hr_manpower_remarks`).
+ *
+ * The user's rule (2026-10-30): HRMS overwrites what does not affect the
+ * contract. Name, IC and salary are deliberately absent. Contract-side
+ * matching reads them live — Support Services claims find a worker's age by
+ * name and IC, and the age sets the EPF/SOCSO billed; MCS payroll lookup, the
+ * PO/SRF tracker and profitability match on the name; salary is the live
+ * base of the Active Manpower cost and the prorate calculator. Those stay
+ * ODOS's, and the Overall Manpower Database shows HRMS's values beside them.
+ */
+export const HRMS_OWNED_MANPOWER_FIELDS = [
+  "position",
+  "attachedTo",
+  "contractOwner",
+  "contractStartDate",
+  "contractEndDate",
+] as const;
 
 export type InsertManpower = z.infer<typeof insertManpowerSchema>;
 export type Manpower = typeof manpowerTable.$inferSelect;

@@ -281,11 +281,15 @@ export function ManpowerPersonalDetailsDialog({
                 Contact
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Field label="Telephone Number">
+                <Field label={form.phoneFromHrms ? "Telephone Number (from HRMS)" : "Telephone Number"}>
+                  {/* On a worker linked to HRMS the phone is HRMS's; the
+                      server keeps it whatever is sent. */}
                   <Input
                     className={inputCls}
                     value={(form.telephoneNumber as string) ?? ""}
                     onChange={(e) => set("telephoneNumber", e.target.value)}
+                    readOnly={!!form.phoneFromHrms}
+                    title={form.phoneFromHrms ? "Comes from HRMS (External Manpower Database). Change it there." : undefined}
                   />
                 </Field>
                 <Field label="Email Address">

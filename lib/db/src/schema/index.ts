@@ -34,6 +34,7 @@ export * from "./signatures";
 export * from "./jctSignatures";
 export * from "./quotationRunningNumbers";
 export * from "./manpowerPersonalDetails";
+export * from "./hrmsExternalManpower";
 export * from "./initialQuotations";
 export * from "./initialQuotationLineItems";
 export * from "./loginFailedAttempts";

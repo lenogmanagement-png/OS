@@ -1,10 +1,12 @@
 import { Router, type IRouter } from "express";
-import { eq, and, isNull, isNotNull, desc } from "drizzle-orm";
+import { eq, and, isNull, isNotNull, desc, inArray } from "drizzle-orm";
 import {
   db,
   manpowerTable,
   employeesTable,
   manpowerPersonalDetailsTable,
+  hrmsExternalManpowerTable,
+  HRMS_OWNED_MANPOWER_FIELDS,
   ageFromNric,
   ageFrom,
 } from "@workspace/db";
@@ -27,10 +29,12 @@ const toNumOrNull = (v: unknown): number | null =>
 function computeManpower(
   row: typeof manpowerTable.$inferSelect,
   linked?: LinkedIdentity,
+  hrms?: Map<number, HrmsLink>,
 ) {
   return {
     ...row,
     ...manpowerIdentity(row.nric, linked),
+    hrmsLink: row.hrmsId == null ? null : (hrms?.get(row.hrmsId) ?? null),
     contractItemRate: toNumOrNull(row.contractItemRate),
     claimMarkup: toNumOrNull(row.claimMarkup),
     salary: toNumOrNull(row.salary),
@@ -65,6 +69,23 @@ export function manpowerIdentity(
     // number, for instance).
     age: ageFromNric(nric) ?? ageFrom(linked?.employeeDob ?? null),
   };
+}
+
+/**
+ * Where a placement stands with HRMS (lib/hrmsSync.ts): "linked" — HRMS owns
+ * `HRMS_OWNED_MANPOWER_FIELDS` on it, so the editor shows them read-only —
+ * or "removed", HRMS deleted the person and the sync made the row Inactive.
+ */
+export type HrmsLink = "linked" | "removed";
+
+export async function hrmsLinks(hrmsIds: (number | null)[]): Promise<Map<number, HrmsLink>> {
+  const ids = [...new Set(hrmsIds.filter((id): id is number => id != null))];
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ hrmsId: hrmsExternalManpowerTable.hrmsId, deletedAt: hrmsExternalManpowerTable.deletedAt })
+    .from(hrmsExternalManpowerTable)
+    .where(inArray(hrmsExternalManpowerTable.hrmsId, ids));
+  return new Map(rows.map((r) => [r.hrmsId, r.deletedAt ? "removed" : "linked"]));
 }
 
 export type LinkedIdentity = {
@@ -137,8 +158,11 @@ router.get("/contracts/:id/manpower", async (req, res): Promise<void> => {
       ),
     )
     .orderBy(manpowerTable.createdAt);
-  const linked = await linkedIdentities(contractId);
-  res.json(rows.map((r) => computeManpower(r, linked.get(r.id))));
+  const [linked, hrms] = await Promise.all([
+    linkedIdentities(contractId),
+    hrmsLinks(rows.map((r) => r.hrmsId)),
+  ]);
+  res.json(rows.map((r) => computeManpower(r, linked.get(r.id), hrms)));
 });
 
 // Create manpower record
@@ -148,7 +172,7 @@ router.post("/contracts/:id/manpower", requireContractSuperAdmin, async (req, re
     res.status(400).json({ error: "Invalid id" });
     return;
   }
-  const { discardedAt: _discardedAt, ...body } = req.body as Record<string, unknown>;
+  const { discardedAt: _discardedAt, hrmsId: _hrmsId, ...body } = req.body as Record<string, unknown>;
   const [row] = await db
     .insert(manpowerTable)
     .values({ ...body, contractId } as any)
@@ -164,8 +188,28 @@ router.patch("/manpower/:id", requireContractSuperAdmin, async (req, res): Promi
     return;
   }
   // These handlers spread the body straight through, so the only guard
-  // against an ordinary edit hiding a record is to drop the key here.
-  const { discardedAt: _discardedAt, ...body } = req.body as Record<string, unknown>;
+  // against an ordinary edit hiding a record (or linking it to HRMS) is to
+  // drop the key here.
+  const { discardedAt: _discardedAt, hrmsId: _hrmsId, ...body } = req.body as Record<string, unknown>;
+  const [existing] = await db
+    .select({ hrmsId: manpowerTable.hrmsId })
+    .from(manpowerTable)
+    .where(eq(manpowerTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+  // On a row HRMS holds, its fields come from HRMS alone: the next sync
+  // would overwrite an edit made here, so it is not taken. The editor shows
+  // them read-only; this covers anything that sends the whole row anyway.
+  const hrms = await hrmsLinks([existing.hrmsId]);
+  if (existing.hrmsId != null && hrms.get(existing.hrmsId) === "linked")
+    for (const field of HRMS_OWNED_MANPOWER_FIELDS) delete body[field];
+  if (Object.keys(body).length === 0) {
+    const [row] = await db.select().from(manpowerTable).where(eq(manpowerTable.id, id));
+    res.json(computeManpower(row, undefined, hrms));
+    return;
+  }
   const [row] = await db
     .update(manpowerTable)
     .set(body as any)
@@ -175,7 +219,7 @@ router.patch("/manpower/:id", requireContractSuperAdmin, async (req, res): Promi
     res.status(404).json({ error: "Not found" });
     return;
   }
-  res.json(computeManpower(row));
+  res.json(computeManpower(row, undefined, hrms));
 });
 
 // Delete manpower record

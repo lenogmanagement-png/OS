@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { CalendarClock, Database, TriangleAlert, Users } from "lucide-react";
+import { CalendarClock, Database, TriangleAlert, UserX, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -27,8 +27,11 @@ import {
   daysLeft,
   expiryState,
   expiryWindow,
+  listHrmsUnplaced,
   listManpowerDatabase,
+  sameIc,
   saveManpowerRemark,
+  type HrmsPerson,
   type ManpowerDatabaseRow,
 } from "@/lib/hr-manpower-database-api";
 
@@ -40,6 +43,12 @@ import {
  * on their contract. Expiring Soon narrows to Active workers whose contract
  * ends within EXPIRING_WITHIN_MONTHS (or already has, while they are still
  * Active), and carries the one thing HR writes here: a free-text remark.
+ *
+ * Workers linked to HRMS's External Manpower Database (HRMS badge) take their
+ * position, attached to, contract owner, dates, phone and remark from HRMS.
+ * Their name, IC and salary stay the contract's, with HRMS's shown underneath
+ * wherever the two differ. A third tab lists the people HRMS has who are on
+ * no contract here.
  */
 
 type Mode = "all" | "expiring";
@@ -80,6 +89,13 @@ const MODE_COLUMNS: Record<Mode, string[]> = {
     "contractStartDate",
     "contractEndDate",
     "status",
+    "hrms",
+    "contractTerm",
+    "level",
+    "hrmsEpf",
+    "hrmsSocso",
+    "hrmsEis",
+    "hrmsAllowances",
   ],
   expiring: [
     "name",
@@ -100,9 +116,43 @@ const MODE_COLUMNS: Record<Mode, string[]> = {
 // The Contract column already names the contract by its description; the
 // code is on hover there, searchable, and a click away under Columns.
 const DEFAULT_HIDDEN: Record<Mode, string[]> = {
-  all: ["contractNo"],
+  all: ["contractNo", "hrmsEpf", "hrmsSocso", "hrmsEis", "hrmsAllowances"],
   expiring: ["contractNo"],
 };
+
+/** HRMS's value under the contract's own, where the two disagree. */
+function hrmsDiffers(r: Row, field: "name" | "nric" | "salary"): string | null {
+  const h = r.hrms;
+  if (!h || h.status !== "linked") return null;
+  if (field === "name") return (h.name ?? "").trim() !== (r.name ?? "").trim() ? h.name || "(blank)" : null;
+  if (field === "nric") return sameIc(h.icNumber, r.nric) ? null : h.icNumber || "(blank)";
+  const a = h.basicSalary == null ? null : Number(h.basicSalary);
+  const b = r.salary == null || r.salary === "" ? null : Number(r.salary);
+  return a === b ? null : a == null ? "(blank)" : `RM ${formatMoney(h.basicSalary!)}`;
+}
+
+const hrmsNote = (value: string | null) =>
+  value == null ? null : (
+    <div
+      className="text-[10px] font-normal text-amber-700 dark:text-amber-300"
+      title="HRMS has a different value. The contract keeps its own, because claims and payroll match on it."
+    >
+      HRMS: {value}
+    </div>
+  );
+
+const moneyCell = (dash: React.ReactNode, v: string | null | undefined) => (
+  <td className="px-2 py-2 text-center tabular-nums">
+    {v == null || v === "" ? (
+      dash
+    ) : (
+      <>
+        <span className="text-muted-foreground">RM </span>
+        {formatMoney(v)}
+      </>
+    )}
+  </td>
+);
 
 function buildColumns(
   canWrite: boolean,
@@ -132,10 +182,22 @@ function buildColumns(
               {r.name || "Unnamed"}
             </span>
           )}
+          {hrmsNote(hrmsDiffers(r, "name"))}
         </td>
       ),
     },
-    nric: { key: "nric", label: "NRIC", get: (r) => r.nric ?? "", width: "min-w-[120px]" },
+    nric: {
+      key: "nric",
+      label: "NRIC",
+      get: (r) => r.nric ?? "",
+      width: "min-w-[120px]",
+      cell: (r) => (
+        <td className="px-2 py-2 text-center">
+          {r.nric || dash}
+          {hrmsNote(hrmsDiffers(r, "nric"))}
+        </td>
+      ),
+    },
     age: {
       key: "age",
       label: "Age",
@@ -169,6 +231,7 @@ function buildColumns(
               {formatMoney(r.salary)}
             </>
           )}
+          {hrmsNote(hrmsDiffers(r, "salary"))}
         </td>
       ),
     },
@@ -235,6 +298,69 @@ function buildColumns(
       width: "min-w-[90px]",
       cell: (r) => <td className={`px-2 py-2 text-center font-medium ${STATUS_COLORS[r.status] ?? ""}`}>{r.status}</td>,
     },
+    hrms: {
+      key: "hrms",
+      label: "HRMS",
+      get: (r) => (r.hrms ? (r.hrms.status === "linked" ? "Linked" : "Removed in HRMS") : "Not linked"),
+      width: "min-w-[100px]",
+      cell: (r) => (
+        <td
+          className={`px-2 py-2 text-center text-[11px] font-medium ${r.hrms?.status === "linked" ? "text-sky-700 dark:text-sky-300" : r.hrms ? "text-red-700 dark:text-red-300" : "text-muted-foreground"}`}
+          title={
+            r.hrms?.status === "linked"
+              ? "In HRMS's External Manpower Database. Position, attached to, contract owner, dates, phone and remark come from HRMS."
+              : r.hrms
+                ? "Deleted in HRMS, so this worker was set to Inactive."
+                : "No person in HRMS matches this worker's IC yet."
+          }
+        >
+          {r.hrms ? (r.hrms.status === "linked" ? "Linked" : "Removed in HRMS") : "Not linked"}
+        </td>
+      ),
+    },
+    contractTerm: {
+      key: "contractTerm",
+      label: "Contract Term",
+      get: (r) => r.hrms?.contractTerm ?? "",
+      width: "min-w-[100px]",
+    },
+    level: { key: "level", label: "Level", get: (r) => r.hrms?.level ?? "", width: "min-w-[110px]" },
+    hrmsEpf: {
+      key: "hrmsEpf",
+      label: "EPF (Employer, HRMS)",
+      get: (r) => r.hrms?.basicEpf ?? "",
+      width: "min-w-[110px]",
+      confidential: true,
+      excel: "money",
+      cell: (r) => moneyCell(dash, r.hrms?.basicEpf),
+    },
+    hrmsSocso: {
+      key: "hrmsSocso",
+      label: "SOCSO (Employer, HRMS)",
+      get: (r) => r.hrms?.basicSocso ?? "",
+      width: "min-w-[110px]",
+      confidential: true,
+      excel: "money",
+      cell: (r) => moneyCell(dash, r.hrms?.basicSocso),
+    },
+    hrmsEis: {
+      key: "hrmsEis",
+      label: "EIS (Employer, HRMS)",
+      get: (r) => r.hrms?.basicEis ?? "",
+      width: "min-w-[110px]",
+      confidential: true,
+      excel: "money",
+      cell: (r) => moneyCell(dash, r.hrms?.basicEis),
+    },
+    hrmsAllowances: {
+      key: "hrmsAllowances",
+      label: "Other Allowances (HRMS)",
+      get: (r) => r.hrms?.otherAllowances ?? "",
+      width: "min-w-[110px]",
+      confidential: true,
+      excel: "money",
+      cell: (r) => moneyCell(dash, r.hrms?.otherAllowances),
+    },
     remark: {
       key: "remark",
       label: "Remark",
@@ -244,12 +370,13 @@ function buildColumns(
       excelWidth: 40,
       // Who wrote it and when sits underneath, so a remark left over from an
       // earlier contract period reads as old.
+      // A linked worker's remark is HRMS's, and arrives with every sync.
       cell: (r) => (
         <EditableTextCell
           value={r.remark}
           onCommit={(next) => saveRemark(r.id, next)}
-          disabled={!canWrite}
-          placeholder={canWrite ? "Add a remark…" : ""}
+          disabled={!canWrite || r.hrms?.status === "linked"}
+          placeholder={r.hrms?.status === "linked" ? "Remarks come from HRMS" : canWrite ? "Add a remark…" : ""}
           multiline
           minWidth="min-w-[240px]"
           footer={
@@ -261,6 +388,55 @@ function buildColumns(
       ),
     },
   };
+}
+
+/* ── Not on a Contract ───────────────────────────────────────────────────
+   People in HRMS's External Manpower Database who are on no contract here.
+   Read-only: they are edited in HRMS, and adding one to a contract's Active
+   Manpower list with the same IC links them on the next sync. */
+
+type UnplacedRow = HrmsPerson & { id: number };
+
+function unplacedColumns(): RegisterColumn<UnplacedRow>[] {
+  const dash = <span className="text-muted-foreground">—</span>;
+  const text = (key: keyof HrmsPerson, label: string, width = "min-w-[120px]", left = false): RegisterColumn<UnplacedRow> => ({
+    key,
+    label,
+    get: (r) => (r[key] == null ? "" : String(r[key])),
+    width,
+    left,
+  });
+  const date = (key: "contractStartDate" | "contractEndDate", label: string): RegisterColumn<UnplacedRow> => ({
+    key,
+    label,
+    get: (r) => r[key] ?? "",
+    date: true,
+    width: "min-w-[110px]",
+    cell: (r) => <td className="px-2 py-2 text-center">{r[key] ? formatDate(r[key]!, "dd/MM/yyyy") : dash}</td>,
+  });
+  return [
+    { ...text("name", "Name", "min-w-[180px]", true), fixed: true },
+    text("icNumber", "NRIC"),
+    { ...text("age", "Age", "min-w-[60px]"), excel: "number" },
+    text("position", "Position", "min-w-[150px]", true),
+    text("contractTerm", "Contract Term", "min-w-[100px]"),
+    text("level", "Level", "min-w-[110px]"),
+    text("attachedTo", "Attached To"),
+    text("contractPic", "Contract PIC"),
+    {
+      key: "basicSalary",
+      label: "Basic Salary (RM)",
+      get: (r) => r.basicSalary ?? "",
+      width: "min-w-[110px]",
+      confidential: true,
+      excel: "money",
+      cell: (r) => moneyCell(dash, r.basicSalary),
+    },
+    date("contractStartDate", "Contract Start"),
+    date("contractEndDate", "Contract End"),
+    text("phone", "Phone"),
+    text("remark", "Remark", "min-w-[240px]", true),
+  ];
 }
 
 /* Row tints and cards — the SRF List's colours, so a colour means the same
@@ -380,11 +556,12 @@ export default function HrManpowerDatabase() {
   const canWrite = useCanWrite();
   // The open tab lives in the hash, as on the contract workspace, so
   // #expiring can be linked to and survives a refresh.
-  const [tab, setTab] = useState<Mode>(() =>
-    typeof window !== "undefined" && window.location.hash === "#expiring" ? "expiring" : "all",
-  );
+  const [tab, setTab] = useState<Mode | "unplaced">(() => {
+    const hash = typeof window !== "undefined" ? window.location.hash : "";
+    return hash === "#expiring" ? "expiring" : hash === "#unplaced" ? "unplaced" : "all";
+  });
   const changeTab = (v: string) => {
-    setTab(v as Mode);
+    setTab(v as Mode | "unplaced");
     if (typeof window !== "undefined") window.location.hash = v;
   };
 
@@ -420,6 +597,15 @@ export default function HrManpowerDatabase() {
   }, [data, windows]);
 
   const expiringRows = useMemo(() => rows.filter((r) => r.expiry !== "ok"), [rows]);
+
+  const unplaced = useQuery({
+    queryKey: ["hr-manpower-database", "hrms-unplaced"],
+    queryFn: listHrmsUnplaced,
+  });
+  const unplacedRows = useMemo<UnplacedRow[]>(
+    () => (unplaced.data ?? []).map((p) => ({ ...p, id: p.hrmsId })),
+    [unplaced.data],
+  );
 
   async function saveRemark(id: number, remark: string) {
     try {
@@ -512,12 +698,57 @@ export default function HrManpowerDatabase() {
               </span>
             )}
           </TabsTrigger>
+          <TabsTrigger value="unplaced" className="text-[11px] gap-1.5 px-2.5">
+            <UserX className="w-3 h-3" /> In HRMS, Not on a Contract
+            {unplaced.data && (
+              <span className="ml-0.5 rounded-full bg-sky-400/20 text-sky-800 dark:text-sky-200 px-1.5 text-[10px] font-semibold tabular-nums">
+                {unplacedRows.length}
+              </span>
+            )}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="all" className="mt-3">
           {body("all", rows, "All Manpower")}
         </TabsContent>
         <TabsContent value="expiring" className="mt-3">
           {body("expiring", expiringRows, `Expiring Soon — contract ends within ${EXPIRING_WITHIN_MONTHS} months`)}
+        </TabsContent>
+        <TabsContent value="unplaced" className="mt-3">
+          <div className="bg-card border rounded-lg overflow-hidden">
+            <div className="px-4 py-2.5 border-b bg-muted/30">
+              <h3 className="text-sm font-semibold">
+                In HRMS, Not on a Contract
+                {unplaced.data && (
+                  <span className="ml-2 text-xs text-muted-foreground font-normal">({unplacedRows.length} records)</span>
+                )}
+              </h3>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                People in HRMS's External Manpower Database who aren't on any contract's Active Manpower list. Edit them in
+                HRMS. Adding one to a contract with the same IC links them within 15 minutes.
+              </p>
+            </div>
+            {unplaced.isLoading ? (
+              <div className="p-6 space-y-3">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-12 w-full" />
+                ))}
+              </div>
+            ) : unplaced.error ? (
+              <div className="m-4 text-sm text-destructive">
+                {unplaced.error instanceof Error ? unplaced.error.message : "Could not load HRMS's list"}
+              </div>
+            ) : (
+              <RegisterTable
+                rows={unplacedRows}
+                columns={unplacedColumns()}
+                compare={(a, b) => blanksLast(a.name, b.name) || a.id - b.id}
+                sortTitle="Sort by name"
+                storageKey="hr-manpower-database:hrms-unplaced:column-widths:v1"
+                exportTitle="HRMS Manpower Not on a Contract"
+                emptyText="Everyone in HRMS's External Manpower Database is on a contract here."
+              />
+            )}
+          </div>
         </TabsContent>
       </Tabs>
     </div>

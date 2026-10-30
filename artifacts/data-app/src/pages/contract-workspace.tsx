@@ -214,6 +214,20 @@ const formInput = (
  * by the edit modes of the Schedule of Rate tables and the Active Manpower
  * List, whose tables draw the gridlines.
  */
+/**
+ * A field HRMS owns on a worker linked to its External Manpower Database
+ * (`hrmsLink === "linked"`): shown in the edit grid, not editable — the HRMS
+ * sync would overwrite an edit made here, and the server drops it anyway.
+ */
+const hrmsLockedCell = (value: string | null | undefined) => (
+  <div
+    className="px-2 py-1.5 text-xs text-muted-foreground cursor-not-allowed"
+    title="Comes from HRMS (External Manpower Database). Change it there."
+  >
+    {value || "—"}
+  </div>
+);
+
 const gridInput = (
   key: string,
   placeholder: string,
@@ -2158,6 +2172,7 @@ function ManpowerTable({
                   const editForm = bulk.formFor(row);
                   const setEditForm = bulk.setterFor(row);
                   const f = isEditing ? editForm : null;
+                  const fromHrms = row.hrmsLink === "linked";
                   const totalCost = isEditing
                     ? totalCostOf(
                         f!.salary ? Number(f!.salary) : null,
@@ -2198,12 +2213,14 @@ function ManpowerTable({
                               )}
                               {isColVisible("position") && (
                                 <div>
-                                  {gridInput(
-                                    "position",
-                                    "Position",
-                                    editForm,
-                                    setEditForm,
-                                  )}
+                                  {fromHrms
+                                    ? hrmsLockedCell(editForm.position)
+                                    : gridInput(
+                                        "position",
+                                        "Position",
+                                        editForm,
+                                        setEditForm,
+                                      )}
                                 </div>
                               )}
                             </td>
@@ -2236,12 +2253,14 @@ function ManpowerTable({
                             <td className="p-0 align-top divide-y divide-dashed divide-border/60">
                               {isColVisible("attachedTo") && (
                                 <div>
-                                  {gridInput(
-                                    "attachedTo",
-                                    "Attached To",
-                                    editForm,
-                                    setEditForm,
-                                  )}
+                                  {fromHrms
+                                    ? hrmsLockedCell(editForm.attachedTo)
+                                    : gridInput(
+                                        "attachedTo",
+                                        "Attached To",
+                                        editForm,
+                                        setEditForm,
+                                      )}
                                 </div>
                               )}
                               {isColVisible("reportingSection") && (
@@ -2256,16 +2275,20 @@ function ManpowerTable({
                               )}
                               {isColVisible("contractOwner") && (
                                 <div>
-                                  <ContractOwnerSelect
-                                    grid
-                                    value={editForm.contractOwner}
-                                    onChange={(v) =>
-                                      setEditForm((p) => ({
-                                        ...p,
-                                        contractOwner: v,
-                                      }))
-                                    }
-                                  />
+                                  {fromHrms ? (
+                                    hrmsLockedCell(editForm.contractOwner)
+                                  ) : (
+                                    <ContractOwnerSelect
+                                      grid
+                                      value={editForm.contractOwner}
+                                      onChange={(v) =>
+                                        setEditForm((p) => ({
+                                          ...p,
+                                          contractOwner: v,
+                                        }))
+                                      }
+                                    />
+                                  )}
                                 </div>
                               )}
                             </td>
@@ -2276,24 +2299,28 @@ function ManpowerTable({
                             <td className="p-0 align-top divide-y divide-dashed divide-border/60">
                               {isColVisible("contractStartDate") && (
                                 <div>
-                                  {gridInput(
-                                    "contractStartDate",
-                                    "Start",
-                                    editForm,
-                                    setEditForm,
-                                    "date",
-                                  )}
+                                  {fromHrms
+                                    ? hrmsLockedCell(editForm.contractStartDate)
+                                    : gridInput(
+                                        "contractStartDate",
+                                        "Start",
+                                        editForm,
+                                        setEditForm,
+                                        "date",
+                                      )}
                                 </div>
                               )}
                               {isColVisible("contractEndDate") && (
                                 <div>
-                                  {gridInput(
-                                    "contractEndDate",
-                                    "End",
-                                    editForm,
-                                    setEditForm,
-                                    "date",
-                                  )}
+                                  {fromHrms
+                                    ? hrmsLockedCell(editForm.contractEndDate)
+                                    : gridInput(
+                                        "contractEndDate",
+                                        "End",
+                                        editForm,
+                                        setEditForm,
+                                        "date",
+                                      )}
                                 </div>
                               )}
                               {isColVisible("duration") && (
@@ -2429,6 +2456,18 @@ function ManpowerTable({
                                 >
                                   {row.name || "—"}
                                 </button>
+                              )}
+                              {row.hrmsLink && (
+                                <span
+                                  className={`mr-1 inline-block rounded px-1 text-[10px] font-medium ${row.hrmsLink === "linked" ? "bg-sky-100 text-sky-800 dark:bg-sky-400/15 dark:text-sky-200" : "bg-red-100 text-red-800 dark:bg-red-400/15 dark:text-red-200"}`}
+                                  title={
+                                    row.hrmsLink === "linked"
+                                      ? "Linked to HRMS's External Manpower Database: position, attached to, contract owner, contract dates, phone and remark come from HRMS"
+                                      : "Deleted in HRMS, so this worker was set to Inactive and no longer follows HRMS"
+                                  }
+                                >
+                                  {row.hrmsLink === "linked" ? "HRMS" : "Removed in HRMS"}
+                                </span>
                               )}
                               {isColVisible("position") && (
                                 <span className="text-muted-foreground text-[11px]">
