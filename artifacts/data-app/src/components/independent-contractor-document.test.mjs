@@ -73,12 +73,16 @@ const letter = {
 test("contractor metadata stays blank between the letterhead and title", () => {
   const html = render(letter);
   const paragraphs = [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g)];
-  assert.equal(paragraphs[0][1], "Our Ref :");
-  assert.match(paragraphs[1][1], /^Date(?:\u00a0|&nbsp;)+:$/);
+  assert.equal(paragraphs[0][1].replace(/<[^>]*>/g, ""), "Our Ref :");
+  assert.equal(paragraphs[1][1].replace(/<[^>]*>/g, ""), "Date :");
   assert.equal(paragraphs[2][1], "INDEPENDENT CONTRACTOR CONTRACT");
   assert.ok(html.indexOf('alt="Lenog"') < paragraphs[0].index);
   assert.equal((html.match(/class="offer-letter-sheet"/g) ?? []).length, 10);
   assert.ok(html.includes("Doc No: LENOG-HR-DOC-4"));
+  assert.match(paragraphs[0][1], /width:36pt/);
+  assert.match(paragraphs[1][1], /width:36pt/);
+  assert.ok(html.includes("Liberation Serif"));
+  assert.ok(html.includes("border-top:5px double"));
 });
 
 test("stored reference and letter date never populate either contractor rate period", () => {

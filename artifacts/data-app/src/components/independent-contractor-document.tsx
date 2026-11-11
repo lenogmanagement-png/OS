@@ -109,10 +109,20 @@ function MetaBlock() {
   return (
     <>
       {/* HR completes these fields manually on the printed contract. */}
-      <p style={{ margin: 0 }}>Our Ref :</p>
-      <p style={{ margin: "0 0 22px 0" }}>
-        Date&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;:
-      </p>
+      <div
+        style={{
+          fontFamily: '"Times New Roman", Times, "Liberation Serif", serif',
+          paddingLeft: 5,
+          marginBottom: 26,
+        }}
+      >
+        <p style={{ margin: 0 }}>
+          <span style={{ display: "inline-block", width: "36pt" }}>Our Ref</span> :
+        </p>
+        <p style={{ margin: 0 }}>
+          <span style={{ display: "inline-block", width: "36pt" }}>Date</span> :
+        </p>
+      </div>
       <p
         style={{
           textAlign: "center",
@@ -124,7 +134,7 @@ function MetaBlock() {
       </p>
       {/* The rule under the title is part of the template, not a divider we
           added — it is what separates the heading from the recitals. */}
-      <div style={{ borderTop: `2px solid ${LINE}`, margin: "0 0 16px 0" }} />
+      <div style={{ borderTop: `5px double ${LINE}`, margin: "0 0 16px 0" }} />
       <P>
         This Independent Contractor Contract is made on the effective date
         stated in the table below, by and between{" "}
