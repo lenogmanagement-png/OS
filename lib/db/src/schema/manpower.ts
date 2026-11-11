@@ -108,13 +108,13 @@ export const insertManpowerSchema = createInsertSchema(manpowerTable).omit({
  * PO/SRF tracker and profitability match on the name; salary is the live
  * base of the Active Manpower cost and the prorate calculator. Those stay
  * ODOS's, and the Overall Manpower Database shows HRMS's values beside them.
+ * Contract dates also belong to ODOS so administrators can maintain each
+ * placement's period without a later HRMS sync replacing their edits.
  */
 export const HRMS_OWNED_MANPOWER_FIELDS = [
   "position",
   "attachedTo",
   "contractOwner",
-  "contractStartDate",
-  "contractEndDate",
 ] as const;
 
 export type InsertManpower = z.infer<typeof insertManpowerSchema>;

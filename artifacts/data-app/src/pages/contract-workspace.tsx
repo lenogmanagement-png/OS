@@ -106,6 +106,7 @@ import { ManpowerPersonalDetailsDialog } from "@/components/manpower-personal-de
 import { useAuth } from "@/components/auth-provider";
 import { isContractSuperAdmin } from "@/lib/auth-api";
 import { useBulkEdit, BulkEditControls } from "@/lib/use-bulk-edit";
+import { manpowerContractPeriodError } from "../../../../lib/db/src/manpower-contract-period";
 
 const PARENT_TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
@@ -1546,27 +1547,72 @@ function ManpowerTable({
       status: row.status || "Active",
   });
 
+  const manpowerFieldLabels: Record<string, string> = {
+    name: "Name",
+    nric: "NRIC",
+    position: "Position",
+    attachedTo: "Attached To",
+    reportingSection: "Reporting Section",
+    contractOwner: "Contract Owner",
+    contractStartDate: "Contract Start",
+    contractEndDate: "Contract End",
+    contractItem: "Contract Item",
+    contractItemRate: "Contract Item Rate (RM)",
+    claimMarkup: "Claim Markup (RM)",
+    salary: "Basic Salary (RM)",
+    basicCosting: "Cost Mark Up",
+    status: "Status",
+  };
+
+  async function saveManpower(
+    id: number,
+    draft: Record<string, string>,
+  ): Promise<unknown> {
+    // Validate all changed periods before the first row is sent, so a bad
+    // range cannot leave earlier rows in the same edit partially saved.
+    for (const change of bulk.changes) {
+      if (!change.fields.some((field) =>
+        field.label === manpowerFieldLabels.contractStartDate ||
+        field.label === manpowerFieldLabels.contractEndDate,
+      )) continue;
+      const row = data.find((item) => item.id === change.id);
+      if (!row) {
+        throw new Error("The manpower record is no longer available. Refresh and try again.");
+      }
+      const form = bulk.formFor(row);
+      const error = manpowerContractPeriodError(
+        form.contractStartDate,
+        form.contractEndDate,
+      );
+      if (error) throw new Error(`${row.name || row.position}: ${error}`);
+    }
+    const row = data.find((item) => item.id === id);
+    if (!row) {
+      throw new Error("The manpower record is no longer available. Refresh and try again.");
+    }
+    const body = buildBody(draft);
+    const change = bulk.changes.find((item) => item.id === id);
+    const keys = Object.keys(manpowerFieldLabels).filter((key) =>
+      change?.fields.some((field) => field.label === manpowerFieldLabels[key]),
+    );
+    // Date-only edits must not rewrite salary, markup, status or other fields.
+    const patch: Record<string, unknown> = Object.fromEntries(
+      keys.map((key) => [key, body[key as keyof typeof body]]),
+    );
+    if (keys.some((key) =>
+      ["salary", "basicCosting", "contractItemRate", "claimMarkup"].includes(key),
+    )) {
+      patch.profitMargin = body.profitMargin;
+    }
+    return updateM.mutateAsync({ id, data: patch as any });
+  }
+
   const bulk = useBulkEdit({
     rows: data,
     toForm,
-    save: (id, f) => updateM.mutateAsync({ id, data: buildBody(f) as any }),
+    save: saveManpower,
     rowLabel: (r) => r.name || r.position || "",
-    fieldLabels: {
-      name: "Name",
-      nric: "NRIC",
-      position: "Position",
-      attachedTo: "Attached To",
-      reportingSection: "Reporting Section",
-      contractOwner: "Contract Owner",
-      contractStartDate: "Contract Start",
-      contractEndDate: "Contract End",
-      contractItem: "Contract Item",
-      contractItemRate: "Contract Item Rate (RM)",
-      claimMarkup: "Claim Markup (RM)",
-      salary: "Basic Salary (RM)",
-      basicCosting: "Cost Mark Up",
-      status: "Status",
-    },
+    fieldLabels: manpowerFieldLabels,
   });
 
   const handleDelete = async (id: number) => {
@@ -2299,28 +2345,35 @@ function ManpowerTable({
                             <td className="p-0 align-top divide-y divide-dashed divide-border/60">
                               {isColVisible("contractStartDate") && (
                                 <div>
-                                  {fromHrms
-                                    ? hrmsLockedCell(editForm.contractStartDate)
-                                    : gridInput(
-                                        "contractStartDate",
-                                        "Start",
-                                        editForm,
-                                        setEditForm,
-                                        "date",
-                                      )}
+                                  <label className="block">
+                                    <span className="sr-only">
+                                      Contract Start Date for {row.name || row.position}
+                                    </span>
+                                    {/* Placement dates are ODOS-owned even when the worker is linked to HRMS. */}
+                                    {gridInput(
+                                      "contractStartDate",
+                                      "Start",
+                                      editForm,
+                                      setEditForm,
+                                      "date",
+                                    )}
+                                  </label>
                                 </div>
                               )}
                               {isColVisible("contractEndDate") && (
                                 <div>
-                                  {fromHrms
-                                    ? hrmsLockedCell(editForm.contractEndDate)
-                                    : gridInput(
-                                        "contractEndDate",
-                                        "End",
-                                        editForm,
-                                        setEditForm,
-                                        "date",
-                                      )}
+                                  <label className="block">
+                                    <span className="sr-only">
+                                      Contract End Date for {row.name || row.position}
+                                    </span>
+                                    {gridInput(
+                                      "contractEndDate",
+                                      "End",
+                                      editForm,
+                                      setEditForm,
+                                      "date",
+                                    )}
+                                  </label>
                                 </div>
                               )}
                               {isColVisible("duration") && (

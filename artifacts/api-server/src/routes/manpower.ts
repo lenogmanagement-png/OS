@@ -11,6 +11,7 @@ import {
   ageFrom,
 } from "@workspace/db";
 import { requireContractSuperAdmin } from "../middlewares/auth";
+import { manpowerContractPeriodError } from "../../../../lib/db/src/manpower-contract-period";
 
 const router: IRouter = Router();
 
@@ -192,7 +193,11 @@ router.patch("/manpower/:id", requireContractSuperAdmin, async (req, res): Promi
   // drop the key here.
   const { discardedAt: _discardedAt, hrmsId: _hrmsId, ...body } = req.body as Record<string, unknown>;
   const [existing] = await db
-    .select({ hrmsId: manpowerTable.hrmsId })
+    .select({
+      hrmsId: manpowerTable.hrmsId,
+      contractStartDate: manpowerTable.contractStartDate,
+      contractEndDate: manpowerTable.contractEndDate,
+    })
     .from(manpowerTable)
     .where(eq(manpowerTable.id, id));
   if (!existing) {
@@ -205,6 +210,16 @@ router.patch("/manpower/:id", requireContractSuperAdmin, async (req, res): Promi
   const hrms = await hrmsLinks([existing.hrmsId]);
   if (existing.hrmsId != null && hrms.get(existing.hrmsId) === "linked")
     for (const field of HRMS_OWNED_MANPOWER_FIELDS) delete body[field];
+  if ("contractStartDate" in body || "contractEndDate" in body) {
+    const error = manpowerContractPeriodError(
+      "contractStartDate" in body ? body.contractStartDate : existing.contractStartDate,
+      "contractEndDate" in body ? body.contractEndDate : existing.contractEndDate,
+    );
+    if (error) {
+      res.status(400).json({ error });
+      return;
+    }
+  }
   if (Object.keys(body).length === 0) {
     const [row] = await db.select().from(manpowerTable).where(eq(manpowerTable.id, id));
     res.json(computeManpower(row, undefined, hrms));

@@ -221,8 +221,7 @@ function placementValues(r: HrmsRecord) {
     ...(r.position ? { position: r.position } : {}),
     attachedTo: r.attachedToName,
     contractOwner: r.contractPic,
-    contractStartDate: r.contractStartDate,
-    contractEndDate: r.contractEndDate,
+    // Contract dates are maintained on the ODOS placement by its admins.
   } satisfies Partial<Record<(typeof HRMS_OWNED_MANPOWER_FIELDS)[number], string | null>>;
 }
 
