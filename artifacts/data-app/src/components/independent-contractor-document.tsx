@@ -1,7 +1,6 @@
 import { type ReactNode } from "react";
 import {
   contractorRates,
-  offerLetterRefNo,
   type OfferLetter,
 } from "@/lib/offer-letter-api";
 import {
@@ -106,12 +105,13 @@ function SubBody({ children }: { children: ReactNode }) {
 
 // ── Page 1 blocks ─────────────────────────────────────────────────────────
 
-function MetaBlock({ letter }: { letter: OfferLetter }) {
+function MetaBlock() {
   return (
     <>
-      <p style={{ margin: 0 }}>Our Ref : {offerLetterRefNo(letter)}</p>
+      {/* HR completes these fields manually on the printed contract. */}
+      <p style={{ margin: 0 }}>Our Ref :</p>
       <p style={{ margin: "0 0 22px 0" }}>
-        Date&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: <LongDate iso={letter.letterDate} />
+        Date&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;:
       </p>
       <p
         style={{
@@ -346,7 +346,7 @@ function SignatureBlock({ letter }: { letter: OfferLetter }) {
 
 function fragments(letter: OfferLetter): Record<string, ReactNode> {
   return {
-    meta: <MetaBlock letter={letter} />,
+    meta: <MetaBlock />,
     tableTop: <TableTop letter={letter} />,
     tableBottom: <TableBottom letter={letter} />,
 
