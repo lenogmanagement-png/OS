@@ -32,6 +32,8 @@ export const CONTRACTOR_RATE_PERIOD_LABELS: Record<ContractorRatePeriod, string>
 
 export interface OfferLetter {
   id: number;
+  /** Display override for employment letters; NULL preserves the internal reference. */
+  manualOurRef?: string | null;
   letterType: OfferLetterType;
   /** ECS for the employment letters, FRE for the contractor contract. */
   refSeries: string;
@@ -164,7 +166,12 @@ export const offerLetterRefNo = (r: {
   runningNumber: number;
   refSeries?: string | null;
   letterType?: OfferLetterType;
+  manualOurRef?: string | null;
 }) => {
+  if (
+    (r.letterType === "fixed_sor" || r.letterType === "support_service_sor") &&
+    r.manualOurRef
+  ) return r.manualOurRef;
   const series =
     r.refSeries || (r.letterType === "independent_contractor" ? "FRE" : "ECS");
   return `LENOG/HR-OL-${series}/${r.refYear}-${String(r.runningNumber).padStart(3, "0")}`;

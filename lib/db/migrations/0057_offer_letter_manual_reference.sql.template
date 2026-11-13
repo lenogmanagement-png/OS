@@ -1,0 +1,7 @@
+-- OEBT #57: additive migration. Apply only to an explicitly approved database.
+-- Existing rows keep NULL and continue displaying their original reference.
+BEGIN;
+ALTER TABLE hr_offer_letters ADD COLUMN manual_our_ref text;
+ALTER TABLE hr_offer_letters ADD CONSTRAINT hr_offer_letters_manual_our_ref_unique
+  UNIQUE (manual_our_ref);
+COMMIT;

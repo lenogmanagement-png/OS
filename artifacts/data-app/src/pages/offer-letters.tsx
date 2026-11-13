@@ -1,3 +1,4 @@
+import { canWriteModule } from "@workspace/db/permissions";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useParams } from "wouter";
@@ -134,6 +135,7 @@ const isContractor = (t: OfferLetterType) => t === "independent_contractor";
  * schema that would have to demand a Position from a contractor.
  */
 const formShape = z.object({
+  manualOurRef: z.string().trim(),
   letterDate: z.string().min(1, "Required"),
   employeeName: z.string().trim().min(1, "Required"),
   nric: z.string().trim().min(1, "Required"),
@@ -173,6 +175,9 @@ const formSchemaFor = (letterType: OfferLetterType) =>
         if (!(Number(v.hourlyRate) > 0)) require("hourlyRate", "Must be above 0");
         return;
       }
+      if (v.manualOurRef && !/^LENOG\/HR-OL-ECS\/\d{4}-(?:00[1-9]|0[1-9]\d|[1-9]\d{2,})$/.test(v.manualOurRef)) {
+        require("manualOurRef", "Use LENOG/HR-OL-ECS/YYYY-NNN with a positive number padded to at least 3 digits.");
+      }
       if (!v.position) require("position", "Required");
       if (!v.placeOfWork) require("placeOfWork", "Required");
       if (!(Number(v.monthlySalary) > 0)) {
@@ -191,6 +196,7 @@ const DEFAULT_CLIENT = "Petronas Chemicals Methanol Labuan Sdn Bhd";
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 const emptyForm = (): FormValues => ({
+  manualOurRef: "",
   letterDate: todayIso(),
   employeeName: "",
   nric: "",
@@ -210,6 +216,7 @@ const emptyForm = (): FormValues => ({
 
 function toFormValues(r: OfferLetter): FormValues {
   return {
+    manualOurRef: offerLetterRefNo(r),
     letterDate: r.letterDate,
     employeeName: r.employeeName,
     nric: r.nric,
@@ -391,6 +398,7 @@ function TypeRegister({
 
   // Mirrors the server, which restricts deletion to the two roles that own HR
   // records — the button is hidden for everyone else.
+  const canEdit = canWriteModule(user, "hr_administration");
   const canDelete =
     user?.role === "super_admin" || user?.role === "hr_super_admin";
 
@@ -435,6 +443,7 @@ function TypeRegister({
    */
   const toPayload = (values: FormValues) => ({
     letterType,
+    ...(!contractor && !editing ? { manualOurRef: values.manualOurRef || null } : {}),
     letterDate: values.letterDate,
     employeeName: values.employeeName.trim(),
     nric: values.nric.trim(),
@@ -505,16 +514,19 @@ function TypeRegister({
   });
 
   function openNew() {
+    if (!canEdit) return;
     setEditing(null);
     reset(emptyForm());
     setDialogOpen(true);
   }
   function openEdit(r: OfferLetter) {
+    if (!canEdit) return;
     setEditing(r);
     reset(toFormValues(r));
     setDialogOpen(true);
   }
   function onSubmit(values: FormValues) {
+    if (!canEdit) return;
     if (editing) updateMutation.mutate(values);
     else createMutation.mutate(values);
   }
@@ -627,7 +639,7 @@ function TypeRegister({
             Doc No: {TYPE_META[letterType].docNo}.
           </p>
         </div>
-        <Button onClick={openNew} className="gap-1.5">
+        <Button disabled={!canEdit} onClick={openNew} className="gap-1.5">
           <Plus className="h-4 w-4" /> New {TYPE_META[letterType].noun}
         </Button>
       </div>
@@ -781,6 +793,7 @@ function TypeRegister({
                     <Button
                       size="icon"
                       variant="ghost"
+                      disabled={!canEdit}
                       onClick={() => openEdit(l)}
                       title="Edit record"
                     >
@@ -818,6 +831,25 @@ function TypeRegister({
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 py-2">
+            {!contractor && (
+              <div className="space-y-1.5">
+                <Label htmlFor="manualOurRef">Our Ref</Label>
+                <Input
+                  id="manualOurRef"
+                  {...register("manualOurRef")}
+                  readOnly={!!editing || !canEdit}
+                  placeholder="LENOG/HR-OL-ECS/2026-001"
+                />
+                <p className="text-xs text-muted-foreground">
+                  {editing
+                    ? "Saved references are locked because this register cannot distinguish drafts from issued letters."
+                    : "Leave blank to allocate automatically. Use LENOG/HR-OL-ECS/YYYY-NNN; Fixed and Support Service share the ECS series. References are locked after saving."}
+                </p>
+                {errors.manualOurRef && (
+                  <p className="text-xs text-destructive">{errors.manualOurRef.message}</p>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="employeeName">
@@ -1119,7 +1151,7 @@ function TypeRegister({
               </Button>
               <Button
                 type="submit"
-                disabled={createMutation.isPending || updateMutation.isPending}
+                disabled={!canEdit || createMutation.isPending || updateMutation.isPending}
               >
                 {createMutation.isPending || updateMutation.isPending
                   ? "Saving…"

@@ -107,6 +107,9 @@ export const hrOfferLettersTable = pgTable(
     refYear: integer("ref_year").notNull(),
     runningNumber: integer("running_number").notNull(),
 
+    /** Optional displayed ECS reference; internal allocation stays immutable. */
+    manualOurRef: text("manual_our_ref"),
+
     /** The `Date :` line. Also the date the two-week validity runs from. */
     letterDate: date("letter_date").notNull(),
 
@@ -199,6 +202,7 @@ export const hrOfferLettersTable = pgTable(
    * proposing a change again and the order should go back to reading order.
    */
   (table) => [
+    unique("hr_offer_letters_manual_our_ref_unique").on(table.manualOurRef),
     unique("hr_offer_letters_ref_year_ref_series_running_number_unique").on(
       table.refYear,
       table.runningNumber,
@@ -226,6 +230,7 @@ export const insertHrOfferLetterSchema = createInsertSchema(hrOfferLettersTable)
   .omit({ id: true, createdAt: true, updatedAt: true })
   .extend({
     letterType: z.enum(OFFER_LETTER_TYPES),
+    manualOurRef: z.string().nullable().optional(),
     // Allocated by the route from the letter type, never sent by the client.
     refSeries: z.string().optional(),
     employeeName: z.string().trim().min(1, "Name is required"),
