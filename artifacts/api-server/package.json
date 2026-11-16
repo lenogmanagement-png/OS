@@ -8,6 +8,7 @@
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:weekly-progress": "node ./test-weekly-progress.mjs",
     "test:hrms-sync": "node ./test-hrms-sync.mjs",
     "test:manpower": "node ./test-manpower.mjs",
     "test:manpower-browser": "node ./test-manpower-browser.mjs",

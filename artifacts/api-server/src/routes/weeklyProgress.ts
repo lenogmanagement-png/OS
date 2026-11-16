@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { sql, isNotNull } from "drizzle-orm";
 import { db, contractsTable, manpowerTable } from "@workspace/db";
 import { isJobCompleted, hasStarted } from "../lib/srfRules";
+import { cumulativeProgress } from "../lib/weeklyProgressCumulative";
 
 /**
  * Weekly Contract Progress Update — one week's closure and service-confirmation
@@ -198,6 +199,45 @@ router.get("/contracts/weekly-progress", async (req, res): Promise<void> => {
     `),
   );
 
+  // The same SRF invoice amount follows it through closure, SC and payment.
+  // Use each stage's own date so later stages catch up without double counting.
+  const cumulativeDailyRows = rowsOf(
+    await db.execute(sql`
+      WITH srf AS (
+        SELECT COALESCE(c.invoice_amount, 0)::numeric AS amount,
+               ${isClosed} AS is_closed,
+               ${closedOn} AS closed_on,
+               ${scOn} AS sc_on,
+               ${paidOn} AS paid_on
+        FROM contracts c
+        JOIN contracts m ON m.id = c.parent_contract_id
+        WHERE c.cancelled = false AND m.parent_contract_id IS NULL ${onlyContracts}
+      ), events AS (
+        SELECT s.amount, e.event_date, e.measure
+        FROM srf s
+        CROSS JOIN LATERAL (VALUES
+          (CASE WHEN s.is_closed THEN s.closed_on END, 'closed'),
+          (s.sc_on, 'sc'),
+          (s.paid_on, 'paid')
+        ) AS e(event_date, measure)
+        WHERE e.event_date IS NOT NULL AND e.event_date <= ${to}
+      )
+      SELECT event_date AS date,
+             COALESCE(sum(amount) FILTER (WHERE measure = 'closed'), 0) AS closure_amount,
+             COALESCE(sum(amount) FILTER (WHERE measure = 'sc'), 0) AS sc_amount,
+             COALESCE(sum(amount) FILTER (WHERE measure = 'paid'), 0) AS paid_amount
+      FROM events
+      GROUP BY event_date
+      ORDER BY event_date
+    `),
+  );
+  const cumulative = cumulativeProgress(cumulativeDailyRows.map((r) => ({
+    date: String(r.date),
+    closureAmount: Number(r.closure_amount),
+    scAmount: Number(r.sc_amount),
+    paidAmount: Number(r.paid_amount),
+  })), to);
+
   const out = rows.map((r) => ({
     contractId: Number(r.contract_id),
     ctrNumber: r.ctr_number ?? null,
@@ -217,6 +257,7 @@ router.get("/contracts/weekly-progress", async (req, res): Promise<void> => {
   res.json({
     weekStart: from,
     weekEnd: to,
+    cumulative,
     rows: out,
     daily: dailyRows.map((r) => ({
       date: String(r.day),

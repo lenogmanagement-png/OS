@@ -6,6 +6,8 @@ import {
   BarChart,
   CartesianGrid,
   LabelList,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -60,7 +62,7 @@ import logoUrl from "@assets/Lenog Company Header (Labuan)_page-0001 - Copy111.j
 /**
  * Weekly Contract Progress Update.
  *
- * Three pages, in the Commercial Summary Dashboard's styling and exported as
+ * Pages in the Commercial Summary Dashboard's styling and exported as
  * its dark landscape sheets, in this order:
  *
  *   1. Weekly Summary — SRFs closed, SCs submitted and payments received in
@@ -72,7 +74,9 @@ import logoUrl from "@assets/Lenog Company Header (Labuan)_page-0001 - Copy111.j
  *   4. Next Month PO — active manpower's PO/SRF coverage for next month, per
  *      contract, and who is still missing one (the PO/SRF Tracker's rule).
  *
- * One contract filter drives all three; the selected contracts are listed in
+ *   5. Cumulative Amounts — closure, SC and paid invoice amounts by month.
+ *
+ * One contract filter drives every page; the selected contracts are listed in
  * the page's header line and in every exported sheet's header.
  */
 
@@ -159,7 +163,7 @@ function WeeklyProgressPage() {
     .map(contractName);
 
   const weekly = useQuery({
-    queryKey: ["weekly-progress", weekStart, contractIds.join(",")],
+    queryKey: ["weekly-progress", "with-calendar-cumulative", weekStart, contractIds.join(",")],
     queryFn: () => getWeeklyProgress(weekStart, contractIds),
     placeholderData: keepPreviousData,
   });
@@ -263,7 +267,8 @@ function WeeklyProgressPage() {
               onClick={() => setReportOpen(true)}
               className="flex items-center gap-1.5 text-[10px] border rounded-md px-2.5 py-1.5 h-[30px] transition-colors"
               style={{ borderColor: BORDER, color: TEXT, backgroundColor: PANEL }}
-              title="The three pages as dark landscape sheets"
+              title="Export the weekly report as dark landscape sheets"
+              disabled={weekly.isFetching || !w || weekly.isError}
             >
               <FileDown className="w-3 h-3" /> Export Report
             </button>
@@ -271,7 +276,7 @@ function WeeklyProgressPage() {
         </div>
 
         <Tabs defaultValue="weekly" className="w-full">
-          <TabsList className="h-9">
+          <TabsList className="h-auto min-h-9 flex-wrap">
             <TabsTrigger value="weekly" className="text-xs px-3">
               Weekly Summary
             </TabsTrigger>
@@ -285,6 +290,9 @@ function WeeklyProgressPage() {
             <TabsTrigger value="next-month-po" className="text-xs px-3">
               Next Month PO
               {nextMonthPo.data ? ` (${nextMonthPo.data.missing.length})` : ""}
+            </TabsTrigger>
+            <TabsTrigger value="cumulative" className="text-xs px-3">
+              Cumulative Amounts
             </TabsTrigger>
           </TabsList>
 
@@ -321,6 +329,16 @@ function WeeklyProgressPage() {
               />
             )}
           </TabsContent>
+          <TabsContent value="cumulative" className="mt-3">
+            {weekly.isError ? (
+              <p className="text-sm text-destructive py-10 text-center">Could not load cumulative amounts. Please refresh.</p>
+            ) : !w ? <Loading /> : (
+              <SheetPanel p={sheet}>
+                <SheetPanelTitle p={sheet}>Cumulative Amounts</SheetPanelTitle>
+                <CumulativeContent w={w} p={sheet} />
+              </SheetPanel>
+            )}
+          </TabsContent>
         </Tabs>
       </div>
 
@@ -328,7 +346,7 @@ function WeeklyProgressPage() {
         open={reportOpen}
         onOpenChange={setReportOpen}
         headline="WEEKLY CONTRACT PROGRESS UPDATE"
-        description='Weekly Summary, Pending PO, Overall Summary and Next Month PO as dark landscape sheets. Use "Save as PDF" in the print dialog.'
+        description='Weekly Summary, Pending PO, Overall Summary, Next Month PO and Cumulative Amounts as dark landscape sheets. Use "Save as PDF" in the print dialog.'
         filters={{ contractId: contractIds.join(",") }}
         title={selectedNames.length === 1 ? selectedNames[0] : undefined}
         contractNames={selectedNames}
@@ -344,10 +362,128 @@ function WeeklyProgressPage() {
             : []
         }
         trailingSheets={
-          nextMonthPo.data ? nextMonthPoSheets(nextMonthPo.data) : []
+          [
+            ...(nextMonthPo.data ? nextMonthPoSheets(nextMonthPo.data) : []),
+            ...(w ? [<CumulativeSheet key="cumulative" w={w} />] : []),
+          ]
         }
       />
     </div>
+  );
+}
+
+const CUMULATIVE_LINES = [
+  { key: "scAmount", label: "SC Amount", colour: TEAL, dash: undefined },
+  { key: "closureAmount", label: "SRF Closed Amount", colour: "#D99A20", dash: "8 4" },
+  { key: "paidAmount", label: "Paid Amount", colour: "#5795E5", dash: "3 3" },
+] as const;
+
+function CumulativeContent({ w, p, forPrint = false }: {
+  w: WeeklyProgress;
+  p: Pick<SheetPalette, "ink" | "muted" | "line">;
+  forPrint?: boolean;
+}) {
+  if (!w.cumulative || w.cumulative.series.some((row) => !row.date)) {
+    return (
+      <p role="alert" style={{ color: p.muted, padding: "40px 0", textAlign: "center" }}>
+        Cumulative data is unavailable. Refresh the report to load the latest data.
+      </p>
+    );
+  }
+  const { series, totalMonths } = w.cumulative;
+  // Retain a compact monthly summary while the graph plots every calendar day.
+  const monthlyRows = [...new Map(series.map((row) => [row.month, row])).values()];
+  const monthTicks = series.filter((row, index) => index === 0 || row.month !== series[index - 1].month).map((row) => row.date);
+  const compactMoney = (value: number) =>
+    `RM ${Intl.NumberFormat("en-MY", { notation: "compact", maximumFractionDigits: 1 }).format(value)}`;
+  const monthLabel = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString("en-MY", { month: "short", year: "2-digit" });
+  const chart = (
+    <LineChart
+      width={forPrint ? CANVAS_W - 52 : undefined}
+      height={forPrint ? 350 : undefined}
+      data={series}
+      margin={{ top: 20, right: 28, bottom: 10, left: 24 }}
+    >
+      <CartesianGrid stroke={p.line} strokeDasharray="3 3" />
+      <XAxis dataKey="date" ticks={monthTicks} tickFormatter={(date) => monthLabel(String(date).slice(0, 7))} interval={0} tick={{ fill: p.muted, fontSize: 11 }} stroke={p.line} />
+      <YAxis tickFormatter={compactMoney} width={82} tick={{ fill: p.muted, fontSize: 10 }} stroke={p.line} />
+      <Tooltip
+        labelFormatter={(label) => dayLabel(String(label))}
+        formatter={(value: number) => money(value)}
+        contentStyle={{ background: forPrint ? "#131A1B" : PANEL, borderColor: p.line, color: p.ink, fontSize: 11 }}
+        labelStyle={{ color: p.ink }}
+      />
+      {CUMULATIVE_LINES.map((line) => (
+        <Line
+          key={line.key}
+          type="monotone"
+          dataKey={line.key}
+          name={line.label}
+          stroke={line.colour}
+          strokeWidth={2.5}
+          strokeDasharray={line.dash}
+          dot={false}
+          activeDot={false}
+          isAnimationActive={false}
+        />
+      ))}
+    </LineChart>
+  );
+  return (
+    <div style={{ color: p.ink, fontSize: forPrint ? 10 : 12 }}>
+      <p style={{ color: p.muted, margin: "4px 0 10px" }}>
+        Daily cumulative invoice amounts through {dayLabel(w.weekEnd)}. Every calendar day is included; hover the line for its date
+        {totalMonths > 6 ? ` · First 6 of ${totalMonths} months` : ` · ${totalMonths} month${totalMonths === 1 ? "" : "s"}`}.
+      </p>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 18, marginBottom: 6 }}>
+        {CUMULATIVE_LINES.map((line) => (
+          <span key={line.key} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ width: 22, borderTop: `3px ${line.dash ? "dashed" : "solid"} ${line.colour}` }} />
+            {line.label}
+          </span>
+        ))}
+      </div>
+      {series.length === 0 ? (
+        <p style={{ textAlign: "center", padding: "100px 0", color: p.muted }}>No dated closure, SC or payment activity for the selected contracts through this week.</p>
+      ) : (
+        <>
+          {forPrint ? chart : <ResponsiveContainer width="100%" height={380}>{chart}</ResponsiveContainer>}
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: forPrint ? 10 : 11 }}>
+            <thead>
+              <tr style={{ color: p.muted }}>
+                {["Month", ...CUMULATIVE_LINES.map((line) => line.label)].map((label, index) => (
+                  <th key={label} style={{ padding: "5px 8px", textAlign: index === 0 ? "left" : "right", borderBottom: `1px solid ${p.line}` }}>{label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {monthlyRows.map((row) => (
+                <tr key={row.month}>
+                  <td style={{ padding: "5px 8px", borderBottom: `1px solid ${p.line}` }}>{monthLabel(row.month)}</td>
+                  {CUMULATIVE_LINES.map((line) => (
+                    <td key={line.key} style={{ padding: "5px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums", borderBottom: `1px solid ${p.line}` }}>{money(row[line.key])}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      <p style={{ color: p.muted, fontSize: forPrint ? 9 : 10, margin: "10px 0 0" }}>
+        Each SRF uses the same invoice amount at closure, SC and payment. Closure uses the recorded closure date, then its status timestamp, SC date or invoice date when missing. Payments without a recorded receipt date are excluded.
+      </p>
+    </div>
+  );
+}
+
+function CumulativeSheet({ w }: { w: WeeklyProgress }) {
+  return (
+    <Sheet today={new Date().toLocaleDateString("en-GB")} subject="CUMULATIVE AMOUNTS">
+      <Panel style={{ flex: 1, minHeight: 0 }}>
+        <PanelTitle>SC, SRF Closed and Paid — Cumulative Amounts</PanelTitle>
+        <CumulativeContent w={w} p={{ ink: INK, muted: DARK_MUTED, line: LINE }} forPrint />
+      </Panel>
+    </Sheet>
   );
 }
 

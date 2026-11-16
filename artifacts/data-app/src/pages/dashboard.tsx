@@ -50,7 +50,6 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
 } from "@/components/ui/dropdown-menu";
-import { ContractDashboardReport } from "@/components/contract-dashboard-report";
 import { CommercialDarkReport } from "@/components/commercial-dark-report";
 // The composition the printed sheet is built from, shared with it so the two
 // media cannot drift. The palette is the sheet's own in dark, restated for ink
@@ -1020,10 +1019,6 @@ export function CommercialDashboard({
   const [sectionNames, setSectionNames] = useState<string[]>([]);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  // The printable report. Only offered on the standalone page — the contract
-  // workspace embeds this dashboard under its own Generate Report button, and
-  // two buttons producing the same document is worse than one.
-  const [reportOpen, setReportOpen] = useState(false);
   const [drilldown, setDrilldown] = useState<{ bucket: string; searchString: string } | null>(null);
 
   // Derived, never stored. Navigating between contracts re-renders this
@@ -1142,6 +1137,7 @@ export function CommercialDashboard({
       /** The descriptive Section, null when not filled in. */
       sectionFreeText: string | null;
       invoiceDate: string | null;
+      srfClosureDate: string | null;
       daysWaiting: number | null;
       invoiceAmount: number;
       contractTitle: string;
@@ -1178,11 +1174,20 @@ export function CommercialDashboard({
    */
   const selectedContractIds = contractPinned
     ? [String(lockedContractId)]
-    : pickedContractIds;
+    : (contractIds ?? pickedContractIds);
   const activeContract =
     selectedContractIds.length === 1
       ? contracts.data?.find((c) => c.id === Number(selectedContractIds[0]))
       : undefined;
+  const selectedContractNames = selectedContractIds.map((id) => {
+    const contract = contracts.data?.find((c) => c.id === Number(id));
+    const description = contract?.description?.trim();
+    const words = description?.split(/\s+/) ?? [];
+    const shortDescription = words
+      .filter((_, index) => (index >= 3 && index < 6) || index >= words.length - 2)
+      .join(" ");
+    return shortDescription || description || contract?.ctrNumber || `Contract ${id}`;
+  });
   // Sections live on the parent contract itself, not as separate rows —
   // an SRF just references one by name. So the picker reads straight from
   // the selected parents' own registered lists, pooled and de-duplicated by
@@ -1438,6 +1443,7 @@ export function CommercialDashboard({
               <Input
                 type="date"
                 value={fromDate}
+                title="SRF start date on or after this date"
                 onChange={(e) => setFromDate(e.target.value)}
                 className="h-8 text-xs w-[165px]"
                 style={{
@@ -1457,6 +1463,7 @@ export function CommercialDashboard({
               <Input
                 type="date"
                 value={toDate}
+                title="SRF end date on or before this date"
                 onChange={(e) => setToDate(e.target.value)}
                 className="h-8 text-xs w-[165px]"
                 style={{
@@ -1477,20 +1484,6 @@ export function CommercialDashboard({
                 }}
               >
                 <X className="w-3 h-3" /> Clear
-              </button>
-            )}
-            {!embedded && (
-              <button
-                onClick={() => setReportOpen(true)}
-                className="flex items-center gap-1.5 text-[10px] border rounded-md px-2.5 py-1.5 transition-colors"
-                style={{
-                  borderColor: BORDER,
-                  color: TEXT,
-                  backgroundColor: PANEL,
-                }}
-                title="Open the printable commercial summary for the current filters"
-              >
-                <FileText className="w-3 h-3" /> Generate Report
               </button>
             )}
             {/* The export: the dashboard's figures composed as dark landscape
@@ -2214,6 +2207,9 @@ export function CommercialDashboard({
                           Invoice Date
                         </th>
                         <th className="text-center px-2 py-2 font-semibold text-muted-foreground">
+                          Closure Date
+                        </th>
+                        <th className="text-center px-2 py-2 font-semibold text-muted-foreground" title="Today minus closure date, in days">
                           Waiting
                         </th>
                         <th className="text-right px-2 py-2 font-semibold text-muted-foreground">
@@ -2249,6 +2245,11 @@ export function CommercialDashboard({
                               ? new Date(item.invoiceDate).toLocaleDateString("en-GB")
                               : "—"}
                           </td>
+                          <td className="px-2 py-1.5 text-center tabular-nums" style={{ color: MUTED }}>
+                            {item.srfClosureDate
+                              ? new Date(item.srfClosureDate).toLocaleDateString("en-GB")
+                              : "—"}
+                          </td>
                           {/* How long it has been waiting — the figure that
                               says which confirmation to chase first, and what
                               the rows are already sorted by. */}
@@ -2263,7 +2264,7 @@ export function CommercialDashboard({
                     </tbody>
                     <tfoot className="sticky bottom-0 z-10 bg-muted shadow-[0_-1px_0_0_hsl(var(--border))]">
                       <tr className="border-t border-border">
-                        <th scope="row" colSpan={7} className="px-2 py-2 text-right font-semibold" style={{ color: TEXT }}>
+                        <th scope="row" colSpan={8} className="px-2 py-2 text-right font-semibold" style={{ color: TEXT }}>
                           Total Invoice Amount
                         </th>
                         <td className="px-2 py-2 text-right font-semibold tabular-nums" style={{ color: TEXT }}>
@@ -2293,6 +2294,7 @@ export function CommercialDashboard({
 
       <CommercialDarkReport
         filters={filters}
+        contractNames={selectedContractNames}
         title={
           activeContract
             ? `${activeContract.description || activeContract.ctrNumber || "Contract"}${activeContractsOnly ? " · Active contracts only" : ""}`
@@ -2302,35 +2304,6 @@ export function CommercialDashboard({
         onOpenChange={setDarkReportOpen}
       />
 
-      {/* The printable commercial summary, reported against exactly the
-          filters the page is showing — same component and same endpoint the
-          contract workspace's Generate Report uses, so the two documents are
-          one design at two scopes. */}
-      {!embedded && (
-        <ContractDashboardReport
-          filters={filters}
-          title={
-            activeContract
-              ? activeContract.description ||
-                activeContract.ctrNumber ||
-                undefined
-              : pickedContractIds.length > 1
-                ? `${pickedContractIds.length} Contracts`
-                : activeContractsOnly ? "Active Contracts" : "All Contracts"
-          }
-          subtitle={
-            [
-              activeContract?.ctrNumber,
-              activeContractsOnly ? "Active contracts only" : null,
-              sectionNames.length > 0 ? sectionNames.join(", ") : null,
-            ]
-              .filter(Boolean)
-              .join("  ·  ") || undefined
-          }
-          open={reportOpen}
-          onOpenChange={setReportOpen}
-        />
-      )}
     </div>
   );
 }

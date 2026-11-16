@@ -30,6 +30,17 @@ export interface WeeklyProgress {
   weekStart: string;
   /** Friday of the same week. */
   weekEnd: string;
+  /** Daily running invoice amounts through weekEnd, first six calendar months. */
+  cumulative: {
+    totalMonths: number;
+    series: {
+      date: string;
+      month: string;
+      closureAmount: number;
+      scAmount: number;
+      paidAmount: number;
+    }[];
+  };
   rows: WeeklyProgressRow[];
   /** One entry per day, Saturday to Friday. */
   daily: { date: string; closed: number; sc: number; paid: number }[];

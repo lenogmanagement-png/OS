@@ -300,15 +300,11 @@ function filterRows(
       // each parent row itself, plus every section registered under it.
       if (!inAnyFamily(r)) return false;
     }
-    if (fromDate || toDate) {
-      const dates = [r.quotationDate, r.poDate, r.dateStart, r.dateEnd].filter(
-        (d): d is string => !!d,
-      );
-      const inRange = dates.some(
-        (d) => (!fromDate || d >= fromDate) && (!toDate || d <= toDate),
-      );
-      if (dates.length === 0 || !inRange) return false;
-    }
+    // Date From bounds the SRF's start; Date To bounds its end, inclusive.
+    // A missing date cannot satisfy its bound. Quotation and PO dates do not
+    // determine whether the work falls inside the selected period.
+    if (fromDate && (!r.dateStart || r.dateStart < fromDate)) return false;
+    if (toDate && (!r.dateEnd || r.dateEnd > toDate)) return false;
     return true;
   });
 }
@@ -948,7 +944,7 @@ router.get("/dashboard/aging-invoices", async (req, res): Promise<void> => {
  * `parentContractId` test is the one thing added — this is a list of SRFs,
  * and a master contract row has no Service Confirmation of its own.
  *
- * Ordered oldest invoice first: the question this list is opened with is
+ * Ordered oldest closure first: the question this list is opened with is
  * which confirmation has been outstanding longest.
  */
 router.get("/dashboard/pending-sc", async (req, res): Promise<void> => {
@@ -958,8 +954,10 @@ router.get("/dashboard/pending-sc", async (req, res): Promise<void> => {
     string
   >;
   const rows = filterRows(allRows, contractId, sectionName, fromDate, toDate, activeOnly);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  // Compare calendar days in the business timezone, independent of server time.
+  const today = Date.parse(new Date().toLocaleDateString("en-CA", {
+    timeZone: "Asia/Kuala_Lumpur",
+  }));
 
   const parentById = new Map(
     allRows.filter((r) => !r.parentContractId).map((r) => [r.id, r]),
@@ -980,11 +978,11 @@ router.get("/dashboard/pending-sc", async (req, res): Promise<void> => {
     .filter((r) => !!r.parentContractId && SRF_BUCKETS.pendingToSc.matches(r))
     .map((r) => {
       const { invoiceAmount } = computeProfit(r);
-      const inv = r.invoiceDate ? new Date(r.invoiceDate) : null;
-      const daysWaiting =
-        inv && !isNaN(inv.getTime())
-          ? Math.floor((today.getTime() - inv.getTime()) / (1000 * 60 * 60 * 24))
-          : null;
+      const srfClosureDate = r.srfClosureDate?.trim() || null;
+      const closedOn = srfClosureDate ? Date.parse(srfClosureDate) : NaN;
+      const daysWaiting = Number.isFinite(closedOn)
+        ? Math.floor((today - closedOn) / (1000 * 60 * 60 * 24))
+        : null;
       return {
         id: r.id,
         srfReference: r.srfReference,
@@ -996,17 +994,18 @@ router.get("/dashboard/pending-sc", async (req, res): Promise<void> => {
         // is null by definition here, and the invoice is the document the
         // confirmation is owed against.
         invoiceDate: r.invoiceDate,
-        // When the SRF was closed — shown beside the invoice date in the
-        // generated report's Pending Service Confirmation list.
-        srfClosureDate: r.srfClosureDate?.trim() || null,
+        srfClosureDate,
         daysWaiting,
         invoiceAmount,
         contractTitle: contractTitleFor(r),
       };
     })
-    // Undated invoices last — they cannot be ranked by how long they have
-    // waited, and they are not the ones the list is opened to chase.
-    .sort((a, b) => (b.daysWaiting ?? -1) - (a.daysWaiting ?? -1));
+    // Missing closure dates go last because their waiting time is unknown.
+    .sort((a, b) => {
+      if (a.daysWaiting == null) return b.daysWaiting == null ? 0 : 1;
+      if (b.daysWaiting == null) return -1;
+      return b.daysWaiting - a.daysWaiting;
+    });
 
   res.json(pending);
 });

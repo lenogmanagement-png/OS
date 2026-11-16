@@ -881,12 +881,7 @@ export function Sheet({
   children: React.ReactNode;
 }) {
   const header = useContext(SheetHeaderContext);
-  // The scope line: the selected contracts, listed, when the report names
-  // them; otherwise the single title, or all contracts.
-  const scope =
-    header.contracts.length > 0
-      ? header.contracts.join("  ·  ")
-      : (title ?? "ALL CONTRACTS");
+  const scope = title ?? "ALL CONTRACTS";
   return (
     <div
       className="dark-sheet"
@@ -979,14 +974,35 @@ export function Sheet({
           fontWeight: 700,
           color: TEAL,
           lineHeight: 1.35,
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 6,
         }}
       >
         {header.contracts.length > 1 && (
           <span style={{ color: MUTED }}>
-            {header.contracts.length} CONTRACTS:{" "}
+            {header.contracts.length} CONTRACTS:
           </span>
         )}
-        {scope.toUpperCase()} — {subject}
+        {header.contracts.length > 0
+          ? header.contracts.map((name, index) => (
+              <span
+                key={`${index}-${name}`}
+                style={{
+                  display: "inline-block",
+                  padding: "3px 9px",
+                  borderRadius: 999,
+                  border: `1px solid ${TEAL}`,
+                  background: "#19C7A518",
+                  color: TEAL,
+                }}
+              >
+                {name.toUpperCase()}
+              </span>
+            ))
+          : <span>{scope.toUpperCase()}</span>}
+        <span>— {subject}</span>
       </div>
 
       {children}
