@@ -433,7 +433,7 @@ function CumulativeContent({ w, p, forPrint = false }: {
     <div style={{ color: p.ink, fontSize: forPrint ? 10 : 12 }}>
       <p style={{ color: p.muted, margin: "4px 0 10px" }}>
         Daily cumulative invoice amounts through {dayLabel(w.weekEnd)}. Every calendar day is included; hover the line for its date
-        {totalMonths > 6 ? ` · First 6 of ${totalMonths} months` : ` · ${totalMonths} month${totalMonths === 1 ? "" : "s"}`}.
+        {totalMonths > 6 ? ` · Latest 6 of ${totalMonths} months` : ` · ${totalMonths} month${totalMonths === 1 ? "" : "s"}`}.
       </p>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 18, marginBottom: 6 }}>
         {CUMULATIVE_LINES.map((line) => (

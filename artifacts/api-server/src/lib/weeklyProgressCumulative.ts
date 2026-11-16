@@ -5,7 +5,7 @@ export interface DailyProgressAmounts {
   paidAmount: number;
 }
 
-/** A continuous daily scale, capped at six calendar months from first activity. */
+/** The latest six calendar months, carrying forward all earlier activity. */
 export function cumulativeProgress(daily: DailyProgressAmounts[], through?: string) {
   const ordered = daily.filter((row) => {
     const timestamp = Date.parse(row.date);
@@ -20,15 +20,17 @@ export function cumulativeProgress(daily: DailyProgressAmounts[], through?: stri
   const end = new Date(`${through ?? ordered.at(-1)!.date}T00:00:00Z`);
   const totalMonths = (end.getUTCFullYear() - start.getUTCFullYear()) * 12 +
     end.getUTCMonth() - start.getUTCMonth() + 1;
-  const windowEnd = new Date(start);
-  windowEnd.setUTCMonth(windowEnd.getUTCMonth() + 6);
+  const windowStart = new Date(end);
+  windowStart.setUTCDate(1);
+  windowStart.setUTCMonth(windowStart.getUTCMonth() - 5);
+  if (windowStart > start) start.setTime(windowStart.getTime());
 
   const totals = { closureAmount: 0, scAmount: 0, paidAmount: 0 };
   const series: (DailyProgressAmounts & { month: string })[] = [];
   let eventIndex = 0;
-  for (const day = new Date(start); day <= end && day < windowEnd; day.setUTCDate(day.getUTCDate() + 1)) {
+  for (const day = new Date(start); day <= end; day.setUTCDate(day.getUTCDate() + 1)) {
     const date = day.toISOString().slice(0, 10);
-    while (eventIndex < ordered.length && ordered[eventIndex].date === date) {
+    while (eventIndex < ordered.length && ordered[eventIndex].date <= date) {
       const row = ordered[eventIndex++];
       totals.closureAmount += row.closureAmount;
       totals.scAmount += row.scAmount;

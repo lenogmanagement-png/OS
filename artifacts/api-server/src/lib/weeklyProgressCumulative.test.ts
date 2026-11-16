@@ -20,12 +20,13 @@ test("fills quiet days and months while SC and paid catch up to closure", () => 
   assert.deepEqual(result.series.at(-1), { date: "2026-06-30", month: "2026-06", closureAmount: 1250.5, scAmount: 1250.5, paidAmount: 1250.5 });
 });
 
-test("uses six calendar months including empty months, without later amounts", () => {
+test("shows the latest six calendar months and carries forward earlier amounts", () => {
   const rows = [event("2026-09-10", 90000), event("2026-02-10", 100)];
   const result = cumulativeProgress(rows, "2026-11-20");
   assert.equal(result.totalMonths, 10);
-  assert.deepEqual([...new Set(result.series.map((row) => row.month))], ["2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07"]);
-  assert.deepEqual(result.series.at(-1), { date: "2026-07-31", month: "2026-07", closureAmount: 100, scAmount: 0, paidAmount: 0 });
+  assert.deepEqual([...new Set(result.series.map((row) => row.month))], ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]);
+  assert.deepEqual(result.series[0], { date: "2026-06-01", month: "2026-06", closureAmount: 100, scAmount: 0, paidAmount: 0 });
+  assert.deepEqual(result.series.at(-1), { date: "2026-11-20", month: "2026-11", closureAmount: 90100, scAmount: 0, paidAmount: 0 });
   assert.equal(rows[0].date, "2026-09-10", "does not mutate input");
 });
 
