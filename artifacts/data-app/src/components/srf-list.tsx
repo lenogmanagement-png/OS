@@ -1734,6 +1734,9 @@ export default function SrfList({
   onSaved?: () => void;
 }) {
   const { toast } = useToast();
+  // Dashboard lists span contracts and do not supply a single parent SoR type.
+  const hasSupportServices = sorType === "Support Services SoR" ||
+    (sorType == null && incomingRecords.some((row) => row.supportServicesFinancials != null));
   // The list shows an SRF's invoice — number, date and amount — only once
   // the invoice is approved, and the amount is the approved figure. While an
   // approved invoice is being revised all three are withdrawn and the date
@@ -1789,9 +1792,9 @@ export default function SrfList({
     () => new Set([
       ...pickedHiddenColumns,
       ...(presenting ? CONFIDENTIAL_KEYS : []),
-      ...(sorType !== "Support Services SoR" ? SUPPORT_INVOICE_KEYS : []),
+      ...(!hasSupportServices ? SUPPORT_INVOICE_KEYS : []),
     ]),
-    [pickedHiddenColumns, presenting, sorType],
+    [pickedHiddenColumns, presenting, hasSupportServices],
   );
   const [viewMode, setViewMode] = useState<"classic" | "grouped">("classic");
   /**
@@ -2123,14 +2126,14 @@ export default function SrfList({
         : uniqueValues(records, "section"),
       showParentContract,
       sorType === "Fixed SoR" || usesCustomSor(sorType),
-      sorType === "Support Services SoR",
+      hasSupportServices,
     );
     // Dropped from the column set, not just hidden — see CONFIDENTIAL_KEYS.
     // This is what keeps them out of the Columns menu and the export too.
     return presenting
       ? all.filter((c) => !CONFIDENTIAL_KEYS.includes(String(c.key)))
       : all;
-  }, [sections, records, showParentContract, presenting, sorType]);
+  }, [sections, records, showParentContract, presenting, sorType, hasSupportServices]);
   // Total physical columns in the data row — depends on view mode.
   // Grouped: running number + one per group with a visible field + any
   // visible standalone field. Classic: running number + every visible
