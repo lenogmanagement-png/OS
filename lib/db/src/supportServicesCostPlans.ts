@@ -81,6 +81,8 @@ export const supportCostPlanInputSchema = z
 export type SupportCostPlanInput = z.infer<typeof supportCostPlanInputSchema>;
 
 export type SupportServicesProfitability = {
+  /** Saved invoice amounts only; absent until invoice lines exist. */
+  invoiceBreakdown?: { overtimeAndTraining: number; basicSalary: number; managementFee: number } | null;
   managementFee: number;
   assignedCost: number;
   basicSalary: number;

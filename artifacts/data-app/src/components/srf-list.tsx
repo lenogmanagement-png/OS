@@ -84,7 +84,8 @@ const PARENT_CONTRACT_KEY = "parentCtrNumber";
  * with the table — a presentation that can be exported back to full detail
  * has not hidden anything.
  */
-const CONFIDENTIAL_KEYS = ["cost", "miscCost", "totalCost", "margin", "profit"];
+const SUPPORT_INVOICE_KEYS = ["invoiceOvertimeAndTraining", "invoiceBasicSalary", "invoiceManagementFee"];
+const CONFIDENTIAL_KEYS = [...SUPPORT_INVOICE_KEYS, "cost", "miscCost", "totalCost", "margin", "profit"];
 
 /**
  * Columns the table starts with hidden.
@@ -182,6 +183,9 @@ export type ChildRecord = {
   cost: number | null;
   miscCost: number | null;
   totalCost: number | null;
+  invoiceOvertimeAndTraining?: number | null;
+  invoiceBasicSalary?: number | null;
+  invoiceManagementFee?: number | null;
   supportServicesFinancials?: SupportServicesProfitability | null;
   margin: number | null;
   profit: number | null;
@@ -434,6 +438,9 @@ const VALUE_FILTERS: Record<
   cost: { label: "Cost", get: (r) => money(r.cost) },
   miscCost: { label: "Misc Cost %", get: (r) => pctText(r.miscCost) },
   totalCost: { label: "Total Cost", get: (r) => money(r.totalCost) },
+  invoiceOvertimeAndTraining: { label: "Normal OT + Sun/PH OT + Training Allocation", get: (r) => money(r.invoiceOvertimeAndTraining) },
+  invoiceBasicSalary: { label: "Basic Salary", get: (r) => money(r.invoiceBasicSalary) },
+  invoiceManagementFee: { label: "Management Fee", get: (r) => money(r.invoiceManagementFee) },
   margin: { label: "Margin", get: (r) => pctText(r.margin) },
   profit: { label: "Profit", get: (r) => money(r.profit) },
   paymentStatus: { label: "Status", get: (r) => txt(r.paymentStatus) },
@@ -578,6 +585,7 @@ const EditableCellContent = memo(function EditableCellContent({
       return <MarginBar value={value as number | null} />;
     }
     const shown =
+      col.isCurrency ||
       col.key === "totalCost" ||
       col.key === "profit" ||
       col.key === "invoiceAmount"
@@ -1310,6 +1318,7 @@ function buildColumns(
   sectionOptions: string[],
   showParentContract = false,
   mcsStageDriven = false,
+  supportServices = false,
 ): ColumnDef[] {
   const cols: ColumnDef[] = [
     // Only the dashboard drill-down asks for this, where the rows span
@@ -1433,6 +1442,11 @@ function buildColumns(
       isPct: true,
     },
     { key: "totalCost", label: "Total Cost", type: "readonly", align: "right" },
+    ...(supportServices ? [
+      { key: "invoiceOvertimeAndTraining", label: "Normal OT + Sun/PH OT + Training Allocation", type: "readonly", align: "right", isCurrency: true },
+      { key: "invoiceBasicSalary", label: "Basic Salary", type: "readonly", align: "right", isCurrency: true },
+      { key: "invoiceManagementFee", label: "Management Fee", type: "readonly", align: "right", isCurrency: true },
+    ] as ColumnDef[] : []),
     { key: "margin", label: "Margin", type: "readonly", align: "right" },
     { key: "profit", label: "Profit", type: "readonly", align: "right" },
     { key: "erpDate", label: "ERP Date", type: "date" },
@@ -1487,6 +1501,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
   { title: "Status", keys: ["mcsDocStatus", "cwcApproval", "srfSubmission"] },
   { title: "Invoice", keys: ["invoiceNo", "invoiceDate", "invoiceAmount"] },
   { title: "Cost", keys: ["cost", "miscCost", "totalCost"] },
+  { title: "Invoice Breakdown", keys: SUPPORT_INVOICE_KEYS },
   { title: "Margin & Profit", keys: ["margin", "profit"] },
   {
     title: "Payment",
@@ -1771,11 +1786,12 @@ export default function SrfList({
   // and profit columns while presenting. Kept separate so switching
   // presentation mode off restores exactly the view they had.
   const hiddenColumns = useMemo(
-    () =>
-      presenting
-        ? new Set([...pickedHiddenColumns, ...CONFIDENTIAL_KEYS])
-        : pickedHiddenColumns,
-    [pickedHiddenColumns, presenting],
+    () => new Set([
+      ...pickedHiddenColumns,
+      ...(presenting ? CONFIDENTIAL_KEYS : []),
+      ...(sorType !== "Support Services SoR" ? SUPPORT_INVOICE_KEYS : []),
+    ]),
+    [pickedHiddenColumns, presenting, sorType],
   );
   const [viewMode, setViewMode] = useState<"classic" | "grouped">("classic");
   /**
@@ -1928,6 +1944,9 @@ export default function SrfList({
           // and exports, while keeping the prior status for Restore.
           srfSubmission: row.cancelled ? "Cancelled" : row.srfSubmission,
           floatingDays: floatingDaysOf(row),
+          invoiceOvertimeAndTraining: row.supportServicesFinancials?.invoiceBreakdown?.overtimeAndTraining ?? null,
+          invoiceBasicSalary: row.supportServicesFinancials?.invoiceBreakdown?.basicSalary ?? null,
+          invoiceManagementFee: row.supportServicesFinancials?.invoiceBreakdown?.managementFee ?? null,
         });
       }),
     [records, overrides],
@@ -2104,6 +2123,7 @@ export default function SrfList({
         : uniqueValues(records, "section"),
       showParentContract,
       sorType === "Fixed SoR" || usesCustomSor(sorType),
+      sorType === "Support Services SoR",
     );
     // Dropped from the column set, not just hidden — see CONFIDENTIAL_KEYS.
     // This is what keeps them out of the Columns menu and the export too.
@@ -2585,6 +2605,9 @@ export default function SrfList({
       invoiceAmount: MYR(invoiceAmount),
       cost: MYR(sum((r) => r.cost)),
       totalCost: MYR(totalCost),
+      invoiceOvertimeAndTraining: MYR(sum((r) => r.invoiceOvertimeAndTraining)),
+      invoiceBasicSalary: MYR(sum((r) => r.invoiceBasicSalary)),
+      invoiceManagementFee: MYR(sum((r) => r.invoiceManagementFee)),
       margin:
         hasSupportFinancials
           ? (profitRevenue > 0 ? PCT(totalProfit / profitRevenue) : "—")
@@ -3456,6 +3479,14 @@ export default function SrfList({
                         </div>
                       </th>
                     )}
+                    {visibleColumns.filter((col) => SUPPORT_INVOICE_KEYS.includes(String(col.key))).map((col) => (
+                      <th key={String(col.key)} className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
+                        <div className="flex items-center justify-center gap-1">
+                          <span>{col.label}</span>
+                          <ValueListFilter {...valueFilter(String(col.key))} />
+                        </div>
+                      </th>
+                    ))}
                     {!hiddenColumns.has("margin") && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[130px]">
                         <div className="flex items-center justify-center gap-1">
@@ -3734,12 +3765,17 @@ export default function SrfList({
                         Cost
                       </th>
                     )}
-                    {GROUPS[9].keys.some((k) => !hiddenColumns.has(k)) && (
+                    {SUPPORT_INVOICE_KEYS.some((k) => !hiddenColumns.has(k)) && (
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[180px]">
+                        Invoice Breakdown
+                      </th>
+                    )}
+                    {GROUPS[10].keys.some((k) => !hiddenColumns.has(k)) && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
                         Margin &amp; Profit
                       </th>
                     )}
-                    {GROUPS[10].keys.some((k) => !hiddenColumns.has(k)) && (
+                    {GROUPS[11].keys.some((k) => !hiddenColumns.has(k)) && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[150px]">
                         <div className="space-y-1">
                           <div className="flex items-center justify-center gap-1">
@@ -3778,7 +3814,7 @@ export default function SrfList({
                         </div>
                       </th>
                     )}
-                    {GROUPS[11].keys.some((k) => !hiddenColumns.has(k)) && (
+                    {GROUPS[12].keys.some((k) => !hiddenColumns.has(k)) && (
                       <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[180px]">
                         <div className="flex items-center justify-center gap-1">
                           <span>Remark</span>

@@ -25,6 +25,11 @@ export const ListContractsQueryParams = zod.object({
 });
 
 const supportServicesFinancialsSchema = zod.object({
+  invoiceBreakdown: zod.object({
+    overtimeAndTraining: zod.number(),
+    basicSalary: zod.number(),
+    managementFee: zod.number(),
+  }).nullish(),
   managementFee: zod.number(),
   assignedCost: zod.number(),
   basicSalary: zod.number(),

@@ -679,6 +679,13 @@ components:
           readOnly: true
           description: Support Services total profit equals management fees; margin is profit divided by total cost plus profit.
           properties:
+            invoiceBreakdown:
+              type: ["object", "null"]
+              description: Saved invoice line totals only, without claim or quotation fallback.
+              properties:
+                overtimeAndTraining: { type: number }
+                basicSalary: { type: number }
+                managementFee: { type: number }
             managementFee: { type: number }
             assignedCost: { type: number }
             basicSalary: { type: number }

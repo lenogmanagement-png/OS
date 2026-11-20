@@ -16,6 +16,7 @@ import {
   type SupportServicesProfitability,
 } from "@workspace/db/support-services-cost-plans";
 
+import { supportServicesInvoiceBreakdown } from "./supportServicesInvoiceBreakdown";
 import { statutoryFor } from "./statutoryTables";
 
 type Contract = typeof contractsTable.$inferSelect;
@@ -209,13 +210,16 @@ export async function loadSupportServicesProfitability(
     }
     result.set(
       srf.id,
-      supportServicesProfitability(
-        categories,
-        ids,
-        managementFee,
-        feeSource,
-        labour,
-      ),
+      {
+        ...supportServicesProfitability(
+          categories,
+          ids,
+          managementFee,
+          feeSource,
+          labour,
+        ),
+        invoiceBreakdown: supportServicesInvoiceBreakdown(invoice),
+      },
     );
   }
   return result;

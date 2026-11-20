@@ -21,6 +21,11 @@ export type ContractContractOwnersItem = {
 
 export interface Contract {
   supportServicesFinancials?: {
+    invoiceBreakdown?: {
+      overtimeAndTraining: number;
+      basicSalary: number;
+      managementFee: number;
+    } | null;
     managementFee: number;
     assignedCost: number;
     basicSalary: number;
