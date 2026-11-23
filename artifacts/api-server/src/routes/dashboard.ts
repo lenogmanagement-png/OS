@@ -300,11 +300,10 @@ function filterRows(
       // each parent row itself, plus every section registered under it.
       if (!inAnyFamily(r)) return false;
     }
-    // Date From bounds the SRF's start; Date To bounds its end, inclusive.
-    // A missing date cannot satisfy its bound. Quotation and PO dates do not
-    // determine whether the work falls inside the selected period.
+    // Both bounds reference the SRF's start date, inclusive. A missing start
+    // date cannot satisfy either bound; the SRF's end date is irrelevant.
     if (fromDate && (!r.dateStart || r.dateStart < fromDate)) return false;
-    if (toDate && (!r.dateEnd || r.dateEnd > toDate)) return false;
+    if (toDate && (!r.dateStart || r.dateStart > toDate)) return false;
     return true;
   });
 }
