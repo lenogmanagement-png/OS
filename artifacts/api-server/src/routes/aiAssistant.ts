@@ -200,6 +200,7 @@ const patchSchema = z
     dateStart: dateField,
     dateEnd: dateField,
     srfClosureDate: dateField,
+    returnCloseDate: dateField,
     quotationDate: dateField,
     poNo: shortText,
     actualPoNo: shortText,
@@ -375,7 +376,7 @@ const TOOLS = [
     function: {
       name: "update_record",
       description:
-        "Change explicitly requested ordinary contract/SRF form fields after get_record. Supported: paymentStatus (Processing, Sent for Payment, Received Payment); srfSubmission (Pending Invoice, Invoiced, Signed, Complete); jobCompleted (Yes, No); remark; remarkPriority (None, Low, Medium, High); accrualRemark; date fields scSubmissionDate, erpDate, poDate, invoiceDate, srfDate, dateStart, dateEnd, srfClosureDate, quotationDate; poNo, actualPoNo, invoiceNo; poValue, actualPoAmount, quotationValue, cost, miscCost (fraction 0..1). Dates are YYYY-MM-DD or null. Approval/status/import/revision/derived fields (including invoiceStatus, invoiceApproved, mcsApproved, mcsDocStatus, cwcApproval, invoiceAmount, scStatus, expectedPayment) cannot be changed here; direct the user to their document workflow. The server verifies returned fields before reporting success.",
+        "Change explicitly requested ordinary contract/SRF form fields after get_record. Supported: paymentStatus (Processing, Sent for Payment, Received Payment); srfSubmission (Pending Invoice, Invoiced, Signed, Complete); jobCompleted (Yes, No); remark; remarkPriority (None, Low, Medium, High); accrualRemark; date fields scSubmissionDate, erpDate, poDate, invoiceDate, srfDate, dateStart, dateEnd, srfClosureDate (first entry only; permanent once filled), returnCloseDate (closure amendments), quotationDate; poNo, actualPoNo, invoiceNo; poValue, actualPoAmount, quotationValue, cost, miscCost (fraction 0..1). Dates are YYYY-MM-DD or null. Approval/status/import/revision/derived fields (including invoiceStatus, invoiceApproved, mcsApproved, mcsDocStatus, cwcApproval, invoiceAmount, scStatus, expectedPayment) cannot be changed here; direct the user to their document workflow. The server verifies returned fields before reporting success.",
       parameters: {
         type: "object",
         properties: {

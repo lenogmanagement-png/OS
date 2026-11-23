@@ -666,6 +666,12 @@ components:
           type: ["string", "null"]
         invoiceDate:
           type: ["string", "null"]
+        srfClosureDate:
+          type: ["string", "null"]
+          description: First saved closure date; immutable once filled.
+        returnCloseDate:
+          type: ["string", "null"]
+          description: Amended closure date after a return; null means Not Returned.
         scSubmissionDate:
           type: ["string", "null"]
         invoiceAmount:
@@ -831,6 +837,12 @@ components:
           type: ["string", "null"]
         invoiceDate:
           type: ["string", "null"]
+        srfClosureDate:
+          type: ["string", "null"]
+          description: First saved closure date; immutable once filled.
+        returnCloseDate:
+          type: ["string", "null"]
+          description: Amended closure date after a return; null means Not Returned.
         scSubmissionDate:
           type: ["string", "null"]
         invoiceAmount:

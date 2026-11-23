@@ -168,9 +168,10 @@ export interface Contract {
   invoiceNo?: string | null;
   /** @nullable */
   invoiceDate?: string | null;
-  /** The closure date shown on Stage 6 — seeded when SRF Submission turns Complete, editable afterwards.
+  /** The first closure date, permanent once saved. Amendments use returnCloseDate.
    * @nullable */
   srfClosureDate?: string | null;
+  returnCloseDate?: string | null;
   /** @nullable */
   scSubmissionDate?: string | null;
   /** @nullable */
@@ -358,9 +359,10 @@ export interface ContractBody {
   invoiceNo?: string | null;
   /** @nullable */
   invoiceDate?: string | null;
-  /** The closure date shown on Stage 6 — seeded when SRF Submission turns Complete, editable afterwards.
+  /** The first closure date, permanent once saved. Amendments use returnCloseDate.
    * @nullable */
   srfClosureDate?: string | null;
+  returnCloseDate?: string | null;
   /** @nullable */
   scSubmissionDate?: string | null;
   /** @nullable */

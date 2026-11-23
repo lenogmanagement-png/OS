@@ -74,7 +74,7 @@ export default function SrfBulkUpdateDialog({
   const [fieldKey, setFieldKey] = useState<string>("");
   const [raw, setRaw] = useState("");
   const [clearValue, setClearValue] = useState(false);
-  // Fixed SoR only: set each SRF's Closure Date to its own Invoice Date
+  // Fixed SoR only: set each SRF's closure amendment to its Invoice Date
   // instead of one typed date.
   const [followInvoice, setFollowInvoice] = useState(false);
   const [result, setResult] = useState<BulkResult | null>(null);
@@ -104,7 +104,7 @@ export default function SrfBulkUpdateDialog({
   }, [fieldKey]);
 
   const canFollowInvoice =
-    sorType === "Fixed SoR" && fieldKey === "srfClosureDate";
+    sorType === "Fixed SoR" && (fieldKey === "srfClosureDate" || fieldKey === "returnCloseDate");
   const followingInvoice = canFollowInvoice && followInvoice;
   // The list shows an invoice date only once the invoice is approved, so
   // that is the date followed; rows without one are reported, not blanked.
@@ -261,6 +261,11 @@ export default function SrfBulkUpdateDialog({
                     onChange={(e) => setRaw(e.target.value)}
                     className="h-9"
                   />
+                )}
+                {fieldKey === "srfClosureDate" && (
+                  <p className="text-xs text-muted-foreground">
+                    Existing closure dates are permanent. Changes to filled dates go to Return Close Date; clearing keeps the original date.
+                  </p>
                 )}
                 {canFollowInvoice && (
                   <label className="flex items-center gap-2 text-xs text-muted-foreground pt-1 cursor-pointer">

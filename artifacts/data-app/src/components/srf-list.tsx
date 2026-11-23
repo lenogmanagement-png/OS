@@ -107,6 +107,7 @@ const DATE_FILTER_FIELDS = [
   "tsFromWorker",
   "invoiceDate",
   "srfClosureDate",
+  "returnCloseDate",
   "scSubmissionDate",
   "erpDate",
   "expectedPayment",
@@ -177,6 +178,7 @@ export type ChildRecord = {
   /** Derived in SrfList: an approved invoice reopened by Revise. */
   invoicePendingRevision?: boolean;
   srfClosureDate: string | null;
+  returnCloseDate?: string | null;
   scSubmissionDate: string | null;
   /** Derived here, not stored — see floatingDaysOf. */
   floatingDays?: number | null;
@@ -580,7 +582,7 @@ const EditableCellContent = memo(function EditableCellContent({
     );
   }
 
-  if (col.type === "readonly") {
+  if (col.type === "readonly" || (field === "srfClosureDate" && !!value)) {
     if (col.key === "margin") {
       return <MarginBar value={value as number | null} />;
     }
@@ -590,7 +592,7 @@ const EditableCellContent = memo(function EditableCellContent({
       col.key === "profit" ||
       col.key === "invoiceAmount"
         ? MYR(value as number | null)
-        : col.key === "invoiceDate" &&
+        : (col.key === "invoiceDate" || col.key === "srfClosureDate") &&
             typeof value === "string" &&
             /^\d{4}-\d{2}-\d{2}$/.test(value)
           ? value.split("-").reverse().join("/")
@@ -607,7 +609,9 @@ const EditableCellContent = memo(function EditableCellContent({
           col.key === "invoiceNo" ||
           col.key === "invoiceDate"
             ? "Shown once the invoice is approved in the SRF's invoice stage."
-            : "Auto-calculated, not directly editable"
+            : col.key === "srfClosureDate"
+              ? "The first closure date is permanent. Enter amendments in Return Close Date."
+              : "Auto-calculated, not directly editable"
         }
       >
         {shown}
@@ -721,9 +725,13 @@ const EditableCellContent = memo(function EditableCellContent({
   return (
     <input
       type={
-        col.type === "number" ? "number" : col.type === "date" ? "date" : "text"
+        col.type === "number" ? "number" : col.type === "date"
+          ? field === "returnCloseDate" && !local && !focused ? "text" : "date"
+          : "text"
       }
       value={local}
+      placeholder={field === "returnCloseDate" ? "Not Returned" : undefined}
+      aria-label={col.label}
       onChange={(e) => edit(e.target.value)}
       onFocus={() => setFocused(true)}
       onBlur={() => {
@@ -1425,6 +1433,7 @@ function buildColumns(
       isCurrency: true,
     },
     { key: "srfClosureDate", label: "Closure Date", type: "date" },
+    { key: "returnCloseDate", label: "Return Close Date", type: "date" },
     { key: "scSubmissionDate", label: "SC Submission Date", type: "date" },
     { key: "floatingDays", label: "Floating Days", type: "readonly" },
     {
@@ -1507,6 +1516,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
     title: "Payment",
     keys: [
       "srfClosureDate",
+      "returnCloseDate",
       "scSubmissionDate",
       "floatingDays",
       "erpDate",
@@ -1645,7 +1655,9 @@ async function exportXlsx(rows: ChildRecord[], cols: ColumnDef[]) {
       r.srfReference ?? "",
     ];
     for (const c of cols) {
-      const raw = r[c.key as keyof ChildRecord] as string | number | null;
+      const raw = c.key === "returnCloseDate"
+        ? r.returnCloseDate || "Not Returned"
+        : r[c.key as keyof ChildRecord] as string | number | null;
       const asDateValue = asDate(raw);
       values.push(
         asDateValue ??
@@ -2224,7 +2236,20 @@ export default function SrfList({
         return rest;
       }); // clear any prior failure for this cell
       try {
-        await updateContract(id, patch as any);
+        const saved = await updateContract(id, patch as any);
+        if (["srfClosureDate", "returnCloseDate", "srfSubmission"].includes(field)) {
+          // A legacy/bulk closure edit may be redirected to the return date.
+          // Reconcile the permanent original with the server immediately.
+          setOverrides((prev) => {
+            const dates: Partial<ChildRecord> = {};
+            for (const key of ["srfClosureDate", "returnCloseDate"] as const) {
+              if (key === field || !pendingCellsRef.current.has(`${id}:${key}`)) {
+                dates[key] = saved[key] ?? null;
+              }
+            }
+            return { ...prev, [id]: { ...prev[id], ...dates } };
+          });
+        }
         setPendingCells((prev) => {
           const next = new Set(prev);
           next.delete(cellKey);
@@ -3428,6 +3453,19 @@ export default function SrfList({
                                 srfClosureDate: next,
                               }))
                             }
+                          />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("returnCloseDate") && (
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Return Close Date</span>
+                          <DateTreeFilter
+                            label="Return Close Date"
+                            dates={dateValues.returnCloseDate}
+                            selected={dateFilters.returnCloseDate ?? null}
+                            onChange={(next) => setDateFilters((prev) => ({ ...prev, returnCloseDate: next }))}
                           />
                         </div>
                       </th>

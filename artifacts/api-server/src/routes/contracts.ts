@@ -1,4 +1,5 @@
 import { withMcsInvoicePeriods } from "../lib/mcsInvoicePeriods";
+import { applySrfClosureDates } from "../lib/srfClosureDates";
 import { Router, type IRouter, type Request, type Response } from "express";
 import {
   eq,
@@ -874,30 +875,9 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     patch.scSubmissionDate = todayStr();
     next.scSubmissionDate = patch.scSubmissionDate as string;
   }
-  // Stamp the moment an SRF closes. `srfSubmission === "Complete"` is what
-  // srfStatus() calls Closed (lib/srf-stages.ts), and it is a status with no
-  // date beside it — updatedAt moves on every later edit, so without this
-  // there is no way to ask which SRFs closed in a given week. Only the
-  // transition writes: re-saving an already-closed SRF must not move its
-  // closure date forward.
-  const wasClosed = existing.srfSubmission === "Complete";
-  const nowClosed = next.srfSubmission === "Complete";
-  if (nowClosed && !wasClosed) {
-    patch.srfClosedAt = new Date();
-    // Seed the editable closure date from the same transition, unless this
-    // request already carries one — the form fills it in the moment the
-    // status is set to Complete, and a date the user typed there must win
-    // over today's. Also left alone if the record somehow already has one.
-    if (!String(patch.srfClosureDate ?? existing.srfClosureDate ?? "").trim()) {
-      patch.srfClosureDate = todayStrKL();
-      next.srfClosureDate = patch.srfClosureDate as string;
-    }
-  } else if (!nowClosed && wasClosed) {
-    // Reopened — the old closure date is no longer true of this record.
-    patch.srfClosedAt = null;
-    patch.srfClosureDate = null;
-    next.srfClosureDate = null;
-  }
+  // Preserve the first closure across amendments, reopening and later saves.
+  applySrfClosureDates(existing, patch, todayStrKL());
+  Object.assign(next, patch);
   // Everything this SRF inherits from its parent — CTR Code (via Section),
   // Plant, Client. Sits with expectedPayment below because all of them are
   // values the record inherits rather than holds in its own right.
@@ -995,7 +975,11 @@ router.patch("/contracts/:id", async (req, res): Promise<void> => {
     entityId: row.id,
     entityLabel: labelOf(row),
     action: "updated",
-    summary: `${isSrfU ? "SRF" : "Contract"} ${labelOf(row)} updated`,
+    summary: `${isSrfU ? "SRF" : "Contract"} ${labelOf(row)} updated` +
+      (existing.srfClosureDate !== row.srfClosureDate
+        ? `; Closure Date: ${existing.srfClosureDate || "empty"} → ${row.srfClosureDate || "empty"}` : "") +
+      (existing.returnCloseDate !== row.returnCloseDate
+        ? `; Return Close Date: ${existing.returnCloseDate || "Not Returned"} → ${row.returnCloseDate || "Not Returned"}` : ""),
   });
   const computed = await computeFields(row);
   broadcastContractUpdate(

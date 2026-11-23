@@ -88,7 +88,7 @@ router.get("/contracts/weekly-progress", async (req, res): Promise<void> => {
    * When an SRF closed.
    *
    * `srf_closure_date` is Stage 6's Closure Date — seeded from the moment
-   * `srf_submission` turns "Complete" and editable afterwards (see the PATCH
+   * `srf_submission` turns "Complete" and permanent afterwards (see the PATCH
    * handler in routes/contracts.ts), so it is what the business says the
    * closure date is and it wins.
    *

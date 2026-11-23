@@ -216,6 +216,7 @@ const schema = z.object({
   cwcApproval: z.string().optional().nullable(),
   srfSubmission: z.string().optional().nullable(),
   srfClosureDate: z.string().optional().nullable(),
+  returnCloseDate: z.string().optional().nullable(),
   invoiceNo: z.string().optional().nullable(),
   invoiceDate: z.string().optional().nullable(),
   scSubmissionDate: z.string().optional().nullable(),
@@ -343,6 +344,7 @@ const EMPTY: FormValues = {
   cwcApproval: "",
   srfSubmission: "",
   srfClosureDate: "",
+  returnCloseDate: "",
   invoiceNo: "",
   invoiceDate: "",
   scSubmissionDate: "",
@@ -3341,6 +3343,7 @@ function Stage9({
   contractId,
   srfSubmission,
   srfClosureDate,
+  closureDateLocked,
   expectedPayment,
   scSubmissionDate,
   erpDate,
@@ -3353,6 +3356,7 @@ function Stage9({
   contractId?: number;
   srfSubmission?: string | null;
   srfClosureDate?: string | null;
+  closureDateLocked?: boolean;
   expectedPayment?: string | null;
   scSubmissionDate?: string | null;
   erpDate?: string | null;
@@ -3403,18 +3407,33 @@ function Stage9({
             options={SRF_STATUSES}
             control={control}
           />
-          {/*
-            The closure date sits beside the status because it is the status's
-            date: setting the status to Complete fills it in, and it is only
-            ever here to be corrected afterwards. Always editable — an SRF is
-            often keyed in days after it actually closed, and the Weekly
-            Contract Progress Update reports the week this date falls in.
-          */}
           <F label="Closure Date">
             <Input
               className="h-9 text-sm"
               type="date"
+              readOnly={closureDateLocked}
+              title={closureDateLocked ? "The first closure date is permanent." : undefined}
               {...register("srfClosureDate")}
+            />
+          </F>
+          <F label="Return Close Date">
+            <Controller
+              name="returnCloseDate"
+              control={control}
+              render={({ field }) => (
+                <Input
+                  className="h-9 text-sm"
+                  type={field.value ? "date" : "text"}
+                  placeholder="Not Returned"
+                  value={field.value ?? ""}
+                  onChange={field.onChange}
+                  onBlur={(event) => {
+                    field.onBlur();
+                    if (!event.target.value) event.target.type = "text";
+                  }}
+                  onFocus={(event) => { event.target.type = "date"; }}
+                />
+              )}
             />
           </F>
         </div>
@@ -3423,7 +3442,10 @@ function Stage9({
             ? closureDated
               ? "Complete \u2014 reported as closed in the week of this date."
               : "Complete \u2014 enter the closure date so this SRF is reported in the right week."
-            : "Marked complete once set to \u201cComplete\u201d. The closure date fills in automatically then, and can be changed."}
+            : "Marked complete once set to \u201cComplete\u201d. The closure date fills in automatically then and is permanent once saved."}
+        </p>
+        <p className="text-[11px] text-muted-foreground mt-1.5">
+          Record a closure amendment in Return Close Date. Leave it empty for Not Returned.
         </p>
       </div>
       <div className={cardClass(actualPoDone)}>
@@ -3773,6 +3795,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
     "cwcApproval",
     "srfSubmission",
     "srfClosureDate",
+    "returnCloseDate",
     "invoiceNo",
     "invoiceDate",
     "invoiceAmount",
@@ -3972,6 +3995,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
         tsFromWorker: record.tsFromWorker ?? "",
         invoiceDate: record.invoiceDate ?? "",
         srfClosureDate: record.srfClosureDate ?? "",
+        returnCloseDate: record.returnCloseDate ?? "",
         scSubmissionDate: record.scSubmissionDate ?? "",
         erpDate: record.erpDate ?? "",
         expectedPayment: record.expectedPayment ?? "",
@@ -4136,10 +4160,10 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
   // already there when someone marks an SRF Complete and they only have to
   // touch it if the SRF actually closed on some other day.
   //
-  // Only the transition writes, tracked against the previous value rather
-  // than the current one: an effect keyed on "is it Complete" alone would
-  // re-clear a hand-entered date on every render pass, and would fire on
-  // mount for every record that loads already Complete. The same rule runs
+  // Only the transition writes, tracked against the previous value so
+  // loading or re-saving a Complete record does not invent a return date.
+  // The original date survives reopening; completing it again dates the return.
+  // The same rule runs
   // on the server (routes/contracts.ts), which is what covers the SRF list's
   // inline edit, bulk update and the AI assistant — this only makes the form
   // show the date before it is saved.
@@ -4155,12 +4179,11 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
       if (!getValues("srfClosureDate")) {
         setValue("srfClosureDate", todayLocalStr(), { shouldDirty: true });
       }
-    } else if (!nowComplete && wasComplete) {
-      // Reopened — the closure date is no longer true of this record. The
-      // server clears it on the same transition.
-      setValue("srfClosureDate", "", { shouldDirty: true });
     }
-  }, [srfSubmissionVal, setValue, getValues]);
+    if (nowComplete && !wasComplete && record?.srfClosureDate) {
+      setValue("returnCloseDate", todayLocalStr(), { shouldDirty: true });
+    }
+  }, [srfSubmissionVal, setValue, getValues, record?.srfClosureDate]);
 
   const costVal = watch("cost");
   const miscVal = watch("miscCost");
@@ -4974,6 +4997,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                     contractId={contractId}
                     srfSubmission={vals.srfSubmission}
                     srfClosureDate={vals.srfClosureDate}
+                    closureDateLocked={!!record?.srfClosureDate}
                     expectedPayment={vals.expectedPayment}
                     scSubmissionDate={vals.scSubmissionDate}
                     erpDate={vals.erpDate}

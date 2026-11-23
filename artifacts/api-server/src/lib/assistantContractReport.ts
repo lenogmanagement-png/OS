@@ -211,6 +211,7 @@ export function recordSummary(row: ContractRecord, parent?: ContractRecord) {
     scSubmissionDate: row.scSubmissionDate ?? null,
     erpDate: row.erpDate ?? null,
     srfClosureDate: row.srfClosureDate ?? null,
+    returnCloseDate: row.returnCloseDate ?? null,
     mcsApproved: row.mcsApproved ?? null,
     invoiceApproved: row.invoiceApproved ?? null,
     remarkPriority: row.remarkPriority ?? null,
