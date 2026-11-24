@@ -6,46 +6,11 @@
  * openapi.yaml.
  */
 
-export type ModuleKey =
-  | "contract_management"
-  | "hse"
-  | "system"
-  | "hr_administration"
-  | "hrms"
-  | "oebt"
-  | "operation_report"
-  | "facility_management";
-
-export const MODULE_KEYS: ModuleKey[] = [
-  "contract_management",
-  "hse",
-  "system",
-  "hr_administration",
-  "hrms",
-  "oebt",
-  "operation_report",
-  "facility_management",
-];
-
-export const MODULE_LABELS: Record<ModuleKey, string> = {
-  contract_management: "Contract Management",
-  hse: "HSE",
-  system: "System",
-  hr_administration: "HR Contract Administration",
-  hrms: "HRMS",
-  oebt: "OEBT",
-  operation_report: "Operation Report",
-  facility_management: "Facility Management",
-};
+import type { ModuleKey } from "@workspace/db/permissions";
+export { MODULE_KEYS, MODULE_LABELS, type ModuleKey } from "@workspace/db/permissions";
 
 /** Modules with an action-needed probe behind them. */
-export const MODULES_WITH_ALERTS: ModuleKey[] = [
-  "contract_management",
-  "hse",
-  "system",
-  "hr_administration",
-  "hrms",
-];
+export const MODULES_WITH_ALERTS: readonly ModuleKey[] = ["contract_management", "system"];
 
 export interface ProcessOwner {
   id: number;

@@ -34,7 +34,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { usePresentationMode } from "@/components/presentation-mode";
 import { listContractManhours } from "@/lib/contract-manhours-api";
-import { isJobCompleted, srfStatus, type SrfStatus } from "@/lib/srf-stages";
+import { isAwaitingSc, isJobCompleted, srfStatus, type SrfStatus } from "@/lib/srf-stages";
 
 export const ALL = "__all__";
 
@@ -549,9 +549,7 @@ export default function ContractAnalysis({
     ).length;
     const completedJob = inScope.filter((r) => isJobCompleted(r)).length;
     const ongoingJob = inScope.filter((r) => !isJobCompleted(r)).length;
-    const pendingToSc = inScope.filter(
-      (r) => r.invoiceAmount && !r.scSubmissionDate,
-    ).length;
+    const pendingToSc = inScope.filter(isAwaitingSc).length;
     // Named for what it counts. It was `processingPayment`, while the
     // counter that reads it has always been labelled "Sent for Payment" —
     // the label was right and the name was not.
@@ -570,7 +568,7 @@ export default function ContractAnalysis({
     //      (a job still ongoing, with no MCS yet, isn't counted here at
     //      all — it's premature to call it "pending invoice" when the
     //      job itself isn't even done)
-    //   2. Pending SC Submission — approved, SC not yet submitted
+    //   2. Pending SC Submission — approved and submitted, waiting on SC
     //   3. Pending Payment       — SC submitted, payment not received
     //   4. Paid                  — payment received
     const invoiceSubmissionCount = inScope.filter(
@@ -582,7 +580,7 @@ export default function ContractAnalysis({
     const pendingScSubmissionCount = inScope.filter(
       (r) =>
         r.invoiceApproved &&
-        !r.scSubmissionDate &&
+        isAwaitingSc(r) &&
         r.paymentStatus !== "Received Payment",
     ).length;
     const pendingPaymentCount = inScope.filter(
@@ -991,7 +989,7 @@ export default function ContractAnalysis({
       .filter(
         (r) =>
           r.invoiceDate &&
-          !r.scSubmissionDate &&
+          isAwaitingSc(r) &&
           parseDate(r.invoiceDate) &&
           inPeriod(r.invoiceDate),
       )

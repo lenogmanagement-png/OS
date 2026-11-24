@@ -51,6 +51,7 @@ const SUBMISSION_AFTER_PENDING_INVOICE = new Set([
   "Invoiced",
   "Signed",
   "Complete",
+  "Returned",
 ]);
 
 async function load(idRaw: string, kindRaw: string) {
@@ -158,8 +159,7 @@ router.post(
       res.status(400).json({ error: "This claim is already approved." });
       return;
     }
-    // Re-approving a revised claim must not walk the SRF backwards: once it
-    // has been invoiced, signed or completed, "Pending Invoice" is behind it.
+    // A revised claim keeps the SRF's invoiced, signed, completed or returned status.
     const submission = SUBMISSION_AFTER_PENDING_INVOICE.has(
       (contract.srfSubmission ?? "").trim(),
     )

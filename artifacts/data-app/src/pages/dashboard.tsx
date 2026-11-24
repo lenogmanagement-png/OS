@@ -80,10 +80,6 @@ import {
   type SectionMonthlyRow,
   type SectionUtilisationRow,
 } from "@/lib/section-utilisation";
-// The card surface and the card shell the HSE and HRMS dashboards are built
-// from. Imported rather than restyled locally so this page cannot drift from
-// them again — it carried its own rounded-xl panel and its own stat tile, and
-// three dashboards in one product read as three products.
 import { ReportCard, CardTitle, CARD_SURFACE } from "@/components/report-ui";
 import {
   buildProjectedStageRows,
@@ -114,9 +110,7 @@ const MUTED = "hsl(var(--muted-foreground))";
  *
  * The logo is four steps of one green — #0D6C54, #269076, #57B39E, #A2D5CA —
  * and this page is the document the company presents with, so it leads with
- * them rather than with the shared chart palette. The HSE and HRMS dashboards
- * keep that shared run: they are operational screens, not a commercial deck,
- * and one of them turning green while the others did not would read as a bug.
+ * those colours in the commercial figures.
  *
  * Brand green alone cannot carry six series, so the supporting hues are chosen
  * around it rather than sampled from it: a steel blue, an ochre, a plum and a
@@ -397,8 +391,7 @@ type CommercialSummary = {
 };
 
 /**
- * A card on this page is the same card the HSE dashboard's Overview is made
- * of: shared surface, uppercase small-caps title, one fixed header band so
+ * Report cards share a surface, a small-caps title and one fixed header band so
  * two cards side by side start their content on the same line.
  *
  * Kept as a local name rather than calling ReportCard at ~15 sites — the
@@ -773,8 +766,7 @@ function SCurvePanel({
               margin={{ left: 4, right: 8, top: 4, bottom: 4 }}
             >
               {/* One gradient per stage, fading to nothing at the baseline —
-                  the HSE dashboard's trend idiom. The curves overlay rather
-                  than stack: each is a cumulative total in its own right, and
+                  the curves overlay: each is a cumulative total in its own right, and
                   stacking them would draw a figure the contract does not have.
                   The fills are light enough that four overlapping stages stay
                   readable, and each keeps its stroke at full strength so the
@@ -1253,7 +1245,7 @@ export function CommercialDashboard({
   return (
     <div
       // The export prints this subtree and nothing else, at a fixed canvas
-      // width zoomed onto the sheet — see DashboardPdfButton. `print-prep` is
+      // width zoomed onto the sheet. `print-prep` is
       // set only while one is running, and pins the responsive grids so the
       // paper gets the desktop composition rather than a re-flowed one.
       className={`${embedded ? "" : "min-h-full dot-grid-bg"} commercial-dashboard-print-area${

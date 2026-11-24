@@ -69,7 +69,6 @@ export default function SystemCompaniesPage() {
   // under ["companies"], and a rename or a retirement has to reach them.
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["companies"] });
-    qc.invalidateQueries({ queryKey: ["hrms-rrf"] });
   };
 
   const save = useMutation({

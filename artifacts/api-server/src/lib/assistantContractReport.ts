@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { isAwaitingSc } from "./srfRules";
 
 // Inputs are the existing contract API's computed records. In particular, its
 // Support Services costs/profit already include the cost plan and claim rules.
-export type ContractRecord = { id: number; [key: string]: unknown };
+export type ContractRecord = Parameters<typeof isAwaitingSc>[0] & { id: number; [key: string]: unknown };
 export type ContractSnapshot = {
   contracts: ContractRecord[];
   srfs: ContractRecord[];
@@ -132,11 +133,8 @@ export function filterContractRecords(
       lower(row.srfSubmission) !== lower(filters.submissionStatus)
     )
       return false;
-    if (
-      filters.scStatus &&
-      Boolean(text(row.scSubmissionDate)) !== (filters.scStatus === "submitted")
-    )
-      return false;
+    if (filters.scStatus === "pending" && !isAwaitingSc(row)) return false;
+    if (filters.scStatus === "submitted" && !text(row.scSubmissionDate)) return false;
     if (filters.fromDate || filters.toDate) {
       const start = calendarDate.safeParse(row.dateStart);
       if (
@@ -199,7 +197,7 @@ export function recordSummary(row: ContractRecord, parent?: ContractRecord) {
       number(row.margin) == null ? null : money(Number(row.margin) * 100),
     submissionStatus: row.srfSubmission ?? null,
     paymentStatus: row.paymentStatus ?? null,
-    scStatus: text(row.scSubmissionDate) ? "submitted" : "pending",
+    scStatus: text(row.scSubmissionDate) ? "submitted" : isAwaitingSc(row) ? "pending" : "not_pending",
     dateStart: row.dateStart ?? null,
     dateEnd: row.dateEnd ?? null,
     jobCompleted: row.jobCompleted ?? null,
@@ -275,7 +273,7 @@ function risksFor(
       invoice,
       daysBetween(today, expected),
     );
-  if (closed(row) && !text(row.scSubmissionDate) && !paymentReceived(row))
+  if (isAwaitingSc(row) && !paymentReceived(row))
     add(
       "pending_sc",
       "high",
@@ -395,7 +393,7 @@ function totals(rows: ContractRecord[], today: string) {
         ? money((sum("profit", costed) / profitRevenue) * 100)
         : null,
     scPendingSrfs: rows.filter(
-      (r) => closed(r) && !text(r.scSubmissionDate) && !paymentReceived(r),
+      (r) => isAwaitingSc(r) && !paymentReceived(r),
     ).length,
   };
 }
@@ -541,7 +539,7 @@ export function buildContractReport(
     definitions: [
       "Financial totals count SRFs once and exclude cancelled SRFs and master-contract rollups.",
       "Paid includes Received Payment and legacy Paid. Closed follows the dashboard's Complete status; legacy Completed is reported separately.",
-      "SC submission is determined by scSubmissionDate, not the potentially stale scStatus label.",
+      "Pending SC requires a Complete SRF submission with no SC submission date. Returned SRFs are awaiting correction.",
       "Unpaid invoice value is recorded invoiced value on unpaid SRFs, not an accounting ledger balance or proof of contractual overdue debt.",
       "Overdue payment requires a valid recorded expectedPayment date before the as-of date. Missing or implausible dates are not assumed overdue.",
       "Profit/margin use existing computed contract API financials. Missing costs are reported as unknown, not zero. Risk counts overlap; do not add risk amounts together.",

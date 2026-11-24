@@ -1,5 +1,5 @@
 /**
- * Presentation primitives for the reporting pages (HRMS and HSE MS).
+ * Presentation primitives for reporting pages.
  *
  * These reproduce the house style of the HR analytics report the module was
  * specified from: condensed uppercase headings with a rule, KPI tiles carrying
@@ -8,12 +8,12 @@
  * They are kept here rather than inline in one dashboard so every reporting
  * page can adopt the same language without re-deriving it, and so the one
  * place that defines "what a KPI tile looks like" is a single file. Named
- * for the job rather than the module, because HSE MS uses them too.
+ * for the job rather than a specific module.
  *
  * Everything is expressed in theme tokens, not the report's literal hex — the
  * source report was light-only and this app has a dark mode.
  */
-import { Fragment, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import {
@@ -481,92 +481,6 @@ export function StatusBadge({ status }: { status: string }) {
   );
 }
 
-/* ── Indicator tile ───────────────────────────────────────────────────── */
-
-/**
- * A single HSE indicator with an explicit Active/Clear state.
- *
- * Zero is the good outcome for every measure this renders, so the tile flips
- * to the alert accent the moment `trigger` goes above zero. `value` is what
- * gets displayed and `trigger` is what decides — they differ where the display
- * is formatted ("0.00", "Recorded") but the decision is numeric.
- */
-export function IndicatorTile({
-  label,
-  value,
-  trigger,
-  icon,
-  alertAccent = "red",
-}: {
-  label: string;
-  value: ReactNode;
-  trigger?: number | null;
-  icon: ReactNode;
-  alertAccent?: AccentKey;
-}) {
-  const accents = useAccents();
-  const raw = trigger !== undefined ? trigger : Number(value);
-  const active = Number(raw) > 0;
-  const color = active ? accents[alertAccent] : accents.green;
-  return (
-    <div
-      className="bg-card border rounded-lg p-3.5 shadow-sm flex flex-col gap-2 transition-colors"
-      style={active ? { borderColor: `${color}59` } : undefined}
-    >
-      <span
-        className="w-9 h-9 rounded-[10px] grid place-items-center"
-        style={{ background: `${color}1f`, color }}
-        aria-hidden
-      >
-        {icon}
-      </span>
-      <p className="text-[9px] uppercase tracking-[0.07em] leading-snug text-muted-foreground">
-        {label}
-      </p>
-      <p
-        className="font-display text-[26px] font-extrabold leading-none tabular-nums"
-        style={{ color }}
-      >
-        {value}
-      </p>
-      <span>
-        <StatusBadge status={active ? "Active" : "Clear"} />
-      </span>
-    </div>
-  );
-}
-
-/* ── Mini stat grid ───────────────────────────────────────────────────── */
-
-/**
- * The safety-index strip: many small figures inside one card, where a full
- * KPI tile each would drown the page. Any non-zero figure turns red, because
- * every measure shown here counts something that should not have happened.
- */
-export function MiniStat({
-  label,
-  value,
-  accent = "green",
-}: {
-  label: string;
-  value: ReactNode;
-  accent?: AccentKey;
-}) {
-  const accents = useAccents();
-  const bad = Number(value) > 0;
-  return (
-    <div className="bg-muted/50 border rounded-lg px-3 py-2.5 flex flex-col gap-1.5">
-      <span className="text-[9px] text-muted-foreground leading-snug">{label}</span>
-      <span
-        className="font-display text-[18px] font-extrabold leading-none tabular-nums"
-        style={{ color: bad ? accents.red : accents[accent] }}
-      >
-        {value}
-      </span>
-    </div>
-  );
-}
-
 /* ── Target vs actual ─────────────────────────────────────────────────── */
 
 /** Achievement against a stated target, with the target named in text. */
@@ -605,116 +519,6 @@ export function TargetTile({
           style={{ width: `${Math.min(100, actual)}%`, background: color }}
         />
       </div>
-    </div>
-  );
-}
-
-/* ── Risk matrix ──────────────────────────────────────────────────────── */
-
-/**
- * 5×5 likelihood × severity grid. Cells carrying registered hazards are
- * filled and show the count; empty cells stay recessive so the occupied part
- * of the register is what the eye lands on. Banding follows the HIRARC
- * convention already used by the risk register page: 15+ high, 8–14 medium.
- */
-export function RiskMatrix({
-  cells,
-  xLabel = "Likelihood",
-  yLabel = "Severity",
-  unit = "hazard",
-  footnote,
-}: {
-  cells: { likelihood: number; severity: number; count: number }[];
-  /** The horizontal axis. Incidents rate occurrence on it, HIRARC likelihood. */
-  xLabel?: string;
-  yLabel?: string;
-  /** What a count counts, singular — "hazard", "incident". */
-  unit?: string;
-  /**
-   * Replaces the default note under the bands. `null` drops the note entirely,
-   * for a card whose title and axes already say what the cells are.
-   */
-  footnote?: ReactNode | null;
-}) {
-  const accents = useAccents();
-  const bandColor = (score: number) =>
-    score >= 15 ? accents.red : score >= 8 ? accents.amber : accents.green;
-  const at = (l: number, s: number) =>
-    cells.find((c) => c.likelihood === l && c.severity === s)?.count ?? 0;
-
-  // The `risk-matrix-*` classes carry no styling of their own — they are the
-  // hooks the PDF export shrinks the grid by, so a matrix and the register
-  // table under it can share one sheet. See `.dashboard-print-prep
-  // .risk-matrix-cell` in index.css.
-  return (
-    <div className="risk-matrix">
-      <p className="text-[9px] text-muted-foreground text-center mb-1.5">{xLabel}</p>
-      <div
-        className="risk-matrix-grid grid gap-[3px] justify-center"
-        style={{ gridTemplateColumns: "auto repeat(5, 38px)" }}
-      >
-        <div />
-        {[1, 2, 3, 4, 5].map((n) => (
-          <div key={n} className="text-center text-[9px] text-muted-foreground py-0.5">
-            {n}
-          </div>
-        ))}
-        {[5, 4, 3, 2, 1].map((s) => (
-          <Fragment key={s}>
-            <div className="flex items-center justify-end pr-2 text-[9px] text-muted-foreground">
-              {s}
-            </div>
-            {[1, 2, 3, 4, 5].map((l) => {
-              const score = l * s;
-              const count = at(l, s);
-              const color = bandColor(score);
-              return (
-                <div
-                  key={l}
-                  title={`${xLabel} ${l} × ${yLabel} ${s} = ${score}${count ? ` — ${count} ${unit}${count > 1 ? "s" : ""}` : ""}`}
-                  className="risk-matrix-cell w-[38px] h-[38px] rounded-md grid place-items-center text-[10px] font-bold tabular-nums border transition-colors"
-                  style={
-                    count
-                      ? { background: `${color}1f`, color, borderColor: `${color}59` }
-                      : {
-                          background: "hsl(var(--muted))",
-                          color: "hsl(var(--muted-foreground))",
-                          opacity: 0.55,
-                        }
-                  }
-                >
-                  {count ? count : score}
-                </div>
-              );
-            })}
-          </Fragment>
-        ))}
-      </div>
-      <p className="text-[9px] text-muted-foreground text-center mt-1">{yLabel}</p>
-      <div className="risk-matrix-legend flex flex-col gap-1 mt-2.5">
-        {(
-          [
-            [accents.red, "15 and above — High"],
-            [accents.amber, "8 to 14 — Medium"],
-            [accents.green, "Below 8 — Low"],
-          ] as const
-        ).map(([c, lbl]) => (
-          <div key={lbl} className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-sm" style={{ background: c }} aria-hidden />
-            <span className="text-[9px] text-muted-foreground">{lbl}</span>
-          </div>
-        ))}
-      </div>
-      {footnote !== null && (
-        <p className="text-[9px] text-muted-foreground mt-2">
-          {footnote ?? (
-            <>
-              Filled cells show the number of registered {unit}s; empty cells
-              show the band score.
-            </>
-          )}
-        </p>
-      )}
     </div>
   );
 }
@@ -1304,10 +1108,8 @@ export function FilterBar({
     // its own width rather than every dropdown shrinking together.
     //
     // Whether it survives an export is the caller's call, not this
-    // component's: the HSE dashboard wraps it in `.dashboard-export-hide`
-    // (see index.css) because a dropdown on paper is a control nobody can
-    // operate, while a dashboard that would rather print the scope it was
-    // filtered to simply leaves the wrapper off.
+    // component's. Apply `.dashboard-export-hide` when the filter controls
+    // should be hidden during export.
     <div
       className={cn(
         CARD_SURFACE,

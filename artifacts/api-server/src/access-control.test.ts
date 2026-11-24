@@ -6,8 +6,8 @@ import express from "express";
 import apiRouter from "./routes";
 import { requireAuth, requireModule, requireSuperAdmin, VIEW_ONLY_ERROR } from "./middlewares/auth";
 import { CONTRACT_API_PATHS } from "./lib/module-routes";
-import { OPS_MODULES, MODULE_KEYS, USER_ROLES, hasModuleAccess, hasAdminAccess, canWriteModule, defaultOpsPath } from "@workspace/db/permissions";
-import type { PublicUser } from "@workspace/db";
+import { OPS_MODULES, MODULE_KEYS, USER_ROLES, hasModuleAccess, hasAdminAccess, canWriteModule, defaultOpsPath, type ModuleKey } from "@workspace/db/permissions";
+import { signaturesTable, type PublicUser } from "@workspace/db";
 
 const employee = (overrides: Partial<PublicUser> = {}): PublicUser => ({
   id: 11, firstName: "Test", lastName: "Employee", email: "test@example.invalid",
@@ -48,8 +48,7 @@ test("policy matrix preserves grants, role boundaries, statuses and legacy NULL"
     for (const grants of [null, [], ...MODULE_KEYS.map((key) => [key])] as (string[] | null)[]) {
       const u = employee({ role, status, moduleAccess: grants });
       for (const key of MODULE_KEYS) {
-        const owns = role === "super_admin" || (role === "dc_super_admin" && key === "contract_management") ||
-          (role === "hse_super_admin" && key === "hse") || (role === "hr_super_admin" && key === "hrms");
+        const owns = role === "super_admin" || (role === "dc_super_admin" && key === "contract_management");
         assert.equal(hasModuleAccess(u, key), status === "approved" && (owns || grants === null || grants.includes(key)));
         assert.equal(canWriteModule({ ...u, moduleViewOnly: [key] }, key), status === "approved" && owns);
       }
@@ -61,6 +60,48 @@ test("policy matrix preserves grants, role boundaries, statuses and legacy NULL"
   assert.equal(hasModuleAccess({ ...employee(), moduleAccess: undefined } as any, "oebt"), false);
   assert.equal(defaultOpsPath(employee()), "/account/profile");
   for (const m of OPS_MODULES) assert.equal(defaultOpsPath(employee({ moduleAccess: [m.key] })), m.key === "contract_management" ? "/" : m.href);
+});
+
+test("retired modules are hidden from account permissions and cannot be granted", async () => {
+  const legacy = employee({
+    role: "hse_super_admin",
+    moduleAccess: ["hse", "hrms"],
+    moduleViewOnly: ["hse"],
+  });
+  assert.equal(defaultOpsPath(legacy), "/account/profile");
+  assert.equal(hasModuleAccess(legacy, "contract_management"), false);
+  for (const key of ["hse", "hrms"]) {
+    assert.equal(hasModuleAccess(legacy, key as ModuleKey), false);
+    assert.equal(hasModuleAccess(employee({ role: "super_admin", moduleAccess: null }), key as ModuleKey), false);
+  }
+  const { user } = JSON.parse((await request(legacy, "/api/auth/me")).body);
+  assert.equal(user.role, "user");
+  assert.deepEqual(user.moduleAccess, []);
+  assert.deepEqual(user.moduleViewOnly, []);
+  const assignments = ["hse", "hrms", "contract_management"].map((moduleKey) => ({ moduleKey }));
+  setDb({
+    execute: async () => [],
+    select: () => ({ from: () => ({
+      where: async () => [legacy],
+      innerJoin: async () => assignments,
+    }) }),
+  });
+  try {
+    const admin = employee({ role: "super_admin" });
+    for (const key of ["hse", "hrms"]) {
+      const grant = await request(admin, "/api/admin/users/11/module-access", "PATCH", { moduleAccess: [key] });
+      assert.equal(grant.status, 400);
+      const assignment = await request(admin, "/api/admin/process-owners", "POST", { moduleKey: key, userId: 11 });
+      assert.equal(assignment.status, 400);
+    }
+    const owners = await request(admin, "/api/admin/process-owners");
+    assert.equal(owners.status, 200);
+    assert.deepEqual(JSON.parse(owners.body), [{ moduleKey: "contract_management" }]);
+    const role = await request(admin, "/api/admin/users/11/role", "PATCH", { role: "hse_super_admin" });
+    assert.equal(role.status, 400);
+  } finally {
+    setDb();
+  }
 });
 
 test("real module middleware agrees with sidebar policy, including view-only and ADMIN", async () => {
@@ -169,6 +210,43 @@ test("all existing Contract router endpoints are covered by the API module gate"
   assert.ok(count > 100);
 });
 
+test("returned SRFs stay out of Pending to SC counts, amounts, section totals, and lists", async () => {
+  const parent = { id: 1, parentContractId: null, description: "Example contract" };
+  const srf = { parentContractId: 1, dateStart: "2026-01-01", invoiceDate: "2026-01-01", sectionFreeText: "Mechanical" };
+  const rows = [
+    parent,
+    { ...srf, id: 2, invoiceAmount: "100", srfSubmission: "Complete" },
+    { ...srf, id: 3, invoiceAmount: "950", srfSubmission: "Returned" },
+    { ...srf, id: 4, invoiceAmount: "400", srfSubmission: "Invoiced" },
+    { ...srf, id: 5, invoiceAmount: "300", srfSubmission: "Complete", scSubmissionDate: "2026-01-02" },
+  ];
+  setDb({ select: () => ({ from: () => Object.assign(Promise.resolve(rows), { where: async () => [parent] }) }) });
+  try {
+    const user = employee({ moduleAccess: ["contract_management"] });
+    const get = async (path: string) => {
+      const response = await request(user, path);
+      assert.equal(response.status, 200, response.body);
+      return JSON.parse(response.body);
+    };
+    const summary = await get("/api/dashboard/commercial-summary");
+    assert.equal(summary.kpis.pendingToSc, 1);
+    assert.equal(summary.kpis.pendingToScAmount, 100);
+    assert.equal(summary.sectionUtilisation[0].pendingSc, 1);
+    assert.equal(summary.sectionUtilisation[0].pendingScAmount, 100);
+    assert.equal(summary.scStatusDonut.find((slice: { name: string }) => slice.name === "Pending").value, 1);
+    for (const query of ["bucket=pendingToSc", "bucket=srfReceived&sc=pending"]) {
+      const drilldown = await get(`/api/dashboard/commercial-summary/srfs?${query}`);
+      assert.deepEqual(drilldown.rows.map((row: { id: number }) => row.id), [2]);
+    }
+    for (const route of ["pending-sc", "aging-invoices"]) {
+      const list = await get(`/api/dashboard/${route}`);
+      assert.deepEqual(list.map((row: { id: number }) => row.id), [2]);
+    }
+  } finally {
+    setDb();
+  }
+});
+
 test("actual other module APIs deny absent grants and ADMIN stays role-only", async () => {
   setDb();
   for (const path of ["/hr/manpower-database", "/hr/potential-manpower", "/hr/payroll-summary/months", "/hr/offer-letters", "/oebt/improvement-plans", "/oebt/improvement-images/1/file", "/oebt/capa", "/oebt/client-feedback", "/oebt/workload", "/facility/form-templates", "/facility/form-submissions", "/facility/resources", "/facility/bookings", "/operation-report/document", "/activity", "/admin/users", "/admin/user-profiles", "/admin/process-owners", "/auth/login-logs/summary", "/admin/signatures"]) {
@@ -216,4 +294,57 @@ test("permission writes persist exact valid grants, reject typos and never grant
   assert.equal((await request(admin, "/api/admin/users/11/module-access", "PATCH", { moduleAccess: [] })).status, 200);
   assert.deepEqual(row.moduleViewOnly, []);
   setDb();
+});
+
+test("super admins can update a user's name and department without changing account access", async () => {
+  const row = {
+    ...employee({ role: "user", department: "Operation", moduleAccess: ["contract_management"] }),
+    companyType: "lenog",
+    subDepartment: "Warehouse",
+    passwordHash: "test-credential",
+  };
+  let writes = 0;
+  setDb({
+    select: () => ({ from: (table: unknown) => ({ where: async () => table === signaturesTable ? [] : [row] }) }),
+    update: () => ({ set: (patch: object) => ({ where: () => ({ returning: async () => {
+      writes++;
+      Object.assign(row, patch);
+      return [row];
+    } }) }) }),
+  });
+  try {
+    const admin = employee({ id: 2, role: "super_admin" });
+    const path = "/api/admin/user-profiles/11";
+    for (const actor of [employee(), employee({ role: "dc_super_admin" })]) {
+      assert.equal((await request(actor, path, "PATCH", { firstName: "Changed", department: "Finance" })).status, 403);
+    }
+    for (const invalid of [{ firstName: " " }, { lastName: null }, { department: "Unrecognised" }]) {
+      assert.equal((await request(admin, path, "PATCH", invalid)).status, 400);
+    }
+    assert.equal(writes, 0);
+    const rename = await request(admin, path, "PATCH", { firstName: "  Noor  ", lastName: "" });
+    assert.equal(rename.status, 200, rename.body);
+    assert.equal(row.firstName, "Noor");
+    assert.equal(row.lastName, "");
+    assert.equal(row.subDepartment, "Warehouse");
+    const move = await request(admin, path, "PATCH", { department: "Finance", role: "super_admin" });
+    assert.equal(move.status, 200, move.body);
+    assert.equal(row.department, "Finance");
+    assert.equal(row.subDepartment, null);
+    assert.equal(row.updatedBy, 2);
+    assert.equal(row.role, "user");
+    assert.deepEqual(row.moduleAccess, ["contract_management"]);
+    assert.equal(row.email, "test@example.invalid");
+    assert.equal("passwordHash" in JSON.parse(move.body), false);
+
+    const clear = await request(admin, path, "PATCH", { department: null });
+    assert.equal(clear.status, 200, clear.body);
+    assert.equal(row.department, null);
+    row.companyType = "other";
+    assert.equal((await request(admin, path, "PATCH", { department: "Finance" })).status, 400);
+    assert.equal((await request(admin, path, "PATCH", { lastName: "Tan" })).status, 200);
+    assert.equal(row.lastName, "Tan");
+  } finally {
+    setDb();
+  }
 });

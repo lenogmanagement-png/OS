@@ -291,7 +291,7 @@ const filterProperties = {
     type: "string",
     enum: ["pending", "submitted"],
     description:
-      "Based on whether an SC submission date exists. For closed SRFs awaiting SC also set submissionStatus to Complete.",
+      "Pending matches Complete SRFs without an SC submission date. Submitted matches records with an SC submission date.",
   },
   fromDate: {
     type: "string",

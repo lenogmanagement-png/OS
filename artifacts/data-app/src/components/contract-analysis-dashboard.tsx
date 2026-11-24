@@ -18,7 +18,7 @@ import {
 } from "recharts";
 import { legendCaps } from "@/lib/chart-palette";
 import { holtForecast, HOLT_SHIFT_MONTHS } from "@/lib/forecast";
-import { isJobCompleted } from "@/lib/srf-stages";
+import { isAwaitingSc, isJobCompleted } from "@/lib/srf-stages";
 
 const JOB_TYPES = [
   "E-Work",
@@ -665,13 +665,7 @@ export function ContractAnalysisDashboardOverview({
     const poReceived = records.filter((r) => !!r.poNo).length;
     const completedJob = records.filter((r) => isJobCompleted(r)).length;
     const ongoingJob = srfReceived - completedJob;
-    // Pending to SC / Pending Payment split on the SC date, matching the
-    // contract Overview rollup and the global dashboard: no SC date means
-    // still waiting on SC, an SC date with no payment received means
-    // waiting on payment. Previously this also required
-    // jobCompleted === "Yes", which under-counted every SRF that had been
-    // invoiced but not yet flagged as a completed job.
-    const pendingToSc = records.filter((r) => !r.scSubmissionDate).length;
+    const pendingToSc = records.filter(isAwaitingSc).length;
     const pendingPayment = records.filter(
       (r) => r.scSubmissionDate && r.paymentStatus !== "Received Payment",
     ).length;
@@ -720,13 +714,15 @@ export function ContractAnalysisDashboardOverview({
   }, [records]);
 
   const scStatusData = useMemo(() => {
-    const completed = records.filter((r) => !!r.scSubmissionDate).length;
-    const pending = records.length - completed;
+    const completed = records.filter(
+      (r) => !r.cancelled && r.srfSubmission === "Complete" && r.scSubmissionDate?.trim(),
+    ).length;
+    const pending = kpis.pendingToSc;
     return [
       { name: "Completed", value: completed, color: "#2dd4bf" },
       { name: "Pending", value: pending, color: "#94a3b8" },
     ].filter((d) => d.value > 0);
-  }, [records]);
+  }, [records, kpis.pendingToSc]);
 
   const jobTypeByMonth = useMemo(() => {
     const map = new Map<string, Record<string, number>>();

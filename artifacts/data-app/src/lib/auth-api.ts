@@ -1,21 +1,6 @@
 export type CompanyType = "lenog" | "other";
-export type Department =
-  | "Operation"
-  | "Finance"
-  | "Project"
-  | "Sales"
-  | "Technical"
-  | "Human Resource";
-// Mirrors USER_ROLES in the API. The first two departmental super admins are
-// not scoped-down super admins: "hr_super_admin" confers HRMS access and
-// salary-band visibility, "hse_super_admin" confers HSE access and the right
-// to delete UAUC reports. Nothing beyond that in either case.
-//
-// "dc_super_admin" (Document Control) is the one that genuinely is scoped
-// down: it holds Contract Management and every super-admin action inside it,
-// and nothing outside it. Gate contract-side UI on `isContractSuperAdmin`
-// below rather than on `role === "super_admin"`, or the role will be able to
-// call an endpoint the interface never offers it.
+export type { Department } from "@workspace/db/user-departments";
+import type { Department } from "@workspace/db/user-departments";
 export type { UserRole, ModuleKey } from "@workspace/db/permissions";
 import type { UserRole, ModuleKey } from "@workspace/db/permissions";
 

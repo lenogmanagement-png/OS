@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, gte, desc } from "drizzle-orm";
+import { currentAccountPermissions } from "@workspace/db/permissions";
 import {
   db,
   usersTable,
@@ -50,7 +51,7 @@ router.get("/auth/me", async (req, res): Promise<void> => {
     res.status(401).json({ error: "Not authenticated" });
     return;
   }
-  res.json({ user: req.user });
+  res.json({ user: { ...req.user, ...currentAccountPermissions(req.user) } });
 });
 
 // ── Login Monitoring (super admin only) ─────────────────────────────────

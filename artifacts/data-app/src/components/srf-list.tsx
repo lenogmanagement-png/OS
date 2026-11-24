@@ -63,7 +63,7 @@ import {
   type RealtimeUser,
 } from "@/lib/realtime";
 import { useAuth } from "@/components/auth-provider";
-import { isJobCompleted } from "@/lib/srf-stages";
+import { isAwaitingSc, isJobCompleted, SRF_SUBMISSION_STATUSES } from "@/lib/srf-stages";
 import { DateTreeFilter } from "@/components/date-tree-filter";
 import SrfBulkUpdateDialog, {
   type BulkValue,
@@ -251,13 +251,7 @@ const TYPES = [
   "Project/Other Services",
 ];
 const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
-const SRF_STATUSES = [
-  "Pending Invoice",
-  "Invoiced",
-  "Signed",
-  "Complete",
-  "Cancelled",
-];
+const SRF_STATUSES = [...SRF_SUBMISSION_STATUSES, "Cancelled"];
 const PAYMENT_STATUSES = ["Processing", "Sent for Payment", "Received Payment"];
 const PRIORITIES = ["None", "Low", "High", "Critical"];
 const YES_NO = ["Yes", "No"];
@@ -287,12 +281,12 @@ export type ColumnDef = {
 
 /**
  * Days an SRF has been waiting on its Service Confirmation: SC Submission
- * Date less Closure Date, and today's date in place of the SC date while
- * there isn't one — so a row still open reads as how long it has floated so
- * far rather than as a blank. Null without a closure date: there is nothing
- * to count from.
+ * Date less Closure Date. Use today for a Complete submission awaiting SC.
+ * Without a closure date there is nothing to count from.
  */
 const floatingDaysOf = (row: {
+  cancelled?: boolean | null;
+  srfSubmission: string | null;
   srfClosureDate: string | null;
   scSubmissionDate: string | null;
 }): number | null => {
@@ -304,9 +298,13 @@ const floatingDaysOf = (row: {
   };
   const from = day(row.srfClosureDate);
   if (from == null) return null;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const to = day(row.scSubmissionDate) ?? today.getTime();
+  let to = day(row.scSubmissionDate);
+  if (to == null) {
+    if (!isAwaitingSc(row)) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    to = today.getTime();
+  }
   return Math.round((to - from) / 86_400_000);
 };
 
@@ -361,6 +359,7 @@ const SRF_SUBMISSION_COLORS: Record<string, string> = {
   Invoiced: ORANGE,
   Signed: ORANGE,
   Complete: GREEN,
+  Returned: RED,
   Cancelled: RED,
 };
 const PAYMENT_STATUS_COLORS: Record<string, string> = {
@@ -1016,9 +1015,6 @@ function StickyTint({ className }: { className: string }) {
    not complete and past its end date is Pending Closure, complete with no
    service confirmation date is Pending SC.
    Cancelled records drop out of all of them. ───────────────────────── */
-function isScDone(row: ChildRecord): boolean {
-  return !!row.scSubmissionDate;
-}
 // Still on site: inside its date window and not finished. A finished job
 // is one whose SRF submission reached "Complete" or that was flagged done
 // outright — see isJobCompleted in lib/srf-stages.ts. Without that second
@@ -1054,8 +1050,7 @@ const STATUS_PREDICATES: Record<StatusFilter, (r: ChildRecord) => boolean> = {
   // service confirmation date. Keyed off srfSubmission rather than the
   // invoice: an SRF can be submitted complete without the invoice having
   // been finalised, and it is still waiting on the SC either way.
-  sc: (r) =>
-    !r.cancelled && r.srfSubmission === "Complete" && !isScDone(r),
+  sc: isAwaitingSc,
   ongoing: (r) => isOngoing(r),
 };
 

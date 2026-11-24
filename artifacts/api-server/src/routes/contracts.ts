@@ -55,6 +55,7 @@ import {
 } from "../lib/mcsStage";
 import { claimTotal } from "@workspace/db/mcs-claims";
 import {
+  isAwaitingSc,
   isJobCompleted,
   hasStarted,
   isWithinJobPeriod,
@@ -314,24 +315,8 @@ router.get("/contracts", async (req, res): Promise<void> => {
       // the SRF still isn't closed, so every remaining step (SC, invoice,
       // payment, submission) is office-side. This can overlap `ongoing`
       // when the SRF is still within its job window.
-      if (child.jobCompleted === "Yes" && !isClosed) entry.pendingToClose += 1;
-      // Pending to SC = the SRF has been submitted and the service
-      // confirmation date still hasn't been keyed in. Both halves matter:
-      // this used to count every SRF with no SC date, which swept in the
-      // ones that hadn't been submitted yet and so weren't waiting on the
-      // SC at all — they're waiting on their own submission.
-      //
-      // "Submitted" is srfSubmission === "Complete", the app's one
-      // authoritative signal for it (see isFullyComplete in
-      // lib/srf-stages.ts), and the absent half is read off the SC *date*
-      // rather than scStatus, which is only auto-derived when an SRF is
-      // saved through the form and so is null or stale on imported rows.
-      // Same rule as the SRF list's own Pending SC card.
-      if (
-        child.srfSubmission === "Complete" &&
-        !child.scSubmissionDate?.trim()
-      )
-        entry.pendingToSc += 1;
+      if (!isClosed && isJobCompleted(child)) entry.pendingToClose += 1;
+      if (isAwaitingSc(child)) entry.pendingToSc += 1;
       childTotals.set(child.parentContractId, entry);
     }
   }
@@ -590,7 +575,7 @@ router.post("/contracts", async (req, res): Promise<void> => {
       body["approvedInvoiceAmount"] = body["invoiceAmount"];
       body["invoiceApproved"] = true;
       if (
-        !["Signed", "Complete", "Cancelled"].includes(
+        !["Signed", "Complete", "Returned", "Cancelled"].includes(
           String(body["srfSubmission"] ?? "").trim(),
         )
       ) {
@@ -1192,8 +1177,8 @@ async function approveMcs(req: Request, res: Response): Promise<void> {
       res.status(400).json({ error: "Finalise every populated MCS period before approving the combined claim." });
       return;
     }
-    // Re-approving a revised MCS must not walk the SRF backwards.
-    const submission = ["Invoiced", "Signed", "Complete"].includes(
+    // Preserve the submission status while correcting a returned SRF.
+    const submission = ["Invoiced", "Signed", "Complete", "Returned"].includes(
       (row.srfSubmission ?? "").trim(),
     )
       ? {}
@@ -1757,9 +1742,9 @@ router.post(
         // Kept in step for the SRF stage logic and contract analysis page,
         // which read this column.
         invoiceApproved: true,
-        // An approved invoice means the SRF has been invoiced — unless it is
-        // already further along (or cancelled), which must not be undone.
-        ...(["Signed", "Complete", "Cancelled"].includes(
+        // Preserve statuses beyond invoicing, including returns that are
+        // still being corrected after an invoice revision.
+        ...(["Signed", "Complete", "Returned", "Cancelled"].includes(
           (existing.srfSubmission ?? "").trim(),
         )
           ? {}

@@ -104,69 +104,7 @@ export const requireSuperAdmin: RequestHandler = (req, res, next) => {
   next();
 };
 
-/**
- * The account roles. `role` is a plain text column with no database
- * constraint, so this list is the only thing defining what is valid — keep
- * the check in `PATCH /admin/users/:id/role` in step with it.
- *
- * Neither departmental super admin is a weaker `super_admin`: each confers
- * its own module and one specific privilege inside it, and nothing else.
- *
- * `hr_super_admin` exists for exactly one reason — compensation. Salary bands
- * are readable only by `super_admin` and `hr_super_admin`; everyone else,
- * including staff who hold the `hrms` module grant, gets them redacted. NRIC
- * is not part of this and stays visible to the whole module.
- *
- * `hse_super_admin` exists for exactly one reason — deleting HSE records
- * outright (UAUC reports, open action items). Everything else in HSE is open
- * to anyone holding the module, because those records are a documentation
- * trail: closing one is a status change, removing one destroys the record
- * that the observation or action ever existed. Only these two roles may do it.
- *
- * `dc_super_admin` (Document Control) is the widest of the three, and the one
- * that genuinely is a scoped-down `super_admin`: it confers every super-admin
- * privilege that lives *inside* Contract Management — approving an MCS or a
- * claim document, discarding all SRFs under a contract, deleting an archived
- * quotation revision or a transmittal, removing someone else's signature,
- * overriding the editing lock, and the full workspace task list. It confers
- * none of the system-wide ones: Users, account profiles, signatures
- * administration, process ownership, login monitoring, the AI assistant and
- * account search all stay `super_admin` alone, as does every other module.
- * `canAdministerContracts` below is the single predicate for the boundary.
- */
-/**
- * May this user see grade salary bands and anything derived from them?
- *
- * Used both to redact fields and to withhold whole response sections. Any new
- * endpoint that returns `hrms_grades.monthly_band`, or a figure computed from
- * it, must gate on this — the module grant alone is not sufficient.
- */
-export function canReadCompensation(user: PublicUser): boolean {
-  return user.role === "super_admin" || user.role === "hr_super_admin";
-}
-
-/**
- * May this user delete an HSE record outright, rather than close it?
- *
- * Deliberately narrow: holding the HSE module lets you file and close UAUC
- * reports and action items, but removing one erases the observation or the
- * action itself, so it stops at the two super admin roles.
- */
-export function canDeleteHseRecord(user: PublicUser): boolean {
-  return user.role === "super_admin" || user.role === "hse_super_admin";
-}
-
-/**
- * May this user perform the super-admin-only actions *inside* Contract
- * Management?
- *
- * The counterpart to `canReadCompensation` and `canDeleteHseRecord`, but
- * broader by design: where those name one privilege each, DC super admin is
- * meant to stand in for the super admin across the whole module, so this is
- * the predicate every contract-side super-admin gate uses. Anything outside
- * Contract Management keeps checking `role === "super_admin"` directly — that
- * difference is the entire point of the role.
- */
+/** Whether this account can perform super-admin actions in Contract Management. */
 export function canAdministerContracts(user: PublicUser): boolean {
   return user.role === "super_admin" || user.role === "dc_super_admin";
 }
@@ -190,74 +128,6 @@ export const requireContractSuperAdmin: RequestHandler = (req, res, next) => {
   next();
 };
 
-export const requireHseSuperAdmin: RequestHandler = (req, res, next) => {
-  if (!req.user) {
-    res.status(401).json({ error: "Not authenticated" });
-    return;
-  }
-  if (!canDeleteHseRecord(req.user)) {
-    res.status(403).json({
-      error: "Deleting an HSE record is restricted to HSE super admins.",
-    });
-    return;
-  }
-  next();
-};
-
-/**
- * May this user destroy an employee record outright, rather than record an
- * exit against it?
- *
- * Deliberately narrow, and narrower than who may create one. `employees` is
- * the person master: deleting a row cascades away that person's employment
- * history and every training/competency record they hold, and severs the links
- * from their HSE certificate record, worker-portal login, PPE issuances and
- * survey responses. Recording an exit is the normal way to remove someone from
- * the active workforce and keeps all of that intact — this is for the case an
- * exit cannot fix, a row created in error.
- *
- * Same shape as `canDeleteHseRecord`: the module grant lets you file and close
- * records, but erasing one stops at the role that owns the module.
- */
-export function canDeleteEmployee(user: PublicUser): boolean {
-  return user.role === "super_admin" || user.role === "hr_super_admin";
-}
-
-/**
- * Gate for the destructive and history-rewriting HRMS operations: permanent
- * employee deletion, and editing an employment period after the fact.
- */
-export const requireHrSuperAdmin: RequestHandler = (req, res, next) => {
-  if (!req.user) {
-    res.status(401).json({ error: "Not authenticated" });
-    return;
-  }
-  if (!canDeleteEmployee(req.user)) {
-    res.status(403).json({
-      error:
-        "This is restricted to HR super admins. Recording an exit is available to everyone who holds the HRMS module.",
-    });
-    return;
-  }
-  next();
-};
-
-export const requireCompensation: RequestHandler = (req, res, next) => {
-  if (!req.user) {
-    res.status(401).json({ error: "Not authenticated" });
-    return;
-  }
-  if (!canReadCompensation(req.user)) {
-    res.status(403).json({
-      error: "Salary information is restricted to HR super admins.",
-    });
-    return;
-  }
-  next();
-};
-// The grantable sidebar modules. "Admin" (Users) is intentionally not
-// here — it's always super-admin-only regardless of grants, enforced by
-// requireSuperAdmin instead.
 /** Anything that can change data. Everything else is a read. */
 export function isMutatingMethod(method: string): boolean {
   return method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
@@ -293,42 +163,4 @@ export function requireModule(moduleKey: ModuleKey): RequestHandler {
     next();
   };
 }
-// HSE is a sub-department of Operation. Everyone else stays out, super
-// admin always has access regardless of their own department. Also allows
-// through anyone explicitly granted the "hse" module, so a super admin can
-// grant HSE access to someone outside the Operation department too.
-export const requireOperationOrSuperAdmin: RequestHandler = (
-  req,
-  res,
-  next,
-) => {
-  if (!req.user) {
-    res.status(401).json({ error: "Not authenticated" });
-    return;
-  }
-  if (req.user.role === "super_admin") {
-    next();
-    return;
-  }
-  // View-only applies however the user reached HSE — through an explicit
-  // grant or through being in Operation. Checked before both paths below, or
-  // an Operation user marked read-only would be let straight through on
-  // department alone.
-  if (isMutatingMethod(req.method) && isModuleViewOnly(req.user, "hse")) {
-    res.status(403).json({ error: VIEW_ONLY_ERROR });
-    return;
-  }
-  if (hasModuleAccess(req.user, "hse")) {
-    next();
-    return;
-  }
-  if (req.user.companyType !== "lenog" || req.user.department !== "Operation") {
-    res
-      .status(403)
-      .json({ error: "This module is restricted to the Operation department" });
-    return;
-  }
-  next();
-};
-
 export const SESSION_COOKIE_NAME = SESSION_COOKIE;

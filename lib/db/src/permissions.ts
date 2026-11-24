@@ -8,17 +8,16 @@ export const OPS_MODULES = [
   { key: "system", label: "System", href: "/activity" },
 ] as const;
 
-// Retain legacy keys in persisted accounts. HSE and HRMS now run separately.
-export const MODULE_KEYS = [
-  "contract_management", "hse", "system", "hr_administration", "hrms",
-  "oebt", "operation_report", "facility_management",
-] as const;
-export type ModuleKey = (typeof MODULE_KEYS)[number];
 export type OpsModuleKey = (typeof OPS_MODULES)[number]["key"];
+export type ModuleKey = OpsModuleKey;
+export const MODULE_KEYS: readonly ModuleKey[] = OPS_MODULES.map(({ key }) => key);
+export const MODULE_LABELS = Object.fromEntries(
+  OPS_MODULES.map(({ key, label }) => [key, label]),
+) as Record<ModuleKey, string>;
 export type SidebarModuleKey = OpsModuleKey | "admin";
 
 export const USER_ROLES = [
-  "super_admin", "hr_super_admin", "hse_super_admin", "dc_super_admin", "user",
+  "super_admin", "hr_super_admin", "dc_super_admin", "user",
 ] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
@@ -35,9 +34,7 @@ export function hasAdminAccess(user?: PermissionUser | null): boolean {
 
 function ownsModule(user: PermissionUser, key: ModuleKey): boolean {
   return user.role === "super_admin" ||
-    (user.role === "dc_super_admin" && key === "contract_management") ||
-    (user.role === "hr_super_admin" && key === "hrms") ||
-    (user.role === "hse_super_admin" && key === "hse");
+    (user.role === "dc_super_admin" && key === "contract_management");
 }
 
 export function hasModuleAccess(
@@ -46,6 +43,7 @@ export function hasModuleAccess(
 ): boolean {
   if (!user || user.status !== "approved") return false;
   if (key === "admin") return hasAdminAccess(user);
+  if (!isModuleKey(key)) return false;
   // NULL is an existing, deliberately broad legacy grant. Never provision
   // a new LOS account with NULL or replace an explicit list with it.
   return ownsModule(user, key) || user.moduleAccess === null ||
@@ -70,4 +68,13 @@ export function defaultOpsPath(user: PermissionUser): string {
 /** Validate without silently discarding typos, ADMIN, or unsupported keys. */
 export function isModuleKey(value: unknown): value is ModuleKey {
   return typeof value === "string" && (MODULE_KEYS as readonly string[]).includes(value);
+}
+
+/** Expose current permissions for accounts that still carry retired values. */
+export function currentAccountPermissions(user: PermissionUser) {
+  return {
+    role: USER_ROLES.find((role) => role === user.role) ?? "user",
+    moduleAccess: user.moduleAccess === null ? null : (user.moduleAccess ?? []).filter(isModuleKey),
+    moduleViewOnly: user.moduleViewOnly?.filter(isModuleKey) ?? null,
+  };
 }

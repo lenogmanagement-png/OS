@@ -3,7 +3,7 @@ import type { SupportServicesProfitability } from "@workspace/db/support-service
 import { Router, type IRouter } from "express";
 import { eq, sql } from "drizzle-orm";
 import { db, contractsTable } from "@workspace/db";
-import { closedContractIds, isJobCompleted, hasStarted } from "../lib/srfRules";
+import { closedContractIds, isAwaitingSc, isJobCompleted, hasStarted } from "../lib/srfRules";
 
 const router: IRouter = Router();
 
@@ -847,7 +847,7 @@ router.get("/dashboard/pending-claims", async (req, res): Promise<void> => {
   res.json(pending);
 });
 
-// Invoices sitting without a Service Confirmation, bucketed by how long
+// Invoices waiting on a Service Confirmation, bucketed by how long
 // it's been since the invoice date: "30", "60", "90", "100+" days.
 router.get("/dashboard/aging-invoices", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
@@ -885,7 +885,7 @@ router.get("/dashboard/aging-invoices", async (req, res): Promise<void> => {
   const aging = rows
     .filter((r) => {
       if (!r.invoiceDate) return false;
-      if (r.scSubmissionDate) return false; // has SC — no longer "without service confirmation"
+      if (!isAwaitingSc(r)) return false;
       const inv = new Date(r.invoiceDate);
       return !isNaN(inv.getTime());
     })
@@ -1060,8 +1060,7 @@ export const SRF_BUCKETS = {
     // cancelled records, 158 with no submission status at all and 39 only
     // invoiced as "pending" — 446 rows with no Service Confirmation owed,
     // against 27 that genuinely are outstanding.
-    matches: (r: typeof contractsTable.$inferSelect) =>
-      r.srfSubmission === "Complete" && !str(r.scSubmissionDate),
+    matches: isAwaitingSc,
   },
   pendingPayment: {
     label: "Pending Payment",
@@ -1183,12 +1182,10 @@ export function matchesSlice(
     if (cwc !== slice.cwc) return false;
   }
   if (slice.sc) {
-    // Same population as the donut: complete SRFs only. Without this the
-    // Pending segment would open every SRF without an SC date, including the
-    // ones still being worked, and the count would not match the chart.
-    if (r.srfSubmission !== "Complete") return false;
-    const sc = str(r.scSubmissionDate) ? "completed" : "pending";
-    if (sc !== slice.sc) return false;
+    const matches = slice.sc === "pending"
+      ? isAwaitingSc(r)
+      : r.srfSubmission === "Complete" && str(r.scSubmissionDate);
+    if (!matches) return false;
   }
   if (slice.srfType && srfTypeOf(r) !== slice.srfType) return false;
   if (slice.payment) {
@@ -1574,7 +1571,7 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
     // Same rule as the SRF Closure chart on each contract's Analysis tab —
     // SRF Submission Status = "Complete" is what determines completion.
     if (r.srfSubmission === "Complete") srfSubmitted++;
-    else if (r.jobCompleted !== "Yes") {
+    else if (!isJobCompleted(r)) {
       // Work not yet finished splits two ways: running, or not begun. Before
       // this an SRF dated to start next month showed as Ongoing Job, which
       // is the one thing it certainly is not.
@@ -1594,16 +1591,11 @@ router.get("/dashboard/commercial-summary", async (req, res): Promise<void> => {
       else cwcPending++;
     }
 
-    // SC Submission donut — only SRFs whose submission status is Complete.
-    //
-    // Deliberately NOT the same population as the "Pending to SC" KPI, which
-    // asks the date question of every SRF. An SRF still being worked has no
-    // Service Confirmation to submit yet, so counting it as SC Pending
-    // inflates a backlog nobody can act on. The question this donut answers
-    // is narrower: of the work that IS complete, how much has its SC in.
+    // SC Submission donut — Complete submissions, with the same pending
+    // population as the Pending to SC KPI.
+    if (isAwaitingSc(r)) scPending++;
     if (r.srfSubmission === "Complete") {
       if (hasSc) scCompleted++;
-      else scPending++;
 
       // Payment Status donut — the SC donut's "Completed" slice, one stage
       // further on: of the work whose Service Confirmation is in, how much has

@@ -1,4 +1,5 @@
 import { OPS_MODULES, MODULE_KEYS, hasModuleAccess } from "@workspace/db/permissions";
+import { DEPARTMENTS, isDepartment } from "@workspace/db/user-departments";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -43,6 +44,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 
 import { useAuth } from "@/components/auth-provider";
+import { adminUpdateProfile, type ProfilePatch } from "@/lib/account-api";
 import {
   adminListUsers,
   adminApproveUser,
@@ -67,7 +69,6 @@ import {
 const ROLE_LABELS: Record<UserRole, string> = {
   user: "User",
   hr_super_admin: "HR Super Admin",
-  hse_super_admin: "HSE Super Admin",
   dc_super_admin: "DC Super Admin",
   super_admin: "Super Admin",
 };
@@ -75,9 +76,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
 const ROLE_CONFIRM: Record<UserRole, (name: string) => string> = {
   user: (n) => `Make ${n} a regular user? They lose any role-based access.`,
   hr_super_admin: (n) =>
-    `Make ${n} an HR super admin? They'll get the HRMS module and can see grade salary bands. No access outside HRMS.`,
-  hse_super_admin: (n) =>
-    `Make ${n} an HSE super admin? They'll get the HSE module and can delete UAUC reports. No access outside HSE.`,
+    `Make ${n} an HR super admin? This enables offer-letter deletion if they have HR Contract Administration access.`,
   dc_super_admin: (n) =>
     `Make ${n} a DC super admin? They'll get the Contract Management module with full super admin powers inside it — approving MCS sheets and claims, Discard All, deleting transmittals and archived revisions, and overriding the record lock. No access outside Contract Management, and not the Users page.`,
   super_admin: (n) =>
@@ -85,15 +84,6 @@ const ROLE_CONFIRM: Record<UserRole, (name: string) => string> = {
 };
 
 const MODULES = OPS_MODULES;
-
-const DEPARTMENTS = [
-  "Operation",
-  "Finance",
-  "Project",
-  "Sales",
-  "Technical",
-  "Human Resource",
-];
 
 const STATUS_TABS: { value: UserStatus | "all"; label: string }[] = [
   { value: "pending", label: "Pending" },
@@ -114,7 +104,105 @@ function initialsOf(user: PublicUser): string {
   return `${user.firstName?.[0] ?? ""}${user.lastName?.[0] ?? ""}`.toUpperCase();
 }
 
-// ─── Shared management panel content — role, module access, position.
+type UserDetailsPatch = Pick<ProfilePatch, "firstName" | "lastName" | "department">;
+
+function UserDetailsEditor({ user }: { user: PublicUser }) {
+  const [draft, setDraft] = useState<UserDetailsPatch>({});
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const { user: signedInUser, refresh } = useAuth();
+  const firstName = draft.firstName ?? user.firstName;
+  const lastName = draft.lastName ?? user.lastName;
+  const department = draft.department === undefined ? user.department : draft.department;
+  const changes: UserDetailsPatch = {};
+  if (draft.firstName !== undefined && firstName.trim() !== user.firstName) changes.firstName = firstName.trim();
+  if (draft.lastName !== undefined && lastName.trim() !== user.lastName) changes.lastName = lastName.trim();
+  if (draft.department !== undefined && department !== user.department) changes.department = department;
+
+  const save = useMutation({
+    mutationFn: (patch: UserDetailsPatch) => adminUpdateProfile(user.id, patch),
+    onSuccess: (updated, patch) => {
+      queryClient.setQueriesData<PublicUser[]>({ queryKey: ["admin-users"] }, (rows) =>
+        rows?.map((row) => row.id === updated.id ? {
+          ...row,
+          ...(patch.firstName !== undefined && { firstName: updated.firstName }),
+          ...(patch.lastName !== undefined && { lastName: updated.lastName }),
+          ...(patch.department !== undefined && {
+            department: patch.department,
+            subDepartment: updated.subDepartment,
+          }),
+          updatedAt: updated.updatedAt,
+        } : row),
+      );
+      setDraft({});
+      void queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      if (signedInUser?.id === user.id) void refresh().catch(() => {});
+      toast({ title: "User details updated" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Failed to update user details", description: err.message, variant: "destructive" });
+    },
+  });
+  const canSave = !save.isPending && !!firstName.trim() && Object.keys(changes).length > 0;
+
+  return (
+    <form className="space-y-2" onSubmit={(event) => {
+      event.preventDefault();
+      if (canSave) save.mutate(changes);
+    }}>
+      <p className="flex items-center gap-1.5 text-sm font-medium">
+        <Users2 className="h-3.5 w-3.5" /> User Details
+      </p>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <Label className="grid gap-1">
+          First name
+          <Input
+            className="h-8"
+            required
+            value={firstName}
+            disabled={save.isPending}
+            onChange={(event) => setDraft((prev) => ({ ...prev, firstName: event.target.value }))}
+          />
+        </Label>
+        <Label className="grid gap-1">
+          Last name
+          <Input
+            className="h-8"
+            value={lastName}
+            disabled={save.isPending}
+            onChange={(event) => setDraft((prev) => ({ ...prev, lastName: event.target.value }))}
+          />
+        </Label>
+        {user.companyType === "lenog" && (
+          <div className="grid gap-1 sm:col-span-2">
+            <Label htmlFor={`user-department-${user.id}`}>Department</Label>
+            <Select
+              value={department ?? "__unassigned__"}
+              disabled={save.isPending}
+              onValueChange={(value) => setDraft((prev) => ({ ...prev, department: isDepartment(value) ? value : null }))}
+            >
+              <SelectTrigger id={`user-department-${user.id}`} className="h-8">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__unassigned__">Unassigned</SelectItem>
+                {department && !isDepartment(department) && (
+                  <SelectItem value={department} disabled>{department}</SelectItem>
+                )}
+                {DEPARTMENTS.map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+      </div>
+      <Button type="submit" size="sm" variant="outline" disabled={!canSave}>
+        {save.isPending ? "Saving…" : "Save details"}
+      </Button>
+    </form>
+  );
+}
+
+// ─── Shared management panel content — user details, role, access, and position.
 // Used both inside UserCard's inline expand (Pending/Rejected/All tabs) and
 // inside the directory Dialog (Approved tab), so the same actions and logic
 // exist in exactly one place. No password tools: sign-in is only via Lenog.
@@ -159,7 +247,7 @@ function ManagementPanel({ user }: { user: PublicUser }) {
   });
 
   // Render saved state; never leave failed optimistic permission edits visible.
-  // Preserve retired keys and the legacy NULL grant when editing an account.
+  // A null grant starts with access to all current modules.
   const moduleAccess: ModuleKey[] = user.moduleAccess ?? [...MODULE_KEYS];
   const viewOnly: ModuleKey[] = user.moduleViewOnly ?? [];
 
@@ -200,7 +288,8 @@ function ManagementPanel({ user }: { user: PublicUser }) {
 
   return (
     <div className="space-y-3">
-      <div className="space-y-2">
+      <UserDetailsEditor key={user.id} user={user} />
+      <div className="pt-3 border-t space-y-2">
         <p className="text-sm font-medium flex items-center gap-1.5">
           <Briefcase className="h-3.5 w-3.5" /> Position / Title
         </p>
@@ -247,14 +336,8 @@ function ManagementPanel({ user }: { user: PublicUser }) {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="user">User</SelectItem>
-              {/* HRMS and HSE MS now run as separate systems, so these two roles
-                  grant nothing here. Offered only to accounts that still hold
-                  one, so their current role still displays. */}
               {user.role === "hr_super_admin" && (
                 <SelectItem value="hr_super_admin">HR Super Admin</SelectItem>
-              )}
-              {user.role === "hse_super_admin" && (
-                <SelectItem value="hse_super_admin">HSE Super Admin</SelectItem>
               )}
               <SelectItem value="dc_super_admin">DC Super Admin</SelectItem>
               <SelectItem value="super_admin">Super Admin</SelectItem>
@@ -263,8 +346,7 @@ function ManagementPanel({ user }: { user: PublicUser }) {
         </div>
         <p className="text-xs text-muted-foreground">
           A DC super admin holds Contract Management with super admin powers
-          inside it. HR and HSE super admin roles no longer grant anything
-          here — HRMS and HSE MS are separate systems.
+          inside it.
         </p>
         {user.role === "super_admin" && isSelf && (
           <p className="text-xs text-muted-foreground">
@@ -420,7 +502,7 @@ function UserCard({ user }: { user: PublicUser }) {
 
   const affiliation =
     user.companyType === "lenog"
-      ? `Lenog Sdn Bhd — ${user.department}`
+      ? `Lenog Sdn Bhd — ${user.department ?? "Unassigned"}`
       : user.companyName;
 
   return (
@@ -635,7 +717,7 @@ function ApprovedUsersDirectory({ users }: { users: PublicUser[] }) {
       <DirectoryGroup
         icon={Users2}
         label="Unassigned Department"
-        users={lenogUsers.filter((u) => !DEPARTMENTS.includes(u.department ?? ""))}
+        users={lenogUsers.filter((u) => !isDepartment(u.department))}
         onSelectUser={setSelected}
       />
       <DirectoryGroup
@@ -650,7 +732,7 @@ function ApprovedUsersDirectory({ users }: { users: PublicUser[] }) {
       )}
 
       <Dialog open={!!selected} onOpenChange={(v) => !v && setSelected(null)}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
           {current && (
             <>
               <DialogHeader>
@@ -659,7 +741,7 @@ function ApprovedUsersDirectory({ users }: { users: PublicUser[] }) {
                 </DialogTitle>
                 <DialogDescription>
                   {current.companyType === "lenog"
-                    ? `Lenog Sdn Bhd — ${current.department}`
+                    ? `Lenog Sdn Bhd — ${current.department ?? "Unassigned"}`
                     : current.companyName}
                   {" · "}
                   {current.email}
@@ -732,7 +814,7 @@ function AllUsersDirectory({ users }: { users: PublicUser[] }) {
     users: lenogUsers.filter((u) => u.department === d),
   })).filter((g) => g.users.length > 0);
   const unassigned = lenogUsers.filter(
-    (u) => !DEPARTMENTS.includes(u.department ?? ""),
+    (u) => !isDepartment(u.department),
   );
 
   return (
@@ -776,7 +858,7 @@ function AllUsersDirectory({ users }: { users: PublicUser[] }) {
                 </DialogTitle>
                 <DialogDescription>
                   {current.companyType === "lenog"
-                    ? `Lenog Sdn Bhd — ${current.department}`
+                    ? `Lenog Sdn Bhd — ${current.department ?? "Unassigned"}`
                     : current.companyName}
                   {" · "}
                   {current.email}

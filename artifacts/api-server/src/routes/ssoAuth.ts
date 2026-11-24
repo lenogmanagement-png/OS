@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import * as oidc from "openid-client";
 import { and, eq } from "drizzle-orm";
+import { isDepartment } from "@workspace/db/user-departments";
 import {
   db,
   usersTable,
@@ -73,15 +74,6 @@ const SSO_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 // placeholder. Never matches the "scrypt:<salt>:<hash>" format; unused now
 // that there is no password login.
 const SSO_ONLY_PASSWORD_HASH = "sso-only";
-
-const DEPARTMENTS = [
-  "Operation",
-  "Finance",
-  "Project",
-  "Sales",
-  "Technical",
-  "Human Resource",
-];
 
 export interface SsoSettings {
   issuer: URL;
@@ -256,7 +248,7 @@ async function resolveUser(
         lastName,
         companyType,
         department:
-          companyType === "lenog" && department && DEPARTMENTS.includes(department)
+          companyType === "lenog" && isDepartment(department)
             ? department
             : null,
         companyName:

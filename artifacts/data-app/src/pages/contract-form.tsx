@@ -74,6 +74,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DocumentApprovalBar } from "@/components/document-approval";
 import {
   SRF_STAGES as STAGES,
+  SRF_SUBMISSION_STATUSES,
   detectCurrentStage,
   completedStages,
   REQUIRED_STAGES,
@@ -396,7 +397,6 @@ const TYPES = [
 ];
 
 const MCS_STATUSES = ["Signed", "Pending Approval", "Approved"];
-const SRF_STATUSES = ["Pending Invoice", "Invoiced", "Signed", "Complete"];
 
 /**
  * Today in Malaysian local time, as YYYY-MM-DD — what an <input type="date">
@@ -3366,6 +3366,7 @@ function Stage9({
   actualPoAmount?: number | null;
 }) {
   const submissionDone = srfSubmission === "Complete";
+  const submissionReturned = srfSubmission === "Returned";
   const closureDated = !!srfClosureDate;
   const scDone = !!scSubmissionDate;
   // The service confirmation is what gets billed against the PO, so the PO it
@@ -3404,7 +3405,7 @@ function Stage9({
           <Sel
             label="Status"
             name="srfSubmission"
-            options={SRF_STATUSES}
+            options={SRF_SUBMISSION_STATUSES}
             control={control}
           />
           <F label="Closure Date">
@@ -3424,7 +3425,7 @@ function Stage9({
                 <Input
                   className="h-9 text-sm"
                   type={field.value ? "date" : "text"}
-                  placeholder="Not Returned"
+                  placeholder="No return closure date"
                   value={field.value ?? ""}
                   onChange={field.onChange}
                   onBlur={(event) => {
@@ -3438,14 +3439,16 @@ function Stage9({
           </F>
         </div>
         <p className="text-[11px] text-muted-foreground mt-1.5">
-          {submissionDone
-            ? closureDated
-              ? "Complete \u2014 reported as closed in the week of this date."
-              : "Complete \u2014 enter the closure date so this SRF is reported in the right week."
-            : "Marked complete once set to \u201cComplete\u201d. The closure date fills in automatically then and is permanent once saved."}
+          {submissionReturned
+            ? "Returned by the client. Fix the SRF before marking it Complete again."
+            : submissionDone
+              ? closureDated
+                ? "Complete \u2014 reported as closed in the week of this date."
+                : "Complete \u2014 enter the closure date so this SRF is reported in the right week."
+              : "Marked complete once set to \u201cComplete\u201d. The closure date fills in automatically then and is permanent once saved."}
         </p>
         <p className="text-[11px] text-muted-foreground mt-1.5">
-          Record a closure amendment in Return Close Date. Leave it empty for Not Returned.
+          Return Close Date records when a returned SRF is closed again.
         </p>
       </div>
       <div className={cardClass(actualPoDone)}>

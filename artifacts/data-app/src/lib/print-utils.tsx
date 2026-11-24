@@ -22,17 +22,7 @@ export type PrintAreaKind =
   | "commercial-dashboard"
   // The same dashboard as one dark landscape sheet — the presentation export.
   | "commercial-dark"
-  | "hse-dashboard"
-  | "hrms-dashboard"
   | "initial-quotation"
-  | "manpower-timesheet"
-  | "leave-application"
-  | "overtime-request"
-  | "expense-claim"
-  | "toolbox-meeting"
-  | "meeting-report"
-  | "ppe-inspection"
-  | "site-inspection"
   | "payroll-summary"
   | "offer-letter"
   | "capa-report"
@@ -54,8 +44,7 @@ export type PrintAreaKind =
  * touched node's `style` attribute is captured verbatim and put back when
  * printing ends.
  *
- * Documents that are portalled to be a direct child of <body> (the CWC, the
- * toolbox and PPE forms) already get this from a CSS rule and don't need it.
+ * Documents portalled directly into <body> can use CSS to hide siblings.
  */
 function isolateForPrint(elements: HTMLElement[]): () => void {
   if (elements.length === 0) return () => {};

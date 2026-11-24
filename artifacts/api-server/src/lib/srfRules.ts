@@ -3,10 +3,9 @@
  *
  * Two things can say so. The Job Completed flag is the direct statement,
  * but submitting the SRF is the same statement made downstream: an SRF
- * whose Submission Status is "Complete" has been closed out with the
- * client, which cannot happen before the job is done. In practice the flag
- * is often left untouched once the paperwork moves on, so reading only
- * that column reported finished jobs as still running.
+ * marked Complete or Returned has reached the client after the field work
+ * finished. A return reopens the submission for correction. The Job
+ * Completed flag can be blank on older SRFs that already reached the client.
  *
  * This is the server's copy of the rule — the client's lives in
  * data-app/src/lib/srf-stages.ts (isJobCompleted). The two must agree, or
@@ -18,7 +17,24 @@ export function isJobCompleted(row: {
   jobCompleted?: string | null;
   srfSubmission?: string | null;
 }): boolean {
-  return row.jobCompleted === "Yes" || row.srfSubmission === "Complete";
+  return (
+    row.jobCompleted === "Yes" ||
+    row.srfSubmission === "Complete" ||
+    row.srfSubmission === "Returned"
+  );
+}
+
+/** Only completed submissions without an SC date are waiting for SC. */
+export function isAwaitingSc(row: {
+  cancelled?: unknown;
+  srfSubmission?: unknown;
+  scSubmissionDate?: unknown;
+}): boolean {
+  return (
+    row.cancelled !== true &&
+    row.srfSubmission === "Complete" &&
+    !(typeof row.scSubmissionDate === "string" && row.scSubmissionDate.trim())
+  );
 }
 
 /**

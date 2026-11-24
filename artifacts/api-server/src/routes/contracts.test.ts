@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
-import { hasStarted, isJobCompleted, isWithinJobPeriod } from "../lib/srfRules";
+import { hasStarted, isAwaitingSc, isJobCompleted, isWithinJobPeriod } from "../lib/srfRules";
 
 // Exercise the actual Contract Record rollup with in-memory query results.
 // No database connection or route dependencies are loaded.
@@ -24,6 +24,7 @@ const handlerSource = ts.transpileModule(
 
 type Srf = {
   srfSubmission?: string | null;
+  scSubmissionDate?: string | null;
   dateStart?: string | null;
   dateEnd?: string | null;
   jobCompleted?: string | null;
@@ -58,7 +59,7 @@ async function rollup(srfs: Srf[]) {
     computeFields: (row: unknown) => row,
     computeRows: async (rows: unknown[]) => rows,
     isPaid: () => false,
-    isJobCompleted, hasStarted, isWithinJobPeriod,
+    isAwaitingSc, isJobCompleted, hasStarted, isWithinJobPeriod,
   }) as Function;
   let response: any;
   await handler({ query: {} }, { json: (value: unknown) => { response = value; } });
@@ -66,6 +67,17 @@ async function rollup(srfs: Srf[]) {
 }
 
 const currentWindow = { dateStart: "2000-01-01", dateEnd: "2999-12-31" };
+
+test("contract totals count only completed submissions waiting on an SC", async () => {
+  const result = await rollup([
+    { srfSubmission: "Complete" },
+    { srfSubmission: "Complete", scSubmissionDate: "2026-10-01" },
+    { srfSubmission: "Returned", invoiceAmount: 5000 },
+    { srfSubmission: "Invoiced", invoiceAmount: 1000 },
+    { srfSubmission: "Complete", cancelled: true },
+  ]);
+  assert.equal(result.srfPendingToSc, 1);
+});
 
 test("completed submission is closed, never ongoing, even inside its job window", async () => {
   const result = await rollup([{ ...currentWindow, srfSubmission: "Complete", jobCompleted: "No" }]);

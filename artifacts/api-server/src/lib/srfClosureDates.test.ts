@@ -43,8 +43,14 @@ test("clearing or reopening cannot clear the first closure or its timestamp", ()
 
 test("closing a returned SRF dates its return and retains the first timestamp", () => {
   const patch: Record<string, unknown> = { srfSubmission: "Complete", returnCloseDate: null };
-  applySrfClosureDates({ srfClosureDate: first, srfClosedAt: stamp, srfSubmission: "Signed", returnCloseDate: null }, patch, today);
+  applySrfClosureDates({ srfClosureDate: first, srfClosedAt: stamp, srfSubmission: "Returned", returnCloseDate: null }, patch, today);
   assert.deepEqual(patch, { srfSubmission: "Complete", returnCloseDate: today });
+});
+
+test("marking a submission Returned preserves the first closure without dating another closure", () => {
+  const patch: Record<string, unknown> = { srfSubmission: "Returned", srfClosureDate: first };
+  applySrfClosureDates({ srfSubmission: "Complete", srfClosureDate: first, srfClosedAt: stamp }, patch, today);
+  assert.deepEqual(patch, { srfSubmission: "Returned" });
 });
 
 test("resaving a closed SRF never invents a return", () => {

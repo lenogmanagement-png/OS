@@ -1,4 +1,4 @@
-import type { ModuleKey, UserRole, UserStatus } from "@/lib/auth-api";
+import type { Department, ModuleKey, UserRole, UserStatus } from "@/lib/auth-api";
 
 /**
  * Client for the account profile and its admin submodule. Hand-written in
@@ -48,6 +48,9 @@ export interface AccountProfile {
 }
 
 export interface ProfilePatch {
+  firstName?: string;
+  lastName?: string;
+  department?: Department | null;
   alternativeEmail?: string | null;
   position?: string | null;
   reportingManagerId?: number | null;
@@ -111,22 +114,11 @@ export async function deleteMySignature(): Promise<void> {
   }
 }
 
-/** Display labels for the permission list. Mirrors the sidebar's sections. */
-export const MODULE_LABELS: Record<ModuleKey, string> = {
-  contract_management: "Contract Management",
-  hrms: "HRMS",
-  hr_administration: "HR Contract Administration",
-  hse: "HSE MS",
-  system: "System",
-  oebt: "OEBT",
-  operation_report: "Operation Report",
-  facility_management: "Facility Management",
-};
+export { MODULE_LABELS } from "@workspace/db/permissions";
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   super_admin: "Super Admin",
   hr_super_admin: "HR Super Admin",
-  hse_super_admin: "HSE Super Admin",
   dc_super_admin: "DC Super Admin",
   user: "User",
 };

@@ -205,6 +205,7 @@ test("contract expiry and budget risks use entire family and correct pre/post-SC
 test("running number, parent name, SC, payment, date and section filters work without global search", () => {
   const data = snapshot([
     srf(14, {
+      srfSubmission: "Complete",
       scStatus: "Submitted",
       scSubmissionDate: null,
       sectionFreeText: "Mechanical",
@@ -214,7 +215,7 @@ test("running number, parent name, SC, payment, date and section filters work wi
       scSubmissionDate: "2026-10-01",
       paymentStatus: "Paid",
     }),
-    srf(16, { dateStart: null }),
+    srf(16, { dateStart: null, srfSubmission: "Returned", sectionFreeText: "Mechanical" }),
   ]);
   const select = (args: unknown) =>
     filterContractRecords(data, recordFilters.parse(args)).rows;
@@ -499,6 +500,7 @@ test("report tools see only computed Contract Management data, cache reads, and 
 
 test("running-number/status search returns contract-only paginated matches", async () => {
   const result = await probe({
+    data: snapshot([srf(14, { runningNumber: "014", srfSubmission: "Complete" })]),
     responses: [
       tool("find_records", { query: "RN-014", scStatus: "pending" }),
       reply(),

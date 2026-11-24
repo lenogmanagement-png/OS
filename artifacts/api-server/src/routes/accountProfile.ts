@@ -1,6 +1,8 @@
 import { Router, type IRouter } from "express";
 import { eq, inArray } from "drizzle-orm";
 import { db, usersTable, signaturesTable, type PublicUser } from "@workspace/db";
+import { isDepartment, type Department } from "@workspace/db/user-departments";
+import { currentAccountPermissions } from "@workspace/db/permissions";
 import {
   requireAuth,
   requireSuperAdmin,
@@ -20,7 +22,7 @@ const router: IRouter = Router();
  * exists.
  *
  * Who may fill which part is the important split. A super admin owns the
- * factual fields (alternative email, position, reporting manager) via the
+ * factual fields (name, department, alternative email, position, reporting manager) via the
  * admin submodule below. The person themselves owns exactly one thing: their
  * signature image, which they upload from their own profile page (see
  * `/signatures/me` in routes/signatures.ts). Everything else is read-only to
@@ -57,6 +59,7 @@ function effectiveModules(user: PublicUser): ModuleKey[] {
 }
 
 async function buildProfile(user: PublicUser) {
+  const permissions = currentAccountPermissions(user);
   const [signature] = await db
     .select()
     .from(signaturesTable)
@@ -83,14 +86,15 @@ async function buildProfile(user: PublicUser) {
     companyName: user.companyName,
     department: user.department,
     subDepartment: user.subDepartment,
-    role: user.role,
+    role: permissions.role,
     status: user.status,
     reportingManager: ref(user.reportingManagerId),
 
     // Permission list, both as granted and as resolved — the page shows the
     // resolved list and uses the raw one only to explain *why* (an unmanaged
     // account reads "full access by default" rather than listing modules).
-    moduleAccess: user.moduleAccess as ModuleKey[] | null,
+    moduleAccess: permissions.moduleAccess,
+    moduleViewOnly: permissions.moduleViewOnly,
     effectiveModules: effectiveModules(user),
 
     signature: signature
@@ -177,11 +181,48 @@ router.patch("/admin/user-profiles/:id", async (req, res): Promise<void> => {
   }
 
   const patch: {
+    firstName?: string;
+    lastName?: string;
+    department?: Department | null;
+    subDepartment?: null;
     alternativeEmail?: string | null;
     position?: string | null;
     reportingManagerId?: number | null;
     updatedBy: number;
   } = { updatedBy: req.user!.id };
+
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+    res.status(400).json({ error: "A profile update is required" });
+    return;
+  }
+
+  if ("firstName" in req.body) {
+    if (typeof req.body.firstName !== "string" || !req.body.firstName.trim()) {
+      res.status(400).json({ error: "First name is required" });
+      return;
+    }
+    patch.firstName = req.body.firstName.trim();
+  }
+  if ("lastName" in req.body) {
+    if (typeof req.body.lastName !== "string") {
+      res.status(400).json({ error: "Last name must be text" });
+      return;
+    }
+    patch.lastName = req.body.lastName.trim();
+  }
+  if ("department" in req.body) {
+    const department: unknown = req.body.department;
+    if (department !== null && !isDepartment(department)) {
+      res.status(400).json({ error: "Select a valid department" });
+      return;
+    }
+    if (department !== null && existing.companyType !== "lenog") {
+      res.status(400).json({ error: "Departments can only be assigned to Lenog users" });
+      return;
+    }
+    patch.department = department;
+    if (department !== existing.department) patch.subDepartment = null;
+  }
 
   // Blank strings mean "clear this", not "store an empty string" — the
   // column is nullable and the profile page renders NULL as "Not set".
@@ -238,6 +279,10 @@ router.patch("/admin/user-profiles/:id", async (req, res): Promise<void> => {
     .where(eq(usersTable.id, id))
     .returning();
 
+  if (!updated) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
   const { passwordHash: _passwordHash, ...rest } = updated;
   res.json(await buildProfile(rest));
 });

@@ -276,15 +276,9 @@ export const contractsTable = pgTable("contracts", {
       }[]
     | null
   >(),
-  // "Pending Invoice" | "Invoiced" | "Signed" | "Complete" | null — the
-  // options offered by SRF_STATUSES in the contract form. "Complete" is the
-  // authoritative "this SRF is done" signal used across the dashboards.
-  //
-  // This comment previously read "Completed | Pending Invoice | Pending
-  // Finance's Creation" — note "Completed" with a trailing d, which is NOT
-  // the value written, plus two values nothing has ever written. Same trap
-  // that `paymentStatus` below documented for years; compare against the
-  // real values only.
+  // The form offers Pending Invoice, Invoiced, Signed, Complete and Returned.
+  // Returned means the client rejected the submission and it needs correction.
+  // Complete is the status that closes the SRF.
   srfSubmission: text("srf_submission"),
   /**
    * When this SRF became Closed — the moment `srfSubmission` first turned

@@ -9,26 +9,15 @@ import {
   insertProcessOwnerSchema,
 } from "@workspace/db";
 import { requireSuperAdmin, MODULE_KEYS, type ModuleKey } from "../middlewares/auth";
+import { MODULE_LABELS } from "@workspace/db/permissions";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
 
-/** Human labels for the modules, so the admin page and the bell agree. */
-export const MODULE_LABELS: Record<ModuleKey, string> = {
-  contract_management: "Contract Management",
-  hse: "HSE",
-  system: "System",
-  hr_administration: "HR Contract Administration",
-  hrms: "HRMS",
-  oebt: "OEBT",
-  operation_report: "Operation Report",
-  facility_management: "Facility Management",
-};
-
 /**
  * `process_owners` ships after this table's consumers, so a database that
  * hasn't had the schema pushed yet answers 503 rather than throwing a raw
- * Postgres error at the client — same guard hseManpower uses.
+ * Postgres error at the client.
  */
 async function tableReady(): Promise<boolean> {
   try {
@@ -267,9 +256,8 @@ async function monthlyPoCoverage(): Promise<{
 /**
  * Action-needed probes, one per module.
  *
- * These are DERIVED on every read rather than stored, for the same reason
- * `pimsValidity` and open-action-item `overdue` are: a stored notification
- * goes stale the moment someone fixes the underlying record, and keeping it
+ * These are derived on every read. A stored notification goes stale
+ * the moment someone fixes the underlying record, and keeping it
  * fresh would need a scheduler this deployment doesn't have. Nothing to
  * mark read, nothing to clean up — an item disappears when the condition
  * that raised it clears.

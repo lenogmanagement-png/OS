@@ -8,6 +8,8 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { parseClaim, combineClaims } from "@workspace/db/mcs-claims";
 import { UpdateContractBody, UpdateContractParams } from "@workspace/api-zod";
+import { applySrfClosureDates } from "./srfClosureDates";
+import { withMcsInvoicePeriods } from "./mcsInvoicePeriods";
 
 const source = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8");
 function evaluate(text: string, context: Record<string, unknown>) {
@@ -30,13 +32,15 @@ test("ordinary saves cannot approve or undo document approvals", async () => {
       UpdateContractResponse: { parse: (value: unknown) => value },
       canAdministerContracts: () => false, hasModuleAccess: () => true, isLockedByOther: () => null,
       usesMcsStage: async () => true, eq: () => ({}), isPaid: () => false,
+      applySrfClosureDates, todayStrKL: () => "2026-11-24",
       logActivity: async () => {}, labelOf: () => "Example", computeFields: (value: unknown) => value,
       broadcastContractUpdate() {}, broadcastChildrenChanged() {},
     }) as Function;
     let code = 200;
-    await handler({ params: { id: "1" }, user: { id: 1 }, body: { description: "After", invoiceStatus: approved ? "Draft" : "Approved", invoiceApproved: !approved, mcsDocStatus: approved ? "" : "Approved", mcsApproved: !approved } }, { status: (status: number) => { code = status; return { json() {} }; }, json() {} });
+    await handler({ params: { id: "1" }, user: { id: 1 }, body: { description: "After", srfSubmission: "Returned", invoiceStatus: approved ? "Draft" : "Approved", invoiceApproved: !approved, mcsDocStatus: approved ? "" : "Approved", mcsApproved: !approved } }, { status: (status: number) => { code = status; return { json() {} }; }, json() {} });
     assert.equal(code, 200);
     assert.equal(row.description, "After");
+    assert.equal(row.srfSubmission, "Returned");
     assert.equal(row.invoiceApproved, approved);
     assert.equal(row.mcsApproved, approved);
     assert.equal(row.invoiceStatus, approved ? "Approved" : "Draft");
@@ -48,7 +52,7 @@ for (const sorType of ["Direct SoR", "Samur SOR"]) test(`${sorType} approval req
   const text = source("../routes/contracts.ts");
   const ast = ts.createSourceFile("contracts.ts", text, ts.ScriptTarget.Latest, true);
   const fn = ast.statements.find((statement) => ts.isFunctionDeclaration(statement) && statement.name?.text === "approveMcs")!;
-  const row: any = { id: 1, mcsDocStatus: "Finalised", mcsClaimValue: "100", jobCompletionLines: [{ workerName: "Example", parentPosition: "Technician", itemCode: null, rateType: "Month", qty: 1, uom: "Pax", duration: 1, durationUnit: "Month", unitPrice: 100 }] };
+  const row: any = { id: 1, srfSubmission: "Returned", mcsDocStatus: "Finalised", mcsClaimValue: "100", jobCompletionLines: [{ workerName: "Example", parentPosition: "Technician", itemCode: null, rateType: "Month", qty: 1, uom: "Pax", duration: 1, durationUnit: "Month", unitPrice: 100 }] };
   let writes = 0;
   let periods: { snapshot: { dirty?: boolean } | null }[] = [];
   const handler = evaluate(`${fn.getText(ast)}; approveMcs`, {
@@ -61,8 +65,10 @@ for (const sorType of ["Direct SoR", "Samur SOR"]) test(`${sorType} approval req
   }) as Function;
   for (const [role, expected] of [["user", 403], ["super_admin", 200], ["dc_super_admin", 200]] as const) {
     let code = 200;
-    await handler({ params: { id: "1" }, user: { role } }, { status: (status: number) => { code = status; return { json() {} }; }, json() {} });
+    let result: { srfSubmission?: string } | undefined;
+    await handler({ params: { id: "1" }, user: { role } }, { status: (status: number) => { code = status; return { json() {} }; }, json(value: typeof result) { result = value; } });
     assert.equal(code, expected);
+    if (expected === 200) assert.equal(result?.srfSubmission, "Returned");
   }
   assert.equal(writes, 2);
   for (const snapshot of [null, { dirty: true }]) {
@@ -89,6 +95,7 @@ test("invoice import preserves the reviewed per-line amounts and total", async (
   const handler = evaluate(`const handler = ${call.arguments[1].getText(ast)}; handler`, {
     loadSrf: async () => row, jobCompletionState: async () => ({ approved: true, isSupportServices: false, label: "MCS" }),
     claimTotal: (lines: typeof line[]) => combineClaims([{ value: 0, lines, acceptedAt: "", acceptedByUserId: null, acceptedByName: null }]).value,
+    withMcsInvoicePeriods,
     db: { transaction: (run: Function) => run(tx) }, contractsTable: {}, manpowerProposalsTable: {},
     eq: () => ({}), and: () => ({}), todayStr: () => "2026-10-13", logActivity: async () => {}, labelOf: () => "Example", computeFields: (value: unknown) => value,
   }) as Function;

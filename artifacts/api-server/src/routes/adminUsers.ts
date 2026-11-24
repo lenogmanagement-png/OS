@@ -1,7 +1,7 @@
-import { isModuleKey } from "@workspace/db/permissions";
+import { currentAccountPermissions, isModuleKey } from "@workspace/db/permissions";
 import { Router, type IRouter } from "express";
 import { eq, desc } from "drizzle-orm";
-import { db, usersTable } from "@workspace/db";
+import { db, usersTable, type User } from "@workspace/db";
 import {
   requireAuth,
   requireSuperAdmin,
@@ -10,13 +10,11 @@ import {
 
 const router: IRouter = Router();
 
-function toPublicUser<
-  T extends { passwordHash: string; passwordResetToken?: string | null },
->(user: T) {
+function toPublicUser(user: User) {
   // The reset token is a credential in its own right — it never leaves
   // the one response that mints it.
   const { passwordHash, passwordResetToken, ...rest } = user;
-  return rest;
+  return { ...rest, ...currentAccountPermissions(user) };
 }
 
 // Every route below requires an approved, authenticated super admin.
@@ -176,11 +174,8 @@ router.patch(
   },
 );
 
-// Set a user's role: "user", "hr_super_admin" (HRMS control plus salary-band
-// visibility), "hse_super_admin" (HSE control plus deleting UAUC reports),
-// "dc_super_admin" (Contract Management, with every super-admin action inside
-// it) or "super_admin". No departmental role reaches outside its own module —
-// see USER_ROLES.
+// Set a user's role using USER_ROLES. HR super admins have the additional
+// offer-letter deletion permission when they have HR Contract Administration access.
 // Self-demotion is blocked so a super admin can't accidentally lock everyone
 // (including themselves) out of the Admin module.
 router.patch("/admin/users/:id/role", async (req, res): Promise<void> => {

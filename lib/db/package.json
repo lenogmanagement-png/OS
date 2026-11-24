@@ -9,6 +9,7 @@
     "./mcs-claims": "./src/mcsClaims.ts",
     "./samur-claims": "./src/samurClaims.ts",
     "./permissions": "./src/permissions.ts",
+    "./user-departments": "./src/userDepartments.ts",
     "./support-services-cost-plans": "./src/supportServicesCostPlans.ts"
   },
   "scripts": {

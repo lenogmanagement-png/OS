@@ -6,6 +6,14 @@
 // an SRF is "done" once Stage 6 (Submission & Payment) is complete. Stage 7
 // (Remark & Priority) is optional and never blocks completion or progress.
 
+export const SRF_SUBMISSION_STATUSES = [
+  "Pending Invoice",
+  "Invoiced",
+  "Signed",
+  "Complete",
+  "Returned",
+];
+
 export type StageInput = {
   ctrNumber?: string | null;
   type?: string | null;
@@ -37,10 +45,9 @@ export type StageInput = {
  *
  * Two things can say so. The Job Completed flag is the direct statement,
  * but submitting the SRF is the same statement made downstream: an SRF
- * whose Submission Status is "Complete" has been closed out with the
- * client, which cannot happen before the job is done. In practice the
- * flag is often left untouched once the paperwork moves on, so reading
- * only that column reported finished jobs as still running.
+ * marked Complete or Returned has reached the client after the field work
+ * finished. A return reopens the submission for correction. The Job
+ * Completed flag can be blank on older SRFs that already reached the client.
  *
  * Every "is the job done / is it still ongoing" question in the app goes
  * through here — the mirror of this rule on the server lives in
@@ -50,7 +57,11 @@ export function isJobCompleted(v: {
   jobCompleted?: string | null;
   srfSubmission?: string | null;
 }): boolean {
-  return v.jobCompleted === "Yes" || v.srfSubmission === "Complete";
+  return (
+    v.jobCompleted === "Yes" ||
+    v.srfSubmission === "Complete" ||
+    v.srfSubmission === "Returned"
+  );
 }
 
 const str = (v: unknown): boolean =>
@@ -186,7 +197,7 @@ export function totalCompletedStages(v: StageInput): number {
  * Every stored value of `srfSubmission` that means "this SRF is finished".
  *
  * There are two, and the difference is a trailing "d". The form and the SRF
- * list only ever offer "Complete" (SRF_STATUSES in contract-form.tsx), but
+ * list offer "Complete" as the only completed status, but
  * the bulk import path wrote "Completed", and the live table holds far more
  * of the latter than the former. Treating only "Complete" as done reports
  * every imported SRF as still ongoing.
@@ -229,10 +240,11 @@ export function isFullyComplete(v: StageInput): boolean {
  * and on one contract it read RM 519,828 where RM 37,775 was owed.
  */
 export function isAwaitingSc(v: {
+  cancelled?: boolean | null;
   srfSubmission?: string | null;
   scSubmissionDate?: string | null;
 }): boolean {
-  return isSubmissionComplete(v.srfSubmission) && !v.scSubmissionDate;
+  return !v.cancelled && isFullyComplete(v) && !v.scSubmissionDate?.trim();
 }
 
 /**
