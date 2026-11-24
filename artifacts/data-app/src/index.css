@@ -326,6 +326,45 @@
   }
 }
 
+.contract-overview-card {
+  position: relative;
+}
+
+@media screen and (hover: hover) {
+  .contract-overview-card:hover {
+    border-color: hsl(var(--ring) / 0.6);
+    box-shadow: var(--shadow-sm), 0 0 16px hsl(var(--ring) / 0.24);
+  }
+}
+
+@media screen and (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .contract-overview-card {
+    transition: border-color 180ms ease-out, box-shadow 180ms ease-out;
+  }
+
+  .contract-overview-card:hover::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(
+      105deg,
+      transparent 40%,
+      hsl(var(--ring) / 0.10) 46%,
+      hsl(var(--ring) / 0.23) 52%,
+      transparent 60%
+    );
+    background-size: 300% 100%;
+    animation: contract-overview-shine 650ms ease-out both;
+  }
+}
+
+@keyframes contract-overview-shine {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
 /* Crisper page titles on screen. Tighter tracking can only make a heading
    narrower, so no line wraps differently; printed documents are excluded. */
 @media screen {

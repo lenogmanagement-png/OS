@@ -1,8 +1,8 @@
 import { ClassicStyle } from "@/lib/style-scope";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useLocation, useParams, useSearch, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Layers } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,15 +28,68 @@ interface DrilldownResponse {
   })[];
 }
 
-const money = (value: number | string | null | undefined) => {
-  if (value == null || value === "") return "—";
+const moneyValue = (value: number | string | null | undefined) => {
+  if (value == null || value === "") return null;
   const amount = Number(value);
-  return Number.isFinite(amount)
-    ? `RM ${amount.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-    : "—";
+  return Number.isFinite(amount) ? amount : null;
 };
 
-function DrilldownTable({ rows }: { rows: DrilldownResponse["rows"] }) {
+const money = (value: number | string | null | undefined) => {
+  const amount = moneyValue(value);
+  return amount == null
+    ? "—"
+    : `RM ${amount.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
+
+type AmountField = "poValue" | "invoiceAmount";
+
+function DrilldownTable({
+  rows,
+  pendingToSc,
+}: {
+  rows: DrilldownResponse["rows"];
+  pendingToSc: boolean;
+}) {
+  const [sort, setSort] = useState<{ field: AmountField; direction: "ascending" | "descending" } | null>(null);
+  const sortedRows = useMemo(() => {
+    if (!pendingToSc || !sort) return rows;
+    return [...rows].sort((a, b) => {
+      const left = moneyValue(a[sort.field]);
+      const right = moneyValue(b[sort.field]);
+      if (left == null || right == null) return Number(left == null) - Number(right == null);
+      return sort.direction === "ascending" ? left - right : right - left;
+    });
+  }, [rows, pendingToSc, sort]);
+  const invoiceTotal = pendingToSc
+    ? rows.reduce((sum, row) => sum + (moneyValue(row.invoiceAmount) ?? 0), 0)
+    : 0;
+
+  const amountHeader = (field: AmountField, label: string) => {
+    const direction = sort?.field === field ? sort.direction : undefined;
+    const Icon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowUpDown;
+    return (
+      <th
+        scope="col"
+        aria-sort={pendingToSc ? direction : undefined}
+        className="px-3 py-2 text-right font-semibold whitespace-nowrap"
+      >
+        {pendingToSc ? (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-sm hover:underline focus-visible:outline focus-visible:outline-2"
+            onClick={() => setSort({
+              field,
+              direction: direction === "ascending" ? "descending" : "ascending",
+            })}
+          >
+            {label}
+            <Icon className="h-3 w-3" aria-hidden="true" />
+          </button>
+        ) : label}
+      </th>
+    );
+  };
+
   return (
     <div className="overflow-auto rounded-lg border">
       <table className="w-full text-xs border-collapse">
@@ -57,24 +110,14 @@ function DrilldownTable({ rows }: { rows: DrilldownResponse["rows"] }) {
             >
               Quotation Value
             </th>
-            <th
-              scope="col"
-              className="px-3 py-2 text-right font-semibold whitespace-nowrap"
-            >
-              PO Value
-            </th>
+            {amountHeader("poValue", "PO Value")}
             <th
               scope="col"
               className="px-3 py-2 text-left font-semibold whitespace-nowrap"
             >
               SRF Submission
             </th>
-            <th
-              scope="col"
-              className="px-3 py-2 text-right font-semibold whitespace-nowrap"
-            >
-              Invoice Amount
-            </th>
+            {amountHeader("invoiceAmount", "Invoice Amount")}
             <th
               scope="col"
               className="px-3 py-2 text-left font-semibold whitespace-nowrap"
@@ -84,7 +127,7 @@ function DrilldownTable({ rows }: { rows: DrilldownResponse["rows"] }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {sortedRows.map((row) => (
             <tr
               key={row.id}
               className="border-b last:border-0 hover:bg-muted/20"
@@ -122,6 +165,20 @@ function DrilldownTable({ rows }: { rows: DrilldownResponse["rows"] }) {
             </tr>
           ))}
         </tbody>
+        {pendingToSc && (
+          <tfoot className="border-t bg-muted font-semibold">
+            <tr>
+              <th scope="row" className="px-3 py-2 text-left whitespace-nowrap">
+                Total SRFs: {rows.length.toLocaleString("en-MY")}
+              </th>
+              <td colSpan={4} />
+              <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                {money(invoiceTotal)}
+              </td>
+              <td />
+            </tr>
+          </tfoot>
+        )}
       </table>
     </div>
   );
@@ -241,7 +298,7 @@ function DashboardSrfDrilldownContent({
           No SRFs in this bucket under the current filters.
         </div>
       ) : embedded ? (
-        <DrilldownTable rows={rows} />
+        <DrilldownTable rows={rows} pendingToSc={bucket === "pendingToSc"} />
       ) : (
         <SrfList
           records={rows}

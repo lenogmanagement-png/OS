@@ -81,7 +81,6 @@ import ManpowerPoSrfTracking from "@/components/manpower-po-srf-tracking";
 import { AccrualTable } from "@/components/accrual-table";
 import { ManpowerUtilisationTable } from "@/components/manpower-utilisation-table";
 import { CommercialDashboard } from "@/pages/dashboard";
-import { ContractDashboardReport } from "@/components/contract-dashboard-report";
 import { SupportServicesCostPlanTab } from "@/components/support-services-cost-plan";
 import ContractInternalAnalysis from "@/components/contract-internal-analysis";
 import ContractForm from "@/pages/contract-form";
@@ -99,7 +98,6 @@ import {
   contractLifecycleStatus,
   CONTRACT_STATUS_COLORS,
 } from "@/lib/contract-status";
-import { ContractReportDialog } from "@/components/contract-report-dialog";
 import { SrfTransmittalDialog } from "@/components/srf-transmittal-dialog";
 import { TransmittalTab } from "@/components/transmittal-tab";
 import { ManpowerPersonalDetailsDialog } from "@/components/manpower-personal-details-dialog";
@@ -416,8 +414,6 @@ export default function ContractWorkspace() {
       return;
     showSrf(target);
   };
-  const [reportOpen, setReportOpen] = useState(false);
-  const [dashboardReportOpen, setDashboardReportOpen] = useState(false);
   const [transmittalOpen, setTransmittalOpen] = useState(false);
   const { user } = useAuth();
   const { presenting } = usePresentationMode();
@@ -660,16 +656,7 @@ export default function ContractWorkspace() {
             )}
           </div>
         </div>
-        <div className="flex gap-2 shrink-0">
-          <Button
-            size="sm"
-            variant="outline"
-            className="gap-1.5"
-            onClick={() => setReportOpen(true)}
-          >
-            <FileOutput className="w-3.5 h-3.5" />
-            Generate Report
-          </Button>
+        <div className="shrink-0">
           <Link href={`/contracts/${c.id}/edit`}>
             <Button size="sm" variant="outline" className="gap-1.5">
               <FileText className="w-3.5 h-3.5" />
@@ -678,20 +665,13 @@ export default function ContractWorkspace() {
           </Link>
         </div>
       </div>
-      <ContractReportDialog
-        contract={c}
-        srfs={(children.data ?? []) as any[]}
-        rollup={rollup}
-        open={reportOpen}
-        onOpenChange={setReportOpen}
-      />
 
       <Tabs
         // The SRF List group's sub-tabs all light up its one trigger here.
         value={isSrfSubtab(tab) ? "contract-records" : tab}
         onValueChange={changeTab}
       >
-        <TabsList className="h-9 flex-wrap gap-y-1">
+        <TabsList className="h-auto min-h-9 flex-wrap justify-start gap-y-1">
           {PARENT_TABS.filter((t) =>
             (t.id !== "internal" || !presenting) &&
             (t.id !== "cost-planning" || (isSupportServices && !presenting))
@@ -711,7 +691,7 @@ export default function ContractWorkspace() {
         </TabsList>
 
         <TabsContent value="overview" className="mt-4 space-y-4">
-          <div className="bg-card border rounded-lg overflow-hidden">
+          <div className="contract-overview-card bg-card border rounded-lg overflow-hidden">
             <div className="bg-muted/30 px-4 py-2.5 border-b">
               <h3 className="text-sm font-semibold">Contract Details</h3>
             </div>
@@ -819,24 +799,7 @@ export default function ContractWorkspace() {
             not wait on `children`, and with Internal Analysis promoted to a
             tab of its own there is nothing left here to tab between. */}
         <TabsContent value="analysis" className="mt-4 space-y-3">
-          <div className="flex justify-end">
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1.5"
-              onClick={() => setDashboardReportOpen(true)}
-            >
-              <FileText className="w-3.5 h-3.5" />
-              Generate Report
-            </Button>
-          </div>
           <CommercialDashboard lockedContractId={id as number} embedded />
-          <ContractDashboardReport
-            contractId={id as number}
-            contract={c}
-            open={dashboardReportOpen}
-            onOpenChange={setDashboardReportOpen}
-          />
         </TabsContent>
 
         <TabsContent value="contract-records" className="mt-4">
@@ -1256,7 +1219,7 @@ function MetricCard({
 }) {
   const t = METRIC_TONES[tone] ?? METRIC_TONES.primary;
   return (
-    <div className="bg-card border rounded-lg p-3.5 flex flex-col gap-2">
+    <div className="contract-overview-card bg-card border rounded-lg p-3.5 flex flex-col gap-2">
       <div
         className={`w-8 h-8 rounded-md flex items-center justify-center ${t.bg}`}
       >

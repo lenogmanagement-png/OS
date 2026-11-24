@@ -1,4 +1,4 @@
-type SheetPeriod = {
+export type SheetPeriod = {
   id: number;
   month: number;
   year: number;
@@ -19,6 +19,26 @@ function isoDay(value: string): Date | null {
     : null;
 }
 
+export function mcsPeriodBounds(sheet: SheetPeriod) {
+  if (sheet.dateFrom && sheet.dateTo) {
+    const start = isoDay(sheet.dateFrom);
+    const end = isoDay(sheet.dateTo);
+    return start && end && end >= start ? { start, end } : null;
+  }
+  if (
+    !Number.isInteger(sheet.year) ||
+    sheet.year < 1000 ||
+    sheet.year > 9999 ||
+    !Number.isInteger(sheet.month) ||
+    sheet.month < 1 ||
+    sheet.month > 12
+  ) return null;
+  return {
+    start: new Date(Date.UTC(sheet.year, sheet.month - 1, 1)),
+    end: new Date(Date.UTC(sheet.year, sheet.month, 0)),
+  };
+}
+
 /** First and last calendar days with positive work, across every MCS range. */
 export function mcsPlottedDates(
   sheets: SheetPeriod[],
@@ -26,24 +46,8 @@ export function mcsPlottedDates(
 ): { startDate: string | null; date: string | null } {
   const periods = new Map<number, { start: Date; end: Date }>();
   for (const sheet of sheets) {
-    const custom = !!sheet.dateFrom && !!sheet.dateTo;
-    if (
-      !custom &&
-      (!Number.isInteger(sheet.year) ||
-        sheet.year < 1000 ||
-        sheet.year > 9999 ||
-        !Number.isInteger(sheet.month) ||
-        sheet.month < 1 ||
-        sheet.month > 12)
-    )
-      continue;
-    const start = custom
-      ? isoDay(sheet.dateFrom!)
-      : new Date(Date.UTC(sheet.year, sheet.month - 1, 1));
-    const end = custom
-      ? isoDay(sheet.dateTo!)
-      : new Date(Date.UTC(sheet.year, sheet.month, 0));
-    if (start && end && end >= start) periods.set(sheet.id, { start, end });
+    const bounds = mcsPeriodBounds(sheet);
+    if (bounds) periods.set(sheet.id, bounds);
   }
   let earliest: string | null = null;
   let latest: string | null = null;

@@ -1,7 +1,6 @@
 /**
- * Utilisation By Section — the shaping shared by the dashboard tab and the
- * dark presentation export, so the two can differ in styling but never in
- * which months, which Sections or which figures they draw.
+ * Utilisation By Section — types shared by the dashboard and export, plus
+ * the stacked chart shaping for the interactive dashboard tab.
  *
  * The figures come from `/api/dashboard/commercial-summary`
  * (`sectionUtilisation`, `sectionMonthly`), grouped by the descriptive

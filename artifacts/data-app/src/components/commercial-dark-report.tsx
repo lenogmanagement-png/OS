@@ -45,15 +45,13 @@ import { Button } from "@/components/ui/button";
 import { printArea } from "@/lib/print-utils";
 import { compactAmount, StackedBarLabels, barTopLabel, pointLabel } from "@/components/commercial-sheet-kit";
 import { orderJobTypes } from "@/lib/chart-palette";
-import { buildHoltSeries } from "@/lib/forecast";
+import { buildProjectedStageRows } from "@/lib/forecast";
 /**
  * The company logo (square, on its own white ground — a JPEG, so no
  * transparency). The masthead shows it on a small white tile; see Sheet.
  */
 import logoUrl from "@assets/logo lenog.jpeg";
 import {
-  buildSectionMonthly,
-  sectionMonthlyLabels,
   SECTION_MONTHLY_MONTHS,
   type SectionMonthlyRow,
   type SectionUtilisationRow,
@@ -213,33 +211,35 @@ function StageLabels(props: any) {
           are named by the cards below, and this line is the only mark on the
           sheet with nothing else to name it. Inside rather than under, so it
           sits with the line it describes. */}
-      <g
-        transform={`translate(${(offset?.left ?? 0) + 10}, ${
-          (offset?.top ?? 0) + (offset?.height ?? 0) / 2
-        })`}
-      >
-        <rect
-          x={-4}
-          y={-11}
-          width={148}
-          height={22}
-          rx={4}
-          fill={PAGE}
-          opacity={0.82}
-        />
-        <line
-          x1={0}
-          y1={0}
-          x2={18}
-          y2={0}
-          stroke={INK}
-          strokeWidth={1.6}
-          strokeDasharray="5 3"
-        />
-        <text x={24} y={0} dominantBaseline="central" fontSize={7.5} fill={INK}>
-          Projected Amount · 12 months · ±10%
-        </text>
-      </g>
+      {rows.some((row: { projected: number | null }) => row.projected != null) && (
+        <g
+          transform={`translate(${(offset?.left ?? 0) + 10}, ${
+            (offset?.top ?? 0) + (offset?.height ?? 0) / 2
+          })`}
+        >
+          <rect
+            x={-4}
+            y={-11}
+            width={196}
+            height={22}
+            rx={4}
+            fill={PAGE}
+            opacity={0.82}
+          />
+          <line
+            x1={0}
+            y1={0}
+            x2={18}
+            y2={0}
+            stroke={INK}
+            strokeWidth={1.6}
+            strokeDasharray="5 3"
+          />
+          <text x={24} y={0} dominantBaseline="central" fontSize={7.5} fill={INK}>
+            Projected PO Value · 12 months · Monthly rate ±10%
+          </text>
+        </g>
+      )}
     </g>
   );
 }
@@ -1599,59 +1599,7 @@ export function CommercialDarkReport({
    * between two curves is value that has cleared one stage and not the next,
    * and that is unreadable at a quarter of a page.
    */
-  /**
-   * The projection, carried a year past the last month with data.
-   *
-   * The same one-step-ahead Holt estimate the Analysis tab's Forecast vs
-   * Actual draws, through the same helper — so the sheet cannot disagree with
-   * the screen about what the trend says. The horizon is set by handing the
-   * helper a contract end twelve months after the last actual, which is how it
-   * takes a horizon at all.
-   *
-   * It is plotted against the PO curve: both are cumulative PO value, so the
-   * projection continues the line it belongs to rather than floating over the
-   * stack.
-   */
-  const projection = (() => {
-    const monthly = d?.netTransactionMonthly ?? [];
-    if (monthly.length === 0) return [];
-    const last = monthly[monthly.length - 1].month;
-    const [y, m] = last.split("-").map(Number);
-    const end = new Date(y, m - 1 + 12, 1);
-    return buildHoltSeries(
-      monthly,
-      `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-01`,
-    );
-  })();
-
-  /**
-   * The stage curves and the projection on one axis.
-   *
-   * Merged by month rather than concatenated: the projection runs past the
-   * last stage month, and a month either series is missing has to exist as a
-   * row with nulls in it or Recharts drops the x position entirely.
-   */
-  const stageRows = (() => {
-    const byMonth = new Map<string, any>();
-    for (const r of sCurve.data?.series ?? []) byMonth.set(r.month, { ...r });
-    for (const r of projection) {
-      const row = byMonth.get(r.month) ?? {
-        month: r.month,
-        po: null,
-        srf: null,
-        sc: null,
-        payment: null,
-      };
-      row.projected = r.holt;
-      // ±10% of the projection, drawn as an error bar on each month.
-      row.projectedErr = r.holt == null ? null : Math.abs(r.holt) * 0.1;
-      // The same ±10% as a range, for the shaded band along the error bars.
-      row.projectedBand =
-        r.holt == null ? null : [r.holt - row.projectedErr, r.holt + row.projectedErr];
-      byMonth.set(r.month, row);
-    }
-    return [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month));
-  })();
+  const stageRows = buildProjectedStageRows(sCurve.data?.series ?? []);
 
   const sheetTwo =
     d && sCurve.data && !sCurveEmpty ? (
@@ -1721,10 +1669,9 @@ export function CommercialDarkReport({
                 sheet not already spoken for by a stage. Dashed for the same
                 reason — a solid white line among four solid coloured ones
                 would read as a fifth stage. */}
-            {/* The ±10% band, shaded between the error bars' ends, drawn
-                under the projection line. */}
+            {/* The shaded band uses ±10% of the monthly PO rate. */}
             <Area
-              type="monotone"
+              type="linear"
               dataKey="projectedBand"
               stroke="none"
               fill={INK}
@@ -1734,9 +1681,9 @@ export function CommercialDarkReport({
               isAnimationActive={false}
             />
             <Line
-              type="monotone"
+              type="linear"
               dataKey="projected"
-              name="Projected Amount"
+              name="Projected PO Value"
               stroke={INK}
               strokeWidth={1.6}
               strokeDasharray="5 3"
@@ -1829,16 +1776,11 @@ export function CommercialDarkReport({
    * panels.
    */
   const utilisation = d?.sectionUtilisation ?? [];
-  const monthly = buildSectionMonthly(d?.sectionMonthly ?? []);
-  const monthlyShades = greenRamp(monthly.groups.length);
-  const monthlyLabels = sectionMonthlyLabels({
-    ink: INK,
-    halo: PANEL,
-    format: MYR,
-    fontSize: 7.5,
-    stackTotal: monthly.stackTotal,
-  });
-  const monthlyRows = monthly.rows.map((r) => ({ ...r, label: monthLabel(String(r.month)) }));
+  const monthlyRows = (d?.sectionMonthly ?? []).slice(-SECTION_MONTHLY_MONTHS).map((row) => ({
+    label: monthLabel(row.month),
+    po: Object.values(row.po).reduce((sum, value) => sum + value, 0),
+    sc: Object.values(row.sc).reduce((sum, value) => sum + value, 0),
+  }));
   const barsW = Math.floor((CANVAS_W - 16 - 12) / 3) - 18;
   const barsH = SECTION_BARS_H - 36;
 
@@ -1869,7 +1811,7 @@ export function CommercialDarkReport({
           />
         </div>
         <Panel style={{ height: SECTION_MONTHLY_PANEL_H }}>
-          <PanelTitle>{`PO Value and SC Value per Month, by Section (latest ${SECTION_MONTHLY_MONTHS} months)`}</PanelTitle>
+          <PanelTitle>{`PO Value and SC Value per Month (latest ${SECTION_MONTHLY_MONTHS} months)`}</PanelTitle>
           {monthlyRows.length === 0 ? (
             <p style={{ fontSize: 10, color: MUTED, textAlign: "center", padding: "60px 0" }}>
               No data
@@ -1878,9 +1820,7 @@ export function CommercialDarkReport({
             <>
               <BarChart
                 width={CANVAS_W - 16 - 18}
-                // Panel padding and title, then room for a legend that wraps to
-                // two lines with seven entries, and the two-line note.
-                height={SECTION_MONTHLY_PANEL_H - 18 - 16 - 62}
+                height={SECTION_MONTHLY_PANEL_H - 18 - 16 - 42}
                 data={monthlyRows}
                 margin={{ top: 14, right: 8, left: 4, bottom: 0 }}
                 barGap={2}
@@ -1894,48 +1834,17 @@ export function CommercialDarkReport({
                   width={52}
                   tickFormatter={(v: number) => MYR(v)}
                 />
-                {monthly.groups.map((g, i) => (
-                  <Bar
-                    key={`po_${i}`}
-                    stackId="po"
-                    dataKey={`po_${i}`}
-                    fill={monthlyShades[i]}
-                    isAnimationActive={false}
-                  >
-                    <LabelList content={monthlyLabels.segmentLabel} />
-                    {i === monthly.groups.length - 1 && (
-                      <LabelList content={monthlyLabels.stackLabel("po")} />
-                    )}
-                  </Bar>
-                ))}
-                {monthly.groups.map((g, i) => (
-                  <Bar
-                    key={`sc_${i}`}
-                    stackId="sc"
-                    dataKey={`sc_${i}`}
-                    fill={monthlyShades[i]}
-                    fillOpacity={0.5}
-                    stroke={TEAL}
-                    strokeWidth={0.75}
-                    isAnimationActive={false}
-                  >
-                    <LabelList content={monthlyLabels.segmentLabel} />
-                    {i === monthly.groups.length - 1 && (
-                      <LabelList content={monthlyLabels.stackLabel("sc")} />
-                    )}
-                  </Bar>
-                ))}
+                <Bar dataKey="po" name="PO Value" fill={TEAL} isAnimationActive={false}>
+                  <LabelList position="top" fill={INK} fontSize={8} formatter={(value: number) => value ? MYR(value) : ""} />
+                </Bar>
+                <Bar dataKey="sc" name="SC Value" fill={SC_BAR} isAnimationActive={false}>
+                  <LabelList position="top" fill={INK} fontSize={8} formatter={(value: number) => value ? MYR(value) : ""} />
+                </Bar>
               </BarChart>
-              <DarkLegend
-                items={monthly.groups.map((g, i) => [
-                  `${g}  PO ${MYR(monthly.groupTotals[i].po)} · SC ${MYR(monthly.groupTotals[i].sc)}`,
-                  monthlyShades[i],
-                ])}
-              />
+              <DarkLegend items={[["PO Value", TEAL], ["SC Value", SC_BAR]]} />
               <p style={{ fontSize: 8, color: MUTED, textAlign: "center", margin: "2px 0 0" }}>
-                In each month the solid bar is PO value (by job start month) and the lighter bar
-                beside it is SC value (invoice amount of those SRFs with an SC submitted), both by SRF start month. SRFs with no
-                Section are not shown.
+                Totals include all assigned sections, grouped by SRF start month. SC value is the
+                invoice amount for SRFs with an SC submitted.
               </p>
             </>
           )}

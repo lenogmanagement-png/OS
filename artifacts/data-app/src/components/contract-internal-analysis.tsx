@@ -1,4 +1,16 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  Activity,
+  Calculator,
+  ClipboardCheck,
+  ClipboardList,
+  Clock,
+  Coins,
+  Percent,
+  Receipt,
+  TrendingDown,
+  Wallet,
+} from "lucide-react";
 import {
   ResponsiveContainer,
   Tooltip,
@@ -23,26 +35,31 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { legendCaps } from "@/lib/chart-palette";
-import { listContractManhours } from "@/lib/contract-manhours-api";
+import { STATUS_COLORS } from "@/lib/chart-palette";
+import { listContractManhours, listContractOvertimeHours } from "@/lib/contract-manhours-api";
 import { srfStatus } from "@/lib/srf-stages";
 import {
   ALL,
-  COLORS,
-  ChartCard,
-  EmptyChart,
-  Filter,
   HOURS,
-  KpiCard,
   MYR,
-  MiniCounter,
   MONTHS,
   monthKey,
   monthLabel,
   parseDate,
   refDate,
-  useSeriesColors,
 } from "@/components/contract-analysis";
+import {
+  greenRamp,
+  sheetMoney,
+  sheetStages,
+  SheetKpi,
+  SheetLegend,
+  SheetMoneyCard,
+  SheetPanel,
+  SheetPanelTitle,
+  useSheetPalette,
+  type SheetPalette,
+} from "@/components/commercial-sheet-kit";
 
 /**
  * Internal Analysis — the inward-facing half of the contract's analytics.
@@ -65,9 +82,7 @@ import {
 const PCT = (n: number | null | undefined) =>
   n == null || !isFinite(n) ? "—" : `${(n * 100).toFixed(1)}%`;
 
-/** Positive money is emerald, a loss is rose — used by the margin chart. */
-const GAIN = "#1a936b";
-const LOSS = "#e23670";
+const formatOtHours = new Intl.NumberFormat("en-MY", { maximumFractionDigits: 2 });
 
 /** The five cost lines Stage 4 itemises, in the order the form asks for them. */
 const COST_LINES = [
@@ -87,6 +102,47 @@ const num = (v: unknown): number => {
 const srfLabel = (r: any): string =>
   r.srfReference || r.srfNumber || r.description || `SRF #${r.id}`;
 
+function InternalChart({
+  p,
+  title,
+  subtitle,
+  children,
+}: {
+  p: SheetPalette;
+  title: string;
+  subtitle: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="min-w-0 px-2 py-2">
+      <SheetPanelTitle p={p} as="h3">{title}</SheetPanelTitle>
+      <p className="mb-2 text-center text-[10px]" style={{ color: p.muted }}>{subtitle}</p>
+      {children}
+    </div>
+  );
+}
+
+function InternalChartRow({ p, children }: { p: SheetPalette; children: ReactNode }) {
+  return (
+    <SheetPanel p={p}>
+      <div
+        className="grid grid-cols-1 divide-y divide-[var(--sheet-line)] lg:grid-cols-2 lg:divide-x lg:divide-y-0"
+        style={{ "--sheet-line": p.line } as CSSProperties}
+      >
+        {children}
+      </div>
+    </SheetPanel>
+  );
+}
+
+function EmptyChart({ p, height }: { p: SheetPalette; height: number }) {
+  return (
+    <div className="grid place-items-center text-xs" style={{ height, color: p.muted }}>
+      No data for the selected filters.
+    </div>
+  );
+}
+
 export default function ContractInternalAnalysis({
   records,
   contractId,
@@ -101,7 +157,7 @@ export default function ContractInternalAnalysis({
   const [status, setStatus] = useState<string>(ALL);
   const [year, setYear] = useState<string>(ALL);
   const [month, setMonth] = useState<string>(ALL);
-  const seriesColors = useSeriesColors();
+  const sheet = useSheetPalette();
 
   const filtersActive =
     section !== ALL ||
@@ -124,36 +180,45 @@ export default function ContractInternalAnalysis({
   const sectionOptions = useMemo(() => optionsOf((r) => r.section), [records]);
   const locationOptions = useMemo(() => optionsOf((r) => r.plant), [records]);
   const jobTypeOptions = useMemo(() => optionsOf((r) => r.jobType), [records]);
+  const overtime = useQuery({
+    queryKey: ["contract-overtime-hours", contractId],
+    queryFn: () => listContractOvertimeHours(contractId as number),
+    enabled: !!contractId,
+  });
   const yearOptions = useMemo(() => {
     const s = new Set<number>();
     for (const r of records) {
       const dt = parseDate(refDate(r));
       if (dt) s.add(dt.getFullYear());
     }
+    for (const row of overtime.data ?? []) s.add(Number(row.month.slice(0, 4)));
     return Array.from(s).sort((a, b) => b - a);
-  }, [records]);
+  }, [records, overtime.data]);
 
-  /** Every filter except the period, which is applied per date column. */
-  const inPeriod = (d?: string | null): boolean => {
+  /** The SRF period filter uses the record's representative date. */
+  const inPeriod = useCallback((d?: string | null): boolean => {
     if (year === ALL && month === ALL) return true;
     const dt = parseDate(d);
     if (!dt) return false;
     if (year !== ALL && dt.getFullYear() !== Number(year)) return false;
     if (month !== ALL && dt.getMonth() + 1 !== Number(month)) return false;
     return true;
-  };
+  }, [year, month]);
 
-  const scoped = useMemo(
+  const matchingRecords = useMemo(
     () =>
       records.filter(
         (r) =>
           (section === ALL || r.section === section) &&
           (location === ALL || r.plant === location) &&
           (jobType === ALL || r.jobType === jobType) &&
-          (status === ALL || srfStatus(r) === status) &&
-          inPeriod(refDate(r)),
+          (status === ALL || srfStatus(r) === status),
       ),
-    [records, section, location, jobType, status, year, month],
+    [records, section, location, jobType, status],
+  );
+  const scoped = useMemo(
+    () => matchingRecords.filter((r) => inPeriod(refDate(r))),
+    [matchingRecords, inPeriod],
   );
 
   // ── Manhours, joined to the SRFs already on this page ────────────────
@@ -385,262 +450,237 @@ export default function ContractInternalAnalysis({
       .slice(0, 12);
   }, [scoped]);
 
-  /** SRFs carrying overtime, month by month. */
+  /** Use the work month for the period filter and the SRF for the other filters. */
   const otByMonth = useMemo(() => {
-    const acc = new Map<string, { withOt: number; without: number }>();
-    for (const r of scoped) {
-      const mk = monthKey(refDate(r));
-      if (!mk) continue;
-      const cell = acc.get(mk) ?? { withOt: 0, without: 0 };
-      if (r.mcsHasOt || r.docOtForm || r.subOtForm) cell.withOt += 1;
-      else cell.without += 1;
-      acc.set(mk, cell);
+    const srfIds = new Set(matchingRecords.map((r) => r.id));
+    const acc = new Map<string, { normalOtHours: number; sunPhOtHours: number }>();
+    for (const row of overtime.data ?? []) {
+      if (!srfIds.has(row.srfId)) continue;
+      const [workYear, workMonth] = row.month.split("-");
+      if (year !== ALL && workYear !== year) continue;
+      if (month !== ALL && Number(workMonth) !== Number(month)) continue;
+      const cell = acc.get(row.month) ?? { normalOtHours: 0, sunPhOtHours: 0 };
+      cell.normalOtHours += row.normalOtHours;
+      cell.sunPhOtHours += row.sunPhOtHours;
+      acc.set(row.month, cell);
     }
-    return Array.from(acc.keys())
-      .sort()
-      .map((mk) => ({ month: monthLabel(mk), ...acc.get(mk)! }));
-  }, [scoped]);
+    return [...acc.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([mk, hours]) => ({ month: monthLabel(mk), ...hours }));
+  }, [matchingRecords, month, overtime.data, year]);
 
-  const axis = { tick: { fontSize: 11 }, stroke: "hsl(var(--muted-foreground))" };
-  const tooltipStyle = {
-    background: "hsl(var(--card))",
-    border: "1px solid hsl(var(--border))",
-    borderRadius: 8,
-    fontSize: 12,
+  const axis = {
+    tick: { fontSize: 9, fill: sheet.muted },
+    tickLine: false,
+    axisLine: false,
   };
+  const grid = { stroke: sheet.line, strokeDasharray: "2 3" };
+  const tooltip = {
+    contentStyle: {
+      backgroundColor: sheet.panel,
+      border: `1px solid ${sheet.line}`,
+      borderRadius: 8,
+      fontSize: 11,
+      color: sheet.ink,
+    },
+    itemStyle: { color: sheet.ink },
+    cursor: { fill: sheet.muted, opacity: 0.15 },
+  };
+  const neutral = sheet.dark ? sheet.ink : sheet.muted;
+  const marginColour = sheetStages(sheet)[0].colour;
+  const otherGreen = greenRamp(3, sheet)[1];
+  const compositionColours = greenRamp(costComposition.data.length, sheet);
+  const manhourColours = greenRamp(hoursBySectionMonth.series.length, sheet);
+  const lossColour = STATUS_COLORS.critical[sheet.dark ? "dark" : "light"];
+  const legend = (
+    <Legend content={({ payload = [] }) => (
+      <SheetLegend
+        p={sheet}
+        items={payload.map((entry) => ({
+          name: String(entry.value),
+          colour: entry.color ?? sheet.teal,
+          line: entry.type === "line" || entry.type === "plainline",
+        }))}
+      />
+    )} />
+  );
+
+  const filters = [
+    { label: "Sub-CTR", allLabel: "All sections", value: section, change: setSection, options: sectionOptions },
+    { label: "Location", allLabel: "All locations", value: location, change: setLocation, options: locationOptions },
+    { label: "Job Type", allLabel: "All job types", value: jobType, change: setJobType, options: jobTypeOptions },
+    { label: "Status", allLabel: "All", value: status, change: setStatus, options: ["Ongoing", "Closed", "Cancelled"] },
+    { label: "Year", allLabel: "All years", value: year, change: setYear, options: yearOptions.map(String) },
+    { label: "Month", allLabel: "All months", value: month, change: setMonth, options: MONTHS },
+  ];
 
   return (
-    <div className="space-y-4">
-      {/* ── Filters ──────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-end gap-3 bg-card border rounded-lg px-4 py-3">
-        <Filter label="Sub-CTR">
-          <Select value={section} onValueChange={setSection}>
-            <SelectTrigger className="h-8 w-40 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All sections</SelectItem>
-              {sectionOptions.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Filter>
-        <Filter label="Location">
-          <Select value={location} onValueChange={setLocation}>
-            <SelectTrigger className="h-8 w-40 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All locations</SelectItem>
-              {locationOptions.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Filter>
-        <Filter label="Job Type">
-          <Select value={jobType} onValueChange={setJobType}>
-            <SelectTrigger className="h-8 w-40 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All job types</SelectItem>
-              {jobTypeOptions.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Filter>
-        <Filter label="Status">
-          <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger className="h-8 w-32 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All</SelectItem>
-              <SelectItem value="Ongoing">Ongoing</SelectItem>
-              <SelectItem value="Closed">Closed</SelectItem>
-              <SelectItem value="Cancelled">Cancelled</SelectItem>
-            </SelectContent>
-          </Select>
-        </Filter>
-        <Filter label="Year">
-          <Select value={year} onValueChange={setYear}>
-            <SelectTrigger className="h-8 w-28 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All years</SelectItem>
-              {yearOptions.map((y) => (
-                <SelectItem key={y} value={String(y)}>
-                  {y}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Filter>
-        <Filter label="Month">
-          <Select value={month} onValueChange={setMonth}>
-            <SelectTrigger className="h-8 w-32 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All months</SelectItem>
-              {MONTHS.map((m) => (
-                <SelectItem key={m.v} value={m.v}>
-                  {m.l}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Filter>
+    <div
+      className="space-y-3 rounded-xl p-2 sm:p-3"
+      style={{ backgroundColor: sheet.page, color: sheet.ink }}
+    >
+      <div className="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap">
+        {filters.map((filter) => (
+          <div key={filter.label} className="flex min-w-0 flex-col gap-1">
+            <span className="text-[10px] font-medium" style={{ color: sheet.muted }}>{filter.label}</span>
+            <Select value={filter.value} onValueChange={filter.change}>
+              <SelectTrigger
+                aria-label={filter.label}
+                className="h-8 w-full min-w-0 text-xs sm:w-36"
+                style={{ backgroundColor: sheet.panel, borderColor: sheet.line, color: sheet.ink }}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>{filter.allLabel}</SelectItem>
+                {filter.options.map((option) => {
+                  const item = typeof option === "string" ? { v: option, l: option } : option;
+                  return <SelectItem key={item.v} value={item.v}>{item.l}</SelectItem>;
+                })}
+              </SelectContent>
+            </Select>
+          </div>
+        ))}
         {filtersActive && (
           <button
+            type="button"
             onClick={resetFilters}
-            className="text-xs text-primary hover:underline ml-auto self-center"
+            className="justify-self-start rounded-md border px-2 py-1.5 text-[10px]"
+            style={{ backgroundColor: sheet.panel, borderColor: sheet.line, color: sheet.teal }}
           >
             Reset filters
           </button>
         )}
       </div>
 
-      {/* ── Headline cost and margin ─────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <KpiCard
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <SheetMoneyCard
+          p={sheet}
           label="Total Cost"
           value={MYR(kpi.totalCost)}
-          sub={`Base ${MYR(kpi.baseCost)} + ${kpi.hasSupportServices ? "assigned" : "misc"} ${MYR(kpi.miscUplift)}`}
-          tone="amber"
+          detail={`Base ${MYR(kpi.baseCost)} + ${kpi.hasSupportServices ? "assigned" : "misc"} ${MYR(kpi.miscUplift)}`}
+          icon={Coins}
         />
-        <KpiCard
+        <SheetMoneyCard
+          p={sheet}
           label={kpi.hasSupportServices ? "Total Cost + Total Profit" : "Revenue (Invoiced)"}
           value={MYR(kpi.revenue)}
-          sub={kpi.hasSupportServices ? "Calculated margin denominator" : "Sum of invoice amounts"}
-          tone="blue"
+          detail={kpi.hasSupportServices ? "Calculated margin denominator" : "Sum of invoice amounts"}
+          icon={Receipt}
         />
-        <KpiCard
+        <SheetMoneyCard
+          p={sheet}
           label="Gross Profit"
           value={MYR(kpi.profit)}
-          sub={kpi.hasSupportServices ? "(Total Cost + Management Fee) − Total Cost" : "Only where both cost and invoice exist"}
-          tone={kpi.profit >= 0 ? "emerald" : "default"}
+          detail={kpi.hasSupportServices ? "(Total Cost + Management Fee) − Total Cost" : "Only where both cost and invoice exist"}
+          icon={Wallet}
         />
-        <KpiCard
+        <SheetMoneyCard
+          p={sheet}
           label="Overall Margin"
           value={PCT(kpi.margin)}
-          sub={kpi.hasSupportServices ? "Total Profit / (Total Cost + Total Profit)" : "Profit over invoiced revenue"}
-          tone={(kpi.margin ?? 0) >= 0 ? "emerald" : "default"}
+          detail={kpi.hasSupportServices ? "Total Profit / (Total Cost + Total Profit)" : "Profit over invoiced revenue"}
+          icon={Percent}
         />
       </div>
 
-      <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-3">
-        <MiniCounter label="SRFs Costed" value={kpi.costedCount} />
-        <MiniCounter label="Not Costed" value={kpi.notCosted} />
-        <MiniCounter label="Loss-Making" value={kpi.lossMaking} />
-        <MiniCounter label="With OT" value={kpi.withOt} />
-        <div className="bg-card border border-border rounded-lg p-3">
-          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-            Total Manhours
-          </p>
-          <p className="text-lg font-bold mt-1 tabular-nums">
-            {HOURS(kpi.manhours)}
-          </p>
-        </div>
-        <div className="bg-card border border-border rounded-lg p-3">
-          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-            Cost / Manhour
-          </p>
-          <p className="text-lg font-bold mt-1 tabular-nums">
-            {kpi.costPerHour == null ? "—" : MYR(kpi.costPerHour)}
-          </p>
-        </div>
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+        <SheetKpi p={sheet} label="SRFs Costed" value={kpi.costedCount} icon={ClipboardCheck} />
+        <SheetKpi p={sheet} label="Not Costed" value={kpi.notCosted} icon={ClipboardList} />
+        <SheetKpi p={sheet} label="Loss-Making" value={kpi.lossMaking} icon={TrendingDown} />
+        <SheetKpi p={sheet} label="With OT" value={kpi.withOt} icon={Activity} />
+        <SheetKpi p={sheet} label="Total Manhours" value={HOURS(kpi.manhours)} icon={Clock} />
+        <SheetKpi
+          p={sheet}
+          label="Cost / Manhour"
+          value={kpi.costPerHour == null ? "—" : MYR(kpi.costPerHour)}
+          icon={Calculator}
+        />
       </div>
 
       {/* ── Cost against what it earned ──────────────────────────────── */}
-      <ChartCard
-        title="Cost vs Revenue vs Margin"
-        subtitle={kpi.hasSupportServices ? "Total cost and cost plus profit per month; margin is profit divided by cost plus profit" : "Total cost and invoiced revenue per month, with the margin those two produce"}
-      >
-        {byMonth.length === 0 ? (
-          <EmptyChart />
-        ) : (
-          <ResponsiveContainer width="100%" height={300}>
-            <ComposedChart data={byMonth}>
-              <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-              <XAxis dataKey="month" {...axis} />
-              <YAxis
-                yAxisId="money"
-                {...axis}
-                tickFormatter={(v) => `${Math.round(v / 1000)}k`}
-              />
-              <YAxis
-                yAxisId="pct"
-                orientation="right"
-                {...axis}
-                tickFormatter={(v) => `${v}%`}
-              />
-              <Tooltip
-                contentStyle={tooltipStyle}
-                formatter={(v: any, n: any) =>
-                  n === "Margin" ? `${v}%` : MYR(Number(v))
-                }
-              />
-              <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
-              <Bar
-                yAxisId="money"
-                dataKey="cost"
-                name="Total Cost"
-                fill={COLORS[3]}
-                maxBarSize={26}
-              />
-              <Bar
-                yAxisId="money"
-                dataKey="revenue"
-                name="Revenue"
-                fill={COLORS[1]}
-                maxBarSize={26}
-              />
-              <Line
-                yAxisId="pct"
-                type="monotone"
-                dataKey="margin"
-                name="Margin"
-                stroke={seriesColors[0]}
-                strokeWidth={2}
-                dot={{ r: 2.5 }}
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
-        )}
-      </ChartCard>
+      <SheetPanel p={sheet}>
+        <InternalChart
+          p={sheet}
+          title="Cost vs Revenue vs Margin"
+          subtitle={kpi.hasSupportServices ? "Total cost and cost plus profit per month; margin is profit divided by cost plus profit" : "Total cost and invoiced revenue per month, with the margin those two produce"}
+        >
+          {byMonth.length === 0 ? (
+            <EmptyChart p={sheet} height={260} />
+          ) : (
+            <ResponsiveContainer width="100%" height={260}>
+              <ComposedChart data={byMonth}>
+                <CartesianGrid {...grid} vertical={false} />
+                <XAxis dataKey="month" {...axis} />
+                <YAxis
+                  yAxisId="money"
+                  {...axis}
+                  tickFormatter={sheetMoney}
+                />
+                <YAxis
+                  yAxisId="pct"
+                  orientation="right"
+                  {...axis}
+                  tickFormatter={(v) => `${v}%`}
+                />
+                <Tooltip
+                  {...tooltip}
+                  formatter={(v: any, n: any) =>
+                    n === "Margin" ? `${v}%` : MYR(Number(v))
+                  }
+                />
+                {legend}
+                <Bar
+                  yAxisId="money"
+                  dataKey="cost"
+                  name="Total Cost"
+                  fill={neutral}
+                  maxBarSize={26}
+                />
+                <Bar
+                  yAxisId="money"
+                  dataKey="revenue"
+                  name="Revenue"
+                  fill={sheet.teal}
+                  maxBarSize={26}
+                />
+                <Line
+                  yAxisId="pct"
+                  type="monotone"
+                  dataKey="margin"
+                  name="Margin"
+                  stroke={marginColour}
+                  strokeWidth={2}
+                  dot={{ r: 2.5 }}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          )}
+        </InternalChart>
+      </SheetPanel>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <ChartCard
+      <InternalChartRow p={sheet}>
+        <InternalChart
+          p={sheet}
           title="Lowest Margin by SRF"
           subtitle="The twelve invoiced SRFs returning least, worst first"
         >
           {marginBySrf.length === 0 ? (
-            <EmptyChart height={320} />
+            <EmptyChart p={sheet} height={280} />
           ) : (
-            <ResponsiveContainer width="100%" height={320}>
+            <ResponsiveContainer width="100%" height={280}>
               <BarChart data={marginBySrf} layout="vertical" margin={{ left: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.25} horizontal={false} />
+                <CartesianGrid {...grid} horizontal={false} />
                 <XAxis type="number" {...axis} tickFormatter={(v) => `${v}%`} />
                 <YAxis
                   type="category"
                   dataKey="label"
                   width={150}
                   {...axis}
-                  tick={{ fontSize: 10 }}
+                  tick={{ ...axis.tick, fontSize: 10 }}
                 />
                 <Tooltip
-                  contentStyle={tooltipStyle}
+                  {...tooltip}
                   formatter={(v: any, _n: any, item: any) => [
                     `${v}% · ${MYR(item?.payload?.profit)} on ${MYR(item?.payload?.revenue)}`,
                     "Margin",
@@ -648,22 +688,23 @@ export default function ContractInternalAnalysis({
                 />
                 <Bar dataKey="margin" name="Margin" barSize={13} radius={[0, 3, 3, 0]}>
                   {marginBySrf.map((d, i) => (
-                    <Cell key={i} fill={d.margin < 0 ? LOSS : GAIN} />
+                    <Cell key={i} fill={d.margin < 0 ? lossColour : sheet.teal} />
                   ))}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
           )}
-        </ChartCard>
+        </InternalChart>
 
-        <ChartCard
+        <InternalChart
+          p={sheet}
           title="Cost Composition"
           subtitle="From the Stage 4 per-person breakdown, with everything not itemised shown as its own slice"
         >
           {costComposition.data.length === 0 ? (
-            <EmptyChart height={320} />
+            <EmptyChart p={sheet} height={280} />
           ) : (
-            <ResponsiveContainer width="100%" height={320}>
+            <ResponsiveContainer width="100%" height={280}>
               <PieChart>
                 <Pie
                   data={costComposition.data}
@@ -680,187 +721,201 @@ export default function ContractInternalAnalysis({
                       key={i}
                       fill={
                         d.name === "Not itemised"
-                          ? "hsl(var(--muted-foreground))"
-                          : COLORS[i % COLORS.length]
+                          ? sheet.muted
+                          : compositionColours[i]
                       }
                     />
                   ))}
                 </Pie>
                 <Tooltip
-                  contentStyle={tooltipStyle}
+                  {...tooltip}
                   formatter={(v: any) => MYR(Number(v))}
                 />
-                <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
+                {legend}
               </PieChart>
             </ResponsiveContainer>
           )}
-        </ChartCard>
-      </div>
+        </InternalChart>
+      </InternalChartRow>
 
       {/* ── Where the work sits ──────────────────────────────────────── */}
-      <ChartCard
-        title="Cost, Revenue and Profit by Sub-CTR"
-        subtitle="Which sections carry the contract, and what each returns"
-      >
-        {bySection.length === 0 ? (
-          <EmptyChart />
-        ) : (
-          <ResponsiveContainer width="100%" height={300}>
-            <ComposedChart data={bySection}>
-              <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-              <XAxis dataKey="name" {...axis} tick={{ fontSize: 10 }} />
-              <YAxis
-                yAxisId="money"
-                {...axis}
-                tickFormatter={(v) => `${Math.round(v / 1000)}k`}
-              />
-              <YAxis
-                yAxisId="pct"
-                orientation="right"
-                {...axis}
-                tickFormatter={(v) => `${v}%`}
-              />
-              <Tooltip
-                contentStyle={tooltipStyle}
-                formatter={(v: any, n: any) =>
-                  n === "Margin" ? `${v}%` : MYR(Number(v))
-                }
-              />
-              <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
-              <Bar yAxisId="money" dataKey="cost" name="Total Cost" fill={COLORS[3]} maxBarSize={26} />
-              <Bar yAxisId="money" dataKey="revenue" name="Revenue" fill={COLORS[1]} maxBarSize={26} />
-              <Bar yAxisId="money" dataKey="profit" name="Profit" fill={COLORS[0]} maxBarSize={26} />
-              <Line
-                yAxisId="pct"
-                type="monotone"
-                dataKey="margin"
-                name="Margin"
-                stroke={seriesColors[1]}
-                strokeWidth={2}
-                dot={{ r: 2.5 }}
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
-        )}
-      </ChartCard>
+      <SheetPanel p={sheet}>
+        <InternalChart
+          p={sheet}
+          title="Cost, Revenue and Profit by Sub-CTR"
+          subtitle="Which sections carry the contract, and what each returns"
+        >
+          {bySection.length === 0 ? (
+            <EmptyChart p={sheet} height={260} />
+          ) : (
+            <ResponsiveContainer width="100%" height={260}>
+              <ComposedChart data={bySection}>
+                <CartesianGrid {...grid} vertical={false} />
+                <XAxis dataKey="name" {...axis} tick={{ ...axis.tick, fontSize: 10 }} />
+                <YAxis
+                  yAxisId="money"
+                  {...axis}
+                  tickFormatter={sheetMoney}
+                />
+                <YAxis
+                  yAxisId="pct"
+                  orientation="right"
+                  {...axis}
+                  tickFormatter={(v) => `${v}%`}
+                />
+                <Tooltip
+                  {...tooltip}
+                  formatter={(v: any, n: any) =>
+                    n === "Margin" ? `${v}%` : MYR(Number(v))
+                  }
+                />
+                {legend}
+                <Bar yAxisId="money" dataKey="cost" name="Total Cost" fill={neutral} maxBarSize={26} />
+                <Bar yAxisId="money" dataKey="revenue" name="Revenue" fill={sheet.teal} maxBarSize={26} />
+                <Bar yAxisId="money" dataKey="profit" name="Profit" fill={otherGreen} maxBarSize={26} />
+                <Line
+                  yAxisId="pct"
+                  type="monotone"
+                  dataKey="margin"
+                  name="Margin"
+                  stroke={marginColour}
+                  strokeWidth={2}
+                  dot={{ r: 2.5 }}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          )}
+        </InternalChart>
+      </SheetPanel>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <ChartCard
+      <InternalChartRow p={sheet}>
+        <InternalChart
+          p={sheet}
           title="Manhours by Sub-CTR"
           subtitle="From the invoiced work · 1 day = 8 h, 1 month = 26 days · OT counts on top"
         >
           {hoursBySectionMonth.rows.length === 0 ? (
-            <EmptyChart height={280} />
+            <EmptyChart p={sheet} height={280} />
           ) : (
             <ResponsiveContainer width="100%" height={280}>
               <BarChart data={hoursBySectionMonth.rows}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.25} vertical={false} />
+                <CartesianGrid {...grid} vertical={false} />
                 <XAxis dataKey="month" {...axis} />
-                <YAxis {...axis} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
+                <YAxis {...axis} tickFormatter={(v: number) => formatOtHours.format(v)} />
                 <Tooltip
-                  contentStyle={tooltipStyle}
+                  {...tooltip}
                   formatter={(v: any) => HOURS(Number(v))}
                 />
-                <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
+                {legend}
                 {hoursBySectionMonth.series.map((s, i) => (
                   <Bar
                     key={s.key}
                     dataKey={s.key}
                     name={s.name}
                     stackId="h"
-                    fill={seriesColors[i % seriesColors.length]}
+                    fill={manhourColours[i]}
                     maxBarSize={30}
                   />
                 ))}
               </BarChart>
             </ResponsiveContainer>
           )}
-        </ChartCard>
+        </InternalChart>
 
-        <ChartCard
+        <InternalChart
+          p={sheet}
           title="Cost per Manhour"
           subtitle="Total cost over the hours behind it, month by month"
         >
           {byMonth.filter((m) => m.costPerHour > 0).length === 0 ? (
-            <EmptyChart height={280} />
+            <EmptyChart p={sheet} height={280} />
           ) : (
             <ResponsiveContainer width="100%" height={280}>
               <LineChart data={byMonth.filter((m) => m.hours > 0)}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.25} vertical={false} />
+                <CartesianGrid {...grid} vertical={false} />
                 <XAxis dataKey="month" {...axis} />
                 <YAxis {...axis} tickFormatter={(v) => `RM ${Math.round(v)}`} />
                 <Tooltip
-                  contentStyle={tooltipStyle}
+                  {...tooltip}
                   formatter={(v: any) => `${MYR(Number(v))} / h`}
                 />
-                <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
+                {legend}
                 <Line
                   type="monotone"
                   dataKey="costPerHour"
                   name="Cost per Manhour"
-                  stroke={seriesColors[2]}
+                  stroke={sheet.teal}
                   strokeWidth={2}
                   dot={{ r: 2.5 }}
                 />
               </LineChart>
             </ResponsiveContainer>
           )}
-        </ChartCard>
-      </div>
+        </InternalChart>
+      </InternalChartRow>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <ChartCard
+      <InternalChartRow p={sheet}>
+        <InternalChart
+          p={sheet}
           title="Manpower by Position"
           subtitle="Pax quoted per position across the SRFs' manpower lists"
         >
           {manpowerByPosition.length === 0 ? (
-            <EmptyChart height={280} />
+            <EmptyChart p={sheet} height={280} />
           ) : (
             <ResponsiveContainer width="100%" height={280}>
               <BarChart data={manpowerByPosition} layout="vertical" margin={{ left: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.25} horizontal={false} />
+                <CartesianGrid {...grid} horizontal={false} />
                 <XAxis type="number" {...axis} allowDecimals={false} />
                 <YAxis
                   type="category"
                   dataKey="name"
                   width={150}
                   {...axis}
-                  tick={{ fontSize: 10 }}
+                  tick={{ ...axis.tick, fontSize: 10 }}
                 />
-                <Tooltip contentStyle={tooltipStyle} />
+                <Tooltip {...tooltip} />
                 <Bar
                   dataKey="pax"
                   name="Pax"
-                  fill={COLORS[4]}
+                  fill={sheet.teal}
                   barSize={13}
                   radius={[0, 3, 3, 0]}
                 />
               </BarChart>
             </ResponsiveContainer>
           )}
-        </ChartCard>
+        </InternalChart>
 
-        <ChartCard
+        <InternalChart
+          p={sheet}
           title="Overtime Load"
-          subtitle="SRFs carrying OT — on the MCS, the DOC form or the sub-contractor form"
+          subtitle="Saved MCS hours by work month"
         >
-          {otByMonth.length === 0 ? (
-            <EmptyChart height={280} />
+          {overtime.isLoading || (overtime.isError && !overtime.data) ? (
+            <div className="flex h-[280px] items-center justify-center text-xs" style={{ color: sheet.muted }} role="status">
+              {overtime.isLoading ? "Loading overtime hours…" : "Could not load overtime hours."}
+            </div>
+          ) : otByMonth.length === 0 ? (
+            <EmptyChart p={sheet} height={280} />
           ) : (
             <ResponsiveContainer width="100%" height={280}>
               <BarChart data={otByMonth}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.25} vertical={false} />
+                <CartesianGrid {...grid} vertical={false} />
                 <XAxis dataKey="month" {...axis} />
-                <YAxis {...axis} allowDecimals={false} />
-                <Tooltip contentStyle={tooltipStyle} />
-                <Legend formatter={legendCaps} wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="withOt" name="With OT" stackId="ot" fill={COLORS[2]} maxBarSize={30} />
-                <Bar dataKey="without" name="No OT" stackId="ot" fill="hsl(var(--muted))" maxBarSize={30} />
+                <YAxis {...axis} tickFormatter={(value: number) => formatOtHours.format(value)} />
+                <Tooltip
+                  {...tooltip}
+                  formatter={(value: number) => `${formatOtHours.format(value)} h`}
+                />
+                {legend}
+                <Bar dataKey="normalOtHours" name="Normal OT" fill={sheet.teal} maxBarSize={30} />
+                <Bar dataKey="sunPhOtHours" name="Sunday / PH OT" fill={neutral} maxBarSize={30} />
               </BarChart>
             </ResponsiveContainer>
           )}
-        </ChartCard>
-      </div>
+        </InternalChart>
+      </InternalChartRow>
     </div>
   );
 }

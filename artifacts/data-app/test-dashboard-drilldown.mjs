@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 
-test("dashboard cards and charts open filtered dialogs without navigating", async () => {
+test("commercial dashboard drill-downs and report charts", async () => {
   const browser = await chromium.launch({
     headless: true,
     executablePath: process.env.REPLIT_PLAYWRIGHT_CHROMIUM_EXECUTABLE,
@@ -11,6 +11,7 @@ test("dashboard cards and charts open filtered dialogs without navigating", asyn
   });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    await page.clock.setFixedTime(new Date("2026-10-15T12:00:00Z"));
     const errors = [];
     const requests = [];
     let drilldownRows = [];
@@ -41,11 +42,28 @@ test("dashboard cards and charts open filtered dialogs without navigating", asyn
         scStatusDonut: [{ name: "Yes", value: 1 }],
         paymentStatusDonut: [{ name: "Received Payment", value: 1 }],
         jobTypeMonthly: [{ month: "2026-10", Maintenance: 1 }],
-        srfTypeMonthly: [], srfTypes: [], sectionPoAmounts: [], sectionUtilisation: [], sectionMonthly: [],
-        poVsClaimMonthly: [], netTransactionMonthly: [], costMarginMonthly: [], latestContractEndDate: null,
+        srfTypeMonthly: [], srfTypes: [], sectionPoAmounts: [],
+        sectionUtilisation: [{ section: "Mechanical", ongoing: 1, pendingSc: 1, po: 1000 }],
+        sectionMonthly: [{
+          month: "2026-10",
+          po: { Mechanical: 1000, Electrical: 200 },
+          sc: { Mechanical: 600, Electrical: 300 },
+        }],
+        poVsClaimMonthly: [],
+        netTransactionMonthly: [10000000, 200000, 100000].map((poValue, index) => ({
+          month: ["2026-08", "2026-09", "2026-10"][index], poValue, claimAmount: 0, invoiceAmount: 0,
+        })),
+        costMarginMonthly: [], latestContractEndDate: null,
         departmentAmounts: { mtce: [], nonMtce: [] }, plants: [],
       });
-      if (url.pathname === "/api/dashboard/s-curve") return json({ series: [], counts: { po: 0, srf: 0, sc: 0, payment: 0 }, totals: {}, implausibleDates: 0 });
+      if (url.pathname === "/api/dashboard/s-curve") return json({
+        series: [10000000, 10200000, 10300000].map((po, index) => ({
+          month: ["2026-08", "2026-09", "2026-10"][index], po, srf: null, sc: null, payment: null,
+        })),
+        counts: { po: 3, srf: 0, sc: 0, payment: 0 },
+        totals: { po: 10300000, srf: 0, sc: 0, payment: 0 },
+        implausibleDates: 0,
+      });
       return json([]);
     });
     await page.goto(`${process.env.OPS_TEST_URL || "http://127.0.0.1:4182"}/dashboard`);
@@ -109,7 +127,50 @@ test("dashboard cards and charts open filtered dialogs without navigating", asyn
     assert.deepEqual(await dialog.locator("tbody tr").last().locator("td").allTextContents(), [
       "SRF-008", "—", "—", "RM 0.00", "—", "—", "—",
     ]);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    drilldownRows.push(
+      { id: 9, srfReference: "SRF-009", poValue: "900.00", invoiceAmount: "2500.75" },
+      { id: 10, srfReference: "SRF-010", poValue: null, invoiceAmount: "100.00" },
+    );
+    await page.locator('button[title="Pending To SC"]').click();
+    const references = dialog.locator("tbody tr td:first-child");
+    const footer = dialog.locator("tfoot");
+    await footer.getByRole("rowheader", { name: "Total SRFs: 4" }).waitFor();
+    await footer.getByRole("cell", { name: "RM 4,401.00" }).waitFor();
+    for (const [header, ascending, descending] of [
+      ["PO Value", ["SRF-008", "SRF-009", "SRF-007", "SRF-010"], ["SRF-007", "SRF-009", "SRF-008", "SRF-010"]],
+      ["Invoice Amount", ["SRF-010", "SRF-007", "SRF-009", "SRF-008"], ["SRF-009", "SRF-007", "SRF-010", "SRF-008"]],
+    ]) {
+      const sort = dialog.getByRole("button", { name: header, exact: true });
+      for (const [direction, expected] of [["ascending", ascending], ["descending", descending]]) {
+        await sort.click();
+        assert.equal(await dialog.getByRole("columnheader", { name: header }).getAttribute("aria-sort"), direction);
+        assert.deepEqual(await references.allTextContents(), expected);
+      }
+    }
+    await footer.getByRole("cell", { name: "RM 4,401.00" }).waitFor();
     assert.equal(page.url(), originalUrl);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "Export Report" }).click();
+    await page.getByRole("button", { name: "Build sheet" }).click();
+    const printSheets = page.locator(".commercial-dark-print-area .dark-sheet");
+    const monthlyChart = printSheets
+      .filter({ hasText: "UTILISATION BY SECTION" })
+      .locator(".recharts-wrapper").last();
+    const barLabels = monthlyChart.locator(".recharts-label-list");
+    await barLabels.getByText("RM1.20K", { exact: true }).waitFor();
+    await barLabels.getByText("RM900", { exact: true }).waitFor();
+    assert.equal(await monthlyChart.locator(".recharts-bar-rectangle").count(), 2);
+    const projection = printSheets
+      .filter({ hasText: "CONTRACT PROJECTION AND DOCUMENT PROGRESS" })
+      .locator("path.recharts-line-curve");
+    const points = await projection.evaluate((path) =>
+      [...path.getAttribute("d").matchAll(/[ML]([\d.]+),([\d.]+)/g)].map((point) => Number(point[2])),
+    );
+    assert.equal(points.length, 13);
+    assert.ok(points.slice(1).every((y, index) => y < points[index]), "cumulative projection rises each month");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

@@ -86,7 +86,7 @@ import {
 // three dashboards in one product read as three products.
 import { ReportCard, CardTitle, CARD_SURFACE } from "@/components/report-ui";
 import {
-  buildHoltSeries,
+  buildProjectedStageRows,
   buildCostRevenueProjection,
 } from "@/lib/forecast";
 import {
@@ -285,8 +285,6 @@ function statusColor(name: string, fallbackIndex: number) {
 const jobTypeColor = (name: string, unknownIndex = 0) =>
   jobTypeColorFrom(BRAND_SERIES_LIGHT, name, unknownIndex);
 
-/** The projected amount's error bar: ±10% of the projection. */
-const PROJECTION_ERROR = 0.1;
 
 const MYR = (n: number | null | undefined, compact = true) => {
   if (n == null) return "—";
@@ -1156,6 +1154,7 @@ export function CommercialDashboard({
     sectionNames.length > 0 ||
     !!fromDate ||
     !!toDate;
+  const showFilterSummary = hasFilters || !contractPinned;
 
   function clearFilters() {
     setActiveContractsOnly(false);
@@ -1228,48 +1227,7 @@ export function CommercialDashboard({
     .slice(0, 8)
     .map((r) => ({ name: r.section, value: r.po }));
 
-  /**
-   * The projection, carried a year past the last month with data — the same
-   * Holt estimate the printed sheet draws, through the same helper.
-   */
-  const projection = (() => {
-    const monthly = d?.netTransactionMonthly ?? [];
-    if (monthly.length === 0) return [];
-    const last = monthly[monthly.length - 1].month;
-    const [y, m] = last.split("-").map(Number);
-    const end = new Date(y, m - 1 + 12, 1);
-    return buildHoltSeries(
-      monthly,
-      `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-01`,
-    );
-  })();
-
-  /**
-   * The stage curves and the projection on one axis, merged by month: the
-   * projection runs past the last stage month, and a month either series is
-   * missing has to exist as a row of nulls or Recharts drops the x position.
-   */
-  const stageRows = (() => {
-    const byMonth = new Map<string, any>();
-    for (const r of sCurve.data?.series ?? []) byMonth.set(r.month, { ...r });
-    for (const r of projection) {
-      const row = byMonth.get(r.month) ?? {
-        month: r.month,
-        po: null,
-        srf: null,
-        sc: null,
-        payment: null,
-      };
-      row.projected = r.holt;
-      // ±10% of the projection, drawn as an error bar on each month.
-      row.projectedErr = r.holt == null ? null : Math.abs(r.holt) * PROJECTION_ERROR;
-      // The same ±10% as a range, for the shaded band along the error bars.
-      row.projectedBand =
-        r.holt == null ? null : [r.holt - row.projectedErr, r.holt + row.projectedErr];
-      byMonth.set(r.month, row);
-    }
-    return [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month));
-  })();
+  const stageRows = buildProjectedStageRows(sCurve.data?.series ?? []);
 
   /**
    * The monthly stack: one row per month, one key per job type, the count of
@@ -1343,31 +1301,31 @@ export function CommercialDashboard({
         </div>
 
         {/* Filters */}
-        <div className="flex items-center gap-2 flex-wrap justify-between">
-          <p className="text-[11px]" style={{ color: MUTED }}>
-            {hasFilters
-              ? `Filtered by${activeContractsOnly ? " Active contracts only" : ""}${
-                  !contractPinned && pickedContractIds.length > 0
-                    ? ` Contract: ${
-                        activeContract
-                          ? activeContract.description ||
-                            activeContract.ctrNumber
-                          : `${pickedContractIds.length} contracts`
-                      }`
-                    : ""
-                }${
-                  sectionNames.length > 0
-                    ? ` · Sub Contract: ${
-                        sectionNames.length <= 2
-                          ? sectionNames.join(", ")
-                          : `${sectionNames.length} selected`
-                      }`
-                    : ""
-                }${fromDate || toDate ? ` · ${fromDate || "…"} to ${toDate || "…"}` : ""}`
-              : contractPinned
-                ? "This contract and every SRF under it"
+        <div className={`flex items-center gap-2 flex-wrap ${showFilterSummary ? "justify-between" : "justify-end"}`}>
+          {showFilterSummary && (
+            <p className="text-[11px]" style={{ color: MUTED }}>
+              {hasFilters
+                ? `Filtered by${activeContractsOnly ? " Active contracts only" : ""}${
+                    !contractPinned && pickedContractIds.length > 0
+                      ? ` Contract: ${
+                          activeContract
+                            ? activeContract.description ||
+                              activeContract.ctrNumber
+                            : `${pickedContractIds.length} contracts`
+                        }`
+                      : ""
+                  }${
+                    sectionNames.length > 0
+                      ? ` · Sub Contract: ${
+                          sectionNames.length <= 2
+                            ? sectionNames.join(", ")
+                            : `${sectionNames.length} selected`
+                        }`
+                      : ""
+                  }${fromDate || toDate ? ` · ${fromDate || "…"} to ${toDate || "…"}` : ""}`
                 : "All contracts"}
-          </p>
+            </p>
+          )}
           {/* The controls leave the sheet; the line above them does not. A
               dropdown is how the reader narrows the dashboard on screen and on
               paper it is a control nobody can operate — but a printed summary
@@ -2027,12 +1985,11 @@ export function CommercialDashboard({
                             connectNulls={false}
                           />
                         ))}
-                        {/* The ±10% band, shaded between the error bars'
-                            ends, drawn under the projection line. */}
+                        {/* The shaded band uses ±10% of the monthly PO rate. */}
                         <Area
-                          type="monotone"
+                          type="linear"
                           dataKey="projectedBand"
-                          name="Projection ±10%"
+                          name="Monthly PO rate ±10%"
                           stroke="none"
                           fill={sheet.projection}
                           fillOpacity={0.14}
@@ -2041,9 +1998,9 @@ export function CommercialDashboard({
                           tooltipType="none"
                         />
                         <Line
-                          type="monotone"
+                          type="linear"
                           dataKey="projected"
-                          name="Projected Amount"
+                          name="Projected PO Value"
                           stroke={sheet.projection}
                           strokeWidth={1.6}
                           strokeDasharray="5 3"
@@ -2066,7 +2023,7 @@ export function CommercialDashboard({
                               rows={stageRows}
                               p={sheet}
                               stages={stages}
-                              projectionLabel
+                              projectionLabel={stageRows.some((row) => row.projected != null)}
                             />
                           )}
                         />

@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
-import { eq, and, isNotNull } from "drizzle-orm";
+import { eq, isNull, or } from "drizzle-orm";
 import { db, contractsTable } from "@workspace/db";
-import { isJobCompleted } from "../lib/srfRules";
+import { closedContractIds, isJobCompleted } from "../lib/srfRules";
 import { canAdministerContracts } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -66,16 +66,20 @@ router.get("/workspace/tasks", async (req, res): Promise<void> => {
   const isFinance = isSuperAdmin || user.department === "Finance";
   const isContractMgmt = isSuperAdmin || user.department === "Operation";
 
-  // Only child SRFs (not parent contracts), not cancelled.
-  const allSrfs = await db
+  // Classify each contract using the full set of SRFs before building any queue.
+  const rows = await db
     .select()
     .from(contractsTable)
     .where(
-      and(
-        isNotNull(contractsTable.parentContractId),
+      or(
+        isNull(contractsTable.parentContractId),
         eq(contractsTable.cancelled, false),
       ),
     );
+  const closed = closedContractIds(rows);
+  const allSrfs = rows.filter(
+    (row) => row.parentContractId != null && !row.cancelled && !closed.has(row.parentContractId),
+  );
 
   const categories: TaskCategory[] = [];
 

@@ -57,3 +57,34 @@ export function isWithinJobPeriod(
   const end = row.dateEnd?.trim();
   return !end || end >= today;
 }
+
+/** Match the contract's Closed badge using all of its non-cancelled SRFs. */
+export function closedContractIds(
+  rows: {
+    id: number;
+    parentContractId: number | null;
+    cancelled: boolean;
+    srfSubmission: string | null;
+    contractStartDate: string | null;
+  }[],
+): Set<number> {
+  const allComplete = new Map<number, boolean>();
+  for (const row of rows) {
+    if (row.parentContractId == null || row.cancelled) continue;
+    allComplete.set(
+      row.parentContractId,
+      (allComplete.get(row.parentContractId) ?? true) && row.srfSubmission === "Complete",
+    );
+  }
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const closed = new Set<number>();
+  for (const row of rows) {
+    if (row.parentContractId != null || !allComplete.get(row.id)) continue;
+    // The badge gives future start dates precedence and shows Pending.
+    if (row.contractStartDate && new Date(row.contractStartDate) > today) continue;
+    closed.add(row.id);
+  }
+  return closed;
+}

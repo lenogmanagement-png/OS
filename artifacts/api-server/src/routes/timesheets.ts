@@ -1,4 +1,5 @@
 import { mcsPlottedDates } from "../lib/mcsCompletionDate";
+import { mcsOvertimeByMonth } from "../lib/mcsOvertime";
 import { Router } from "express";
 import multer from "multer";
 import { db } from "@workspace/db";
@@ -648,6 +649,30 @@ router.get("/mcs/completion-date", async (req, res) => {
   const entries = await db.select().from(timesheetEntries)
     .where(inArray(timesheetEntries.mcsSheetId, sheets.map((sheet) => sheet.id)));
   return res.json(mcsPlottedDates(sheets, entries));
+});
+
+router.get("/contracts/:id/overtime-hours", async (req, res) => {
+  const parentId = Number(req.params.id);
+  if (!Number.isSafeInteger(parentId) || parentId <= 0)
+    return res.status(400).json({ error: "A valid contract ID is required." });
+
+  const rows = await db
+    .select({
+      srfId: contractsTable.id,
+      sheet: {
+        id: mcsSheets.id,
+        month: mcsSheets.month,
+        year: mcsSheets.year,
+        dateFrom: mcsSheets.dateFrom,
+        dateTo: mcsSheets.dateTo,
+      },
+      entry: timesheetEntries,
+    })
+    .from(contractsTable)
+    .innerJoin(mcsSheets, eq(mcsSheets.contractId, contractsTable.id))
+    .innerJoin(timesheetEntries, eq(timesheetEntries.mcsSheetId, mcsSheets.id))
+    .where(eq(contractsTable.parentContractId, parentId));
+  return res.json(mcsOvertimeByMonth(rows));
 });
 
 router.get("/mcs", async (req, res) => {

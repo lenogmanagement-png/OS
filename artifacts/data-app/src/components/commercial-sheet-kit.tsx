@@ -213,12 +213,14 @@ export function SheetPanel({
 export function SheetPanelTitle({
   p,
   children,
+  as: Tag = "p",
 }: {
   p: SheetPalette;
   children: React.ReactNode;
+  as?: "p" | "h3";
 }) {
   return (
-    <p
+    <Tag
       style={{
         fontSize: 11,
         fontWeight: 700,
@@ -228,7 +230,7 @@ export function SheetPanelTitle({
       }}
     >
       {children}
-    </p>
+    </Tag>
   );
 }
 
@@ -243,6 +245,7 @@ export function SheetMoneyCard({
   label,
   value,
   icon: Icon,
+  detail,
   href,
   onClick,
 }: {
@@ -250,6 +253,7 @@ export function SheetMoneyCard({
   label: string;
   value: string;
   icon: LucideIcon;
+  detail?: string;
   /** On screen these open the SRFs behind them; on paper they are plain. */
   href?: string;
   onClick?: () => void;
@@ -257,13 +261,14 @@ export function SheetMoneyCard({
   const body = (
     <>
       <span
+        className={detail ? "hidden min-[360px]:grid" : undefined}
         style={{
           width: 26,
           height: 26,
           borderRadius: 999,
           background: p.dark ? "#19C7A524" : "#FFFFFF2E",
           color: p.dark ? p.ringDeep : "#FFFFFF",
-          display: "grid",
+          display: detail ? undefined : "grid",
           placeItems: "center",
           flexShrink: 0,
         }}
@@ -273,12 +278,14 @@ export function SheetMoneyCard({
       </span>
       <div style={{ minWidth: 0, flex: 1, textAlign: "center" }}>
         <p
+          className={detail ? "text-[13px] min-[400px]:text-[15px] sm:text-lg" : undefined}
           style={{
-            fontSize: 18,
+            fontSize: detail ? undefined : 18,
             fontWeight: 800,
             color: p.moneyInk,
             margin: 0,
             lineHeight: 1.1,
+            overflowWrap: detail ? "anywhere" : undefined,
           }}
         >
           {value}
@@ -293,6 +300,11 @@ export function SheetMoneyCard({
         >
           {label}
         </p>
+        {detail && (
+          <p style={{ fontSize: 8.5, color: p.moneyLabel, margin: "2px 0 0", lineHeight: 1.3 }}>
+            {detail}
+          </p>
+        )}
       </div>
     </>
   );
@@ -338,7 +350,7 @@ export function SheetKpi({
 }: {
   p: SheetPalette;
   label: string;
-  value: number;
+  value: number | string;
   icon: LucideIcon;
   href?: string;
   onClick?: () => void;
@@ -369,7 +381,7 @@ export function SheetKpi({
           lineHeight: 1,
         }}
       >
-        {value.toLocaleString("en-MY")}
+        {typeof value === "number" ? value.toLocaleString("en-MY") : value}
       </p>
     </>
   );
@@ -712,7 +724,7 @@ export function SheetStageLabels(props: any) {
             (offset?.top ?? 0) + (offset?.height ?? 0) / 2
           })`}
         >
-          <rect x={-4} y={-11} width={148} height={22} rx={4} fill={p.page} opacity={0.82} />
+          <rect x={-4} y={-11} width={196} height={22} rx={4} fill={p.page} opacity={0.82} />
           <line
             x1={0}
             y1={0}
@@ -729,7 +741,7 @@ export function SheetStageLabels(props: any) {
             fontSize={7.5}
             fill={p.ink}
           >
-            Projected Amount · 12 months · ±10%
+            Projected PO Value · 12 months · Monthly rate ±10%
           </text>
         </g>
       )}

@@ -104,6 +104,58 @@ test("cost-plan writes require Contract write access before any database access"
   assert.equal((await request(viewer, path, "PUT", {})).status, 403);
 });
 
+test("the workspace excludes closed contracts from every department's task queues", async () => {
+  const rows = [
+    { id: 1, parentContractId: null },
+    { id: 2, parentContractId: 1, srfSubmission: "Complete", invoiceNo: "INV-2", mcsDocStatus: "Finalised" },
+    { id: 3, parentContractId: 1, cancelled: true, srfSubmission: "Pending Invoice" },
+    { id: 4, parentContractId: null, contractStartDate: "2000-01-01", contractEndDate: "2000-12-31" },
+    { id: 5, parentContractId: 4, srfSubmission: "Pending Invoice" },
+    { id: 6, parentContractId: 4, srfSubmission: "Complete", invoiceNo: "INV-6", mcsDocStatus: "Finalised" },
+    { id: 7, parentContractId: null, contractStartDate: "2999-01-01" },
+    { id: 8, parentContractId: 7, srfSubmission: "Complete", invoiceNo: "INV-8" },
+    { id: 9, parentContractId: 4, poNo: "PO-9", poValue: "10", quotationValue: "10" },
+    { id: 10, parentContractId: 4, poNo: "PO-10", poValue: "10", quotationValue: "10", jobCompleted: "Yes", mcsApproved: true },
+  ];
+  setDb({ select: () => ({ from: () => ({ where: async () => rows }) }) });
+  try {
+    const expected: Record<string, number[]> = {
+      po_pending: [5, 6, 8],
+      job_pending: [9],
+      submission_pending: [10],
+      mcs_approval: [6],
+      quotation_pending: [5, 6, 8],
+      invoice_pending: [5],
+      payment_pending: [6, 8],
+    };
+    const roles = [
+      { user: employee({ role: "dc_super_admin" }), keys: Object.keys(expected) },
+      {
+        user: employee({ department: "Operation", moduleAccess: ["contract_management"] }),
+        keys: ["po_pending", "job_pending", "submission_pending"],
+      },
+      {
+        user: employee({ department: "Finance", moduleAccess: ["contract_management"] }),
+        keys: ["quotation_pending", "invoice_pending", "payment_pending"],
+      },
+    ];
+    for (const { user, keys } of roles) {
+      const result = await request(user, "/api/workspace/tasks");
+      assert.equal(result.status, 200);
+      const { categories } = JSON.parse(result.body) as {
+        categories: { key: string; count: number; items: { id: number }[] }[];
+      };
+      assert.deepEqual(categories.map(({ key }) => key), keys);
+      for (const category of categories) {
+        assert.deepEqual(category.items.map(({ id }) => id), expected[category.key]);
+        assert.equal(category.count, expected[category.key].length);
+      }
+    }
+  } finally {
+    setDb();
+  }
+});
+
 test("all existing Contract router endpoints are covered by the API module gate", () => {
   const names = "supportServicesCostPlans contracts weeklyProgress dashboard attachments timesheets manpower manpowerPersonalDetails jctSignatures supportServicesSor supportServicesClaims directSor quotationRunningNumbers scheduleOfRates manpowerProposals srfManpower initialQuotations manpowerUtilisation contacts workspace documentRevisions transmittals".split(" ");
   let count = 0;

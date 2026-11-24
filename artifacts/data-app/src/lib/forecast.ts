@@ -17,9 +17,7 @@
 // months have no prediction at all — the method needs at least two real
 // points just to seed a level and a trend.
 //
-// This lives here because the same series is drawn on the main dashboard, on
-// each contract's Analysis tab, and in the generated PDF report. Three copies
-// kept in sync by comment was one edit away from disagreeing with itself.
+// The contract Analysis tab and its PDF report share this calculation.
 export function holtForecast(
   realValues: number[],
   totalMonths: number,
@@ -52,8 +50,58 @@ export function holtForecast(
 // the chart.
 export const HOLT_SHIFT_MONTHS = 2;
 
-/** How far the cost/revenue projection runs past the last completed month. */
+/** Default horizon for the PO and cost/revenue projections. */
 export const PROJECTION_MONTHS = 12;
+
+/**
+ * Extend the cumulative PO curve at its average monthly booking rate.
+ * The stage series includes every calendar month, so quiet months count
+ * toward the rate. Current and future bookings are included in the
+ * starting balance. Only completed months contribute to the rate.
+ */
+export function buildProjectedStageRows<
+  T extends { month: string; po: number | null; srf: number | null; sc: number | null; payment: number | null },
+>(series: T[], today = new Date()) {
+  const rows = series.map((row) => ({
+    ...row,
+    projected: null as number | null,
+    projectedErr: null as number | null,
+    projectedBand: null as [number, number] | null,
+  }));
+  // The stage API carries PO forward through the last month once it starts.
+  const anchor = rows.at(-1);
+  if (anchor?.po == null) return rows;
+  const booked = anchor.po;
+
+  const currentMonth = today
+    .toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" })
+    .slice(0, 7);
+  const completed = rows.filter((row) => row.po != null && row.month < currentMonth);
+  const monthlyRate = Math.max(0, (completed.at(-1)?.po ?? 0) / (completed.length || 1));
+  const [year, month] = anchor.month.split("-").map(Number);
+  const projected = Array.from({ length: PROJECTION_MONTHS }, (_, index) => {
+    const monthsAhead = index + 1;
+    const date = new Date(year, month - 1 + monthsAhead, 1);
+    const increase = monthlyRate * monthsAhead;
+    const value = booked + increase;
+    const error = increase * 0.1;
+    return {
+      month: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`,
+      po: null,
+      srf: null,
+      sc: null,
+      payment: null,
+      projected: value,
+      projectedErr: error,
+      projectedBand: [value - error, value + error] as [number, number],
+    };
+  });
+
+  anchor.projected = booked;
+  anchor.projectedErr = 0;
+  anchor.projectedBand = [booked, booked];
+  return [...rows, ...projected];
+}
 
 export type CostRevenueProjectionRow = {
   month: string;

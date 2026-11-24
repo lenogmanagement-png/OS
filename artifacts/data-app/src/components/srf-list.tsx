@@ -13,6 +13,10 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
+  Activity,
+  CalendarClock,
+  FileCheck2,
+  ReceiptText,
   Search,
   X,
   ChevronLeft,
@@ -30,6 +34,7 @@ import {
   RotateCcw,
   Maximize2,
   Minimize2,
+  type LucideIcon,
 } from "lucide-react";
 import {
   Popover,
@@ -67,6 +72,7 @@ import SrfBulkUpdateDialog, {
 import { ValueListFilter } from "@/components/value-list-filter";
 import { usePresentationMode } from "@/components/presentation-mode";
 import { useColumnResize } from "@/lib/use-column-resize";
+import { useModern } from "@/lib/style-scope";
 
 /**
  * The one column that renders before the SRF Reference link cell, and only
@@ -1538,32 +1544,65 @@ function SummaryCard({
   label,
   hint,
   value,
+  icon: Icon,
+  iconBackground,
   accent,
   tone,
   active,
   onClick,
-  className = "",
 }: {
   label: string;
   hint: string;
   value: number;
+  icon: LucideIcon;
+  iconBackground: string;
   accent: string;
   tone: string;
   active: boolean;
   onClick: () => void;
-  className?: string;
 }) {
+  const modern = useModern(
+    "relative flex min-w-[150px] items-center gap-2.5 rounded-xl border py-2 pl-2.5 pr-6 text-left shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:transition-[background-color,border-color,box-shadow]",
+  );
+  const title = `${hint} — click to ${active ? "clear this filter" : "show only these"}`;
+
+  if (modern) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={active}
+        title={title}
+        className={`${modern} ${active
+          ? "border-primary/60 bg-primary/8 ring-1 ring-primary/35 hover:bg-primary/12"
+          : "border-border bg-card hover:border-primary/35 hover:bg-surface-raised hover:shadow-md"
+        }`}
+      >
+        <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${iconBackground} ${tone}`}>
+          <Icon className="h-4 w-4" aria-hidden="true" />
+        </span>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className={`text-xs font-medium leading-tight ${active ? "text-primary" : "text-muted-foreground"}`}>
+            {label}
+          </span>
+          <span className="text-lg font-semibold leading-none tabular-nums">{value}</span>
+        </span>
+        {active && <X className="absolute right-2 top-2 h-3 w-3 text-primary" aria-hidden="true" />}
+      </button>
+    );
+  }
+
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      title={`${hint} — click to ${active ? "clear this filter" : "show only these"}`}
+      title={title}
       className={`group flex items-center gap-2 rounded-md border bg-card pl-0 pr-3 py-1.5 min-w-[150px] text-left transition-colors hover:bg-muted/40 ${
         active
           ? "border-primary ring-1 ring-primary bg-primary/5"
           : "border-border"
-      } ${className}`}
+      }`}
     >
       <span className={`w-1 self-stretch rounded-l-md ${accent}`} />
       <div className="pl-1 flex-1">
@@ -2761,12 +2800,14 @@ export default function SrfList({
           )}
         </div>
       )}
-      {/* Pipeline summary — one card per outstanding step, Ongoing last */}
+      {/* Pipeline summary filters */}
       <div className="px-3 py-2 border-b flex flex-wrap items-stretch gap-2">
         <SummaryCard
           label="Ongoing Job"
           hint="Today falls between the job's start and end date and the job isn't finished yet"
           value={summary.ongoing}
+          icon={Activity}
+          iconBackground="bg-yellow-400/15"
           accent="bg-yellow-400"
           tone="text-yellow-700 dark:text-yellow-300"
           active={statusFilter === "ongoing"}
@@ -2776,6 +2817,8 @@ export default function SrfList({
           label="Pending Closure"
           hint="Job is past its end date but SRF submission isn't Complete"
           value={summary.closure}
+          icon={CalendarClock}
+          iconBackground="bg-orange-500/15"
           accent="bg-orange-600"
           tone="text-orange-700 dark:text-orange-300"
           active={statusFilter === "closure"}
@@ -2785,6 +2828,8 @@ export default function SrfList({
           label="Pending Invoice"
           hint="SRF submission status is Pending Invoice"
           value={summary.invoice}
+          icon={ReceiptText}
+          iconBackground="bg-amber-400/15"
           accent="bg-orange-400"
           tone="text-orange-700 dark:text-orange-300"
           active={statusFilter === "invoice"}
@@ -2794,6 +2839,8 @@ export default function SrfList({
           label="Pending SC"
           hint="SRF submission is Complete, service confirmation has no date yet"
           value={summary.sc}
+          icon={FileCheck2}
+          iconBackground="bg-sky-400/15"
           accent="bg-sky-400"
           tone="text-sky-700 dark:text-sky-300"
           active={statusFilter === "sc"}

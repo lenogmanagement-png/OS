@@ -3,7 +3,7 @@ import type { SupportServicesProfitability } from "@workspace/db/support-service
 import { Router, type IRouter } from "express";
 import { eq, sql } from "drizzle-orm";
 import { db, contractsTable } from "@workspace/db";
-import { isJobCompleted, hasStarted } from "../lib/srfRules";
+import { closedContractIds, isJobCompleted, hasStarted } from "../lib/srfRules";
 
 const router: IRouter = Router();
 
@@ -249,27 +249,7 @@ function filterRows(
   const sectionNames = new Set(parseList(sectionName));
   // Judge closure across the whole contract before applying section/date
   // filters. A closed SRF under an open contract still belongs in its totals.
-  const closedContractIds = new Set<number>();
-  if (activeOnly === "true") {
-    const families = new Map<number, boolean>();
-    for (const r of rows) {
-      if (r.parentContractId == null || r.cancelled) continue;
-      families.set(
-        r.parentContractId,
-        (families.get(r.parentContractId) ?? true) &&
-          r.srfSubmission === "Complete",
-      );
-    }
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    for (const r of rows) {
-      if (r.parentContractId != null || !families.get(r.id)) continue;
-      // Future contracts are Pending, matching contractLifecycleStatus.
-      const start = r.contractStartDate ? new Date(r.contractStartDate) : null;
-      if (start && start > today) continue;
-      closedContractIds.add(r.id);
-    }
-  }
+  const closed = activeOnly === "true" ? closedContractIds(rows) : new Set<number>();
   /** Is this row the parent, or one of its SRFs, for any picked contract? */
   const inAnyFamily = (r: typeof contractsTable.$inferSelect) =>
     contractIds.has(r.id) ||
@@ -285,7 +265,7 @@ function filterRows(
     // Every endpoint below analyses SRFs, so the exclusion belongs here
     // rather than being repeated in each of them.
     if (r.parentContractId == null) return false;
-    if (closedContractIds.has(r.parentContractId)) return false;
+    if (closed.has(r.parentContractId)) return false;
     if (sectionNames.size > 0) {
       // Specific sections were picked — an SRF belongs to one when its own
       // "section" field (set when the SRF picks a section off the
