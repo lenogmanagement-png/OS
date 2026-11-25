@@ -888,6 +888,7 @@ export function Sheet({
       style={{
         width: CANVAS_W,
         height: CANVAS_H,
+        flexShrink: 0,
         background: PAGE,
         color: INK,
         fontFamily:
@@ -2066,23 +2067,31 @@ export function CommercialDarkReport({
               </Button>
             </div>
             <div className="border border-border rounded-lg overflow-auto bg-black p-3">
-              {/* Every sheet, stacked, at the scale the dialog has room for.
-                  The height has to count the sheets that are actually there —
-                  page two is dropped when no stage has any value, page three
-                  when no SRF has a Section, the Pending SC pages when nothing
-                  is pending — or the preview leaves empty scroll under it. */}
+              {/* Reserve the scaled space outside the full-size sheet stack.
+                  Scaling the stack's layout height as well compresses its
+                  flex children and clips the panels at the bottom of a sheet. */}
               <div
                 style={{
-                  transform: "scale(0.78)",
-                  transformOrigin: "top left",
-                  width: CANVAS_W,
+                  position: "relative",
+                  width: CANVAS_W * 0.78,
                   height: (CANVAS_H * sheetCount + 12 * (sheetCount - 1)) * 0.78,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 12,
                 }}
               >
-                {sheet}
+                <div
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    transform: "scale(0.78)",
+                    transformOrigin: "top left",
+                    width: CANVAS_W,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 12,
+                  }}
+                >
+                  {sheet}
+                </div>
               </div>
             </div>
             {/* Mounted off-screen at full size; the print stylesheet is what
