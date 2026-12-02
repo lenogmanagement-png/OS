@@ -53,3 +53,7 @@ Thumbs.db
 /uploads/
 /artifacts/api-server/uploads*/
 /artifacts/api-server/artifacts/
+
+# Workspace tool settings and logins; never commit
+/.claude-config/
+.credentials.json
