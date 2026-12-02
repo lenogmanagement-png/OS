@@ -13,6 +13,7 @@ import {
 } from "@workspace/db/schema";
 import { eq, and, or, inArray } from "drizzle-orm";
 import OpenAI from "openai";
+import { MULTER_UTF8_FILENAMES } from "../lib/stored-files";
 
 const router = Router();
 
@@ -21,6 +22,7 @@ const MAX_WORKERS = 12;
 
 const upload = multer({
   storage: multer.memoryStorage(),
+  ...MULTER_UTF8_FILENAMES,
   limits: { fileSize: 20 * 1024 * 1024 },
 });
 

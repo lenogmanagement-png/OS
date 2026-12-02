@@ -9,6 +9,7 @@ import {
   manpowerLeaveAttachmentsTable,
 } from "@workspace/db";
 import { requireManpowerAuth } from "../middlewares/manpowerAuth";
+import { MULTER_UTF8_FILENAMES, sendStoredFile } from "../lib/stored-files";
 
 const UPLOADS_DIR = path.join(
   process.cwd(),
@@ -27,7 +28,10 @@ const storage = multer.diskStorage({
 });
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB — applies to every Manpower upload type (leave, timesheet, OT), not just this one
-const upload = multer({ storage, limits: { fileSize: MAX_FILE_SIZE } });
+const upload = multer({
+  storage,
+  ...MULTER_UTF8_FILENAMES,
+  limits: { fileSize: MAX_FILE_SIZE } });
 
 // Wraps upload.array so a file over the limit becomes a clean 400 with a
 // readable message, instead of multer's raw error reaching the client.
@@ -171,11 +175,7 @@ router.get(
       return;
     }
     const filePath = path.join(UPLOADS_DIR, row.filename);
-    res.setHeader(
-      "Content-Disposition",
-      `inline; filename="${row.originalName}"`,
-    );
-    res.sendFile(filePath);
+    sendStoredFile(res, filePath, row.originalName);
   },
 );
 
