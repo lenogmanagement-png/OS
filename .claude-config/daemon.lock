@@ -1,0 +1,16 @@
+{
+  "pid": 23272,
+  "version": "2.1.241",
+  "jsonPath": "/home/runner/workspace/.claude-config/daemon.json",
+  "logPath": "/home/runner/workspace/.claude-config/daemon.log",
+  "startedAt": 1787583836846,
+  "origin": "transient",
+  "spawnedBy": {
+    "label": "claude",
+    "cwd": "/home/runner/workspace",
+    "pid": 387
+  },
+  "procStart": "702182",
+  "launchTarget": "/home/runner/workspace/.config/npm/node_global/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe",
+  "processWrapper": ""
+}

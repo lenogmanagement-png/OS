@@ -102,3 +102,6 @@ channel = "stable-25_05"
 [userenv.development]
 
 [userenv.shared]
+
+[objectStorage]
+defaultBucketID = "replit-objstore-3962001d-6468-4288-bea1-968acb0ef50e"

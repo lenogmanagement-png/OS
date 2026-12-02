@@ -1,0 +1,11 @@
+- [db:sync silently applies nothing](db-sync-blocked-hook-probe.md) — drizzle-kit push stalls on an interactive prompt and exits 0; verify tables exist, never trust the output
+- [Payroll is all Malaysian citizens](payroll-all-malaysian-citizens.md) — EPF always Third Schedule Part A/E; the citizen default is a stated fact, not a stub
+- [HSE dashboard card idiom](hse-dashboard-uauc-card-idiom.md) — "same style as the UAUC tab" means share bars with counts, not donuts
+- [Lenog SSO rollout](lenog-sso-rollout.md) — Lenog is the OIDC provider (separate Repl/session); launch checklist: delete dev sso_identities rows, published SSO_* values, export on hold
+- [HRMS split project](hrms-split-project.md) — HRMS copied to its own Repl (session "HRMS", live 2026-09-15); ODOS module kept, not linked; data import pending into HRMS's production DB
+- [HSEMS split project](hsems-split-project.md) — HSE MS copied to its own Repl (session "HSEMS") 2026-09-15; contracts snapshot, no Competency/employee links; setup, publish and data import pending
+- [Database switch 2026-09-17](database-switch-2026-09-17.md) — ODOS now on Replit-managed DBs (1 Sept snapshot, IDs +100000); never set APP_DATABASE_URL; daily backup Repl to App Storage
+- [Combined Contract shelved](combined-contract-shelved.md) — merging parent contracts designed 2026-09-25 then cancelled; decisions kept for if it returns
+- [Lenog data connection](lenog-data-connection.md) — Lenog⇄ODOS server-to-server API; ODOS side coded 2026-10-23, needs Lenog + ODOS publish and the Lenog toggle
+- [ODOS⇄TMS relay](odos-tms-relay.md) — user chose all four flows via a Lenog relay (2026-10-23); proposal out to LOS/TMS, not built
+- [HRMS External Manpower sync](hrms-external-manpower-sync.md) — HRMS→ODOS push/pull built 2026-10-30; HRMS never overwrites name/IC/salary; prod schema + publish + export pending
