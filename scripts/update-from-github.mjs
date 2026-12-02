@@ -129,9 +129,24 @@ if (!target) {
   target = match[1];
 }
 if (current !== target) {
+  // Switching branches here once put a workspace back on months-old code:
+  // the Replit branch held all the recent work and GitHub's main was stale.
+  // Only suggest switching when the current branch has nothing main lacks.
+  git("fetch", "--quiet", "origin", target);
+  const onlyHere = git("rev-list", "--count", `origin/${target}..HEAD`);
+  const unique = onlyHere.ok ? Number(onlyHere.out || 0) : NaN;
+  if (unique === 0) {
+    stop(`the workspace is on branch "${current}", but GitHub's main line is "${target}".`, [
+      `"${current}" has nothing that "${target}" does not already have, so switching is safe:`,
+      `  git checkout ${target}`,
+    ]);
+  }
   stop(`the workspace is on branch "${current}", but GitHub's main line is "${target}".`, [
-    `Switch with: git checkout ${target}`,
-    `Or, if "${current}" is really the branch you publish from: ${packageManager} run update -- --branch ${current}`,
+    Number.isNaN(unique)
+      ? `Could not compare "${current}" with GitHub's "${target}".`
+      : `"${current}" has ${unique} commit(s) that GitHub's "${target}" does not. It is probably the branch you publish from.`,
+    `Do NOT switch branches: that would put the workspace on older code.`,
+    `Ask Claude to bring "${current}" and "${target}" together first.`,
   ]);
 }
 console.log(`Branch: ${target}`);
