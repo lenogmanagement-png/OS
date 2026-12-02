@@ -17,18 +17,11 @@ import {
   CheckCircle,
   AlertCircle,
   Calculator,
-  FileCheck,
 } from "lucide-react";
 import { printArea } from "@/lib/print-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -416,21 +409,6 @@ export default function MCSEditor({
   const [dateTo, setDateTo] = useState<string>("");
   const [sheetId, setSheetId] = useState<number | null>(null);
   const [workers, setWorkers] = useState<WorkerRow[]>(emptyWorkers());
-  // Verified-timesheet picker — the second path into an MCS alongside
-  // OCR, for workers who have a Manpower login and a real digital
-  // timesheet instead of a handwritten paper one.
-  const [verifiedPickerOpen, setVerifiedPickerOpen] = useState(false);
-  const [verifiedEligible, setVerifiedEligible] = useState<
-    {
-      periodId: number;
-      workerName: string;
-      position: string | null;
-      dateStart: string;
-      dateEnd: string;
-    }[]
-  >([]);
-  const [loadingVerified, setLoadingVerified] = useState(false);
-  const [addingVerifiedId, setAddingVerifiedId] = useState<number | null>(null);
   // Ref to workers so effects can check memory state without adding workers as a dep.
   const workersRef = useRef<WorkerRow[]>(emptyWorkers());
   const [activeTab, setActiveTab] = useState<"upload" | "mcs">(defaultTab);
@@ -1063,128 +1041,6 @@ export default function MCSEditor({
       });
     } finally {
       setSaving(false);
-    }
-  };
-
-  // Opens the picker and loads eligible (HR-verified AND locked)
-  // timesheets for this sheet's own contract only — never across
-  // contracts, matching how MCS itself is already scoped.
-  const openVerifiedPicker = async () => {
-    if (!contractId) {
-      toast({
-        title: "No contract linked",
-        description: "This sheet needs to be linked to a contract first.",
-        variant: "destructive",
-      });
-      return;
-    }
-    setVerifiedPickerOpen(true);
-    setLoadingVerified(true);
-    try {
-      const res = await fetch(
-        `/api/manpower-timesheets/verified-eligible?contractId=${contractId}`,
-      );
-      const rows = await res.json();
-      setVerifiedEligible(Array.isArray(rows) ? rows : []);
-    } catch {
-      toast({
-        title: "Error",
-        description: "Failed to load verified timesheets",
-        variant: "destructive",
-      });
-    } finally {
-      setLoadingVerified(false);
-    }
-  };
-
-  // Pulls one verified timesheet's entries into a normal, editable
-  // WorkerRow — after this, it's the same as any hand-entered row, no
-  // lock, no special marker, saved through the exact same saveSheet flow.
-  const addVerifiedTimesheet = async (periodId: number) => {
-    setAddingVerifiedId(periodId);
-    try {
-      const res = await fetch(`/api/manpower-timesheets/${periodId}/for-mcs`);
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.error || "Failed to load this timesheet");
-      }
-      const data: {
-        workerName: string;
-        position: string | null;
-        dateStart: string;
-        dateEnd: string;
-        entries: {
-          date: string;
-          normalHours: string | null;
-          normalOtHours: string | null;
-          sunPhOtHours: string | null;
-        }[];
-      } = await res.json();
-
-      // The sheet follows the timesheet's own dates — but only when this
-      // is the first real data going into an otherwise-empty sheet.
-      // Adding a second worker to a sheet that already has one shouldn't
-      // silently shift dates out from under existing rows.
-      const sheetIsEmpty = workers.every((w) => !w.workerName.trim());
-      if (sheetIsEmpty) {
-        setDateFrom(data.dateStart);
-        setDateTo(data.dateEnd);
-      }
-      const basisDateFrom = sheetIsEmpty ? data.dateStart : dateFrom || null;
-
-      const days: Record<number, DayData> = {};
-      for (const e of data.entries) {
-        const entryDate = new Date(e.date + "T00:00:00");
-        let dayNum: number;
-        if (basisDateFrom) {
-          const base = new Date(basisDateFrom + "T00:00:00");
-          dayNum =
-            Math.round(
-              (entryDate.getTime() - base.getTime()) / (24 * 60 * 60 * 1000),
-            ) + 1;
-        } else {
-          dayNum = entryDate.getDate();
-        }
-        if (dayNum < 1 || dayNum > 31) continue;
-        const normal = e.normalHours != null ? Number(e.normalHours) : null;
-        const wd = computeWorkingDay(normal, entryDate.getDay());
-        days[dayNum] = {
-          workingDay: wd,
-          normal: wd ? null : normal,
-          ot: e.normalOtHours != null ? Number(e.normalOtHours) : null,
-          sunPh: e.sunPhOtHours != null ? Number(e.sunPhOtHours) : null,
-        };
-      }
-
-      const newRow: WorkerRow = {
-        workerName: data.workerName,
-        position: data.position || "",
-        qty: "",
-        sorItemId: null,
-        days,
-      };
-
-      setWorkers((prev) => {
-        const next = [...prev];
-        const emptyIdx = next.findIndex((w) => !w.workerName.trim());
-        if (emptyIdx >= 0) next[emptyIdx] = newRow;
-        else next.push(newRow);
-        return next;
-      });
-
-      setVerifiedPickerOpen(false);
-      toast({
-        title: "Added",
-        description: `${data.workerName}'s verified timesheet was pulled in — remember to save the sheet.`,
-      });
-    } catch (err) {
-      toast({
-        title: "Error",
-        description: err instanceof Error ? err.message : "Failed to add",
-        variant: "destructive",
-      });
-    } finally {
-      setAddingVerifiedId(null);
     }
   };
 
@@ -2015,13 +1871,6 @@ export default function MCSEditor({
                   <Loader2 className="w-4 h-4 animate-spin mr-1" />
                 ) : null}{" "}
                 Load Sheet
-              </Button>
-              <Button
-                variant="outline"
-                onClick={openVerifiedPicker}
-                className="gap-2"
-              >
-                <FileCheck className="w-4 h-4" /> Add from Verified Timesheet
               </Button>
               <div className="flex-1" />
               <Button variant="outline" onClick={exportExcel} className="gap-2">
@@ -2917,57 +2766,6 @@ export default function MCSEditor({
         )}
       </div>
 
-      <Dialog open={verifiedPickerOpen} onOpenChange={setVerifiedPickerOpen}>
-        <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Add from Verified Timesheet</DialogTitle>
-          </DialogHeader>
-          <p className="text-xs text-muted-foreground -mt-2">
-            Only timesheets HR has verified, from workers with a Manpower login
-            on this contract, show up here. Freelance/daily workers without an
-            account still go through OCR.
-          </p>
-          {loadingVerified && (
-            <div className="p-6 text-center text-sm text-muted-foreground flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin" /> Loading…
-            </div>
-          )}
-          {!loadingVerified && verifiedEligible.length === 0 && (
-            <div className="p-6 text-center text-sm text-muted-foreground">
-              No verified timesheets match this SRF's picked workers and date
-              range yet. If a worker's timesheet is verified but still isn't
-              showing here, check that their name matches exactly what was
-              picked in Stage 1, and that their timesheet dates actually overlap
-              this SRF's period.
-            </div>
-          )}
-          {!loadingVerified && verifiedEligible.length > 0 && (
-            <div className="space-y-1.5">
-              {verifiedEligible.map((v) => (
-                <button
-                  key={v.periodId}
-                  onClick={() => addVerifiedTimesheet(v.periodId)}
-                  disabled={addingVerifiedId != null}
-                  className="w-full flex items-center justify-between gap-2 border rounded-md px-3 py-2 text-left hover:bg-muted/40 transition-colors disabled:opacity-60"
-                >
-                  <div>
-                    <p className="text-sm font-medium">{v.workerName}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {v.position || "No position set"} · {v.dateStart} –{" "}
-                      {v.dateEnd}
-                    </p>
-                  </div>
-                  {addingVerifiedId === v.periodId ? (
-                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                  ) : (
-                    <Plus className="w-4 h-4 shrink-0 text-muted-foreground" />
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

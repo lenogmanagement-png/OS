@@ -238,7 +238,31 @@ if (!(config.checks || []).length) record("Checks", "skip", `none set in ${confi
 // 6. Push back so GitHub has Replit's commits too.
 heading("Syncing back to GitHub");
 const ahead = Number(git("rev-list", "--count", `origin/${target}..HEAD`).out || 0);
-if (flag("--no-push")) {
+// Never publish secrets or workspace tool state to GitHub. Replit's
+// "Published your App" commits include every file that is not ignored, which
+// is how a .claude-config folder holding a Claude login once reached GitHub.
+const SENSITIVE = [
+  /^\.claude-config\//,
+  /(^|\/)\.credentials\.json$/,
+  /(^|\/)\.env(\.[^/]*)?$/,
+  /(^|\/)id_(rsa|ed25519|ecdsa)$/,
+  /\.(pem|key|p12|pfx)$/,
+];
+const isSensitive = (p) => !/\.env\.(example|sample|template)$/.test(p) && SENSITIVE.some((re) => re.test(p));
+const outgoing = ahead > 0 ? git("diff", "--name-only", "--diff-filter=AM", `origin/${target}`, "HEAD").out.split("\n").filter(Boolean) : [];
+const leaking = outgoing.filter(isSensitive);
+if (leaking.length > 0 && !flag("--no-push")) {
+  console.log(red(`Not pushing: ${leaking.length} file(s) look like secrets or local tool settings:`));
+  for (const p of leaking.slice(0, 10)) console.log(`  ${p}`);
+  if (leaking.length > 10) console.log(`  ... and ${leaking.length - 10} more`);
+  record("Push to GitHub", "fail", "secret-looking files in commits");
+  blocked ??= "Commits waiting to be pushed contain secret-looking files.";
+  notes.push(
+    "Remove them from git (the files stay on disk), add them to .gitignore, commit, then run update again:",
+    `  git rm -r --cached ${[...new Set(leaking.map((p) => (p.startsWith(".claude-config/") ? ".claude-config" : p)))].join(" ")}`,
+    "If one of them holds a password, key or login, treat it as exposed and change it.",
+  );
+} else if (flag("--no-push")) {
   record("Push to GitHub", "skip", "--no-push");
 } else if (ahead === 0) {
   console.log("GitHub already has everything.");

@@ -64,6 +64,11 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 - Passwords hashed with Node's built-in `scrypt` (`lib/db/src/auth/password.ts`) — no bcrypt/argon2 dependency was added, to avoid native bindings in the `linux-x64`-only esbuild bundle.
 - Not yet built: password reset/forgot-password flow, email notifications on approval/rejection, promoting a user to super admin, per-role data scoping (every approved user currently has identical access regardless of department or client/manpower affiliation).
 
+### Manpower portal (removed December 2026)
+- The separate Manpower Supply login (`/manpower/*`: worker timesheet, leave and OT self-service), the HR Administration "Contract Manpower Management" pages (Manpower Accounts, Leave/OT Cancellations, record review and verification) and the MCS "Add from Verified Timesheet" import were removed at the owner's request. `/login` now goes straight to the staff sign-in.
+- The database tables (`manpower_users`, `manpower_sessions`, `manpower_timesheet_*`, `manpower_leave_*`, `manpower_overtime_*`) and their schema files in `lib/db` were deliberately kept, so existing records are preserved and `drizzle push` proposes no drops. Old attachment files stay in Object Storage under `uploads/{leave,timesheet,overtime}/`.
+- Unrelated and still in use: the staff-side Manpower database (`manpower`, `srfManpower`, planner, utilisation) and HSE Manpower Plant Entry Monitoring.
+
 ### HSE Module (`artifacts/api-server/src/routes/hseManpower.ts`, `pages/hse-manpower.tsx`)
 - HSE is a sub department of Operation, not a registration option of its own. Access is gated on `role = super_admin` or `companyType = lenog` and `department = Operation`, enforced both server side (`requireOperationOrSuperAdmin` in `middlewares/auth.ts`) and in the nav/route guard on the frontend (`OperationRoute` in `App.tsx`).
 - First sub module built: **Manpower Plant Entry Monitoring** (`hse_manpower` table). Deliberately not linked to the existing `manpower`/`srfManpower`/`contracts` tables, `contractAttachedTo` is a free text field, not a foreign key, per an explicit decision to keep this registry independent of Operation's contract data.
