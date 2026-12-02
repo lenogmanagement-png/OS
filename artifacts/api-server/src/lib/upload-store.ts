@@ -22,12 +22,9 @@ import { logger } from "./logger";
 //   "object" require the bucket; uploads fail loudly if it is unreachable
 //   "local"  never use the bucket (local development without Replit)
 
-export type UploadArea =
-  | "attachments"
-  | "signatures"
-  | "leave"
-  | "timesheet"
-  | "overtime";
+// The Manpower portal (leave/timesheet/OT uploads) was removed; its old
+// files stay in the bucket under uploads/{leave,timesheet,overtime}/.
+export type UploadArea = "attachments" | "signatures";
 
 // These match the folders the routes have always written to, so files
 // already on disk keep working. They depend on the process working
@@ -35,19 +32,6 @@ export type UploadArea =
 const LOCAL_DIRS: Record<UploadArea, string> = {
   attachments: path.join(process.cwd(), "artifacts", "api-server", "uploads"),
   signatures: path.join(process.cwd(), "uploads", "signatures"),
-  leave: path.join(process.cwd(), "artifacts", "api-server", "uploads-leave"),
-  timesheet: path.join(
-    process.cwd(),
-    "artifacts",
-    "api-server",
-    "uploads-timesheet",
-  ),
-  overtime: path.join(
-    process.cwd(),
-    "artifacts",
-    "api-server",
-    "uploads-overtime",
-  ),
 };
 
 /** Local folder multer writes into for this area (created if missing). */
