@@ -1,0 +1,5 @@
+{
+  "checks": [
+    { "name": "Typecheck", "cmd": "pnpm run typecheck:libs && pnpm -r --no-bail --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck", "baselineErrors": 11 }
+  ]
+}
