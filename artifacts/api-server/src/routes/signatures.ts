@@ -5,6 +5,7 @@ import fs from "fs";
 import { eq } from "drizzle-orm";
 import { db, signaturesTable, usersTable } from "@workspace/db";
 import { requireAuth, requireSuperAdmin } from "../middlewares/auth";
+import { MULTER_UTF8_FILENAMES, sendStoredFile } from "../lib/stored-files";
 
 const router: IRouter = Router();
 
@@ -21,6 +22,7 @@ const storage = multer.diskStorage({
 });
 const upload = multer({
   storage,
+  ...MULTER_UTF8_FILENAMES,
   limits: { fileSize: 5 * 1024 * 1024 }, // 5MB — signatures are small images
   fileFilter: (_req, file, cb) => {
     if (!file.mimetype.startsWith("image/")) {
@@ -145,7 +147,7 @@ router.get(
       res.status(404).json({ error: "Signature file missing on disk" });
       return;
     }
-    res.sendFile(filePath);
+    sendStoredFile(res, filePath, row.originalName);
   },
 );
 

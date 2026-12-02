@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, gte, desc, and, count } from "drizzle-orm";
+import { eq, gte, and, count, max } from "drizzle-orm";
 import { z } from "zod/v4";
 import {
   db,
@@ -274,18 +274,19 @@ router.get(
       .select()
       .from(usersTable)
       .where(eq(usersTable.status, "approved"));
-    const logs = await db
+    // One row per user (their latest check-in) instead of reading the whole
+    // login history into memory, which grows every day.
+    const lastLogins = await db
       .select({
         userId: loginLogsTable.userId,
-        loggedInAt: loginLogsTable.loggedInAt,
+        loggedInAt: max(loginLogsTable.loggedInAt),
       })
       .from(loginLogsTable)
-      .orderBy(desc(loginLogsTable.loggedInAt));
+      .groupBy(loginLogsTable.userId);
 
     const lastLoginByUser = new Map<number, Date>();
-    for (const log of logs) {
-      if (!lastLoginByUser.has(log.userId))
-        lastLoginByUser.set(log.userId, log.loggedInAt);
+    for (const row of lastLogins) {
+      if (row.loggedInAt) lastLoginByUser.set(row.userId, row.loggedInAt);
     }
 
     const now = Date.now();

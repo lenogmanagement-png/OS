@@ -4,6 +4,7 @@ import path from "path";
 import fs from "fs";
 import { db, attachmentsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
+import { MULTER_UTF8_FILENAMES, sendStoredFile } from "../lib/stored-files";
 
 const UPLOADS_DIR = path.join(process.cwd(), "artifacts", "api-server", "uploads");
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -16,7 +17,10 @@ const storage = multer.diskStorage({
   },
 });
 
-const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024 } });
+const upload = multer({
+  storage,
+  ...MULTER_UTF8_FILENAMES,
+  limits: { fileSize: 20 * 1024 * 1024 } });
 
 const router: IRouter = Router();
 
@@ -84,8 +88,7 @@ router.get("/attachments/:id/file", async (req, res): Promise<void> => {
     .where(eq(attachmentsTable.id, id));
   if (!row) { res.status(404).json({ error: "Not found" }); return; }
   const filePath = path.join(UPLOADS_DIR, row.filename);
-  res.setHeader("Content-Disposition", `inline; filename="${row.originalName}"`);
-  res.sendFile(filePath);
+  sendStoredFile(res, filePath, row.originalName);
 });
 
 export default router;

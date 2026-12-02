@@ -13,6 +13,7 @@ import {
   manpowerOvertimeAttachmentsTable,
 } from "@workspace/db";
 import { requireAuth, requireModule } from "../middlewares/auth";
+import { sendStoredFile } from "../lib/stored-files";
 
 const router: IRouter = Router();
 
@@ -311,11 +312,11 @@ router.get(
       res.status(404).json({ error: "Not found" });
       return;
     }
-    res.setHeader(
-      "Content-Disposition",
-      `inline; filename="${row.originalName}"`,
+    sendStoredFile(
+      res,
+      path.join(TIMESHEET_UPLOADS_DIR, row.filename),
+      row.originalName,
     );
-    res.sendFile(path.join(TIMESHEET_UPLOADS_DIR, row.filename));
   },
 );
 
@@ -370,11 +371,11 @@ router.get(
       res.status(404).json({ error: "Not found" });
       return;
     }
-    res.setHeader(
-      "Content-Disposition",
-      `inline; filename="${row.originalName}"`,
+    sendStoredFile(
+      res,
+      path.join(LEAVE_UPLOADS_DIR, row.filename),
+      row.originalName,
     );
-    res.sendFile(path.join(LEAVE_UPLOADS_DIR, row.filename));
   },
 );
 
@@ -429,11 +430,11 @@ router.get(
       res.status(404).json({ error: "Not found" });
       return;
     }
-    res.setHeader(
-      "Content-Disposition",
-      `inline; filename="${row.originalName}"`,
+    sendStoredFile(
+      res,
+      path.join(OVERTIME_UPLOADS_DIR, row.filename),
+      row.originalName,
     );
-    res.sendFile(path.join(OVERTIME_UPLOADS_DIR, row.filename));
   },
 );
 

@@ -9,6 +9,7 @@ import {
   manpowerOvertimeAttachmentsTable,
 } from "@workspace/db";
 import { requireManpowerAuth } from "../middlewares/manpowerAuth";
+import { MULTER_UTF8_FILENAMES, sendStoredFile } from "../lib/stored-files";
 
 const UPLOADS_DIR = path.join(
   process.cwd(),
@@ -27,7 +28,10 @@ const storage = multer.diskStorage({
 });
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
-const upload = multer({ storage, limits: { fileSize: MAX_FILE_SIZE } });
+const upload = multer({
+  storage,
+  ...MULTER_UTF8_FILENAMES,
+  limits: { fileSize: MAX_FILE_SIZE } });
 
 function handleUpload(req: any, res: any, next: any) {
   upload.array("files")(req, res, (err: any) => {
@@ -166,11 +170,7 @@ router.get(
       return;
     }
     const filePath = path.join(UPLOADS_DIR, row.filename);
-    res.setHeader(
-      "Content-Disposition",
-      `inline; filename="${row.originalName}"`,
-    );
-    res.sendFile(filePath);
+    sendStoredFile(res, filePath, row.originalName);
   },
 );
 
