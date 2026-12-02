@@ -1,5 +1,4 @@
 import path from "path";
-import type { Response } from "express";
 
 // Multer decodes multipart file names as latin1 by default, which turns any
 // UTF-8 name ("Report – Q3 报告.pdf") into mojibake ("Report â Q3 æ¥å.pdf").
@@ -50,18 +49,4 @@ export function contentDispositionFor(
   // for characters outside latin1, which surfaced as a 500 on download.
   const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
   return `${type}; filename="${ascii}"; filename*=UTF-8''${encodeRfc5987(name)}`;
-}
-
-/** Send an uploaded file safely: correct name, no inline active content. */
-export function sendStoredFile(
-  res: Response,
-  storedPath: string,
-  originalName: string | null | undefined,
-): void {
-  res.setHeader(
-    "Content-Disposition",
-    contentDispositionFor(storedPath, originalName),
-  );
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.sendFile(storedPath);
 }

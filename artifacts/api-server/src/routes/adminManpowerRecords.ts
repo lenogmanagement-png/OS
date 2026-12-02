@@ -1,6 +1,5 @@
 import { Router, type IRouter } from "express";
 import { eq, asc, desc } from "drizzle-orm";
-import path from "path";
 import {
   db,
   manpowerUsersTable,
@@ -13,7 +12,7 @@ import {
   manpowerOvertimeAttachmentsTable,
 } from "@workspace/db";
 import { requireAuth, requireModule } from "../middlewares/auth";
-import { sendStoredFile } from "../lib/stored-files";
+import { sendUpload } from "../lib/upload-store";
 
 const router: IRouter = Router();
 
@@ -242,25 +241,6 @@ router.patch(
 // listing or serving anything, same ownership discipline as the rest of
 // this file.
 
-const LEAVE_UPLOADS_DIR = path.join(
-  process.cwd(),
-  "artifacts",
-  "api-server",
-  "uploads-leave",
-);
-const TIMESHEET_UPLOADS_DIR = path.join(
-  process.cwd(),
-  "artifacts",
-  "api-server",
-  "uploads-timesheet",
-);
-const OVERTIME_UPLOADS_DIR = path.join(
-  process.cwd(),
-  "artifacts",
-  "api-server",
-  "uploads-overtime",
-);
-
 router.get(
   "/admin/manpower-users/:id/timesheet-periods/:periodId/attachments",
   async (req, res): Promise<void> => {
@@ -312,11 +292,7 @@ router.get(
       res.status(404).json({ error: "Not found" });
       return;
     }
-    sendStoredFile(
-      res,
-      path.join(TIMESHEET_UPLOADS_DIR, row.filename),
-      row.originalName,
-    );
+    await sendUpload(res, "timesheet", row.filename, row.originalName);
   },
 );
 
@@ -371,11 +347,7 @@ router.get(
       res.status(404).json({ error: "Not found" });
       return;
     }
-    sendStoredFile(
-      res,
-      path.join(LEAVE_UPLOADS_DIR, row.filename),
-      row.originalName,
-    );
+    await sendUpload(res, "leave", row.filename, row.originalName);
   },
 );
 
@@ -430,11 +402,7 @@ router.get(
       res.status(404).json({ error: "Not found" });
       return;
     }
-    sendStoredFile(
-      res,
-      path.join(OVERTIME_UPLOADS_DIR, row.filename),
-      row.originalName,
-    );
+    await sendUpload(res, "overtime", row.filename, row.originalName);
   },
 );
 

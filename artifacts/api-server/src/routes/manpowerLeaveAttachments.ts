@@ -1,7 +1,6 @@
 import { Router, type IRouter } from "express";
 import multer from "multer";
 import path from "path";
-import fs from "fs";
 import { eq } from "drizzle-orm";
 import {
   db,
@@ -9,15 +8,15 @@ import {
   manpowerLeaveAttachmentsTable,
 } from "@workspace/db";
 import { requireManpowerAuth } from "../middlewares/manpowerAuth";
-import { MULTER_UTF8_FILENAMES, sendStoredFile } from "../lib/stored-files";
+import { MULTER_UTF8_FILENAMES } from "../lib/stored-files";
+import {
+  localUploadDir,
+  persistUploads,
+  removeUpload,
+  sendUpload,
+} from "../lib/upload-store";
 
-const UPLOADS_DIR = path.join(
-  process.cwd(),
-  "artifacts",
-  "api-server",
-  "uploads-leave",
-);
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+const UPLOADS_DIR = localUploadDir("leave");
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
@@ -31,7 +30,8 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB — applies to every Manpower up
 const upload = multer({
   storage,
   ...MULTER_UTF8_FILENAMES,
-  limits: { fileSize: MAX_FILE_SIZE } });
+  limits: { fileSize: MAX_FILE_SIZE },
+});
 
 // Wraps upload.array so a file over the limit becomes a clean 400 with a
 // readable message, instead of multer's raw error reaching the client.
@@ -104,6 +104,7 @@ router.post(
       res.status(400).json({ error: "No files uploaded" });
       return;
     }
+    await persistUploads("leave", files);
     const inserted = await db
       .insert(manpowerLeaveAttachmentsTable)
       .values(
@@ -156,7 +157,7 @@ router.delete(
     await db
       .delete(manpowerLeaveAttachmentsTable)
       .where(eq(manpowerLeaveAttachmentsTable.id, id));
-    fs.unlink(path.join(UPLOADS_DIR, row.filename), () => {});
+    await removeUpload("leave", row.filename);
     res.json({ ok: true });
   },
 );
@@ -174,8 +175,7 @@ router.get(
       res.status(404).json({ error: "Not found" });
       return;
     }
-    const filePath = path.join(UPLOADS_DIR, row.filename);
-    sendStoredFile(res, filePath, row.originalName);
+    await sendUpload(res, "leave", row.filename, row.originalName);
   },
 );
 

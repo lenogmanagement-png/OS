@@ -48,6 +48,12 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 - Routes: `/api/contracts` (CRUD), `/api/contracts/srfs` (all SRF children), `/api/search?q=`, `/api/activity?limit=`, `/api/dashboard/summary`, `/api/dashboard/by-status`, `/api/dashboard/by-type`, `/api/dashboard/variance-trend`, `/api/dashboard/top-contracts`
 - Contract/SRF create/update/delete write entries to the `activity_log` table (actor is null/"System" — no auth)
 
+### Uploaded files (`artifacts/api-server/src/lib/upload-store.ts`)
+- The deployment is Autoscale, whose disk is wiped on every publish, so uploads (contract attachments, signatures, Manpower leave/timesheet/OT attachments) are stored in Replit Object Storage under `uploads/<area>/<filename>`. Multer still writes to the old local folders first; the file is copied to the bucket and the local copy removed before the DB row is saved.
+- Downloads read the bucket first, then fall back to the old local folder for files saved before the switch. A file in neither place returns 404 with a "please upload it again" message.
+- `UPLOADS_STORAGE` env var: unset = use the Repl's bucket if one exists, else local disk with a warning in the logs; `object` = require the bucket; `local` = never use it.
+- `pnpm --filter @workspace/api-server run storage:check` verifies the bucket from the Replit Shell; `storage:migrate` copies files still on local disk into the bucket (safe to rerun).
+
 ### Authentication (`artifacts/api-server/src/routes/auth.ts`, `adminUsers.ts`)
 - Self-service registration (`POST /api/auth/register`): collects first/last name, `companyType` (lenog | other), `department` (lenog only — Operation/Finance/Project/Sales/Technical) or `companyName` (other only), email, phone, and a self-chosen password. Always created with `status = "pending"`, no session issued.
 - Login (`POST /api/auth/login`): verifies credentials first with a generic "Invalid email or password" (never reveals whether the email exists). Once credentials are valid, reveals the account's own status — `pending` and `rejected` return a status string with no session/cookie; only `status = "approved"` creates a session and sets the cookie.
