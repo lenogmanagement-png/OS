@@ -1,7 +1,6 @@
 import { Router, type IRouter } from "express";
 import multer from "multer";
 import path from "path";
-import fs from "fs";
 import { eq } from "drizzle-orm";
 import {
   db,
@@ -9,15 +8,15 @@ import {
   manpowerOvertimeAttachmentsTable,
 } from "@workspace/db";
 import { requireManpowerAuth } from "../middlewares/manpowerAuth";
-import { MULTER_UTF8_FILENAMES, sendStoredFile } from "../lib/stored-files";
+import { MULTER_UTF8_FILENAMES } from "../lib/stored-files";
+import {
+  localUploadDir,
+  persistUploads,
+  removeUpload,
+  sendUpload,
+} from "../lib/upload-store";
 
-const UPLOADS_DIR = path.join(
-  process.cwd(),
-  "artifacts",
-  "api-server",
-  "uploads-overtime",
-);
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+const UPLOADS_DIR = localUploadDir("overtime");
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
@@ -31,7 +30,8 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 const upload = multer({
   storage,
   ...MULTER_UTF8_FILENAMES,
-  limits: { fileSize: MAX_FILE_SIZE } });
+  limits: { fileSize: MAX_FILE_SIZE },
+});
 
 function handleUpload(req: any, res: any, next: any) {
   upload.array("files")(req, res, (err: any) => {
@@ -102,6 +102,7 @@ router.post(
       res.status(400).json({ error: "No files uploaded" });
       return;
     }
+    await persistUploads("overtime", files);
     const inserted = await db
       .insert(manpowerOvertimeAttachmentsTable)
       .values(
@@ -151,7 +152,7 @@ router.delete(
     await db
       .delete(manpowerOvertimeAttachmentsTable)
       .where(eq(manpowerOvertimeAttachmentsTable.id, id));
-    fs.unlink(path.join(UPLOADS_DIR, row.filename), () => {});
+    await removeUpload("overtime", row.filename);
     res.json({ ok: true });
   },
 );
@@ -169,8 +170,7 @@ router.get(
       res.status(404).json({ error: "Not found" });
       return;
     }
-    const filePath = path.join(UPLOADS_DIR, row.filename);
-    sendStoredFile(res, filePath, row.originalName);
+    await sendUpload(res, "overtime", row.filename, row.originalName);
   },
 );
 

@@ -1,16 +1,20 @@
 import { Router, type IRouter } from "express";
 import multer from "multer";
 import path from "path";
-import fs from "fs";
 import { eq } from "drizzle-orm";
 import { db, signaturesTable, usersTable } from "@workspace/db";
 import { requireAuth, requireSuperAdmin } from "../middlewares/auth";
-import { MULTER_UTF8_FILENAMES, sendStoredFile } from "../lib/stored-files";
+import { MULTER_UTF8_FILENAMES } from "../lib/stored-files";
+import {
+  localUploadDir,
+  persistUploads,
+  removeUpload,
+  sendUpload,
+} from "../lib/upload-store";
 
 const router: IRouter = Router();
 
-const UPLOAD_DIR = path.join(process.cwd(), "uploads", "signatures");
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const UPLOAD_DIR = localUploadDir("signatures");
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
@@ -89,11 +93,12 @@ router.post(
       .from(signaturesTable)
       .where(eq(signaturesTable.userId, userId));
 
-    // Replacing an existing signature — remove the old file from disk so
-    // uploads don't accumulate orphaned images over time.
+    await persistUploads("signatures", [req.file]);
+
+    // Replacing an existing signature — remove the old file so uploads
+    // don't accumulate orphaned images over time.
     if (existing) {
-      const oldPath = path.join(UPLOAD_DIR, existing.fileName);
-      fs.unlink(oldPath, () => {});
+      await removeUpload("signatures", existing.fileName);
       const [updated] = await db
         .update(signaturesTable)
         .set({
@@ -142,12 +147,7 @@ router.get(
       res.status(404).json({ error: "No signature on file for this user" });
       return;
     }
-    const filePath = path.join(UPLOAD_DIR, row.fileName);
-    if (!fs.existsSync(filePath)) {
-      res.status(404).json({ error: "Signature file missing on disk" });
-      return;
-    }
-    sendStoredFile(res, filePath, row.originalName);
+    await sendUpload(res, "signatures", row.fileName, row.originalName);
   },
 );
 
@@ -170,9 +170,8 @@ router.delete(
       res.status(404).json({ error: "Signature not found" });
       return;
     }
-    const filePath = path.join(UPLOAD_DIR, row.fileName);
-    fs.unlink(filePath, () => {});
     await db.delete(signaturesTable).where(eq(signaturesTable.id, id));
+    await removeUpload("signatures", row.fileName);
     res.sendStatus(204);
   },
 );

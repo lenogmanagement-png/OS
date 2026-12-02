@@ -1,13 +1,17 @@
 import { Router, type IRouter } from "express";
 import multer from "multer";
 import path from "path";
-import fs from "fs";
 import { db, attachmentsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
-import { MULTER_UTF8_FILENAMES, sendStoredFile } from "../lib/stored-files";
+import { MULTER_UTF8_FILENAMES } from "../lib/stored-files";
+import {
+  localUploadDir,
+  persistUploads,
+  removeUpload,
+  sendUpload,
+} from "../lib/upload-store";
 
-const UPLOADS_DIR = path.join(process.cwd(), "artifacts", "api-server", "uploads");
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+const UPLOADS_DIR = localUploadDir("attachments");
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
@@ -51,6 +55,7 @@ router.post("/contracts/:id/attachments", upload.array("files"), async (req, res
     return;
   }
   const category = (req.body?.category as string) || "srf";
+  await persistUploads("attachments", files);
   const inserted = await db
     .insert(attachmentsTable)
     .values(files.map(f => ({
@@ -74,7 +79,7 @@ router.delete("/attachments/:id", async (req, res): Promise<void> => {
     .where(eq(attachmentsTable.id, id))
     .returning();
   if (!row) { res.status(404).json({ error: "Not found" }); return; }
-  fs.unlink(path.join(UPLOADS_DIR, row.filename), () => {});
+  await removeUpload("attachments", row.filename);
   res.json({ ok: true });
 });
 
@@ -87,8 +92,7 @@ router.get("/attachments/:id/file", async (req, res): Promise<void> => {
     .from(attachmentsTable)
     .where(eq(attachmentsTable.id, id));
   if (!row) { res.status(404).json({ error: "Not found" }); return; }
-  const filePath = path.join(UPLOADS_DIR, row.filename);
-  sendStoredFile(res, filePath, row.originalName);
+  await sendUpload(res, "attachments", row.filename, row.originalName);
 });
 
 export default router;
