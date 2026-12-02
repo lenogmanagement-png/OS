@@ -51,7 +51,7 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 ### Uploaded files (`artifacts/api-server/src/lib/upload-store.ts`)
 - The deployment is Autoscale, whose disk is wiped on every publish, so uploads (contract attachments, signatures, Manpower leave/timesheet/OT attachments) are stored in Replit Object Storage under `uploads/<area>/<filename>`. Multer still writes to the old local folders first; the file is copied to the bucket and the local copy removed before the DB row is saved.
 - Downloads read the bucket first, then fall back to the old local folder for files saved before the switch. A file in neither place returns 404 with a "please upload it again" message.
-- `UPLOADS_STORAGE` env var: unset = use the Repl's bucket if one exists, else local disk with a warning in the logs; `object` = require the bucket; `local` = never use it.
+- `UPLOADS_STORAGE` env var: unset = in production (`NODE_ENV=production`) the bucket is required and an upload fails rather than landing on the wiped disk; in development the bucket is used if one exists, else local disk with a warning, re-checked every minute. `object` = always require the bucket; `local` = never use it.
 - `pnpm --filter @workspace/api-server run storage:check` verifies the bucket from the Replit Shell; `storage:migrate` copies files still on local disk into the bucket (safe to rerun).
 
 ### Authentication (`artifacts/api-server/src/routes/auth.ts`, `adminUsers.ts`)

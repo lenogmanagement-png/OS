@@ -16,7 +16,9 @@ import { logger } from "./logger";
 // the bucket existed.
 //
 // UPLOADS_STORAGE env var:
-//   unset    use the bucket if the Repl has one, otherwise local disk
+//   unset    production (NODE_ENV=production): same as "object".
+//            development: use the bucket if the Repl has one, otherwise
+//            local disk, checking for a bucket again every minute.
 //   "object" require the bucket; uploads fail loudly if it is unreachable
 //   "local"  never use the bucket (local development without Replit)
 
@@ -148,8 +150,22 @@ async function createReplitBackend(bucketId: string): Promise<ObjectBackend> {
 
 let backendPromise: Promise<ObjectBackend | null> | null = null;
 
+// How long a "no bucket" result is trusted before checking again, so a
+// bucket created (or a sidecar hiccup recovered) after startup is picked up
+// without a restart.
+const NO_BUCKET_RECHECK_MS = 60_000;
+
+function storageMode(): string {
+  const explicit = (process.env["UPLOADS_STORAGE"] ?? "").toLowerCase();
+  if (explicit) return explicit;
+  // A published Autoscale deployment must never fall back to its own disk:
+  // anything written there is wiped on the next publish. Failing the
+  // upload is better than losing the file later without anyone noticing.
+  return process.env["NODE_ENV"] === "production" ? "object" : "auto";
+}
+
 async function detectBackend(): Promise<ObjectBackend | null> {
-  const mode = (process.env["UPLOADS_STORAGE"] ?? "").toLowerCase();
+  const mode = storageMode();
   if (mode === "local") {
     logger.info("Uploads: local disk only (UPLOADS_STORAGE=local)");
     return null;
@@ -173,18 +189,23 @@ async function detectBackend(): Promise<ObjectBackend | null> {
 
 export function getObjectBackend(): Promise<ObjectBackend | null> {
   if (!backendPromise) {
-    backendPromise = detectBackend().catch((err) => {
-      // Do not cache a hard failure; try again on the next upload.
-      backendPromise = null;
-      throw err;
-    });
+    const pending = detectBackend();
+    backendPromise = pending;
+    pending.then(
+      (backend) => {
+        if (backend === null && storageMode() !== "local") {
+          setTimeout(() => {
+            if (backendPromise === pending) backendPromise = null;
+          }, NO_BUCKET_RECHECK_MS).unref();
+        }
+      },
+      () => {
+        // Do not cache a hard failure; try again on the next request.
+        if (backendPromise === pending) backendPromise = null;
+      },
+    );
   }
   return backendPromise;
-}
-
-/** Tests only: swap in a fake bucket, or null for local disk. */
-export function setObjectBackendForTests(backend: ObjectBackend | null): void {
-  backendPromise = Promise.resolve(backend);
 }
 
 // ── Operations used by the routes ───────────────────────────────────────
@@ -208,7 +229,10 @@ export async function persistUploads(
     backend = await getObjectBackend();
   } catch (err) {
     for (const f of files) fs.unlink(path.join(dir, f.filename), () => {});
-    throw err;
+    logger.error({ err }, "Uploads: Object Storage unavailable");
+    throw new Error(
+      "File storage is not available right now, so the file was not saved. Please try again.",
+    );
   }
   if (!backend) return;
   const uploaded: string[] = [];
@@ -255,9 +279,12 @@ export async function sendUpload(
   originalName: string | null | undefined,
 ): Promise<void> {
   const safeName = path.basename(filename);
-  const backend = await getObjectBackend().catch(() => null);
   let obj: StoredObject | null = null;
   let bucketError: unknown = null;
+  const backend = await getObjectBackend().catch((err) => {
+    bucketError = err;
+    return null;
+  });
   if (backend) {
     try {
       obj = await backend.get(objectKey(area, safeName));
