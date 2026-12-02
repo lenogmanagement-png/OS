@@ -13,8 +13,6 @@ import {
   Sun,
   ChevronDown,
   ShieldCheck,
-  HardHat,
-  CalendarX,
   Clock,
   PenTool,
   LogOut,
@@ -123,31 +121,6 @@ const ADMIN_ITEMS: NavItem[] = [
   { href: "/admin/users", label: "Users", icon: ShieldCheck },
   { href: "/admin/login-monitoring", label: "Login Monitoring", icon: Clock },
   { href: "/admin/signatures", label: "Signature Depository", icon: PenTool },
-];
-
-const HR_ITEMS: NavItem[] = [
-  {
-    href: "",
-    label: "Contract Manpower Management",
-    icon: HardHat,
-    items: [
-      {
-        href: "/admin/manpower-users",
-        label: "Manpower Accounts",
-        icon: HardHat,
-      },
-      {
-        href: "/admin/leave-cancellations",
-        label: "Leave Cancellations",
-        icon: CalendarX,
-      },
-      {
-        href: "/admin/overtime-cancellations",
-        label: "OT Cancellations",
-        icon: Clock,
-      },
-    ],
-  },
 ];
 
 /* ─── Collapsible nav group (dropdown) ─────────────────────────────────────── */
@@ -330,7 +303,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
     hasModule("hse") ||
     (user?.companyType === "lenog" && user?.department === "Operation");
   const canSeeSystem = hasModule("system");
-  const canSeeHrAdministration = hasModule("hr_administration");
   // "Admin" (Users) is intentionally never grantable — stays super-admin-only.
   const canSeeAdmin = user?.role === "super_admin";
 
@@ -405,15 +377,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 label="Contract Management"
                 icon={Briefcase}
                 items={contractManagementItems}
-                isActive={isActive}
-                variant="card"
-              />
-            )}
-            {canSeeHrAdministration && (
-              <NavGroupSection
-                label="HR Administration"
-                icon={HardHat}
-                items={HR_ITEMS}
                 isActive={isActive}
                 variant="card"
               />
