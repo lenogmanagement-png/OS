@@ -37,6 +37,7 @@ import {
   LABUAN_HOLIDAY_NAMES,
   HOUR_GRANULARITY,
   OT_START_AFTER_HOURS,
+  flagTimesWithoutHours,
   type DayExtras,
   type SrfKind,
   isoDate,
@@ -176,6 +177,35 @@ A human reviewer uses this to decide which rows to check, so do not default to
   (a digit that could be a 1 or a 7, an unclear minute).
 - "low": messy handwriting, faint ink, an overwritten correction, or you had to
   make a real guess at a digit.`;
+
+/**
+ * Sent with the close-up strips, after the main prompt.
+ *
+ * The vision model sees every image at a short side of about 768 px, so a
+ * whole A4 page leaves each of 31 handwritten day rows about 20 px tall. At
+ * that size the model kept the digits but lost its place: a Friday's OT
+ * landed on Thursday and blank weekends borrowed a neighbour's times. The
+ * editor therefore also sends the page cut into overlapping horizontal
+ * strips, each read at full size, and the model is told to place every value
+ * by the date printed on its own row rather than by counting rows.
+ */
+const OCR_STRIPS_NOTE = `CLOSE-UP STRIPS:
+After the full page you will receive the same page cut into horizontal
+strips, top to bottom, overlapping by a few rows. They are the SAME sheet,
+not more workers or more pages.
+- Use the full page for the header (worker name, position, period, month,
+  year) and to see the overall layout.
+- Read every time and every hour figure from the strips, where the rows are
+  large.
+- Place each value by the date or day number PRINTED IN THAT ROW'S OWN DATE
+  CELL inside the strip. Never place a value by counting rows down from the
+  top, and never by its position relative to another strip.
+- A row that appears in two strips is one row: report it once.
+- A row whose Time In and Time Out cells are empty in the strip is a day not
+  worked, even when the rows around it are filled. Do not copy a neighbour's
+  times into it.
+- Before answering, check each day you report against its strip: the times
+  must sit on the same printed line as that date.`;
 
 type OcrConfidence = "high" | "medium" | "low";
 
@@ -348,6 +378,7 @@ function normalizeOcr(
         ambiguous: hit.ambiguous,
       };
     }
+    flagTimesWithoutHours(Object.values(out));
     return out;
   }
 
@@ -380,11 +411,23 @@ function normalizeOcr(
   };
 }
 
-router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
+/** Close-up strips the editor may send with a page. More is never useful. */
+const MAX_OCR_STRIPS = 6;
+
+router.post(
+  "/timesheets/ocr",
+  upload.fields([
+    { name: "image", maxCount: 1 },
+    { name: "strips", maxCount: MAX_OCR_STRIPS },
+  ]),
+  async (req, res) => {
   try {
-    if (!req.file) {
+    const files = (req.files ?? {}) as Record<string, Express.Multer.File[]>;
+    const page = files["image"]?.[0];
+    if (!page) {
       return res.status(400).json({ error: "No image file provided" });
     }
+    const strips = files["strips"] ?? [];
 
     const body = req.body as Record<string, unknown>;
     const asInt = (v: unknown) => {
@@ -403,8 +446,26 @@ router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
     const kind = kindOf(body["kind"]);
 
     const openai = getOpenAI();
-    const base64 = req.file.buffer.toString("base64");
-    const mimeType = req.file.mimetype || "image/jpeg";
+    const asImage = (f: Express.Multer.File) => ({
+      type: "image_url" as const,
+      image_url: {
+        url: `data:${f.mimetype || "image/jpeg"};base64,${f.buffer.toString("base64")}`,
+        detail: "high" as const,
+      },
+    });
+    // The whole page first, for the header and the layout; then each strip,
+    // labelled, at a size where a day row is several times taller.
+    const content: OpenAI.Chat.Completions.ChatCompletionContentPart[] = [
+      { type: "text", text: strips.length ? `${OCR_PROMPT}\n\n${OCR_STRIPS_NOTE}` : OCR_PROMPT },
+      asImage(page),
+    ];
+    strips.forEach((f, i) => {
+      content.push({
+        type: "text",
+        text: `Close-up strip ${i + 1} of ${strips.length} (top to bottom of the page above; strips overlap):`,
+      });
+      content.push(asImage(f));
+    });
 
     const response = await openai.chat.completions.create({
       // OCR_MODEL lets a stronger vision model be tried without a code change.
@@ -414,21 +475,7 @@ router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
       // same way twice.
       temperature: 0,
       response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "text", text: OCR_PROMPT },
-            {
-              type: "image_url",
-              image_url: {
-                url: `data:${mimeType};base64,${base64}`,
-                detail: "high",
-              },
-            },
-          ],
-        },
-      ],
+      messages: [{ role: "user", content }],
     });
 
     const raw = response.choices[0]?.message?.content ?? "";
@@ -494,7 +541,16 @@ router.post("/timesheets/hours", (req, res) => {
 
   const kind = kindOf(body["kind"]);
   const days = (body["days"] ?? {}) as Record<string, unknown>;
-  const out: Record<string, DayHours & { date: string }> = {};
+  const out: Record<
+    string,
+    DayHours & {
+      date: string;
+      writtenNormal: number | null;
+      writtenOt: number | null;
+      writtenSunPh: number | null;
+      otCrossedOut: boolean;
+    }
+  > = {};
   for (const [offset, v] of Object.entries(days)) {
     const n = Number(offset);
     if (!Number.isInteger(n) || n < 1 || n > 31) continue;
@@ -517,6 +573,7 @@ router.post("/timesheets/hours", (req, res) => {
       date: isoDate(date),
     };
   }
+  flagTimesWithoutHours(Object.values(out));
   res.json({ days: out });
 });
 

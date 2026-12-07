@@ -113,6 +113,84 @@ const PDF_MAX_PIXELS = 4000;
 /** Pages read from one PDF. Beyond this the person is told, never truncated silently. */
 const PDF_MAX_PAGES = 12;
 
+/**
+ * A page cut into overlapping horizontal strips for the OCR to read close up.
+ *
+ * The vision model shrinks every image until its short side is about 768 px,
+ * so a whole A4 page leaves each of 31 handwritten day rows about 20 px tall.
+ * At that size it kept the digits but lost its place, putting a Friday's OT on
+ * Thursday and a neighbour's times on blank weekends. A strip no taller than
+ * 768 px is read at full size, so each row is two to three times taller. The
+ * strips overlap by a few rows so no row is ever cut in half without also
+ * appearing whole in the next strip.
+ *
+ * Returns no strips for an image too short to need them. Any failure also
+ * returns none: the full page alone is what was sent before, never worse.
+ */
+const OCR_STRIP_HEIGHT = 760;
+const OCR_STRIP_OVERLAP = 180;
+const OCR_STRIP_MAX_WIDTH = 1600;
+const OCR_MAX_STRIPS = 6;
+
+async function stripsForOcr(img: File): Promise<File[]> {
+  try {
+    const bitmap = await createImageBitmap(img);
+    const scale = Math.min(1, OCR_STRIP_MAX_WIDTH / bitmap.width);
+    const width = Math.round(bitmap.width * scale);
+    const height = Math.round(bitmap.height * scale);
+    if (height <= OCR_STRIP_HEIGHT * 1.2) return [];
+    const step = OCR_STRIP_HEIGHT - OCR_STRIP_OVERLAP;
+    const count = Math.min(
+      OCR_MAX_STRIPS,
+      Math.ceil((height - OCR_STRIP_OVERLAP) / step),
+    );
+    // Spread the strips evenly so the last one ends on the bottom edge.
+    const stripHeight = Math.min(
+      height,
+      Math.ceil((height + (count - 1) * OCR_STRIP_OVERLAP) / count),
+    );
+    const strips: File[] = [];
+    for (let i = 0; i < count; i++) {
+      const top = Math.min(
+        height - stripHeight,
+        Math.round(i * (stripHeight - OCR_STRIP_OVERLAP)),
+      );
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = stripHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return [];
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, stripHeight);
+      ctx.drawImage(
+        bitmap,
+        0,
+        top / scale,
+        bitmap.width,
+        stripHeight / scale,
+        0,
+        0,
+        width,
+        stripHeight,
+      );
+      const blob: Blob = await new Promise((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("Failed to export strip"))),
+          "image/jpeg",
+          0.92,
+        );
+      });
+      strips.push(
+        new File([blob], `strip-${i + 1}.jpg`, { type: "image/jpeg" }),
+      );
+    }
+    bitmap.close();
+    return strips;
+  } catch {
+    return [];
+  }
+}
+
 async function pdfPagesToImages(
   file: File,
 ): Promise<{ images: File[]; totalPages: number }> {
@@ -2375,6 +2453,7 @@ export function McsPeriodEditor({
       const readPage = async (img: File): Promise<OcrDraft[]> => {
         const fd = new FormData();
         fd.append("image", img);
+        for (const strip of await stripsForOcr(img)) fd.append("strips", strip);
         fd.append("month", String(selectedMonth));
         fd.append("year", String(selectedYear));
         fd.append("kind", ocrKind);
