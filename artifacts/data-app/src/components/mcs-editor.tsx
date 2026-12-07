@@ -293,14 +293,30 @@ interface OcrDay {
   timeOut: string | null;
   dayType: OcrDayType;
   isPublicHoliday?: boolean;
+  /** The gazette name, where the date is a Labuan public holiday. */
+  holidayName?: string | null;
   span: number | null;
   worked: number | null;
+  /**
+   * 1 where the server plotted this as a working day (top row). `normal` then
+   * holds the hours that day stands for (8, or 6 on a Saturday). Absent on
+   * drafts saved before the rule existed, which fall back to computeWorkingDay.
+   */
+  workingDay?: 1 | null;
   normal: number | null;
   ot: number | null;
   sunPh: number | null;
   overnight: boolean;
   issue: "missing-time" | "unreadable-time" | "zero-span" | null;
   confidence: OcrConfidence | null;
+  /** Plain sentences for the reviewer: paper and clock disagree, OT crossed out, holiday. */
+  flags?: string[];
+  /** What the sheet's own hour columns say. A cross check, never the source. */
+  writtenNormal?: number | null;
+  writtenOt?: number | null;
+  writtenSunPh?: number | null;
+  /** The OT on this row is struck through or marked as not claimed. */
+  otCrossedOut?: boolean;
 }
 
 /**
@@ -625,25 +641,20 @@ const fullDayNormalHours = (dayOfWeek: number) => (dayOfWeek === 6 ? 6 : 8);
  * What a day's Normal hours are worth as a *working day*, which is what the
  * MCS's main row counts.
  *
- * A full day is 1 — eight hours Monday to Friday, six on a Saturday. What
- * happens to a SHORT day, and to a Saturday, depends on how the SRF bills
- * labour, and the two kinds are billed differently enough that one answer
- * would be wrong for the other:
+ * A working day is stored by putting its hours in the Normal column (8 on a
+ * weekday, 6 on a Saturday), so this is how the sheet reads one back. The rule
+ * is the same one the timesheet OCR plots with (`lib/timesheetHours.ts` on the
+ * server), agreed with operations in December 2026, so a sheet reloads exactly
+ * as it was plotted:
  *
- *   **Daily Manpower** — a short day is not a day. It returns null, the hours
- *   stay in the Normal row, and the claim bills them at the SoR's hourly rate
- *   (`workingDays * dailyNormal + normal * hourlyNormal`). Four hours on a
- *   daily contract is four hours' pay, not half a day's. A SATURDAY is never a
- *   day here either, however many hours were worked: the daily rate is a
- *   weekday rate, so Saturday's six hours belong in the Normal row and bill
- *   hourly. That is why the Saturday six shows as hours rather than snapping
- *   back to one day.
+ *   **Monday to Friday** — 8 or more hours is one working day. Under 8 is not
+ *   a day for either kind of SRF: the hours stay on Hourly Normal. (Monthly
+ *   Manpower used to read a short day as a fraction, 4 hours as 0.5; that was
+ *   replaced so seven hours on the paper reads as seven hours on the sheet.)
  *
- *   **Monthly Manpower** — a short day is a FRACTION of a day, to two
- *   decimals: four hours of an eight-hour day is 0.5. The person is engaged by
- *   the month, so attendance is measured in days worked rather than in hours
- *   billed, and half a day present has to read as half a day. A full Saturday
- *   is six hours and counts as the whole working day it is.
+ *   **Saturday** — Monthly Manpower counts any hours as one working day.
+ *   Daily Manpower never counts Saturday as a day: the daily rate is a weekday
+ *   rate, so Saturday's hours stay on Hourly Normal and bill hourly.
  *
  * Sunday returns 0 rather than null on purpose: it is never a working day, and
  * its hours belong in the Sun/PH row, but the distinction from "no data" is
@@ -656,11 +667,8 @@ function computeWorkingDay(
 ): number | null {
   if (normal == null || normal === 0) return null;
   if (dayOfWeek === 0) return 0;
-  if (dayOfWeek === 6 && !isMonthlyManpower) return null;
-  const fullDay = fullDayNormalHours(dayOfWeek);
-  if (normal >= fullDay) return 1;
-  if (!isMonthlyManpower) return null;
-  return round2(normal / fullDay);
+  if (dayOfWeek === 6) return isMonthlyManpower && normal > 0 ? 1 : null;
+  return normal >= fullDayNormalHours(dayOfWeek) ? 1 : null;
 }
 
 function dayKey(d: number, type: "Normal" | "Ot" | "SunPh" | "Ph") {
@@ -694,9 +702,9 @@ function rowToApiBody(
     body[dayKey(d, "SunPh")] = store(day?.sunPh);
     if (day && "ph" in day) body[dayKey(d, "Ph")] = store(day.ph);
     // Persist a working day inside the Normal column as the hours it stands
-    // for — a full day is 8 on a weekday and 6 on a Saturday, and a fractional
-    // day (Monthly Manpower) is that fraction of them, so 0.5 stores as 4.
-    // Reading it back re-derives the same fraction.
+    // for — a full day is 8 on a weekday and 6 on a Saturday. A fraction typed
+    // by hand stores as that fraction of them (0.5 as 4), and reads back as
+    // those hours on Hourly Normal: see computeWorkingDay.
     if (day && (day.workingDay ?? 0) > 0 && day.normal == null) {
       body[dayKey(d, "Normal")] = round2(
         day.workingDay! *
@@ -1129,6 +1137,21 @@ export function McsPeriodEditor({
     normalHoursSaturday: 6,
     publicHolidaysConfigured: 0,
   });
+  // Labuan public holidays by date, so a holiday is named on the review table
+  // even on a day nobody worked. Fetched once; a failure only loses the label.
+  const [holidayNames, setHolidayNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let live = true;
+    fetch("/api/timesheets/holidays", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (live && j?.holidays) setHolidayNames(j.holidays);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
   const [selectedDraft, setSelectedDraft] = useState(
     () => (loadOcrSession(contractId, initialSheetId ?? "draft") ?? (migrateLegacyOcr ? loadOcrSession(contractId) : null))?.selected ?? 0,
   );
@@ -1214,13 +1237,21 @@ export function McsPeriodEditor({
   mcsLockedRef.current = mcsLocked;
 
   /**
-   * Monthly Manpower bills the month, so a short day is a fraction of a day.
-   * Daily Manpower bills the day and the hour, so a short day is loose hours.
+   * Monthly Manpower bills the month and counts any Saturday as a day; Daily
+   * Manpower bills the day and the hour. A short weekday is loose hours on
+   * both (see computeWorkingDay).
    * Same test the SRF period uses, and `contracts.type` is where it comes from.
    */
   const isMonthlyManpower = (effectiveSrfType ?? "")
     .toLowerCase()
     .includes("monthly");
+  /**
+   * How the OCR plots a Saturday. Samur SoR bills plain hours, so it is read
+   * as daily whatever the SRF type: a Monthly Saturday's day mark would put 6
+   * hours on a Samur sheet for a 3 hour shift.
+   */
+  const ocrKind: "monthly" | "daily" =
+    isMonthlyManpower && !isSamurSor ? "monthly" : "daily";
 
   /**
    * Whether to offer the per-worker cost pre-calculator under the name.
@@ -2346,6 +2377,7 @@ export function McsPeriodEditor({
         fd.append("image", img);
         fd.append("month", String(selectedMonth));
         fd.append("year", String(selectedYear));
+        fd.append("kind", ocrKind);
         // Both ends, or neither: one alone cannot resolve a day number that
         // restarts partway through the sheet.
         if (hasCustomRange && dateFrom && dateTo) {
@@ -2479,7 +2511,7 @@ export function McsPeriodEditor({
         setUploading(false);
       }
     },
-    [toast, month, year, ocrDrafts.length, hasCustomRange, dateFrom],
+    [toast, month, year, ocrDrafts.length, hasCustomRange, dateFrom, ocrKind],
   );
 
   const processFiles = useCallback(
@@ -2522,11 +2554,25 @@ export function McsPeriodEditor({
   const recomputeDays = async () => {
     const draft = ocrDrafts[selectedDraft];
     if (!draft) return;
-    const days: Record<string, { timeIn: string | null; timeOut: string | null }> =
-      {};
+    const days: Record<
+      string,
+      Pick<
+        OcrDay,
+        "timeIn" | "timeOut" | "writtenNormal" | "writtenOt" | "writtenSunPh" | "otCrossedOut"
+      >
+    > = {};
     for (const [d, v] of Object.entries(draft.days)) {
       if (v.timeIn == null && v.timeOut == null) continue;
-      days[d] = { timeIn: v.timeIn, timeOut: v.timeOut };
+      // The sheet's own figures and crossed out mark go back with the times,
+      // so a corrected row is cross checked again rather than losing its flags.
+      days[d] = {
+        timeIn: v.timeIn,
+        timeOut: v.timeOut,
+        writtenNormal: v.writtenNormal ?? null,
+        writtenOt: v.writtenOt ?? null,
+        writtenSunPh: v.writtenSunPh ?? null,
+        otCrossedOut: v.otCrossedOut === true,
+      };
     }
     try {
       const res = await fetch("/api/timesheets/hours", {
@@ -2536,6 +2582,7 @@ export function McsPeriodEditor({
         body: JSON.stringify({
           month: draft.month,
           year: draft.year,
+          kind: ocrKind,
           // The draft's own period, so a corrected time lands on the date it
           // came from whatever the editor happens to be set to.
           ...(draft.periodFrom && draft.periodTo
@@ -2594,7 +2641,18 @@ export function McsPeriodEditor({
             ? new Date(v.date + "T00:00:00")
             : periodDateFor(d, draft.month, draft.year, draft.periodFrom || null)
         ).getDay();
-        const wd = isSamurSor ? null : computeWorkingDay(normal, dow, isMonthlyManpower);
+        // The server decided the day mark from the times (lib/timesheetHours.ts).
+        // A draft saved before it did so has no workingDay field and is read
+        // the way the sheet reads a stored day back.
+        const wd = isSamurSor
+          ? null
+          : v && v.workingDay !== undefined
+            ? v.workingDay === 1
+              ? 1
+              : dow === 0
+                ? 0
+                : null
+            : computeWorkingDay(normal, dow, isMonthlyManpower);
         days[d] = {
           workingDay: wd,
           normal: wd ? null : normal,
@@ -3861,17 +3919,20 @@ export function McsPeriodEditor({
                             );
                           })()}
                           <p className="text-[11px] text-muted-foreground">
-                            Hours are derived from the times: clocked span less{" "}
-                            {ocrRules.lunchBreakHours}h lunch, rounded to the
-                            nearest {ocrRules.granularity}h, then the first{" "}
-                            {ocrRules.normalHoursWeekday}h (Mon–Fri) or{" "}
-                            {ocrRules.normalHoursSaturday}h (Sat) as Normal and
-                            the rest as OT. Sundays and public holidays are all
-                            Sun/PH.{" "}
-                            {ocrRules.publicHolidaysConfigured === 0
-                              ? "No Labuan public holidays are configured yet, so a holiday is treated as its ordinary weekday — correct those rows here."
-                              : `${ocrRules.publicHolidaysConfigured} Labuan public holidays are configured.`}{" "}
-                            Correct a time and the hours recalculate.
+                            Hours come from Time In and Time Out only. One
+                            hour of lunch comes off when the shift covers 12:00
+                            to 13:00. Mon to Fri, {ocrRules.normalHoursWeekday}h
+                            or more (to the nearest {ocrRules.granularity}h) is
+                            one Day; less goes on Hourly Normal. OT starts 9h
+                            after Time In (9.5h on Friday, 7h on Saturday) and
+                            counts completed half hours only. Saturday is{" "}
+                            {ocrKind === "monthly"
+                              ? "one Day for any hours (Monthly Manpower)"
+                              : `up to ${ocrRules.normalHoursSaturday}h on Hourly Normal`}
+                            . Sundays and Labuan public holidays are all Sun/PH.
+                            Crossed out OT plots 0. The sheet's own hour
+                            columns only flag a row when they disagree. Correct
+                            a time and the hours recalculate.
                           </p>
                           <div className="overflow-x-auto rounded border border-border max-h-80">
                             <table className="text-xs w-full">
@@ -3881,7 +3942,8 @@ export function McsPeriodEditor({
                                   <th className="px-2 py-1">Time In</th>
                                   <th className="px-2 py-1">Time Out</th>
                                   <th className="px-2 py-1">Worked</th>
-                                  <th className="px-2 py-1">Normal</th>
+                                  <th className="px-2 py-1" title="One working day on the MCS top row">Day</th>
+                                  <th className="px-2 py-1" title="Hourly Normal">Hrly N</th>
                                   <th className="px-2 py-1">OT</th>
                                   <th className="px-2 py-1">Sun/PH</th>
                                   <th className="px-2 py-1">Confidence</th>
@@ -3930,6 +3992,11 @@ export function McsPeriodEditor({
                                                 ...pd.days,
                                                 [d]: {
                                                   ...pd.days[d],
+                                                  // Typing Hourly Normal makes
+                                                  // the row hours, not a Day.
+                                                  ...(field === "normal"
+                                                    ? { workingDay: null }
+                                                    : {}),
                                                   [field]: Number.isNaN(
                                                     parsed as number,
                                                   )
@@ -3970,12 +4037,46 @@ export function McsPeriodEditor({
                                       ),
                                     );
                                   };
+                                  /* Mark or unmark the row as one working
+                                     day. A Day stands for 8 hours (6 on a
+                                     Saturday), exactly as the sheet stores it. */
+                                  const toggleDay = () => {
+                                    const isDay = vals?.workingDay === 1;
+                                    setOcrDrafts((prev) =>
+                                      prev.map((pd, pi) =>
+                                        pi === selectedDraft
+                                          ? {
+                                              ...pd,
+                                              days: {
+                                                ...pd.days,
+                                                [d]: {
+                                                  ...(pd.days[d] ??
+                                                    emptyOcrDay()),
+                                                  workingDay: isDay ? null : 1,
+                                                  normal: isDay
+                                                    ? (vals?.worked ?? null)
+                                                    : fullDayNormalHours(
+                                                        dateObj.getDay(),
+                                                      ),
+                                                },
+                                              },
+                                            }
+                                          : pd,
+                                      ),
+                                    );
+                                  };
+                                  const isoKey = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, "0")}-${String(dateObj.getDate()).padStart(2, "0")}`;
+                                  const holiday =
+                                    vals?.holidayName ?? holidayNames[isoKey] ?? null;
+                                  const flags = vals?.flags ?? [];
+                                  const canBeDay =
+                                    dateObj.getDay() !== 0 && !holiday;
                                   const confidence = vals?.confidence ?? null;
                                   const confidenceRowClass = hasData
                                     ? confidence === "low"
-                                      ? "bg-red-50"
+                                      ? "bg-red-500/10"
                                       : confidence === "medium"
-                                        ? "bg-amber-50"
+                                        ? "bg-amber-500/10"
                                         : confidence === "high"
                                           ? ""
                                           : "" // no confidence data (e.g. manually added row) — no tint either way
@@ -3983,7 +4084,7 @@ export function McsPeriodEditor({
                                   return (
                                     <tr
                                       key={d}
-                                      className={`border-t border-border ${isWeekend ? "bg-rose-50/60" : !hasData ? "bg-muted/30" : confidenceRowClass}`}
+                                      className={`border-t border-border ${flags.length > 0 ? "bg-amber-500/15" : isWeekend || holiday ? "bg-rose-500/10" : !hasData ? "bg-muted/30" : confidenceRowClass}`}
                                     >
                                       <td className="px-2 py-0.5 font-medium whitespace-nowrap">
                                         <span
@@ -3992,6 +4093,21 @@ export function McsPeriodEditor({
                                           {dayName}
                                         </span>
                                         <span>{fullDate}</span>
+                                        {holiday && (
+                                          <span
+                                            className="ml-1 rounded bg-rose-100 px-1 text-[10px] font-semibold text-rose-700"
+                                            title={holiday}
+                                          >
+                                            PH
+                                          </span>
+                                        )}
+                                        {flags.length > 0 && (
+                                          <div className="whitespace-normal text-[10px] font-normal leading-tight text-amber-600 dark:text-amber-400">
+                                            {flags.map((f, fi) => (
+                                              <div key={fi}>{f}</div>
+                                            ))}
+                                          </div>
+                                        )}
                                         {vals?.ambiguous && (
                                           <span
                                             className="ml-1 text-amber-600"
@@ -4027,7 +4143,7 @@ export function McsPeriodEditor({
                                         className="px-1 py-0.5 text-center text-[10px] text-muted-foreground whitespace-nowrap"
                                         title={
                                           vals?.span != null
-                                            ? `Clocked ${vals.span}h, less ${ocrRules.lunchBreakHours}h lunch = ${parseFloat((vals.span - ocrRules.lunchBreakHours).toFixed(2))}h, counted as ${vals.worked}h to the nearest ${ocrRules.granularity}h${vals.overnight ? " — read as an overnight shift" : ""}`
+                                            ? `Clocked ${vals.span}h${vals.span - (vals.worked ?? 0) >= 0.75 ? `, less ${ocrRules.lunchBreakHours}h lunch` : ""}, counted as ${vals.worked}h to the nearest ${ocrRules.granularity}h${vals.overnight ? " — read as an overnight shift" : ""}`
                                             : undefined
                                         }
                                       >
@@ -4048,13 +4164,37 @@ export function McsPeriodEditor({
                                           </span>
                                         )}
                                       </td>
+                                      <td className="px-1 py-0.5 text-center">
+                                        {canBeDay && (
+                                          <button
+                                            type="button"
+                                            onClick={toggleDay}
+                                            title={
+                                              vals?.workingDay === 1
+                                                ? "Plotted as one working day. Click to plot the hours on Hourly Normal instead."
+                                                : "Click to plot this as one working day"
+                                            }
+                                            className={`h-5 w-6 rounded text-[11px] font-semibold border ${
+                                              vals?.workingDay === 1
+                                                ? "bg-primary text-primary-foreground border-primary"
+                                                : "border-border text-muted-foreground"
+                                            }`}
+                                          >
+                                            {vals?.workingDay === 1 ? "1" : "–"}
+                                          </button>
+                                        )}
+                                      </td>
                                       <td className="px-1 py-0.5">
                                         <Input
                                           type="number"
                                           min="0"
                                           max="24"
                                           step="0.5"
-                                          value={vals?.normal ?? ""}
+                                          value={
+                                            vals?.workingDay === 1
+                                              ? ""
+                                              : (vals?.normal ?? "")
+                                          }
                                           onChange={(e) =>
                                             updateField(
                                               "normal",

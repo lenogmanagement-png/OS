@@ -34,7 +34,11 @@ import {
   NORMAL_HOURS_WEEKDAY,
   NORMAL_HOURS_SATURDAY,
   LABUAN_PUBLIC_HOLIDAYS,
+  LABUAN_HOLIDAY_NAMES,
   HOUR_GRANULARITY,
+  OT_START_AFTER_HOURS,
+  type DayExtras,
+  type SrfKind,
   isoDate,
   parseIsoDate,
   daysBetween,
@@ -112,8 +116,8 @@ Return ONLY valid JSON, no markdown, no explanation, no code fences:
       "workerName": "string",
       "position": "string",
       "days": {
-        "1": { "timeIn": "08:00", "timeOut": "17:00", "confidence": "high"|"medium"|"low" },
-        "2": { "timeIn": "08:30", "timeOut": "19:15", "confidence": "medium" }
+        "1": { "timeIn": "08:00", "timeOut": "17:00", "normal": 8, "ot": null, "sunPh": null, "otCrossedOut": false, "confidence": "high"|"medium"|"low" },
+        "2": { "timeIn": "08:30", "timeOut": "19:15", "normal": 8, "ot": 2, "sunPh": null, "otCrossedOut": false, "confidence": "medium" }
       }
     }
   ]
@@ -147,12 +151,22 @@ TIME RULES — read each row independently, never carry a value between rows:
    copy what is there rather than reformatting it.
 3. A blank, a dash, or a marking such as OFF / MC / AL / PH means the worker did
    not clock that day: return null for both timeIn and timeOut.
-4. Only include a day if at least one of timeIn or timeOut has something in it.
+4. Only include a day if at least one of timeIn or timeOut has something in it,
+   or a figure is written in one of its hour columns.
 5. If a time is written but you genuinely cannot make it out, return the string
    as best you can rather than null, and rate the row "low" — a reviewer can fix
    a wrong time, but cannot see one you dropped.
 6. Do not correct what looks odd. A time out earlier than the time in is a night
    shift, not an error to fix — report both as written.
+
+WRITTEN HOUR COLUMNS — a cross check only:
+- "normal", "ot", "sunPh": the numbers written in that row's Normal Hours,
+  OT Hours and Sun/PH OT columns, exactly as written. Blank or a dash is null.
+  These are NOT used to calculate anything; they only flag a row where the
+  paper and the clock times disagree, so copy them faithfully.
+- "otCrossedOut": true if the OT figure on that row is crossed out, struck
+  through, marked with an X, or annotated as not claimed (for example
+  "x mau claim", "tak claim", "no claim"). Otherwise false.
 
 CONFIDENCE — rate every day you include as "high", "medium" or "low", honestly.
 A human reviewer uses this to decide which rows to check, so do not default to
@@ -188,8 +202,45 @@ const str = (v: unknown): string | null => {
   return s === "" ? null : s;
 };
 
+/** A written hour figure, or null for a blank, a dash or anything not a number. */
+const hoursOrNull = (v: unknown): number | null => {
+  if (v == null || v === "") return null;
+  const n = typeof v === "number" ? v : Number(String(v).trim().replace(",", "."));
+  return Number.isFinite(n) && n >= 0 && n <= 24 ? n : null;
+};
+
+/** Monthly or daily, from what the editor sends; anything unclear is daily. */
+const kindOf = (v: unknown): SrfKind => (v === "monthly" ? "monthly" : "daily");
+
+/** The cross check figures and crossed out mark for one day, from any body. */
+//
+// The model reports the written columns as `normal`/`ot`/`sunPh`; a draft sent
+// back for a re-plot carries them as `writtenNormal`/... because its own
+// `normal`/`ot`/`sunPh` are the computed hours, which must never be mistaken
+// for what the paper says.
+function extrasOf(
+  dv: Record<string, unknown>,
+  kind: SrfKind,
+  from: "sheet" | "draft",
+): Required<DayExtras> {
+  const key = (k: "normal" | "ot" | "sunPh") =>
+    from === "sheet" ? k : `written${k[0]!.toUpperCase()}${k.slice(1)}`;
+  return {
+    kind,
+    otCrossedOut: dv["otCrossedOut"] === true,
+    writtenNormal: hoursOrNull(dv[key("normal")]),
+    writtenOt: hoursOrNull(dv[key("ot")]),
+    writtenSunPh: hoursOrNull(dv[key("sunPh")]),
+  };
+}
+
 /** A day after the payroll rules have been applied, plus where it belongs. */
 type ResolvedDay = DayHours & {
+  /** What the sheet's own columns say, kept so a re-plot can cross check again. */
+  writtenNormal: number | null;
+  writtenOt: number | null;
+  writtenSunPh: number | null;
+  otCrossedOut: boolean;
   confidence: OcrConfidence | null;
   /** The date this row is, resolved against the period. */
   date: string;
@@ -235,6 +286,7 @@ function resolvePeriod(
 function normalizeOcr(
   parsed: Record<string, unknown>,
   caller: { dateFrom: Date | null; dateTo: Date | null; month: number; year: number },
+  kind: SrfKind = "daily",
 ): {
   periodFrom: string;
   periodTo: string;
@@ -268,15 +320,28 @@ function normalizeOcr(
       const dv = (v ?? {}) as Record<string, unknown>;
       const timeIn = str(dv["timeIn"]);
       const timeOut = str(dv["timeOut"]);
-      // Nothing in either box is a day not worked, not a row to report.
-      if (timeIn == null && timeOut == null) continue;
+      const extras = extrasOf(dv, kind, "sheet");
+      // Nothing in either box is a day not worked, not a row to report. A row
+      // with hours written but no times is kept, so the reviewer sees it.
+      const anyWritten =
+        !!extras.writtenNormal || !!extras.writtenOt || !!extras.writtenSunPh;
+      if (timeIn == null && timeOut == null && !anyWritten) continue;
       // A row whose day number falls outside the period is dropped rather than
       // forced into it — on a 25th-to-24th sheet that is how a stray "30"
       // would otherwise land on the wrong month.
       const hit = resolvePrintedDay(printedDay, period);
       if (!hit) continue;
+      const hours = hoursForDay(timeIn, timeOut, hit.date, undefined, extras);
+      if (timeIn == null && timeOut == null)
+        hours.flags.push(
+          "Hours are written but Time In and Time Out are blank. Enter the times by hand.",
+        );
       out[String(hit.offset)] = {
-        ...hoursForDay(timeIn, timeOut, hit.date),
+        ...hours,
+        writtenNormal: extras.writtenNormal,
+        writtenOt: extras.writtenOt,
+        writtenSunPh: extras.writtenSunPh,
+        otCrossedOut: extras.otCrossedOut,
         confidence: normalizeConfidence(dv["confidence"]),
         date: isoDate(hit.date),
         printedDay,
@@ -334,14 +399,20 @@ router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
       dateFrom: parseIsoDate(body["dateFrom"]),
       dateTo: parseIsoDate(body["dateTo"]),
     };
+    // Monthly or daily decides Saturday; the editor sends it from contracts.type.
+    const kind = kindOf(body["kind"]);
 
     const openai = getOpenAI();
     const base64 = req.file.buffer.toString("base64");
     const mimeType = req.file.mimetype || "image/jpeg";
 
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      // OCR_MODEL lets a stronger vision model be tried without a code change.
+      model: process.env["OCR_MODEL"] || "gpt-4o",
       max_tokens: 16000,
+      // A transcription, not a creative task: the same sheet should read the
+      // same way twice.
+      temperature: 0,
       response_format: { type: "json_object" },
       messages: [
         {
@@ -371,14 +442,17 @@ router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
     const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
     return res.json({
       success: true,
-      data: normalizeOcr(parsed, caller),
+      data: normalizeOcr(parsed, caller, kind),
       // The rules that produced the hours, so the reviewer can see the basis
       // rather than infer it from the numbers.
       rules: {
+        kind,
         lunchBreakHours: LUNCH_BREAK_HOURS,
+        lunchOnlyWhenCovering: "12:00-13:00",
         granularity: HOUR_GRANULARITY,
         normalHoursWeekday: NORMAL_HOURS_WEEKDAY,
         normalHoursSaturday: NORMAL_HOURS_SATURDAY,
+        otStartAfterHours: OT_START_AFTER_HOURS,
         publicHolidaysConfigured: LABUAN_PUBLIC_HOLIDAYS.length,
       },
     });
@@ -418,6 +492,7 @@ router.post("/timesheets/hours", (req, res) => {
   const period: Period =
     from && to && to >= from ? { from, to } : monthPeriod(month, year);
 
+  const kind = kindOf(body["kind"]);
   const days = (body["days"] ?? {}) as Record<string, unknown>;
   const out: Record<string, DayHours & { date: string }> = {};
   for (const [offset, v] of Object.entries(days)) {
@@ -430,12 +505,28 @@ router.post("/timesheets/hours", (req, res) => {
     );
     if (date > period.to) continue;
     const dv = (v ?? {}) as Record<string, unknown>;
+    const extras = extrasOf(dv, kind, "draft");
     out[String(n)] = {
-      ...hoursForDay(dv["timeIn"], dv["timeOut"], date),
+      ...hoursForDay(dv["timeIn"], dv["timeOut"], date, undefined, extras),
+      ...{
+        writtenNormal: extras.writtenNormal,
+        writtenOt: extras.writtenOt,
+        writtenSunPh: extras.writtenSunPh,
+        otCrossedOut: extras.otCrossedOut,
+      },
       date: isoDate(date),
     };
   }
   res.json({ days: out });
+});
+
+/**
+ * `GET /api/timesheets/holidays` — the Labuan public holidays the hours are
+ * plotted against, so the review table can name a holiday on a day nobody
+ * worked as well as on one they did. Read only.
+ */
+router.get("/timesheets/holidays", (_req, res) => {
+  res.json({ holidays: LABUAN_HOLIDAY_NAMES });
 });
 
 // Second path into an MCS, alongside OCR — for workers who DO have a

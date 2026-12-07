@@ -1,61 +1,120 @@
 /**
- * Turning a timesheet's clock times into the three MCS hour columns.
+ * Turning a timesheet's clock times into the MCS rows.
  *
- * The OCR reads only what is physically written on the sheet — a time in and
- * a time out per day — and every hour figure is derived here. That split is
- * deliberate: a model asked to read *and* apply payroll rules will quietly do
- * arithmetic in its head and get Saturdays wrong. Reading is what it is good
- * at; the rules are ordinary code, and they belong somewhere they can be read
- * and corrected without re-prompting anything.
+ * The OCR reads only what is physically written on the sheet (a time in and a
+ * time out per day, plus the written hour columns as a cross check) and every
+ * hour figure is derived here. A model asked to read *and* apply payroll rules
+ * quietly does arithmetic in its head and gets Saturdays wrong; the rules are
+ * ordinary code so they can be read and corrected without re-prompting.
  *
- * The rules, as payroll states them:
+ * The rules, as agreed with the operations team (December 2026) and checked
+ * against Azman Bin Jaafar's November 2026 sheet:
  *
- *   Monday–Friday   first 8 hours are Normal, the rest is OT
- *   Saturday        first 6 hours are Normal, the rest is OT
- *   Sunday          every hour is Sun/PH
- *   Public holiday  every hour is Sun/PH (Wilayah Persekutuan Labuan gazette)
- *
- * One hour of lunch comes off the clocked span first, on every day type
- * including Sunday.
+ *   Hours        come from Time In and Time Out only. The Normal, OT and
+ *                Sun/PH figures written on the sheet only flag a row when
+ *                they disagree.
+ *   Lunch        one hour comes off only when the shift covers 12:00 to 13:00,
+ *                Saturday included.
+ *   Day test     worked hours rounded to the nearest 0.5 (an exact 15 minute
+ *                tie rounds down). Monday to Friday, 8 or more is one working
+ *                day (the top row). Under 8, the hours go on Hourly Normal
+ *                with no day mark, for daily and Monthly Manpower alike.
+ *   OT start     Time In + 9 h Monday to Thursday, + 9.5 h Friday, + 7 h
+ *                Saturday. OT counts completed half hours only (rounds down).
+ *   Saturday     Monthly Manpower: one working day for any hours. Daily
+ *                manpower: the first 6 hours on Hourly Normal, no day mark.
+ *                OT follows the start rule for both.
+ *   Sunday / PH  every hour is Sun/PH, completed half hours only.
+ *   Crossed out  OT that is struck through or marked as not claimed plots 0
+ *                and the row is flagged.
  */
 
-/** Deducted from the clocked span before any hour is classified. */
+/** Deducted when the shift covers the whole lunch hour, 12:00 to 13:00. */
 export const LUNCH_BREAK_HOURS = 1;
+export const LUNCH_START_MINUTES = 12 * 60;
+export const LUNCH_END_MINUTES = 13 * 60;
 
-/**
- * Hours are counted in half-hours, rounded to the nearest one.
- *
- * A clocked span is rarely a round figure — 08:00 to 17:20 is 8h20m of work
- * after lunch — and payroll counts in halves, so 8.33 is neither payable nor
- * typeable into the sheet (whose inputs step by 0.5). The rounding is to the
- * *nearest* half: 0.24 → 0, 0.26 → 0.5, 0.74 → 0.5, 0.76 → 1.0, with an exact
- * quarter going up.
- *
- * It is applied **once**, to the worked total, before the day is split into
- * Normal and OT. Rounding each column separately instead would let the parts
- * disagree with the whole — two columns of 0.25 rounding to 0.5 apiece and
- * summing to more than the day.
- */
+/** The MCS grid steps by half an hour. */
 export const HOUR_GRANULARITY = 0.5;
 
-/** Normal hours a full day is worth, before the rest becomes OT. */
+/** Worked hours on a weekday that make one working day. */
 export const NORMAL_HOURS_WEEKDAY = 8;
+/** Hourly Normal a daily-manpower Saturday can carry before the rest waits for OT. */
 export const NORMAL_HOURS_SATURDAY = 6;
 
+/** Hours after Time In that OT starts, by weekday (0 = Sunday). */
+export const OT_START_AFTER_HOURS = {
+  weekday: 9,
+  friday: 9.5,
+  saturday: 7,
+} as const;
+
+/** How an SRF bills labour, from `contracts.type`. */
+export type SrfKind = "monthly" | "daily";
+
+/** "Monthly Manpower" is monthly; Manpower Supply, Service and the rest are daily. */
+export function srfKindFromContractType(type: unknown): SrfKind {
+  return String(type ?? "").toLowerCase().includes("monthly")
+    ? "monthly"
+    : "daily";
+}
+
 /**
- * Gazetted public holidays for Wilayah Persekutuan Labuan, as `YYYY-MM-DD`.
+ * Gazetted public holidays for Wilayah Persekutuan Labuan, with their names.
  *
- * **This list is empty until payroll supplies the gazette.** It is not a
- * placeholder to be filled in from memory: the dates move every year, several
- * are set by lunar observation, and Labuan's list differs from both the
- * federal list and the neighbouring states'. A wrong date silently reclassifies
- * a whole day of somebody's wages between Normal and Sun/PH, so an empty list
- * — which treats a holiday as its ordinary weekday until told otherwise, and
- * leaves the reviewer to correct it in the OCR result — is the safer default.
- *
- * Sundays need no entry here; they are recognised from the date itself.
+ * Source: officeholidays.com Labuan tables for 2026 and 2027, checked on
+ * 7 December 2026. Islamic holidays move with moon sighting and the government
+ * can gazette extra or in lieu days, so HR should confirm each year and add
+ * the next one here. Any hours worked on these dates go to Sun/PH, and the
+ * reviewer sees the holiday name on the row.
  */
-export const LABUAN_PUBLIC_HOLIDAYS: readonly string[] = [];
+export const LABUAN_HOLIDAY_NAMES: Readonly<Record<string, string>> = {
+  "2026-01-01": "New Year's Day",
+  "2026-02-02": "Federal Territory Day",
+  "2026-02-03": "Thaipusam (in lieu)",
+  "2026-02-17": "Chinese New Year",
+  "2026-02-18": "Chinese New Year Holiday",
+  "2026-03-07": "Nuzul Al-Quran",
+  "2026-03-20": "Hari Raya Aidilfitri Holiday",
+  "2026-03-21": "Hari Raya Aidilfitri",
+  "2026-03-22": "Hari Raya Aidilfitri Holiday",
+  "2026-03-23": "Hari Raya Aidilfitri Holiday",
+  "2026-05-01": "Labour Day",
+  "2026-05-27": "Hari Raya Haji",
+  "2026-05-30": "Pesta Kaamatan",
+  "2026-05-31": "Wesak Day / Pesta Kaamatan",
+  "2026-06-01": "Birthday of SPB Yang di-Pertuan Agong",
+  "2026-06-17": "Awal Muharram",
+  "2026-08-25": "Maulidur Rasul",
+  "2026-08-31": "National Day",
+  "2026-09-16": "Malaysia Day",
+  "2026-11-08": "Deepavali",
+  "2026-11-09": "Deepavali (in lieu)",
+  "2026-12-25": "Christmas Day",
+  "2027-01-01": "New Year's Day",
+  "2027-02-01": "Federal Territory Day",
+  "2027-02-06": "Chinese New Year",
+  "2027-02-07": "Chinese New Year Holiday",
+  "2027-02-24": "Nuzul Al-Quran",
+  "2027-03-10": "Hari Raya Aidilfitri",
+  "2027-03-11": "Hari Raya Aidilfitri Holiday",
+  "2027-05-01": "Labour Day",
+  "2027-05-17": "Hari Raya Haji",
+  "2027-05-20": "Wesak Day",
+  "2027-05-30": "Pesta Kaamatan",
+  "2027-05-31": "Pesta Kaamatan",
+  "2027-06-06": "Awal Muharram",
+  "2027-06-07": "Birthday of SPB Yang di-Pertuan Agong",
+  "2027-08-15": "Maulidur Rasul",
+  "2027-08-31": "National Day",
+  "2027-09-16": "Malaysia Day",
+  "2027-10-29": "Deepavali",
+  "2027-12-25": "Christmas Day",
+};
+
+/** The holiday dates alone, `YYYY-MM-DD`. Sundays need no entry. */
+export const LABUAN_PUBLIC_HOLIDAYS: readonly string[] =
+  Object.keys(LABUAN_HOLIDAY_NAMES);
 
 export type DayType = "weekday" | "saturday" | "sunday" | "holiday";
 
@@ -124,6 +183,18 @@ export function parseClock(raw: unknown): number | null {
   return hh * 60 + mm;
 }
 
+/** What else the sheet says about a day, besides its two times. */
+export type DayExtras = {
+  /** How the SRF bills labour. Decides Saturday. Defaults to daily. */
+  kind?: SrfKind;
+  /** The OT on that row is struck through or marked as not claimed. */
+  otCrossedOut?: boolean;
+  /** The figures written in the sheet's own hour columns, for the cross check. */
+  writtenNormal?: number | null;
+  writtenOt?: number | null;
+  writtenSunPh?: number | null;
+};
+
 export type DayHours = {
   /** As read off the sheet, `HH:MM`, or null where the box was unreadable. */
   timeIn: string | null;
@@ -131,31 +202,56 @@ export type DayHours = {
   dayType: DayType;
   /** Separate holiday flag for Samur's PH row, including holidays on Sundays. */
   isPublicHoliday: boolean;
+  /** The gazette name of the holiday, where the date is one. */
+  holidayName: string | null;
   /** Clocked span in hours, before lunch. Null where a time is missing. */
   span: number | null;
-  /** Span less the lunch break — what gets classified. */
+  /** Span less lunch, rounded to the nearest 0.5 (tie down). */
   worked: number | null;
+  /**
+   * 1 where the day is one working day on the MCS top row. Null otherwise.
+   * A working day is stored as `normal` = 8 (weekday) or 6 (Saturday), which
+   * is what the editor's `computeWorkingDay` reads back as one day.
+   */
+  workingDay: 1 | null;
+  /** Hourly Normal, or the stored hours of a working day (see above). */
   normal: number | null;
   ot: number | null;
   sunPh: number | null;
   /** Set where the times imply a shift running past midnight. */
   overnight: boolean;
-  /**
-   * Why a row produced no hours, for the reviewer. Null when it worked out.
-   */
+  /** Why a row produced no hours, for the reviewer. Null when it worked out. */
   issue: "missing-time" | "unreadable-time" | "zero-span" | null;
+  /** Plain sentences for the reviewer: disagreements, crossed out OT, holidays. */
+  flags: string[];
 };
 
 const round2 = (n: number) => parseFloat(n.toFixed(2));
 
-/** To the nearest half hour, without leaving a float tail behind. */
+/** Nearest half hour from minutes; an exact 15 minute tie rounds down. */
+export function roundDayHours(minutes: number): number {
+  const m = Math.max(0, Math.round(minutes));
+  const halves = Math.floor(m / 30);
+  const rest = m - halves * 30;
+  return (rest > 15 ? halves + 1 : halves) / 2;
+}
+
+/** Completed half hours only, from minutes. OT and Sun/PH use this. */
+export function floorHalfHours(minutes: number): number {
+  return Math.floor(Math.max(0, Math.round(minutes)) / 30) / 2;
+}
+
+/** To the nearest half hour (kept for callers outside the OCR path). */
 export const toNearestHalf = (n: number) =>
   round2(Math.round(n / HOUR_GRANULARITY) * HOUR_GRANULARITY);
 const hhmm = (mins: number) =>
   `${String(Math.floor(mins / 60) % 24).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+const written = (n: number | null | undefined): n is number =>
+  n != null && Number.isFinite(n);
 
 /**
- * One day's hours from its two clock times.
+ * One day's MCS rows from its two clock times.
  *
  * A shift whose out-time is at or before its in-time is read as running past
  * midnight rather than as a mistake — night shifts are ordinary — and flagged
@@ -166,23 +262,33 @@ export function hoursForDay(
   rawOut: unknown,
   date: Date,
   holidays: readonly string[] = LABUAN_PUBLIC_HOLIDAYS,
+  extras: DayExtras = {},
 ): DayHours {
+  const kind: SrfKind = extras.kind ?? "daily";
   const dayType = dayTypeFor(date, holidays);
-  const isPublicHoliday = holidays.includes(isoDate(date));
+  const iso = isoDate(date);
+  const isPublicHoliday = holidays.includes(iso);
+  const holidayName = isPublicHoliday
+    ? (LABUAN_HOLIDAY_NAMES[iso] ?? "Public holiday")
+    : null;
   const inMins = parseClock(rawIn);
   const outMins = parseClock(rawOut);
+  const flags: string[] = [];
   const empty = (issue: DayHours["issue"]): DayHours => ({
     timeIn: inMins == null ? null : hhmm(inMins),
     timeOut: outMins == null ? null : hhmm(outMins),
     dayType,
     isPublicHoliday,
+    holidayName,
     span: null,
     worked: null,
+    workingDay: null,
     normal: null,
     ot: null,
     sunPh: null,
     overnight: false,
     issue,
+    flags,
   });
 
   const wroteSomething = (v: unknown) => String(v ?? "").trim() !== "";
@@ -192,45 +298,102 @@ export function hoursForDay(
     const illegible =
       (inMins == null && wroteSomething(rawIn)) ||
       (outMins == null && wroteSomething(rawOut));
+    if (illegible)
+      flags.push("Time In or Time Out could not be read. Enter this day by hand.");
     return empty(illegible ? "unreadable-time" : "missing-time");
   }
 
   const overnight = outMins <= inMins;
-  const spanMins = overnight ? outMins + 24 * 60 - inMins : outMins - inMins;
+  const start = inMins;
+  const end = overnight ? outMins + 24 * 60 : outMins;
+  const spanMins = end - start;
   if (spanMins <= 0) return empty("zero-span");
+  if (overnight) flags.push("Shift crosses midnight. Please confirm the times.");
 
-  // The span stays exact — it is the evidence, and a reviewer comparing it
-  // with the paper should see what the clock said. Only what gets counted is
-  // rounded, and only once.
-  const span = round2(spanMins / 60);
-  const worked = toNearestHalf(Math.max(0, span - LUNCH_BREAK_HOURS));
+  const coversLunch = start <= LUNCH_START_MINUTES && end >= LUNCH_END_MINUTES;
+  const workedMins = spanMins - (coversLunch ? LUNCH_BREAK_HOURS * 60 : 0);
+  if (workedMins > 16 * 60)
+    flags.push("Shift longer than 16 hours. Please confirm the times.");
+  const worked = roundDayHours(workedMins);
 
+  let workingDay: 1 | null = null;
   let normal = 0;
   let ot = 0;
   let sunPh = 0;
   if (dayType === "sunday" || dayType === "holiday") {
-    sunPh = worked;
+    sunPh = floorHalfHours(workedMins);
+    if (dayType === "holiday") flags.push(`Public holiday: ${holidayName}.`);
   } else {
-    const cap =
-      dayType === "saturday" ? NORMAL_HOURS_SATURDAY : NORMAL_HOURS_WEEKDAY;
-    normal = round2(Math.min(worked, cap));
-    ot = round2(Math.max(0, worked - cap));
+    const dow = date.getDay();
+    const otAfter =
+      dayType === "saturday"
+        ? OT_START_AFTER_HOURS.saturday
+        : dow === 5
+          ? OT_START_AFTER_HOURS.friday
+          : OT_START_AFTER_HOURS.weekday;
+    ot = floorHalfHours(end - (start + otAfter * 60));
+    if (dayType === "saturday") {
+      if (kind === "monthly") {
+        workingDay = 1;
+        normal = NORMAL_HOURS_SATURDAY;
+      } else {
+        normal = Math.min(worked, NORMAL_HOURS_SATURDAY);
+      }
+    } else if (worked >= NORMAL_HOURS_WEEKDAY) {
+      workingDay = 1;
+      normal = NORMAL_HOURS_WEEKDAY;
+    } else {
+      normal = worked;
+    }
   }
+
+  if (extras.otCrossedOut && (ot > 0 || sunPh > 0)) {
+    const was = ot > 0 ? ot : sunPh;
+    if (ot > 0) ot = 0;
+    else sunPh = 0;
+    flags.push(
+      `OT is crossed out on the sheet, so 0 is plotted (times give ${fmt(was)} h).`,
+    );
+  }
+
+  // The written columns never decide anything; they only point a reviewer at
+  // a row where the paper and the clock disagree.
+  if (!extras.otCrossedOut) {
+    if (written(extras.writtenOt) && extras.writtenOt !== ot)
+      flags.push(`Sheet says ${fmt(extras.writtenOt)} h OT, times give ${fmt(ot)} h.`);
+    if (written(extras.writtenSunPh) && extras.writtenSunPh !== sunPh)
+      flags.push(
+        `Sheet says ${fmt(extras.writtenSunPh)} h Sun/PH, times give ${fmt(sunPh)} h.`,
+      );
+  }
+  if (
+    workingDay == null &&
+    normal > 0 &&
+    written(extras.writtenNormal) &&
+    extras.writtenNormal !== 0 &&
+    extras.writtenNormal !== normal
+  )
+    flags.push(
+      `Sheet says ${fmt(extras.writtenNormal)} h normal, times give ${fmt(normal)} h.`,
+    );
 
   return {
     timeIn: hhmm(inMins),
     timeOut: hhmm(outMins),
     dayType,
     isPublicHoliday,
-    span,
+    holidayName,
+    span: round2(spanMins / 60),
     worked,
+    workingDay,
     // Zero reads as "nothing in this column" everywhere downstream, and the
     // MCS grid should show an empty cell rather than a 0.
-    normal: normal > 0 ? normal : null,
-    ot: ot > 0 ? ot : null,
-    sunPh: sunPh > 0 ? sunPh : null,
+    normal: normal > 0 ? round2(normal) : null,
+    ot: ot > 0 ? round2(ot) : null,
+    sunPh: sunPh > 0 ? round2(sunPh) : null,
     overnight,
     issue: null,
+    flags,
   };
 }
 
