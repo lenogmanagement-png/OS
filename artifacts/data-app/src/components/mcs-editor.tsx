@@ -121,21 +121,74 @@ interface WorkerRow {
 }
 
 type OcrConfidence = "high" | "medium" | "low";
+type SrfKind = "monthly" | "daily";
+
+// One plotted timesheet day as returned by the server plotting engine
+// (artifacts/api-server/src/lib/timesheet-hours.ts). The server applies the
+// hours rules; the browser only displays, lets the reviewer correct, and
+// places the result into the MCS by real date.
+interface OcrDay {
+  date: string; // YYYY-MM-DD
+  dayType: "weekday" | "saturday" | "sunday" | "holiday";
+  holidayName: string | null;
+  timeIn: string | null;
+  timeOut: string | null;
+  workedMinutes: number | null;
+  workingDay: 1 | null;
+  hourlyNormal: number | null;
+  ot: number | null;
+  sunPh: number | null;
+  flags: string[];
+  confidence?: OcrConfidence | null;
+  writtenNormal?: number | null;
+  writtenOt?: number | null;
+  writtenSunPh?: number | null;
+  otCrossedOut?: boolean;
+}
 
 interface OcrDraft {
   workerName: string;
   position: string;
-  month: number;
-  year: number;
-  days: Record<
-    number,
-    {
-      normal: number | null;
-      ot: number | null;
-      sunPh: number | null;
-      confidence: OcrConfidence | null;
-    }
-  >;
+  srfKind: SrfKind;
+  period: { dateFrom: string; dateTo: string };
+  days: Record<string, OcrDay>; // keyed by ISO date
+  imageUrl?: string;
+}
+
+const MAX_SHEET_DAYS = 31;
+
+function isoToDate(iso: string): Date {
+  return new Date(iso + "T00:00:00");
+}
+function dateToIso(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function addDaysIso(iso: string, n: number): string {
+  const d = isoToDate(iso);
+  d.setDate(d.getDate() + n);
+  return dateToIso(d);
+}
+function daysBetweenIso(a: string, b: string): number {
+  return Math.round(
+    (isoToDate(b).getTime() - isoToDate(a).getTime()) / 86400000,
+  );
+}
+function isoRange(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to && out.length < 400; d = addDaysIso(d, 1))
+    out.push(d);
+  return out;
+}
+function fmtIsoShort(iso: string): string {
+  const d = isoToDate(iso);
+  return `${d.getDate()} ${MON_ABBR[d.getMonth()]} ${d.getFullYear()}`;
+}
+function kindOfContractType(type: unknown): SrfKind {
+  return String(type ?? "")
+    .trim()
+    .toLowerCase() === "monthly manpower"
+    ? "monthly"
+    : "daily";
 }
 
 // Minimal Schedule-of-Rates shape used for claim computation and matching.
@@ -188,13 +241,19 @@ function periodDateFor(
   return new Date(startYear, startMonth - 1, dayNum);
 }
 
+// A saved Normal value is read back as a Day mark (1) or as Hourly Normal
+// hours. A Day mark is stored as 8 (see rowToApiBody). Saturday depends on
+// the SRF type: Monthly Manpower Saturdays are always a Day; daily manpower
+// Saturdays are Hourly Normal (first 6 hours) unless the 8 hour Day marker
+// was stored.
 function computeWorkingDay(
   normal: number | null,
   dayOfWeek: number,
+  kind: SrfKind = "daily",
 ): number | null {
   if (normal == null || normal === 0) return null;
   if (dayOfWeek === 0) return 0;
-  if (dayOfWeek === 6 && normal >= 6) return 1;
+  if (dayOfWeek === 6) return kind === "monthly" || normal >= 8 ? 1 : null;
   if (dayOfWeek >= 1 && dayOfWeek <= 5 && normal >= 8) return 1;
   return null;
 }
@@ -229,6 +288,7 @@ function apiToRow(
   month: number,
   year: number,
   dateFrom?: string | null,
+  kind: SrfKind = "daily",
 ): WorkerRow {
   const days: Record<number, DayData> = {};
   for (let d = 1; d <= 31; d++) {
@@ -238,7 +298,7 @@ function apiToRow(
     if (n != null || o != null || s != null) {
       const normal = n != null ? Number(n) : null;
       const dow = periodDateFor(d, month, year, dateFrom).getDay();
-      const wd = computeWorkingDay(normal, dow);
+      const wd = computeWorkingDay(normal, dow, kind);
       days[d] = {
         workingDay: wd,
         normal: wd ? null : normal,
@@ -380,11 +440,26 @@ export default function MCSEditor({
   const { toast } = useToast();
   const qc = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [acceptingClaim, setAcceptingClaim] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [ocrDrafts, setOcrDrafts] = useState<OcrDraft[]>([]);
+  // SRF type drives the hours rules. Read from the SRF when there is one;
+  // on the standalone Timesheet page the user picks it.
+  const [srfKind, setSrfKind] = useState<SrfKind>("daily");
+  const [srfType, setSrfType] = useState<string | null>(null);
+  const srfKindRef = useRef<SrfKind>("daily");
+  const [pendingUploads, setPendingUploads] = useState(0);
+  // Labuan public holidays (served by the API) so the review table can mark
+  // PH days even when nothing was worked.
+  const [holidays, setHolidays] = useState<Record<string, string>>({});
+  useEffect(() => {
+    fetch("/api/timesheets/holidays")
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((h: Record<string, string> | null) => setHolidays(h ?? {}))
+      .catch(() => {});
+  }, []);
+  const uploading = pendingUploads > 0;
   const [selectedDraft, setSelectedDraft] = useState(0);
   const skipAutoLoadRef = useRef(false);
   const loadRequestIdRef = useRef(0);
@@ -644,14 +719,32 @@ export default function MCSEditor({
     [claimRows],
   );
 
+  // The SRF record, fetched once per contract. Its Type decides the hours
+  // rules (Monthly Manpower versus daily manpower), so sheet loaders await it
+  // before turning saved values back into Day marks.
+  const contractInfo = useMemo<Promise<Record<string, unknown> | null>>(
+    () =>
+      contractId
+        ? fetch(`/api/contracts/${contractId}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null)
+        : Promise.resolve(null),
+    [contractId],
+  );
+  const resolveKind = async (): Promise<SrfKind> => {
+    const c = await contractInfo;
+    return c ? kindOfContractType(c.type) : srfKindRef.current;
+  };
+
   // Pre-fill letterhead metadata from the contract.
   useEffect(() => {
     if (!contractId) return;
     let active = true;
-    fetch(`/api/contracts/${contractId}`)
-      .then((r) => (r.ok ? r.json() : null))
+    contractInfo
       .then((c: Record<string, unknown> | null) => {
         if (!active || !c) return;
+        setSrfType((c.type as string) || null);
+        setSrfKind(kindOfContractType(c.type));
         setMeta((m) => ({
           ...m,
           ctrNo: (c.ctrNumber as string) || m.ctrNo,
@@ -665,7 +758,11 @@ export default function MCSEditor({
     return () => {
       active = false;
     };
-  }, [contractId]);
+  }, [contractId, contractInfo]);
+
+  useEffect(() => {
+    srfKindRef.current = srfKind;
+  }, [srfKind]);
 
   // Keep workersRef in sync so effects can read current workers without dep issues.
   useEffect(() => {
@@ -678,6 +775,9 @@ export default function MCSEditor({
     if (!skipAutoLoadRef.current) {
       setSheetId(null);
       setWorkers(emptyWorkers());
+      // A date range belongs to one sheet; never carry it into another month.
+      setDateFrom("");
+      setDateTo("");
       if (contractId && activeTab === "mcs") {
         autoLoadSheet(contractId, month, year);
       }
@@ -733,8 +833,10 @@ export default function MCSEditor({
       if (requestId !== loadRequestIdRef.current) return;
       const entries: Record<string, unknown>[] = await er.json();
       if (requestId !== loadRequestIdRef.current) return;
+      const kind = await resolveKind();
+      if (requestId !== loadRequestIdRef.current) return;
       setWorkers(
-        padWorkers(entries.map((e) => apiToRow(e, m, y, sheetDateFrom))),
+        padWorkers(entries.map((e) => apiToRow(e, m, y, sheetDateFrom, kind))),
       );
     } catch {
       toast({
@@ -774,15 +876,18 @@ export default function MCSEditor({
 
       const url = URL.createObjectURL(imageFile);
       setPreviewUrl(url);
-      setUploading(true);
-      // The month/year the user explicitly selected above the drop zone is
-      // authoritative — OCR's own reading of the date on the sheet is only
-      // used as a sanity check, not to silently override that choice.
+      setPendingUploads((n) => n + 1);
+      // The month/year selected above the drop zone is only a fallback: the
+      // timesheet's own dates decide the MCS period.
       const selectedMonth = month;
       const selectedYear = year;
       try {
         const fd = new FormData();
         fd.append("image", imageFile);
+        fd.append("month", String(selectedMonth));
+        fd.append("year", String(selectedYear));
+        fd.append("srfKind", srfKindRef.current);
+        if (contractId) fd.append("contractId", String(contractId));
         const res = await fetch("/api/timesheets/ocr", {
           method: "POST",
           body: fd,
@@ -790,53 +895,35 @@ export default function MCSEditor({
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || "OCR failed");
         const data = json.data as {
-          month: number;
-          year: number;
-          workers?: OcrDraft[];
+          srfKind: SrfKind;
+          period: { dateFrom: string; dateTo: string } | null;
+          workers?: { workerName: string; position: string; days: OcrDay[] }[];
         };
+        if (!data.period)
+          throw new Error(
+            "Could not work out the dates on this timesheet. Check the month selected above and try again.",
+          );
+        const period = data.period;
         const workersOut = Array.isArray(data.workers) ? data.workers : [];
-        const totalDays = new Date(selectedYear, selectedMonth, 0).getDate();
-        const newDrafts: OcrDraft[] = workersOut.map((w) => {
-          const draftDays: OcrDraft["days"] = {};
-          for (let d = 1; d <= totalDays; d++) {
-            const v = (
-              w.days as Record<
-                string,
-                {
-                  normal: number | null;
-                  ot: number | null;
-                  sunPh: number | null;
-                  confidence?: OcrConfidence | null;
-                }
-              >
-            )?.[String(d)];
-            draftDays[d] = {
-              normal: v?.normal ?? null,
-              ot: v?.ot ?? null,
-              sunPh: v?.sunPh ?? null,
-              confidence: v?.confidence ?? null,
-            };
-          }
-          return {
-            workerName: w.workerName || "",
-            position: w.position || "",
-            month: selectedMonth,
-            year: selectedYear,
-            days: draftDays,
-          };
-        });
+        const newDrafts: OcrDraft[] = workersOut.map((w) => ({
+          workerName: w.workerName || "",
+          position: w.position || "",
+          srfKind: data.srfKind,
+          period,
+          imageUrl: url,
+          days: Object.fromEntries(w.days.map((d) => [d.date, d])),
+        }));
         if (newDrafts.length === 0)
           throw new Error("No workers detected in the image");
         setOcrDrafts((prev) => [...prev, ...newDrafts].slice(0, MAX_WORKERS));
-        const mismatch =
-          data.month &&
-          data.year &&
-          (data.month !== selectedMonth || data.year !== selectedYear);
+        const flagged = newDrafts.reduce(
+          (n, d) =>
+            n + Object.values(d.days).filter((x) => x.flags.length).length,
+          0,
+        );
         toast({
           title: "OCR complete",
-          description: mismatch
-            ? `Extracted ${newDrafts.length} worker(s) for ${MONTHS[selectedMonth - 1]} ${selectedYear} — note: the sheet itself looks like it's dated ${MONTHS[(data.month || 1) - 1]} ${data.year}, double-check that's right.`
-            : `Extracted ${newDrafts.length} worker(s)`,
+          description: `${newDrafts.length} worker(s), ${fmtIsoShort(period.dateFrom)} to ${fmtIsoShort(period.dateTo)}.${flagged ? ` ${flagged} day(s) flagged for checking.` : ""}`,
         });
       } catch (err: unknown) {
         toast({
@@ -845,10 +932,10 @@ export default function MCSEditor({
           variant: "destructive",
         });
       } finally {
-        setUploading(false);
+        setPendingUploads((n) => Math.max(0, n - 1));
       }
     },
-    [toast, month, year],
+    [toast, month, year, contractId],
   );
 
   const processFiles = useCallback(
@@ -884,56 +971,341 @@ export default function MCSEditor({
     setSelectedDraft((s) => (s >= idx && s > 0 ? s - 1 : s));
   };
 
-  const addAllOcrToMCS = () => {
-    if (ocrDrafts.length === 0) return;
-    const newWorkers: WorkerRow[] = ocrDrafts.map((draft) => {
-      const days: Record<number, DayData> = {};
-      const totalDays = new Date(draft.year, draft.month, 0).getDate();
-      for (let d = 1; d <= totalDays; d++) {
-        const v = draft.days[d];
-        const normal = v?.normal ?? null;
-        const dow = periodDateFor(
-          d,
-          draft.month,
-          draft.year,
-          dateFrom || null,
-        ).getDay();
-        const wd = computeWorkingDay(normal, dow);
-        days[d] = {
-          workingDay: wd,
-          normal: wd ? null : normal,
-          ot: v?.ot ?? null,
-          sunPh: v?.sunPh ?? null,
+  // Reviewer corrected a misread time: re-plot that day with the same
+  // server rules (no AI call).
+  const replotDraftDay = async (
+    idx: number,
+    date: string,
+    patch: { timeIn?: string; timeOut?: string },
+  ) => {
+    const draft = ocrDrafts[idx];
+    if (!draft) return;
+    const prevDay = draft.days[date];
+    const timeIn = patch.timeIn ?? prevDay?.timeIn ?? null;
+    const timeOut = patch.timeOut ?? prevDay?.timeOut ?? null;
+    try {
+      const res = await fetch("/api/timesheets/plot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contractId: contractId ?? null,
+          srfKind: draft.srfKind,
+          days: [
+            {
+              date,
+              timeIn: timeIn || null,
+              timeOut: timeOut || null,
+              writtenNormal: prevDay?.writtenNormal ?? null,
+              writtenOt: prevDay?.writtenOt ?? null,
+              writtenSunPh: prevDay?.writtenSunPh ?? null,
+              otCrossedOut: prevDay?.otCrossedOut ?? false,
+            },
+          ],
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Could not re-plot");
+      const plotted = json.days?.[0] as OcrDay | undefined;
+      if (!plotted) return;
+      setOcrDrafts((prev) =>
+        prev.map((d, i) =>
+          i === idx
+            ? {
+                ...d,
+                days: {
+                  ...d.days,
+                  [date]: {
+                    ...plotted,
+                    timeIn: plotted.timeIn ?? (timeIn || null),
+                    timeOut: plotted.timeOut ?? (timeOut || null),
+                    writtenNormal: prevDay?.writtenNormal ?? null,
+                    writtenOt: prevDay?.writtenOt ?? null,
+                    writtenSunPh: prevDay?.writtenSunPh ?? null,
+                    otCrossedOut: prevDay?.otCrossedOut ?? false,
+                    confidence: null,
+                    flags: [...plotted.flags, "Time corrected by reviewer."],
+                  },
+                },
+              }
+            : d,
+        ),
+      );
+    } catch (err: unknown) {
+      toast({
+        title: "Could not re-plot this day",
+        description: err instanceof Error ? err.message : "Unknown error",
+        variant: "destructive",
+      });
+    }
+  };
+
+  // Reviewer overrides a plotted value directly.
+  const setDraftDayValue = (
+    idx: number,
+    date: string,
+    field: "workingDay" | "hourlyNormal" | "ot" | "sunPh",
+    raw: string,
+  ) => {
+    const parsed = raw === "" ? null : parseFloat(raw);
+    const value =
+      parsed == null || Number.isNaN(parsed)
+        ? null
+        : field === "workingDay"
+          ? parsed > 0
+            ? 1
+            : null
+          : parsed;
+    setOcrDrafts((prev) =>
+      prev.map((d, i) => {
+        if (i !== idx) return d;
+        const cur: OcrDay = d.days[date] ?? {
+          date,
+          dayType: "weekday",
+          holidayName: null,
+          timeIn: null,
+          timeOut: null,
+          workedMinutes: null,
+          workingDay: null,
+          hourlyNormal: null,
+          ot: null,
+          sunPh: null,
+          flags: [],
         };
+        return {
+          ...d,
+          days: { ...d.days, [date]: { ...cur, [field]: value } as OcrDay },
+        };
+      }),
+    );
+  };
+
+  // Turn a draft's days into MCS columns for a sheet whose day 1 is `from`.
+  const draftToDays = (
+    draft: OcrDraft,
+    from: string,
+    to: string,
+  ): Record<number, DayData> => {
+    const days: Record<number, DayData> = {};
+    for (const day of Object.values(draft.days)) {
+      if (day.date < from || day.date > to) continue;
+      if (
+        day.workingDay == null &&
+        day.hourlyNormal == null &&
+        day.ot == null &&
+        day.sunPh == null
+      )
+        continue;
+      days[daysBetweenIso(from, day.date) + 1] = {
+        workingDay: day.workingDay,
+        normal: day.workingDay ? null : day.hourlyNormal,
+        ot: day.ot,
+        sunPh: day.sunPh,
+      };
+    }
+    return days;
+  };
+
+  const sameName = (a: string, b: string) =>
+    a.trim().replace(/\s+/g, " ").toLowerCase() ===
+    b.trim().replace(/\s+/g, " ").toLowerCase();
+
+  // Merge drafts into a worker list: same name (ignoring case and spacing)
+  // updates that worker's days; a new name takes the next empty slot.
+  const mergeDrafts = (
+    list: WorkerRow[],
+    drafts: OcrDraft[],
+    from: string,
+    to: string,
+  ): { rows: WorkerRow[]; dropped: string[] } => {
+    const rows = list.map((w) => ({ ...w, days: { ...w.days } }));
+    const dropped: string[] = [];
+    for (const draft of drafts) {
+      const days = draftToDays(draft, from, to);
+      if (Object.keys(days).length === 0) continue;
+      const name = draft.workerName.trim();
+      const existing = name
+        ? rows.findIndex(
+            (w) => w.workerName.trim() && sameName(w.workerName, name),
+          )
+        : -1;
+      if (existing >= 0) {
+        rows[existing].days = { ...rows[existing].days, ...days };
+        if (!rows[existing].position && draft.position)
+          rows[existing].position = draft.position;
+        continue;
       }
-      const sorItemId = matchSorId(draft.position, sorRows);
-      return {
-        workerName: draft.workerName || "",
+      const row: WorkerRow = {
+        workerName: name,
         position: draft.position || "",
         qty: "",
-        sorItemId,
+        sorItemId: matchSorId(draft.position, sorRows),
         days,
       };
-    });
-    setWorkers((prev) => {
-      const copy = prev.slice();
-      for (const nw of newWorkers) {
-        const idx = copy.findIndex((w) => !w.workerName.trim());
-        if (idx === -1) copy.push(nw);
-        else copy[idx] = nw;
+      const empty = rows.findIndex((w) => !w.workerName.trim());
+      if (empty >= 0) rows[empty] = row;
+      else if (rows.length < MAX_WORKERS) rows.push(row);
+      else dropped.push(name || "(no name)");
+    }
+    return { rows: padWorkers(rows.slice(0, MAX_WORKERS)), dropped };
+  };
+
+  const [addingToMcs, setAddingToMcs] = useState(false);
+
+  const addAllOcrToMCS = async () => {
+    if (ocrDrafts.length === 0) return;
+    setAddingToMcs(true);
+    try {
+      const kind = await resolveKind();
+      // The MCS period follows the timesheets. Several sheets for the same
+      // period share one MCS; more than 31 days opens another sheet.
+      const from = ocrDrafts
+        .map((d) => d.period.dateFrom)
+        .reduce((a, b) => (a < b ? a : b));
+      const to = ocrDrafts
+        .map((d) => d.period.dateTo)
+        .reduce((a, b) => (a > b ? a : b));
+      const chunks: { from: string; to: string }[] = [];
+      for (let c = from; c <= to; c = addDaysIso(c, MAX_SHEET_DAYS)) {
+        const end = addDaysIso(c, MAX_SHEET_DAYS - 1);
+        chunks.push({ from: c, to: end < to ? end : to });
       }
-      return padWorkers(copy.slice(0, MAX_WORKERS));
-    });
-    const count = ocrDrafts.length;
-    setOcrDrafts([]);
-    setSelectedDraft(0);
-    setPreviewUrl(null);
-    skipAutoLoadRef.current = true;
-    setActiveTab("mcs");
-    toast({
-      title: "Added to Manpower Control Sheet",
-      description: `${count} worker(s) added to the sheet`,
-    });
+
+      // Make sure we merge into the sheet that is already saved for this
+      // month, not just whatever is in memory.
+      let current = workers;
+      let curSid = sheetId;
+      let curFrom = dateFrom;
+      let curTo = dateTo;
+      if (contractId && curSid == null) {
+        const res = await fetch(
+          `/api/mcs?month=${month}&year=${year}&contractId=${contractId}`,
+        );
+        const sheets = res.ok ? await res.json() : [];
+        if (Array.isArray(sheets) && sheets.length > 0) {
+          curSid = sheets[0].id as number;
+          curFrom = (sheets[0].dateFrom as string) || "";
+          curTo = (sheets[0].dateTo as string) || "";
+          const er = await fetch(`/api/mcs/${curSid}/entries`);
+          const entries: Record<string, unknown>[] = er.ok
+            ? await er.json()
+            : [];
+          current = padWorkers(
+            entries.map((e) => apiToRow(e, month, year, curFrom || null, kind)),
+          );
+        }
+      }
+      const mm = String(month).padStart(2, "0");
+      const monthEnd = `${year}-${mm}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
+      const sheetFrom = curFrom && curTo ? curFrom : `${year}-${mm}-01`;
+      const sheetTo = curFrom && curTo ? curTo : monthEnd;
+      const hasNamed = current.some((w) => w.workerName.trim());
+
+      const first = chunks[0];
+      let base = first;
+      if (hasNamed) {
+        const fits = first.from >= sheetFrom && first.to <= sheetTo;
+        if (!fits) {
+          toast({
+            title: "Different period",
+            description: `This Manpower Control Sheet already covers ${fmtIsoShort(sheetFrom)} to ${fmtIsoShort(sheetTo)}, but the timesheet covers ${fmtIsoShort(first.from)} to ${fmtIsoShort(first.to)}. Select the month that matches the timesheet, or clear this sheet first.`,
+            variant: "destructive",
+          });
+          return;
+        }
+        base = { from: sheetFrom, to: sheetTo };
+      }
+
+      const { rows, dropped } = mergeDrafts(
+        current,
+        ocrDrafts,
+        base.from,
+        base.to,
+      );
+
+      // Days beyond the first 31 go to their own sheet, saved straight away.
+      const overflowNotes: string[] = [];
+      for (const chunk of chunks.slice(1)) {
+        const cs = isoToDate(chunk.from);
+        const cm = cs.getMonth() + 1;
+        const cy = cs.getFullYear();
+        const q = `/api/mcs?month=${cm}&year=${cy}${contractId ? `&contractId=${contractId}` : ""}`;
+        const existing = await (await fetch(q)).json();
+        let sid: number;
+        if (Array.isArray(existing) && existing.length > 0) {
+          sid = existing[0].id;
+          const er = await (await fetch(`/api/mcs/${sid}/entries`)).json();
+          if (Array.isArray(er) && er.length > 0) {
+            overflowNotes.push(
+              `${fmtIsoShort(chunk.from)} to ${fmtIsoShort(chunk.to)} NOT added: the ${MONTHS[cm - 1]} ${cy} sheet already has entries.`,
+            );
+            continue;
+          }
+          await fetch(`/api/mcs/${sid}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ dateFrom: chunk.from, dateTo: chunk.to }),
+          });
+        } else {
+          const cr = await fetch("/api/mcs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              month: cm,
+              year: cy,
+              ...(contractId ? { contractId } : {}),
+              dateFrom: chunk.from,
+              dateTo: chunk.to,
+            }),
+          });
+          sid = (await cr.json()).id;
+        }
+        const extra = mergeDrafts(
+          emptyWorkers(),
+          ocrDrafts,
+          chunk.from,
+          chunk.to,
+        );
+        for (const w of extra.rows) {
+          if (!w.workerName.trim()) continue;
+          await fetch(`/api/mcs/${sid}/entries`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(rowToApiBody(w, cm, cy)),
+          });
+        }
+        overflowNotes.push(
+          `${fmtIsoShort(chunk.from)} to ${fmtIsoShort(chunk.to)} saved to a new sheet under ${MONTHS[cm - 1]} ${cy}.`,
+        );
+      }
+
+      skipAutoLoadRef.current = true;
+      setSheetId(curSid);
+      setDateFrom(base.from);
+      setDateTo(base.to);
+      setWorkers(rows);
+      const count = ocrDrafts.length;
+      setOcrDrafts([]);
+      setSelectedDraft(0);
+      setPreviewUrl(null);
+      setActiveTab("mcs");
+      const startMonth = isoToDate(base.from).getMonth() + 1;
+      const monthNote =
+        startMonth !== month
+          ? ` Note: the timesheet starts in ${MONTHS[startMonth - 1]}, but ${MONTHS[month - 1]} is selected.`
+          : "";
+      toast({
+        title: "Added to Manpower Control Sheet",
+        description: `${count} worker(s) plotted for ${fmtIsoShort(base.from)} to ${fmtIsoShort(base.to)}. Click Save to keep them.${monthNote}${dropped.length ? ` Sheet is full (12 workers), not added: ${dropped.join(", ")}.` : ""}${overflowNotes.length ? ` ${overflowNotes.join(" ")}` : ""}`,
+      });
+    } catch (err: unknown) {
+      toast({
+        title: "Could not add to the sheet",
+        description: err instanceof Error ? err.message : "Unknown error",
+        variant: "destructive",
+      });
+    } finally {
+      setAddingToMcs(false);
+    }
   };
 
   const loadSheet = async () => {
@@ -969,8 +1341,11 @@ export default function MCSEditor({
       }
       const er = await fetch(`/api/mcs/${sid}/entries`);
       const entries: Record<string, unknown>[] = await er.json();
+      const kind = await resolveKind();
       setWorkers(
-        padWorkers(entries.map((e) => apiToRow(e, month, year, sheetDateFrom))),
+        padWorkers(
+          entries.map((e) => apiToRow(e, month, year, sheetDateFrom, kind)),
+        ),
       );
     } catch {
       toast({
@@ -1354,6 +1729,32 @@ export default function MCSEditor({
                   ))}
                 </select>
               </div>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="font-medium shrink-0">Hours rules:</span>
+                {contractId ? (
+                  <span
+                    className="rounded-full border border-border px-2 py-0.5 text-foreground"
+                    data-testid="srf-kind"
+                  >
+                    {srfKind === "monthly"
+                      ? "Monthly Manpower"
+                      : `Daily manpower${srfType ? ` (${srfType})` : ""}`}
+                  </span>
+                ) : (
+                  <select
+                    value={srfKind}
+                    onChange={(e) => setSrfKind(e.target.value as SrfKind)}
+                    className="h-7 text-xs px-2 rounded-md border border-border bg-background"
+                  >
+                    <option value="daily">Daily manpower</option>
+                    <option value="monthly">Monthly Manpower</option>
+                  </select>
+                )}
+                <span>
+                  Hours come from Time In and Time Out; the MCS period follows
+                  the timesheet dates.
+                </span>
+              </div>
               <div
                 className={`border-2 border-dashed rounded-xl p-10 text-center cursor-pointer transition-all ${dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/60 hover:bg-muted/40"}`}
                 onClick={() => fileInputRef.current?.click()}
@@ -1376,10 +1777,11 @@ export default function MCSEditor({
                   <div className="flex flex-col items-center gap-3 text-primary">
                     <Loader2 className="w-10 h-10 animate-spin" />
                     <p className="font-medium">
-                      Reading timesheet with GPT-4o Vision…
+                      Reading {pendingUploads} timesheet
+                      {pendingUploads === 1 ? "" : "s"}…
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      This takes 5–15 seconds per file
+                      About 10 to 30 seconds per file
                     </p>
                   </div>
                 ) : (
@@ -1396,13 +1798,24 @@ export default function MCSEditor({
                 )}
               </div>
 
-              {previewUrl && (
+              {(ocrDrafts[selectedDraft]?.imageUrl ?? previewUrl) && (
                 <div className="relative rounded-lg overflow-hidden border border-border">
-                  <img
-                    src={previewUrl}
-                    alt="Timesheet preview"
-                    className="w-full object-contain max-h-72"
-                  />
+                  <a
+                    href={
+                      ocrDrafts[selectedDraft]?.imageUrl ?? previewUrl ?? "#"
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Open full size"
+                  >
+                    <img
+                      src={
+                        ocrDrafts[selectedDraft]?.imageUrl ?? previewUrl ?? ""
+                      }
+                      alt="Timesheet preview"
+                      className="w-full object-contain max-h-[40rem]"
+                    />
+                  </a>
                   <button
                     type="button"
                     onClick={() => setPreviewUrl(null)}
@@ -1421,23 +1834,19 @@ export default function MCSEditor({
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 text-green-700 font-semibold">
                       <CheckCircle className="w-5 h-5" />
-                      OCR Result — {ocrDrafts.length} worker(s) detected
+                      OCR Result: {ocrDrafts.length} worker(s)
                     </div>
                     <span className="text-xs text-muted-foreground">
-                      Review &amp; edit before adding
+                      Check flagged days, then add
                     </span>
                   </div>
 
                   {/* Worker chips */}
                   <div className="flex flex-wrap gap-2">
                     {ocrDrafts.map((d, i) => {
-                      const hasLow = Object.values(d.days).some(
-                        (v) =>
-                          (v.normal != null ||
-                            v.ot != null ||
-                            v.sunPh != null) &&
-                          v.confidence === "low",
-                      );
+                      const flagged = Object.values(d.days).filter(
+                        (v) => v.flags.length > 0,
+                      ).length;
                       return (
                         <button
                           type="button"
@@ -1445,11 +1854,13 @@ export default function MCSEditor({
                           onClick={() => setSelectedDraft(i)}
                           className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ${i === selectedDraft ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-muted"}`}
                         >
-                          {hasLow && (
+                          {flagged > 0 && (
                             <span
-                              className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0"
-                              title="Has low-confidence rows"
-                            />
+                              className="rounded-full bg-amber-500 text-white px-1.5 text-[10px] font-semibold"
+                              title={`${flagged} day(s) flagged`}
+                            >
+                              {flagged}
+                            </span>
                           )}
                           <span className="font-medium">
                             {d.workerName || `Worker ${i + 1}`}
@@ -1475,15 +1886,10 @@ export default function MCSEditor({
                   {ocrDrafts[selectedDraft] &&
                     (() => {
                       const draft = ocrDrafts[selectedDraft];
-                      const totalDays = new Date(
-                        draft.year,
-                        draft.month,
-                        0,
-                      ).getDate();
-                      const worked = Object.values(draft.days).filter(
-                        (v) =>
-                          v.normal != null || v.ot != null || v.sunPh != null,
-                      ).length;
+                      const dates = isoRange(
+                        draft.period.dateFrom,
+                        draft.period.dateTo,
+                      );
                       const DAY_NAMES = [
                         "Sun",
                         "Mon",
@@ -1493,6 +1899,40 @@ export default function MCSEditor({
                         "Fri",
                         "Sat",
                       ];
+                      const tot = Object.values(draft.days).reduce(
+                        (a, v) => ({
+                          wd: a.wd + (v.workingDay ?? 0),
+                          hn: a.hn + (v.hourlyNormal ?? 0),
+                          ot: a.ot + (v.ot ?? 0),
+                          sp: a.sp + (v.sunPh ?? 0),
+                        }),
+                        { wd: 0, hn: 0, ot: 0, sp: 0 },
+                      );
+                      const flaggedDays = Object.values(draft.days).filter(
+                        (v) => v.flags.length > 0,
+                      ).length;
+                      const numCell = (
+                        date: string,
+                        field: "hourlyNormal" | "ot" | "sunPh",
+                        value: number | null | undefined,
+                      ) => (
+                        <Input
+                          type="number"
+                          min="0"
+                          max="24"
+                          step="0.5"
+                          value={value ?? ""}
+                          onChange={(e) =>
+                            setDraftDayValue(
+                              selectedDraft,
+                              date,
+                              field,
+                              e.target.value,
+                            )
+                          }
+                          className="h-5 w-11 text-center text-xs px-0.5 py-0"
+                        />
+                      );
                       return (
                         <>
                           <div className="grid grid-cols-2 gap-3">
@@ -1530,214 +1970,171 @@ export default function MCSEditor({
                             </div>
                             <div>
                               <Label className="text-xs text-muted-foreground">
-                                Month / Year
+                                Timesheet period
                               </Label>
-                              <p className="font-medium mt-1">
-                                {MONTHS[(draft.month ?? 1) - 1]} {draft.year}
+                              <p className="font-medium mt-1 text-sm">
+                                {fmtIsoShort(draft.period.dateFrom)} to{" "}
+                                {fmtIsoShort(draft.period.dateTo)}
                               </p>
                             </div>
                             <div>
                               <Label className="text-xs text-muted-foreground">
-                                Days with data
+                                Hours rules
                               </Label>
-                              <p className="font-medium mt-1">
-                                {worked} worked / {totalDays} total
+                              <p className="font-medium mt-1 text-sm">
+                                {draft.srfKind === "monthly"
+                                  ? "Monthly Manpower"
+                                  : "Daily manpower"}
                               </p>
                             </div>
                           </div>
-                          {(() => {
-                            const lowCount = Object.values(draft.days).filter(
-                              (v) =>
-                                (v.normal != null ||
-                                  v.ot != null ||
-                                  v.sunPh != null) &&
-                                v.confidence === "low",
-                            ).length;
-                            const medCount = Object.values(draft.days).filter(
-                              (v) =>
-                                (v.normal != null ||
-                                  v.ot != null ||
-                                  v.sunPh != null) &&
-                                v.confidence === "medium",
-                            ).length;
-                            if (lowCount === 0 && medCount === 0) return null;
-                            return (
-                              <div className="flex items-center gap-3 text-xs bg-muted/40 border border-border rounded-lg px-3 py-2">
-                                <span className="font-medium text-muted-foreground">
-                                  Before adding, double-check:
-                                </span>
-                                {lowCount > 0 && (
-                                  <span className="flex items-center gap-1 text-red-700">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-red-500" />{" "}
-                                    {lowCount} low-confidence day
-                                    {lowCount === 1 ? "" : "s"}
-                                  </span>
-                                )}
-                                {medCount > 0 && (
-                                  <span className="flex items-center gap-1 text-amber-700">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />{" "}
-                                    {medCount} medium-confidence day
-                                    {medCount === 1 ? "" : "s"}
-                                  </span>
-                                )}
+                          <div className="grid grid-cols-4 gap-2 text-center text-xs">
+                            {[
+                              ["Day", tot.wd],
+                              ["Hourly Normal", tot.hn],
+                              ["OT Normal", tot.ot],
+                              ["OT Sun/PH", tot.sp],
+                            ].map(([label, v]) => (
+                              <div
+                                key={label as string}
+                                className="rounded-lg border border-border bg-muted/30 py-1.5"
+                              >
+                                <div className="text-muted-foreground">
+                                  {label}
+                                </div>
+                                <div
+                                  className="text-base font-semibold"
+                                  data-testid={`ocr-total-${label}`}
+                                >
+                                  {v as number}
+                                </div>
                               </div>
-                            );
-                          })()}
-                          <div className="overflow-x-auto rounded border border-border max-h-80">
+                            ))}
+                          </div>
+                          {flaggedDays > 0 && (
+                            <div className="flex items-center gap-2 text-xs bg-amber-500/10 border border-amber-500/40 text-amber-700 dark:text-amber-300 rounded-lg px-3 py-2">
+                              <AlertCircle className="w-4 h-4 shrink-0" />
+                              {flaggedDays} day(s) flagged. Check them against
+                              the sheet before adding. Editing a time re-plots
+                              the day with the same rules.
+                            </div>
+                          )}
+                          <div className="overflow-x-auto rounded border border-border max-h-[28rem]">
                             <table className="text-xs w-full">
                               <thead className="sticky top-0 z-10">
                                 <tr className="bg-muted">
-                                  <th className="px-2 py-1 text-left">Day</th>
-                                  <th className="px-2 py-1">Normal</th>
-                                  <th className="px-2 py-1">OT</th>
-                                  <th className="px-2 py-1">Sun/PH</th>
-                                  <th className="px-2 py-1">Confidence</th>
+                                  <th className="px-2 py-1 text-left">Date</th>
+                                  <th className="px-1 py-1">In</th>
+                                  <th className="px-1 py-1">Out</th>
+                                  <th className="px-1 py-1">Day</th>
+                                  <th className="px-1 py-1">Hrly N</th>
+                                  <th className="px-1 py-1">OT</th>
+                                  <th className="px-1 py-1">Sun/PH</th>
+                                  <th className="px-2 py-1 text-left">Check</th>
                                 </tr>
                               </thead>
                               <tbody>
-                                {Array.from({ length: totalDays }, (_, i) => {
-                                  const d = i + 1;
-                                  const dateObj = periodDateFor(
-                                    d,
-                                    draft.month ?? 1,
-                                    draft.year,
-                                  );
-                                  const dayName = DAY_NAMES[dateObj.getDay()];
-                                  const fullDate = `${d} ${MONTHS[dateObj.getMonth()]} ${dateObj.getFullYear()}`;
-                                  const vals = draft.days[d];
-                                  const hasData =
-                                    vals &&
-                                    (vals.normal != null ||
-                                      vals.ot != null ||
-                                      vals.sunPh != null);
+                                {dates.map((date) => {
+                                  const v = draft.days[date];
+                                  const dt = isoToDate(date);
+                                  const dayName = DAY_NAMES[dt.getDay()];
                                   const isWeekend =
-                                    dayName === "Sun" || dayName === "Sat";
-                                  const updateField = (
-                                    field: "normal" | "ot" | "sunPh",
-                                    raw: string,
-                                  ) => {
-                                    const parsed =
-                                      raw === "" ? null : parseFloat(raw);
-                                    setOcrDrafts((prev) =>
-                                      prev.map((pd, pi) =>
-                                        pi === selectedDraft
-                                          ? {
-                                              ...pd,
-                                              days: {
-                                                ...pd.days,
-                                                [d]: {
-                                                  ...pd.days[d],
-                                                  [field]: Number.isNaN(
-                                                    parsed as number,
-                                                  )
-                                                    ? null
-                                                    : parsed,
-                                                },
-                                              },
-                                            }
-                                          : pd,
-                                      ),
-                                    );
-                                  };
-                                  const confidence = vals?.confidence ?? null;
-                                  const confidenceRowClass = hasData
-                                    ? confidence === "low"
-                                      ? "bg-red-50"
-                                      : confidence === "medium"
-                                        ? "bg-amber-50"
-                                        : confidence === "high"
-                                          ? ""
-                                          : "" // no confidence data (e.g. manually added row) — no tint either way
-                                    : "";
+                                    dt.getDay() === 0 || dt.getDay() === 6;
+                                  const holidayName =
+                                    v?.holidayName ?? holidays[date] ?? null;
+                                  const isHoliday = !!holidayName;
+                                  const flagged = (v?.flags.length ?? 0) > 0;
                                   return (
                                     <tr
-                                      key={d}
-                                      className={`border-t border-border ${isWeekend ? "bg-rose-50/60" : !hasData ? "bg-muted/30" : confidenceRowClass}`}
+                                      key={`${selectedDraft}-${date}`}
+                                      className={`border-t border-border ${flagged ? "bg-amber-500/15" : isHoliday ? "bg-violet-500/15" : isWeekend ? "bg-rose-500/10" : !v ? "bg-muted/30" : ""}`}
                                     >
                                       <td className="px-2 py-0.5 font-medium whitespace-nowrap">
                                         <span
-                                          className={`inline-block w-8 text-[10px] font-semibold ${isWeekend ? "text-rose-600" : "text-muted-foreground"}`}
+                                          className={`inline-block w-7 text-[10px] font-semibold ${isWeekend || isHoliday ? "text-rose-600" : "text-muted-foreground"}`}
                                         >
                                           {dayName}
                                         </span>
-                                        <span>{fullDate}</span>
+                                        {dt.getDate()} {MON_ABBR[dt.getMonth()]}
+                                        {isHoliday && (
+                                          <span
+                                            className="ml-1 text-[10px] font-semibold text-violet-600 dark:text-violet-300"
+                                            title={holidayName ?? ""}
+                                          >
+                                            PH
+                                          </span>
+                                        )}
                                       </td>
-                                      <td className="px-1 py-0.5">
+                                      <td className="px-0.5 py-0.5">
                                         <Input
-                                          type="number"
-                                          min="0"
-                                          max="24"
-                                          step="0.5"
-                                          value={vals?.normal ?? ""}
-                                          onChange={(e) =>
-                                            updateField(
-                                              "normal",
-                                              e.target.value,
-                                            )
-                                          }
-                                          className="h-5 w-12 text-center text-xs px-0.5 py-0"
+                                          key={`in-${date}-${v?.timeIn ?? ""}`}
+                                          defaultValue={v?.timeIn ?? ""}
+                                          placeholder="--:--"
+                                          onBlur={(e) => {
+                                            const nv = e.target.value.trim();
+                                            if (nv !== (v?.timeIn ?? ""))
+                                              replotDraftDay(
+                                                selectedDraft,
+                                                date,
+                                                {
+                                                  timeIn: nv,
+                                                },
+                                              );
+                                          }}
+                                          className="h-5 w-14 text-center text-xs px-0.5 py-0"
                                         />
                                       </td>
-                                      <td className="px-1 py-0.5">
+                                      <td className="px-0.5 py-0.5">
                                         <Input
-                                          type="number"
-                                          min="0"
-                                          max="24"
-                                          step="0.5"
-                                          value={vals?.ot ?? ""}
-                                          onChange={(e) =>
-                                            updateField("ot", e.target.value)
-                                          }
-                                          className="h-5 w-12 text-center text-xs px-0.5 py-0"
-                                        />
-                                      </td>
-                                      <td className="px-1 py-0.5">
-                                        <Input
-                                          type="number"
-                                          min="0"
-                                          max="24"
-                                          step="0.5"
-                                          value={vals?.sunPh ?? ""}
-                                          onChange={(e) =>
-                                            updateField("sunPh", e.target.value)
-                                          }
-                                          className="h-5 w-12 text-center text-xs px-0.5 py-0"
+                                          key={`out-${date}-${v?.timeOut ?? ""}`}
+                                          defaultValue={v?.timeOut ?? ""}
+                                          placeholder="--:--"
+                                          onBlur={(e) => {
+                                            const nv = e.target.value.trim();
+                                            if (nv !== (v?.timeOut ?? ""))
+                                              replotDraftDay(
+                                                selectedDraft,
+                                                date,
+                                                {
+                                                  timeOut: nv,
+                                                },
+                                              );
+                                          }}
+                                          className="h-5 w-14 text-center text-xs px-0.5 py-0"
                                         />
                                       </td>
                                       <td className="px-1 py-0.5 text-center">
-                                        {hasData && confidence && (
-                                          <span
-                                            title={
-                                              confidence === "high"
-                                                ? "High confidence — minimal check needed"
-                                                : confidence === "medium"
-                                                  ? "Medium confidence — worth a glance"
-                                                  : "Low confidence — please double-check this row against the original sheet"
-                                            }
-                                            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold border ${
-                                              confidence === "high"
-                                                ? "bg-emerald-100 text-emerald-700 border-emerald-300"
-                                                : confidence === "medium"
-                                                  ? "bg-amber-100 text-amber-700 border-amber-300"
-                                                  : "bg-red-100 text-red-700 border-red-300"
-                                            }`}
-                                          >
-                                            <span
-                                              className={`w-1.5 h-1.5 rounded-full ${
-                                                confidence === "high"
-                                                  ? "bg-emerald-500"
-                                                  : confidence === "medium"
-                                                    ? "bg-amber-500"
-                                                    : "bg-red-500"
-                                              }`}
-                                            />
-                                            {confidence === "high"
-                                              ? "High"
-                                              : confidence === "medium"
-                                                ? "Med"
-                                                : "Low"}
-                                          </span>
+                                        <input
+                                          type="checkbox"
+                                          checked={v?.workingDay === 1}
+                                          onChange={(e) =>
+                                            setDraftDayValue(
+                                              selectedDraft,
+                                              date,
+                                              "workingDay",
+                                              e.target.checked ? "1" : "",
+                                            )
+                                          }
+                                          title="Day (top row)"
+                                        />
+                                      </td>
+                                      <td className="px-0.5 py-0.5">
+                                        {numCell(
+                                          date,
+                                          "hourlyNormal",
+                                          v?.hourlyNormal,
                                         )}
+                                      </td>
+                                      <td className="px-0.5 py-0.5">
+                                        {numCell(date, "ot", v?.ot)}
+                                      </td>
+                                      <td className="px-0.5 py-0.5">
+                                        {numCell(date, "sunPh", v?.sunPh)}
+                                      </td>
+                                      <td className="px-2 py-0.5 text-[10px] leading-tight text-amber-700 dark:text-amber-300 min-w-[12rem]">
+                                        {v?.flags.map((f, fi) => (
+                                          <div key={fi}>{f}</div>
+                                        ))}
                                       </td>
                                     </tr>
                                   );
@@ -1748,14 +2145,18 @@ export default function MCSEditor({
                         </>
                       );
                     })()}
-
                   <div className="flex gap-2 pt-2">
                     <Button
                       onClick={addAllOcrToMCS}
+                      disabled={addingToMcs}
                       className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
                     >
-                      <Plus className="w-4 h-4 mr-1" /> Add all to Manpower
-                      Control Sheet ({ocrDrafts.length})
+                      {addingToMcs ? (
+                        <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+                      ) : (
+                        <Plus className="w-4 h-4 mr-1" />
+                      )}{" "}
+                      Add all to Manpower Control Sheet ({ocrDrafts.length})
                     </Button>
                     <Button
                       variant="outline"
@@ -2765,7 +3166,6 @@ export default function MCSEditor({
           </div>
         )}
       </div>
-
     </div>
   );
 }
