@@ -8,6 +8,7 @@
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.ts",
     "storage:check": "node ./scripts/object-storage.mjs check",
     "storage:migrate": "node ./scripts/object-storage.mjs migrate"
   },

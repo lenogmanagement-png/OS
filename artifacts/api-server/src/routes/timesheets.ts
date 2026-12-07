@@ -10,6 +10,15 @@ import {
 import { eq, and, inArray } from "drizzle-orm";
 import OpenAI from "openai";
 import { MULTER_UTF8_FILENAMES } from "../lib/stored-files";
+import {
+  plotDay,
+  plotDays,
+  srfKindFromContractType,
+  type PlottedDay,
+  type SrfKind,
+  type TranscribedDay,
+} from "../lib/timesheet-hours";
+import { LABUAN_PUBLIC_HOLIDAYS } from "../lib/labuan-holidays";
 
 const router = Router();
 
@@ -30,125 +39,170 @@ function getOpenAI() {
   return new OpenAI({ apiKey, baseURL });
 }
 
-const OCR_PROMPT = `You are analyzing a handwritten Lenog timesheet image.
-A single timesheet image may contain MORE THAN ONE worker (up to ${MAX_WORKERS} workers).
-Extract every worker present, and for each worker extract attendance and hours data for each day row, one row at a time.
+// The model only TRANSCRIBES. It never calculates or splits hours: the
+// plotting engine in ../lib/timesheet-hours.ts does that from Time In and
+// Time Out, using the SRF type and the Labuan holiday calendar.
+function buildOcrPrompt(hintMonth: number | null, hintYear: number | null) {
+  const hint =
+    hintMonth && hintYear
+      ? `The user selected ${MONTH_NAMES[hintMonth - 1]} ${hintYear} for this upload. Use the month and year printed on the sheet; only fall back to ${MONTH_NAMES[hintMonth - 1]} ${hintYear} if the sheet does not show them.`
+      : "Use the month and year printed on the sheet.";
+  return `You are transcribing a Lenog timesheet image (handwritten or printed).
+A single image may contain MORE THAN ONE worker (up to ${MAX_WORKERS}).
+${hint}
 
-Return ONLY valid JSON with no markdown, no explanation, no code fences:
+YOUR ONLY JOB IS TO COPY WHAT IS WRITTEN. Do NOT calculate, split, round or
+correct any hours. Another system does all calculations from the times.
+
+Return ONLY valid JSON, no markdown, no code fences:
 
 {
-  "month": number (1-12),
-  "year": number (e.g. 2026),
+  "headerDateFrom": "YYYY-MM-DD" | null,
+  "headerDateTo": "YYYY-MM-DD" | null,
+  "firstRowDate": "YYYY-MM-DD" | null,
+  "lastRowDate": "YYYY-MM-DD" | null,
   "workers": [
     {
       "workerName": "string",
       "position": "string",
-      "days": {
-        "1": { "normal": number|null, "ot": number|null, "sunPh": number|null, "confidence": "high"|"medium"|"low" },
-        "2": { "normal": number|null, "ot": number|null, "sunPh": number|null, "confidence": "high"|"medium"|"low" }
-      }
+      "rows": [
+        {
+          "date": "YYYY-MM-DD",
+          "timeIn": "HH:MM" | null,
+          "timeOut": "HH:MM" | null,
+          "normal": number | null,
+          "ot": number | null,
+          "sunPh": number | null,
+          "otCrossedOut": boolean,
+          "unreadable": boolean,
+          "confidence": "high" | "medium" | "low"
+        }
+      ]
     }
   ]
 }
 
-WORKER RULES:
-- Include one object in "workers" for EACH distinct person on the sheet. Do NOT merge two people into one.
-- If only one worker is present, "workers" must still be an array with a single object.
-- Never return more than ${MAX_WORKERS} workers; if more are present, return the first ${MAX_WORKERS}.
-- "month" and "year" are shared across all workers on the sheet.
+FIELD RULES
+- headerDateFrom / headerDateTo: the period printed in the header (for example "Date From 1ST To 30TH, Month JUNE", or "DATE START 02.11.2026"). null if not printed.
+- firstRowDate / lastRowDate: the first and last date printed in the DATE COLUMN of the table, including empty rows. The table may be split into a left half and a right half (for example 1 to 15 on the left, 16 to 31 on the right): read both halves.
+- date: the full calendar date of that row as YYYY-MM-DD.
+- timeIn / timeOut: copy the written time converted to 24 hour "HH:MM". "730" or "7:30" or "7.30" means "07:30"; "1927" means "19:27"; "4:30 PM" means "16:30"; "2335" means "23:35". If a time cannot be read, use null and set "unreadable": true.
+- normal / ot / sunPh: the numbers written in the Normal Hours, OT Hours and Sun/PH OT columns of that row, exactly as written. Blank, dash or empty means null.
+- otCrossedOut: true if the OT value of that row is crossed out, struck through, marked with an X, or annotated as not claimed (for example "x mau claim", "no claim", "tak claim"). Otherwise false.
+- unreadable: true if any cell in that row is smudged or ambiguous.
+- confidence: how sure you are about the times in that row. Be honest and conservative; do not default to "high".
 
-CRITICAL READING RULES — read each row independently, do NOT carry values between rows:
-1. Each row represents ONE day. The day number is written on the LEFT of the row.
-2. Each row has exactly 3 hour columns in order: NORMAL | OT | SUN/PH (Sunday/Public Holiday OT).
-3. Read the value directly under each column header for that specific row only.
-4. A dash (—), blank, or zero in a column means null for that field.
-5. Do NOT let a value from one row bleed into an adjacent row.
-6. Only OT column values belong in "ot". Only Sun/PH column values belong in "sunPh".
-7. If a value is ambiguous, prefer null over guessing.
-8. Only include days that have at least one non-null hour value.
+ROW RULES
+- Read each row independently. Never carry a value from one row into another.
+- Include EVERY row that has any time or any number written. If a row has writing you cannot read, still include it with null values and "unreadable": true. Skip only rows that are completely empty.
+- One object in "workers" for each distinct person. Never merge two people. Never return more than ${MAX_WORKERS} workers.`;
+}
 
-CONFIDENCE RATING — for every day you include, also rate how sure you are about that
-entire row's numbers as "high", "medium", or "low". This is shown to a human reviewer
-so they know which rows to double-check, be honest and conservative, do not default to "high".
-- "high": the handwriting/print is clearly legible, unambiguous, no guessing involved.
-- "medium": mostly legible but one part was slightly unclear, smudged, or you had to infer
-  something small (e.g. a digit that could be a 1 or a 7).
-- "low": the row was hard to read, handwriting is messy, ink is faint, a number was
-  ambiguous between multiple readings, or you had to make a real guess to fill it in.
-- If you are not genuinely confident, rate it "medium" or "low" rather than "high" — an
-  overconfident "high" defeats the entire purpose of this rating.
-
-HOUR-SPLITTING RULES — when a timesheet shows ONLY a single total hours value per day (no separate Normal/OT/Sun columns), apply these rules based on the day of week:
-- Monday–Friday (weekday): First 8 hours → "normal", any hours beyond 8 → "ot"
-- Saturday: First 6 hours → "normal", any hours beyond 6 → "ot"
-- Sunday: ALL hours → "sunPh" ("normal" = 0, "ot" = 0)
-- Example: Monday with 10 hours → normal=8, ot=2, sunPh=null
-- Example: Saturday with 10 hours → normal=6, ot=4, sunPh=null
-- Example: Sunday with 8 hours → normal=0, ot=0, sunPh=8
-- If the timesheet ALREADY has separate Normal/OT/Sun columns, read them directly without splitting.`;
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
 
 type OcrConfidence = "high" | "medium" | "low";
-type OcrWorker = {
-  workerName: string;
-  position: string;
-  days: Record<
-    string,
-    {
-      normal: number | null;
-      ot: number | null;
-      sunPh: number | null;
-      confidence: OcrConfidence | null;
-    }
-  >;
-};
 
 function normalizeConfidence(v: unknown): OcrConfidence | null {
   return v === "high" || v === "medium" || v === "low" ? v : null;
 }
 
-// Normalize the model output into { month, year, workers[] }, tolerating a
-// legacy single-worker object shape and capping at MAX_WORKERS.
-function normalizeOcr(parsed: Record<string, unknown>): {
-  month: number;
-  year: number;
-  workers: OcrWorker[];
-} {
-  const month = Number(parsed["month"]) || 0;
-  const year = Number(parsed["year"]) || 0;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-  function normalizeDays(raw: unknown): OcrWorker["days"] {
-    const out: OcrWorker["days"] = {};
-    if (!raw || typeof raw !== "object") return out;
-    for (const [day, v] of Object.entries(raw as Record<string, unknown>)) {
-      const dv = (v ?? {}) as Record<string, unknown>;
-      out[day] = {
-        normal: dv["normal"] == null ? null : Number(dv["normal"]),
-        ot: dv["ot"] == null ? null : Number(dv["ot"]),
-        sunPh: dv["sunPh"] == null ? null : Number(dv["sunPh"]),
-        confidence: normalizeConfidence(dv["confidence"]),
+function isoOrNull(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (!ISO_DATE.test(s)) return null;
+  const t = Date.parse(`${s}T00:00:00Z`);
+  return Number.isNaN(t) ? null : s;
+}
+
+function numOrNull(v: unknown): number | null {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function daysBetween(a: string, b: string): number {
+  return Math.round(
+    (Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000,
+  );
+}
+
+export type PlottedWorker = {
+  workerName: string;
+  position: string;
+  days: (PlottedDay & {
+    confidence: OcrConfidence | null;
+    writtenNormal: number | null;
+    writtenOt: number | null;
+    writtenSunPh: number | null;
+    otCrossedOut: boolean;
+  })[];
+};
+
+// Work out the timesheet period: the printed date column first (that is
+// the sheet's own layout), then the header, then the dated rows, then the
+// month the user selected.
+function resolvePeriod(
+  parsed: Record<string, unknown>,
+  rowDates: string[],
+  hintMonth: number | null,
+  hintYear: number | null,
+): { dateFrom: string; dateTo: string } | null {
+  let from =
+    isoOrNull(parsed["firstRowDate"]) ?? isoOrNull(parsed["headerDateFrom"]);
+  let to =
+    isoOrNull(parsed["lastRowDate"]) ?? isoOrNull(parsed["headerDateTo"]);
+  const sorted = [...rowDates].sort();
+  if (!from && sorted.length) from = sorted[0];
+  if (!to && sorted.length) to = sorted[sorted.length - 1];
+  if ((!from || !to) && hintMonth && hintYear) {
+    const mm = String(hintMonth).padStart(2, "0");
+    const last = new Date(Date.UTC(hintYear, hintMonth, 0)).getUTCDate();
+    from = from ?? `${hintYear}-${mm}-01`;
+    to = to ?? `${hintYear}-${mm}-${String(last).padStart(2, "0")}`;
+  }
+  if (!from || !to) return null;
+  if (to < from) [from, to] = [to, from];
+  // Rows outside the printed range widen the period rather than vanish.
+  if (sorted.length && sorted[0] < from) from = sorted[0];
+  if (sorted.length && sorted[sorted.length - 1] > to)
+    to = sorted[sorted.length - 1];
+  return { dateFrom: from, dateTo: to };
+}
+
+async function resolveSrfKind(
+  contractId: number | null,
+  fallback: unknown,
+): Promise<{ kind: SrfKind; srfType: string | null }> {
+  if (contractId) {
+    const [row] = await db
+      .select({ type: contractsTable.type })
+      .from(contractsTable)
+      .where(eq(contractsTable.id, contractId));
+    if (row)
+      return {
+        kind: srfKindFromContractType(row.type),
+        srfType: row.type ?? null,
       };
-    }
-    return out;
   }
-
-  let workers: OcrWorker[] = [];
-  if (Array.isArray(parsed["workers"])) {
-    workers = (parsed["workers"] as Record<string, unknown>[]).map((w) => ({
-      workerName: String(w["workerName"] ?? ""),
-      position: String(w["position"] ?? ""),
-      days: normalizeDays(w["days"]),
-    }));
-  } else if (parsed["workerName"] != null || parsed["days"] != null) {
-    // Legacy single-worker shape
-    workers = [
-      {
-        workerName: String(parsed["workerName"] ?? ""),
-        position: String(parsed["position"] ?? ""),
-        days: normalizeDays(parsed["days"]),
-      },
-    ];
-  }
-  return { month, year, workers: workers.slice(0, MAX_WORKERS) };
+  return {
+    kind: fallback === "monthly" ? "monthly" : "daily",
+    srfType: null,
+  };
 }
 
 router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
@@ -156,20 +210,26 @@ router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
     if (!req.file) {
       return res.status(400).json({ error: "No image file provided" });
     }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const contractId = toIntOrNull(body["contractId"]);
+    const hintMonth = toIntOrNull(body["month"]);
+    const hintYear = toIntOrNull(body["year"]);
+    const { kind, srfType } = await resolveSrfKind(contractId, body["srfKind"]);
 
     const openai = getOpenAI();
     const base64 = req.file.buffer.toString("base64");
     const mimeType = req.file.mimetype || "image/jpeg";
 
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: process.env["OCR_MODEL"] || "gpt-4o",
       max_tokens: 16000,
+      temperature: 0,
       response_format: { type: "json_object" },
       messages: [
         {
           role: "user",
           content: [
-            { type: "text", text: OCR_PROMPT },
+            { type: "text", text: buildOcrPrompt(hintMonth, hintYear) },
             {
               type: "image_url",
               image_url: {
@@ -189,13 +249,150 @@ router.post("/timesheets/ocr", upload.single("image"), async (req, res) => {
         .status(422)
         .json({ error: "Could not parse OCR response", raw });
     }
-
     const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
-    return res.json({ success: true, data: normalizeOcr(parsed) });
+    return res.json({
+      success: true,
+      data: buildPlotResponse(parsed, kind, srfType, hintMonth, hintYear),
+    });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Unknown error";
     return res.status(500).json({ error: msg });
   }
+});
+
+// Turn the model's transcription into plotted MCS rows. Exported for the
+// offline POC/test harness, which feeds it a recorded transcription.
+export function buildPlotResponse(
+  parsed: Record<string, unknown>,
+  kind: SrfKind,
+  srfType: string | null,
+  hintMonth: number | null,
+  hintYear: number | null,
+) {
+  const rawWorkers = Array.isArray(parsed["workers"])
+    ? (parsed["workers"] as Record<string, unknown>[])
+    : [];
+  const transcribed = rawWorkers.slice(0, MAX_WORKERS).map((w) => {
+    const rows = Array.isArray(w["rows"])
+      ? (w["rows"] as Record<string, unknown>[])
+      : [];
+    const days: (TranscribedDay & { confidence: OcrConfidence | null })[] = [];
+    for (const r of rows) {
+      const date = isoOrNull(r["date"]);
+      if (!date) continue;
+      days.push({
+        date,
+        timeIn: r["timeIn"] == null ? null : String(r["timeIn"]),
+        timeOut: r["timeOut"] == null ? null : String(r["timeOut"]),
+        writtenNormal: numOrNull(r["normal"]),
+        writtenOt: numOrNull(r["ot"]),
+        writtenSunPh: numOrNull(r["sunPh"]),
+        otCrossedOut: r["otCrossedOut"] === true,
+        unreadable: r["unreadable"] === true,
+        confidence: normalizeConfidence(r["confidence"]),
+      });
+    }
+    return {
+      workerName: String(w["workerName"] ?? ""),
+      position: String(w["position"] ?? ""),
+      days,
+    };
+  });
+
+  const allDates = transcribed.flatMap((w) => w.days.map((d) => d.date));
+  const period = resolvePeriod(parsed, allDates, hintMonth, hintYear);
+
+  const workers: PlottedWorker[] = transcribed.map((w) => {
+    // Keep the last row per date if the model repeated a date.
+    const unique = new Map(w.days.map((d) => [d.date, d] as const));
+    const plotted = plotDays(
+      [...unique.values()],
+      kind,
+      LABUAN_PUBLIC_HOLIDAYS,
+    );
+    return {
+      workerName: w.workerName,
+      position: w.position,
+      days: plotted.map((p) => {
+        const src = unique.get(p.date);
+        const confidence = src?.confidence ?? null;
+        const flags = [...p.flags];
+        if (confidence === "low")
+          flags.push("Low reading confidence. Check against the sheet.");
+        return {
+          ...p,
+          flags,
+          confidence,
+          writtenNormal: src?.writtenNormal ?? null,
+          writtenOt: src?.writtenOt ?? null,
+          writtenSunPh: src?.writtenSunPh ?? null,
+          otCrossedOut: src?.otCrossedOut ?? false,
+        };
+      }),
+    };
+  });
+
+  return {
+    srfKind: kind,
+    srfType,
+    period,
+    periodDays: period ? daysBetween(period.dateFrom, period.dateTo) + 1 : 0,
+    workers,
+  };
+}
+
+// Re-plot days after the reviewer corrects a misread time in the review
+// screen. Same engine, same rules, no model call.
+router.post("/timesheets/plot", async (req, res) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const contractId = toIntOrNull(body["contractId"]);
+    const { kind } = await resolveSrfKind(contractId, body["srfKind"]);
+    const rawDays = Array.isArray(body["days"])
+      ? (body["days"] as Record<string, unknown>[])
+      : [];
+    const days: TranscribedDay[] = [];
+    for (const r of rawDays) {
+      const date = isoOrNull(r["date"]);
+      if (!date) continue;
+      days.push({
+        date,
+        timeIn: r["timeIn"] == null ? null : String(r["timeIn"]),
+        timeOut: r["timeOut"] == null ? null : String(r["timeOut"]),
+        writtenNormal: numOrNull(r["writtenNormal"]),
+        writtenOt: numOrNull(r["writtenOt"]),
+        writtenSunPh: numOrNull(r["writtenSunPh"]),
+        otCrossedOut: r["otCrossedOut"] === true,
+        unreadable: false,
+      });
+    }
+    // Every requested date gets an answer, even if it is now blank.
+    const out = days.map(
+      (d) =>
+        plotDay(d, kind, LABUAN_PUBLIC_HOLIDAYS) ?? {
+          date: d.date,
+          dayType: "weekday" as const,
+          holidayName: null,
+          timeIn: null,
+          timeOut: null,
+          workedMinutes: null,
+          workingDay: null,
+          hourlyNormal: null,
+          ot: null,
+          sunPh: null,
+          flags: [],
+        },
+    );
+    return res.json({ srfKind: kind, days: out });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    return res.status(500).json({ error: msg });
+  }
+});
+
+// Holiday list for the review screen (so it can label PH days).
+router.get("/timesheets/holidays", (_req, res) => {
+  res.json(LABUAN_PUBLIC_HOLIDAYS);
 });
 
 router.get("/mcs", async (req, res) => {
