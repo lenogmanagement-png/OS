@@ -28,6 +28,7 @@ import { eq, and, or, inArray, isNull, sql } from "drizzle-orm";
 import { nameKey, namesOverlap } from "../lib/workerNames";
 import { canAdministerContracts } from "../middlewares/auth";
 import OpenAI from "openai";
+import { mergeStripRows, type StripRead } from "../lib/ocrStripMerge";
 import {
   hoursForDay,
   LUNCH_BREAK_HOURS,
@@ -180,34 +181,43 @@ A human reviewer uses this to decide which rows to check, so do not default to
   make a real guess at a digit.`;
 
 /**
- * Sent with the close-up strips, after the main prompt.
+ * The prompt for one close-up strip, read on its own.
  *
  * The vision model sees every image at a short side of about 768 px, so a
- * whole A4 page leaves each of 31 handwritten day rows about 20 px tall. At
- * that size the model kept the digits but lost its place: a Friday's OT
- * landed on Thursday and blank weekends borrowed a neighbour's times. The
- * editor therefore also sends the page cut into overlapping horizontal
- * strips, each read at full size, and the model is told to place every value
- * by the date printed on its own row rather than by counting rows.
+ * whole A4 page leaves each handwritten day row about 20 px tall. Read whole,
+ * the model kept the digits but lost its place: on Azman's November sheet it
+ * skipped the blank 22 Nov row and slid every later row up a day. Each strip
+ * is therefore read separately, at full size, and must return every row it
+ * shows in order, blank rows included, each labelled with its printed date,
+ * so a lost row shows up as a gap in the labels (`lib/ocrStripMerge.ts`).
  */
-const OCR_STRIPS_NOTE = `CLOSE-UP STRIPS:
-After the full page you will receive the same page cut into horizontal
-strips, top to bottom, overlapping by a few rows. They are the SAME sheet,
-not more workers or more pages.
-- Use the full page for the header (worker name, position, period, month,
-  year) and to see the overall layout.
-- Read every time and every hour figure from the strips, where the rows are
-  large.
-- Place each value by the date or day number PRINTED IN THAT ROW'S OWN DATE
-  CELL inside the strip. Key it in "days" by the bare day number only: a row
-  printed "13-Nov" is "13". Never place a value by counting rows down from the
-  top, and never by its position relative to another strip.
-- A row that appears in two strips is one row: report it once.
-- A row whose Time In and Time Out cells are empty in the strip is a day not
-  worked, even when the rows around it are filled. Do not copy a neighbour's
-  times into it.
-- Before answering, check each day you report against its strip: the times
-  must sit on the same printed line as that date.`;
+const OCR_STRIP_PROMPT = `This image is one horizontal strip cut from a Lenog timesheet (handwritten
+or printed). It shows some of the day rows of ONE worker's sheet.
+
+Return ONLY valid JSON, no markdown:
+{
+  "rows": [
+    { "label": "13-Nov", "timeIn": "07:30", "timeOut": "20:40", "normal": 8, "ot": 4, "sunPh": null, "otCrossedOut": false, "confidence": "high" },
+    { "label": "14-Nov", "timeIn": null, "timeOut": null, "normal": null, "ot": null, "sunPh": null, "otCrossedOut": false, "confidence": "high" }
+  ]
+}
+
+RULES:
+- List EVERY day row whose Date cell is fully visible in this strip, from top
+  to bottom, in order. INCLUDE BLANK ROWS with null values. Never skip a row.
+- "label": copy the text of that row's own Date cell exactly ("13-Nov", "13").
+- Read each row straight across, on the same printed line as its label.
+  Never take a value from the row above or below.
+- A row cut off at the top or bottom edge of the strip: leave it out; it is
+  whole in the next strip.
+- Ignore header rows, totals and signature blocks.
+- timeIn / timeOut: as written ("730", "19:27", "8.00am" are all fine). Blank,
+  dash, OFF, MC, AL or PH: null.
+- normal / ot / sunPh: the numbers written in the Normal Hours, OT Hours and
+  Sun/PH OT columns of that row, exactly as written. Blank is null.
+- otCrossedOut: true if the OT figure of that row is crossed out, struck
+  through, marked X, or annotated as not claimed ("x mau claim", "tak claim").
+- confidence: "high", "medium" or "low", honestly, for that row.`;
 
 type OcrConfidence = "high" | "medium" | "low";
 
@@ -373,7 +383,11 @@ function normalizeOcr(
       // with hours written but no times is kept, so the reviewer sees it.
       const anyWritten =
         !!extras.writtenNormal || !!extras.writtenOt || !!extras.writtenSunPh;
-      if (timeIn == null && timeOut == null && !anyWritten) continue;
+      const carried = Array.isArray(dv["_flags"])
+        ? (dv["_flags"] as unknown[]).map(String)
+        : [];
+      if (timeIn == null && timeOut == null && !anyWritten && carried.length === 0)
+        continue;
       // A row whose day number falls outside the period is dropped rather than
       // forced into it — on a 25th-to-24th sheet that is how a stray "30"
       // would otherwise land on the wrong month.
@@ -383,7 +397,8 @@ function normalizeOcr(
         continue;
       }
       const hours = hoursForDay(timeIn, timeOut, hit.date, undefined, extras);
-      if (timeIn == null && timeOut == null)
+      hours.flags.push(...carried);
+      if (timeIn == null && timeOut == null && anyWritten)
         hours.flags.push(
           "Hours are written but Time In and Time Out are blank. Enter the times by hand.",
         );
@@ -477,21 +492,35 @@ router.post(
     });
     // The whole page first, for the header and the layout; then each strip,
     // labelled, at a size where a day row is several times taller.
+    const model = process.env["OCR_MODEL"] || "gpt-4o";
     const content: OpenAI.Chat.Completions.ChatCompletionContentPart[] = [
-      { type: "text", text: strips.length ? `${OCR_PROMPT}\n\n${OCR_STRIPS_NOTE}` : OCR_PROMPT },
+      { type: "text", text: OCR_PROMPT },
       asImage(page),
     ];
-    strips.forEach((f, i) => {
-      content.push({
-        type: "text",
-        text: `Close-up strip ${i + 1} of ${strips.length} (top to bottom of the page above; strips overlap):`,
-      });
-      content.push(asImage(f));
-    });
+    // Each strip is read on its own, alongside the whole page, at the same
+    // time. A strip that fails is skipped; the whole-page read still stands.
+    const stripReads = Promise.allSettled(
+      strips.map(async (f): Promise<StripRead> => {
+        const r = await openai.chat.completions.create({
+          model,
+          max_tokens: 4000,
+          temperature: 0,
+          response_format: { type: "json_object" },
+          messages: [
+            {
+              role: "user",
+              content: [{ type: "text", text: OCR_STRIP_PROMPT }, asImage(f)],
+            },
+          ],
+        });
+        const m = (r.choices[0]?.message?.content ?? "").match(/\{[\s\S]*\}/);
+        return m ? (JSON.parse(m[0]) as StripRead) : { rows: [] };
+      }),
+    );
 
     const response = await openai.chat.completions.create({
       // OCR_MODEL lets a stronger vision model be tried without a code change.
-      model: process.env["OCR_MODEL"] || "gpt-4o",
+      model,
       max_tokens: 16000,
       // A transcription, not a creative task: the same sheet should read the
       // same way twice.
@@ -509,7 +538,35 @@ router.post(
     }
 
     const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
+
+    // Strips are cut from one page, so they can only be merged when the page
+    // holds one worker; a multi-worker page keeps its whole-page read.
+    const settled = await stripReads;
+    const okStrips = settled
+      .filter((r): r is PromiseFulfilledResult<StripRead> => r.status === "fulfilled")
+      .map((r) => r.value);
+    const workersRaw = Array.isArray(parsed["workers"])
+      ? (parsed["workers"] as Record<string, unknown>[])
+      : null;
+    let stripNote: string | null = null;
+    if (okStrips.length && workersRaw?.length === 1) {
+      const w = workersRaw[0]!;
+      const merged = mergeStripRows(
+        (w["days"] ?? w["rows"]) as Record<string, unknown> | null,
+        okStrips,
+      );
+      w["days"] = merged.days;
+      delete w["rows"];
+      stripNote = `${okStrips.length} of ${strips.length} close-up strips read, ${merged.stripDays} days placed from them`;
+    } else if (strips.length) {
+      stripNote =
+        okStrips.length === 0
+          ? "close-up strips could not be read; whole-page reading used"
+          : "more than one worker on the page; whole-page reading used";
+    }
+
     return res.json({
+      stripNote,
       success: true,
       data: normalizeOcr(parsed, caller, kind),
       // The rules that produced the hours, so the reviewer can see the basis
