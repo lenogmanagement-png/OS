@@ -441,6 +441,30 @@ export function flagTimesWithoutHours(
   }
 }
 
+/**
+ * The day of the month a row key from the model stands for, or null.
+ *
+ * The prompt asks for the bare day number ("2"), but the sheet prints its
+ * rows as "2-Nov", and a model told to place values by the printed date will
+ * sometimes key the row exactly as printed. A strict `Number(key)` dropped
+ * every such row and returned a worker with no days at all, so the forms a
+ * timesheet actually uses are all accepted: "2", "02", "2-Nov", "2 Nov",
+ * "02/11", "02.11.2026", "Nov 2", "2026-11-02".
+ */
+export function dayOfMonthFromKey(raw: unknown): number | null {
+  const s = String(raw ?? "").trim();
+  if (!s) return null;
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+  const m =
+    iso?.[3] ??
+    /^(\d{1,2})(?:\D|$)/.exec(s)?.[1] ??
+    /^[A-Za-z]{3,9}\.?\s*(\d{1,2})(?:\D|$)/.exec(s)?.[1] ??
+    null;
+  if (m == null) return null;
+  const n = Number(m);
+  return Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
+}
+
 /* ── Billing periods that do not start on the 1st ──────────────────────── */
 
 /**

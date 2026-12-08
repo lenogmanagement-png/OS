@@ -2449,6 +2449,8 @@ export function McsPeriodEditor({
       // Set by the reader below: whether the period came off the paper, which
       // is the only case where the grid should follow it.
       let detectedPeriod = false;
+      // Rows the reading returned under a day the period could not place.
+      const unplacedRows: string[] = [];
 
       const readPage = async (img: File): Promise<OcrDraft[]> => {
         const fd = new FormData();
@@ -2479,6 +2481,7 @@ export function McsPeriodEditor({
           sheetYear: number;
           sheetPeriodFrom: string | null;
           sheetPeriodTo: string | null;
+          unplacedDays?: string[];
           workers?: {
             workerName: string;
             position: string;
@@ -2486,6 +2489,8 @@ export function McsPeriodEditor({
           }[];
         };
         detectedPeriod = data.periodSource === "sheet";
+        if (data.unplacedDays?.length)
+          unplacedRows.push(...data.unplacedDays);
         // What the sheet says about itself, whichever form it took.
         setSheetPeriod({
           month: data.sheetMonth || 0,
@@ -2571,6 +2576,10 @@ export function McsPeriodEditor({
           );
         if (pageErrors.length)
           notes.push(`page ${pageErrors.join(", ")} could not be read`);
+        if (unplacedRows.length)
+          notes.push(
+            `${unplacedRows.length} row(s) could not be placed on a date (${unplacedRows.slice(0, 5).join(", ")})`,
+          );
         if (dropped)
           notes.push(
             `${dropped} worker(s) not loaded — the ${MAX_OCR_DRAFTS}-timesheet limit was reached`,

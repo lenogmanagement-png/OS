@@ -38,6 +38,7 @@ import {
   HOUR_GRANULARITY,
   OT_START_AFTER_HOURS,
   flagTimesWithoutHours,
+  dayOfMonthFromKey,
   type DayExtras,
   type SrfKind,
   isoDate,
@@ -198,7 +199,8 @@ not more workers or more pages.
 - Read every time and every hour figure from the strips, where the rows are
   large.
 - Place each value by the date or day number PRINTED IN THAT ROW'S OWN DATE
-  CELL inside the strip. Never place a value by counting rows down from the
+  CELL inside the strip. Key it in "days" by the bare day number only: a row
+  printed "13-Nov" is "13". Never place a value by counting rows down from the
   top, and never by its position relative to another strip.
 - A row that appears in two strips is one row: report it once.
 - A row whose Time In and Time Out cells are empty in the strip is a day not
@@ -326,6 +328,7 @@ function normalizeOcr(
   sheetPeriodFrom: string | null;
   sheetPeriodTo: string | null;
   workers: OcrWorker[];
+  unplacedDays: string[];
 } {
   const sheetMonth = Number(parsed["month"]) || 0;
   const sheetYear = Number(parsed["year"]) || 0;
@@ -341,12 +344,27 @@ function normalizeOcr(
     to: sheetUsable ? sheetTo : null,
   });
 
+  // Row keys the model sent that could not be placed, so a sheet that comes
+  // back with no days says why instead of looking blank.
+  const unplaced: string[] = [];
+
   function normalizeDays(raw: unknown): Record<string, ResolvedDay> {
     const out: Record<string, ResolvedDay> = {};
     if (!raw || typeof raw !== "object") return out;
-    for (const [day, v] of Object.entries(raw as Record<string, unknown>)) {
-      const printedDay = Number(day);
-      if (!Number.isInteger(printedDay) || printedDay < 1 || printedDay > 31) continue;
+    // Days normally arrive as an object keyed by day; an array of rows that
+    // each carry their own day or date is accepted too.
+    const entries: [string, unknown][] = Array.isArray(raw)
+      ? (raw as Record<string, unknown>[]).map((r) => [
+          String(r?.["day"] ?? r?.["date"] ?? ""),
+          r,
+        ])
+      : Object.entries(raw as Record<string, unknown>);
+    for (const [day, v] of entries) {
+      const printedDay = dayOfMonthFromKey(day);
+      if (printedDay == null) {
+        unplaced.push(day);
+        continue;
+      }
       const dv = (v ?? {}) as Record<string, unknown>;
       const timeIn = str(dv["timeIn"]);
       const timeOut = str(dv["timeOut"]);
@@ -360,7 +378,10 @@ function normalizeOcr(
       // forced into it — on a 25th-to-24th sheet that is how a stray "30"
       // would otherwise land on the wrong month.
       const hit = resolvePrintedDay(printedDay, period);
-      if (!hit) continue;
+      if (!hit) {
+        unplaced.push(day);
+        continue;
+      }
       const hours = hoursForDay(timeIn, timeOut, hit.date, undefined, extras);
       if (timeIn == null && timeOut == null)
         hours.flags.push(
@@ -387,7 +408,7 @@ function normalizeOcr(
     workers = (parsed["workers"] as Record<string, unknown>[]).map((w) => ({
       workerName: String(w["workerName"] ?? ""),
       position: String(w["position"] ?? ""),
-      days: normalizeDays(w["days"]),
+      days: normalizeDays(w["days"] ?? w["rows"]),
     }));
   } else if (parsed["workerName"] != null || parsed["days"] != null) {
     // Legacy single-worker shape
@@ -408,6 +429,7 @@ function normalizeOcr(
     sheetPeriodFrom: sheetFrom ? isoDate(sheetFrom) : null,
     sheetPeriodTo: sheetTo ? isoDate(sheetTo) : null,
     workers: workers.slice(0, MAX_WORKERS),
+    unplacedDays: unplaced.slice(0, 20),
   };
 }
 

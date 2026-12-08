@@ -7,6 +7,7 @@ import {
   srfKindFromContractType,
   parseIsoDate,
   flagTimesWithoutHours,
+  dayOfMonthFromKey,
   type DayExtras,
   type DayHours,
   type SrfKind,
@@ -201,4 +202,14 @@ test("Times on a bare row are flagged when the sheet writes its hours elsewhere"
   const timesOnly = { ...invented, flags: [] as string[] };
   flagTimesWithoutHours([timesOnly]);
   assert.deepEqual(timesOnly.flags, []);
+});
+
+test("Row keys are accepted in the forms a timesheet prints them", () => {
+  for (const [key, day] of [
+    ["2", 2], ["02", 2], ["13-Nov", 13], ["2 Nov", 2], ["02/11", 2],
+    ["02.11.2026", 2], ["Nov 2", 2], ["2026-11-02", 2], ["31", 31],
+  ] as const)
+    assert.equal(dayOfMonthFromKey(key), day, key);
+  for (const key of ["", "Nov", "32", "0", "abc"])
+    assert.equal(dayOfMonthFromKey(key), null, key);
 });
