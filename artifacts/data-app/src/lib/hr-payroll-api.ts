@@ -153,7 +153,13 @@ export interface PayrollMonthContractsResponse {
   overall: PayrollBucketTotals;
 }
 
-export type PayrollMatchKind = "nric" | "exact" | "partial" | "duplicate" | "none";
+export type PayrollMatchKind =
+  | "nric"
+  | "empCode"
+  | "exact"
+  | "partial"
+  | "duplicate"
+  | "none";
 
 export interface PayrollImportProposal extends Record<PayrollMoneyField, number> {
   index: number;
