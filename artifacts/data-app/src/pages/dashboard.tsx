@@ -21,7 +21,7 @@ import {
   LabelList,
   ErrorBar,
 } from "recharts";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useLocation } from "wouter";
 import { DashboardSrfDrilldownDialog } from "@/pages/dashboard-srf-drilldown";
 import {
@@ -42,6 +42,8 @@ import {
   type LucideIcon,
   ChevronDown,
   Filter,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -1093,6 +1095,24 @@ export function CommercialDashboard({
   const { presenting } = usePresentationMode();
   // True only while the PDF export needs the page laid out for paper.
   const [pdfPreparing, setPdfPreparing] = useState(false);
+  // Ticket #76: the Pending Service Confirmation table can be opened over the
+  // whole window, so a long list can be read without the card's height cap.
+  const [pendingScFull, setPendingScFull] = useState(false);
+  useEffect(() => {
+    if (!pendingScFull) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPendingScFull(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [pendingScFull]);
+  // A PDF export renders every tab as printed pages; never print the overlay.
+  const pendingScExpanded = pendingScFull && !pdfPreparing;
   const [darkReportOpen, setDarkReportOpen] = useState(false);
 
   const summary = useQuery<CommercialSummary>({
@@ -2129,11 +2149,63 @@ export function CommercialDashboard({
                 and this endpoint returns seven read-only fields — so the
                 contract each row belongs to is a column here, exactly as it is
                 in the drill-down's own list. */}
+            {/* Fullscreen (ticket #76): the same card, lifted into a fixed
+                layer over the whole window. The header and Total rows were
+                already sticky, so in the overlay only the rows scroll. Esc,
+                the button, or the backdrop closes it. */}
+            {pendingScExpanded && (
+              <div
+                className="fixed inset-0 z-40 bg-black/50"
+                aria-hidden="true"
+                onClick={() => setPendingScFull(false)}
+              />
+            )}
+            <div
+              className={
+                pendingScExpanded
+                  ? "fixed inset-3 sm:inset-6 z-50 flex flex-col [&>div]:flex-1 [&>div]:min-h-0 [&>div]:flex [&>div]:flex-col"
+                  : undefined
+              }
+              role={pendingScExpanded ? "dialog" : undefined}
+              aria-modal={pendingScExpanded || undefined}
+              aria-label={pendingScExpanded ? "Pending Service Confirmation, full screen" : undefined}
+            >
             <Panel
-              title={`Pending Service Confirmation (${pendingSc.data?.length ?? 0})`}
+              title={
+                <span className="flex w-full items-center justify-between gap-2">
+                  <span>{`Pending Service Confirmation (${pendingSc.data?.length ?? 0})`}</span>
+                  {!pdfPreparing && pendingSc.data && pendingSc.data.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPendingScFull((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium normal-case tracking-normal hover:bg-muted/40"
+                      style={{ borderColor: BORDER, color: TEXT }}
+                      title={pendingScExpanded ? "Exit full screen (Esc)" : "Show this table full screen"}
+                      aria-pressed={pendingScExpanded}
+                    >
+                      {pendingScExpanded ? (
+                        <>
+                          <Minimize2 className="h-3.5 w-3.5" /> Close
+                        </>
+                      ) : (
+                        <>
+                          <Maximize2 className="h-3.5 w-3.5" /> Maximise
+                        </>
+                      )}
+                    </button>
+                  )}
+                </span>
+              }
             >
               {pendingSc.data && pendingSc.data.length > 0 ? (
-                <div className="max-h-[420px] overflow-auto rounded-lg border" style={{ borderColor: BORDER }}>
+                <div
+                  className={`overflow-auto rounded-lg border ${
+                    pendingScExpanded
+                      ? "max-h-[calc(100vh-7.5rem)]"
+                      : "max-h-[max(420px,calc(100vh-20rem))]"
+                  }`}
+                  style={{ borderColor: BORDER }}
+                >
                   <table className="w-full text-[11px] whitespace-nowrap border-collapse [&_th]:border-r [&_th]:border-border/60 [&_td]:border-r [&_td]:border-border/60">
                     <thead className="sticky top-0 z-10 bg-muted shadow-[0_1px_0_0_hsl(var(--border))]">
                       <tr className="border-b border-border bg-muted">
@@ -2174,13 +2246,21 @@ export function CommercialDashboard({
                           className="border-b border-border/60 hover:bg-muted/20 cursor-pointer"
                           title="Open this SRF's contract"
                         >
-                          <td className="px-2 py-1.5 max-w-[220px] truncate" style={{ color: MUTED }}>
+                          <td
+                            className={`px-2 py-1.5 ${pendingScExpanded ? "min-w-[260px] max-w-[420px] whitespace-normal" : "max-w-[220px] truncate"}`}
+                            style={{ color: MUTED }}
+                            title={item.contractTitle}
+                          >
                             {item.contractTitle}
                           </td>
                           <td className="px-2 py-1.5 font-mono font-semibold" style={{ color: hue.teal }}>
                             {item.srfReference ?? "—"}
                           </td>
-                          <td className="px-2 py-1.5 max-w-[320px] truncate" style={{ color: TEXT }}>
+                          <td
+                            className={`px-2 py-1.5 ${pendingScExpanded ? "min-w-[320px] max-w-[560px] whitespace-normal" : "max-w-[320px] truncate"}`}
+                            style={{ color: TEXT }}
+                            title={item.description ?? undefined}
+                          >
                             {item.description ?? "—"}
                           </td>
                           <td className="px-2 py-1.5" style={{ color: MUTED }}>
@@ -2232,6 +2312,7 @@ export function CommercialDashboard({
                 </p>
               )}
             </Panel>
+            </div>
             </TabsContent>
 
           </Tabs>
