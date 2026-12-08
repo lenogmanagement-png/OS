@@ -7,6 +7,7 @@ import {
   Building2,
   CalendarDays,
   ChevronRight,
+  FileSpreadsheet,
   FileUp,
   Loader2,
   Search,
@@ -62,6 +63,7 @@ import {
   type PayrollMoneyField,
   type PayrollRow,
 } from "@/lib/hr-payroll-api";
+import { readPayrollWorkbook, type ExcelPayrollRead } from "@/lib/hr-payroll-excel";
 
 // Vite-friendly worker setup — bundles pdf.js's worker as its own asset rather
 // than needing it hosted separately. Same setup mcs-editor.tsx uses.
@@ -572,7 +574,8 @@ function MonthDetail({
   const [, navigate] = useLocation();
   const [search, setSearch] = useState("");
   const [onlyFilled, setOnlyFilled] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
+  /** Which import dialog is open, if any. Both share one review screen. */
+  const [importSource, setImportSource] = useState<ImportSource | null>(null);
 
   const contracts = useQuery({
     queryKey: ["hr-payroll-contracts"],
@@ -636,6 +639,14 @@ function MonthDetail({
     return total;
   }, [rows]);
 
+  // What each worker already has this month, so the import's review screen
+  // can say whose figures it is about to replace.
+  const existing = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const r of rows) if (r.filled) m.set(r.manpowerId, payrollTotals(r).totalCost);
+    return m;
+  }, [rows]);
+
   const commit = (row: PayrollRow, patch: Partial<Draft>) => {
     save.mutate({ manpowerId: row.manpowerId, draft: { ...draftOf(row), ...patch } });
   };
@@ -661,9 +672,18 @@ function MonthDetail({
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <Button onClick={() => setImportOpen(true)} disabled={!canWrite}>
-            <FileUp className="mr-2 h-4 w-4" /> Import from PDF
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setImportSource("excel")}
+              disabled={!canWrite}
+            >
+              <FileSpreadsheet className="mr-2 h-4 w-4" /> Import from Excel
+            </Button>
+            <Button onClick={() => setImportSource("pdf")} disabled={!canWrite}>
+              <FileUp className="mr-2 h-4 w-4" /> Import from PDF
+            </Button>
+          </div>
           {canWrite && contractId === null && (
             <p className="text-muted-foreground text-xs">
               Matched against every worker on the roster.
@@ -799,7 +819,7 @@ function MonthDetail({
                         )}
                         {r.importedAt && (
                           <Badge variant="secondary" className="px-1 py-0 text-[9px]">
-                            From PDF
+                            {isSpreadsheetName(r.importedFrom) ? "From Excel" : "From PDF"}
                           </Badge>
                         )}
                       </div>
@@ -853,8 +873,12 @@ function MonthDetail({
       )}
 
       <ImportDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
+        open={importSource !== null}
+        onOpenChange={(v) => {
+          if (!v) setImportSource(null);
+        }}
+        source={importSource ?? "pdf"}
+        existing={existing}
         year={year}
         month={month}
         contractId={contractId}
@@ -865,12 +889,20 @@ function MonthDetail({
   );
 }
 
-// ─── PDF import, with a review step before anything is written ──────────
+// ─── PDF / Excel import, with a review step before anything is written ──
+
+type ImportSource = "pdf" | "excel";
+
+/** An import's file name is kept on the row; this tells the two kinds apart. */
+function isSpreadsheetName(name: string | null | undefined): boolean {
+  return /\.(xlsx|xlsm|xls|csv)$/i.test(name ?? "");
+}
 
 type ReviewRow = PayrollImportProposal & { include: boolean };
 
 const MATCH_LABEL: Record<PayrollImportProposal["match"], string> = {
   nric: "Matched on IC",
+  empCode: "Matched on Emp Code",
   exact: "Matched on name",
   partial: "Close name match",
   duplicate: "Already used by another row",
@@ -880,6 +912,8 @@ const MATCH_LABEL: Record<PayrollImportProposal["match"], string> = {
 function ImportDialog({
   open,
   onOpenChange,
+  source,
+  existing,
   year,
   month,
   contractId,
@@ -888,6 +922,13 @@ function ImportDialog({
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
+  /**
+   * PDF goes through the OCR a page at a time; Excel is read in the browser
+   * from its header row, with no AI. Both end at the same match and review.
+   */
+  source: ImportSource;
+  /** Workers already keyed in this month → their current Total Cost. */
+  existing: Map<number, number>;
   year: number;
   month: number;
   /**
@@ -907,6 +948,9 @@ function ImportDialog({
   const [progress, setProgress] = useState("");
   const [result, setResult] = useState<PayrollImportResult | null>(null);
   const [review, setReview] = useState<ReviewRow[]>([]);
+  /** The workbook as read, for the column list and the per-row total check. */
+  const [excel, setExcel] = useState<ExcelPayrollRead | null>(null);
+  const isExcel = source === "excel";
 
   useEffect(() => {
     if (!open) {
@@ -914,11 +958,47 @@ function ImportDialog({
       setProgress("");
       setResult(null);
       setReview([]);
+      setExcel(null);
       if (fileRef.current) fileRef.current.value = "";
     }
   }, [open]);
 
+  /** The same proposal shape the PDF path builds, from the workbook instead. */
+  async function handleExcel(file: File) {
+    setStage("reading");
+    try {
+      setProgress("Reading the workbook…");
+      const read = readPayrollWorkbook(await file.arrayBuffer(), file.name);
+      setProgress(`Matching ${read.rows.length} row(s) to the roster…`);
+      const matched = await matchPayrollRows(year, month, read.rows, contractId);
+      setExcel(read);
+      setResult({
+        year,
+        month,
+        sourceName: file.name,
+        pagesRead: 1,
+        pageErrors: [],
+        documentMonth: read.documentMonth,
+        documentYear: read.documentYear,
+        proposals: matched.proposals,
+        candidates: matched.candidates,
+      });
+      setReview(
+        matched.proposals.map((p) => ({ ...p, include: p.manpowerId !== null })),
+      );
+      setStage("review");
+    } catch (err) {
+      toast({
+        title: "Import failed",
+        description: err instanceof Error ? err.message : "Unknown error",
+        variant: "destructive",
+      });
+      setStage("pick");
+    }
+  }
+
   async function handleFile(file: File) {
+    if (isExcel) return handleExcel(file);
     setStage("reading");
     try {
       setProgress("Rendering the PDF…");
@@ -1020,7 +1100,12 @@ function ImportDialog({
           };
         });
       if (rows.length === 0) throw new Error("Nothing is ticked to import");
-      return applyPayrollImport(year, month, rows, result?.sourceName ?? "Uploaded PDF");
+      return applyPayrollImport(
+        year,
+        month,
+        rows,
+        result?.sourceName ?? (isExcel ? "Uploaded Excel" : "Uploaded PDF"),
+      );
     },
     onSuccess: (res) => {
       toast({
@@ -1038,6 +1123,10 @@ function ImportDialog({
 
   const readyCount = review.filter((r) => r.include && r.manpowerId !== null).length;
   const unmatched = review.filter((r) => r.manpowerId === null).length;
+  const mismatches = excel ? excel.checks.filter((c) => c.totalMismatch).length : 0;
+  const replacing = review.filter(
+    (r) => r.include && r.manpowerId !== null && existing.has(r.manpowerId),
+  ).length;
   const wrongPeriod =
     result &&
     ((result.documentMonth !== null && result.documentMonth !== month) ||
@@ -1052,7 +1141,9 @@ function ImportDialog({
             {contractLabel ? ` · ${contractLabel}` : ""}
           </DialogTitle>
           <DialogDescription>
-            The PDF is read by OCR and matched to
+            {isExcel
+              ? "The workbook is read from its header row (no OCR) and matched to"
+              : "The PDF is read by OCR and matched to"}
             {contractLabel
               ? ` the workers on ${contractLabel}`
               : " every active worker on the roster, across all contracts"}.
@@ -1068,7 +1159,11 @@ function ImportDialog({
             <input
               ref={fileRef}
               type="file"
-              accept="application/pdf,.pdf"
+              accept={
+                isExcel
+                  ? ".xlsx,.xlsm,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                  : "application/pdf,.pdf"
+              }
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -1080,12 +1175,26 @@ function ImportDialog({
               onClick={() => fileRef.current?.click()}
               className="border-border hover:border-primary/50 hover:bg-accent/40 flex w-full flex-col items-center gap-2 rounded-lg border border-dashed p-10 transition-colors"
             >
-              <FileUp className="text-muted-foreground h-8 w-8" />
-              <span className="text-sm font-medium">Choose a payroll PDF</span>
-              <span className="text-muted-foreground text-xs">
-                Up to {PDF_MAX_PAGES} pages. A payroll register or a set of payslips
-                both work.
-              </span>
+              {isExcel ? (
+                <>
+                  <FileSpreadsheet className="text-muted-foreground h-8 w-8" />
+                  <span className="text-sm font-medium">Choose a payroll Excel file</span>
+                  <span className="text-muted-foreground max-w-md text-center text-xs">
+                    One row per worker under a header row. Columns are found by their
+                    names (Employee Name, Basic Salary, OT 1.5, EPF (Employee)…), so the
+                    order does not matter. Totals rows are skipped.
+                  </span>
+                </>
+              ) : (
+                <>
+                  <FileUp className="text-muted-foreground h-8 w-8" />
+                  <span className="text-sm font-medium">Choose a payroll PDF</span>
+                  <span className="text-muted-foreground text-xs">
+                    Up to {PDF_MAX_PAGES} pages. A payroll register or a set of payslips
+                    both work.
+                  </span>
+                </>
+              )}
             </button>
           </div>
         )}
@@ -1102,7 +1211,7 @@ function ImportDialog({
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
               <span>
                 <strong>{result.proposals.length}</strong> rows read from{" "}
-                {result.pagesRead} page(s)
+                {excel ? `sheet "${excel.sheetName}"` : `${result.pagesRead} page(s)`}
               </span>
               <span>
                 <strong>{readyCount}</strong> ready to import
@@ -1112,7 +1221,52 @@ function ImportDialog({
                   {unmatched} unmatched — pick a worker or leave unticked
                 </span>
               )}
+              {replacing > 0 && (
+                <span className="text-amber-600 dark:text-amber-500">
+                  {replacing} already keyed in — will be replaced
+                </span>
+              )}
+              {excel &&
+                excel.checks.some((c) => c.sheetTotal !== null) &&
+                (mismatches === 0 ? (
+                  <span className="text-emerald-700 dark:text-emerald-500">
+                    Every Total Cost matches the sheet
+                  </span>
+                ) : (
+                  <span className="text-destructive">
+                    {mismatches} row(s) whose Total Cost differs from the sheet
+                  </span>
+                ))}
             </div>
+
+            {excel && (
+              <details className="rounded-md border p-2 text-[11px]">
+                <summary className="cursor-pointer select-none">
+                  Columns: {excel.mapped.length} read
+                  {excel.skipped.length + excel.unknown.length > 0
+                    ? `, ${excel.skipped.length + excel.unknown.length} not read`
+                    : ""}
+                </summary>
+                <div className="text-muted-foreground mt-1.5 space-y-1">
+                  <div>
+                    <span className="text-foreground font-medium">Read: </span>
+                    {excel.mapped.map((m) => `${m.header} → ${m.target}`).join(" · ")}
+                  </div>
+                  {excel.skipped.length > 0 && (
+                    <div>
+                      <span className="text-foreground font-medium">Not read: </span>
+                      {excel.skipped.map((m) => `${m.header} (${m.reason})`).join(" · ")}
+                    </div>
+                  )}
+                  {excel.unknown.length > 0 && (
+                    <div className="text-amber-700 dark:text-amber-500">
+                      <span className="font-medium">Not recognised, ignored: </span>
+                      {excel.unknown.join(" · ")}
+                    </div>
+                  )}
+                </div>
+              </details>
+            )}
 
             {wrongPeriod && (
               <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
@@ -1148,7 +1302,9 @@ function ImportDialog({
                 <thead className="bg-muted sticky top-0 z-10">
                   <tr>
                     <th className={cn(FRAME, "px-1.5 py-1 w-8")} />
-                    <th className={cn(FRAME, "px-1.5 py-1 text-left")}>Read from PDF</th>
+                    <th className={cn(FRAME, "px-1.5 py-1 text-left")}>
+                      Read from {isExcel ? "sheet" : "PDF"}
+                    </th>
                     <th className={cn(FRAME, "px-1.5 py-1 text-left min-w-[220px]")}>
                       Assign to worker
                     </th>
@@ -1156,6 +1312,7 @@ function ImportDialog({
                     <th className={cn(FRAME, "px-1.5 py-1")}>OT Nrm</th>
                     <th className={cn(FRAME, "px-1.5 py-1")}>OT Sun/PH</th>
                     <th className={cn(FRAME, "px-1.5 py-1")}>Total Cost</th>
+                    <th className={cn(FRAME, "px-1.5 py-1")}>Currently saved</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1184,12 +1341,14 @@ function ImportDialog({
                           {[r.empCode, r.nric].filter(Boolean).join(" · ") || "—"}
                         </div>
                         <div className="mt-0.5 flex gap-1">
-                          <Badge
-                            variant={r.confidence === "high" ? "secondary" : "outline"}
-                            className="px-1 py-0 text-[9px]"
-                          >
-                            {r.confidence} confidence
-                          </Badge>
+                          {!isExcel && (
+                            <Badge
+                              variant={r.confidence === "high" ? "secondary" : "outline"}
+                              className="px-1 py-0 text-[9px]"
+                            >
+                              {r.confidence} confidence
+                            </Badge>
+                          )}
                           <Badge variant="outline" className="px-1 py-0 text-[9px]">
                             {MATCH_LABEL[r.match]}
                           </Badge>
@@ -1230,6 +1389,23 @@ function ImportDialog({
                       </td>
                       <td className={cn(FRAME, "px-1 py-1 text-right font-semibold tabular-nums")}>
                         {formatMoney(r.totalCost)}
+                        {(() => {
+                          const c = excel?.checks[r.index];
+                          if (!c?.totalMismatch || c.sheetTotal === null) return null;
+                          return (
+                            <div
+                              className="text-destructive text-[10px] font-normal"
+                              title={`Sheet row ${c.sheetRow}. Usually a column the app has no field for (e.g. Employer PCB).`}
+                            >
+                              sheet: {formatMoney(c.sheetTotal)}
+                            </div>
+                          );
+                        })()}
+                      </td>
+                      <td className={cn(FRAME, "px-1 py-1 text-right tabular-nums text-muted-foreground")}>
+                        {r.manpowerId !== null && existing.has(r.manpowerId)
+                          ? formatMoney(existing.get(r.manpowerId)!)
+                          : "—"}
                       </td>
                     </tr>
                   ))}
@@ -1248,7 +1424,7 @@ function ImportDialog({
           {stage === "review" && (
             <>
               <Button variant="outline" onClick={() => setStage("pick")}>
-                Choose a different PDF
+                Choose a different {isExcel ? "file" : "PDF"}
               </Button>
               <Button onClick={() => apply.mutate()} disabled={apply.isPending || readyCount === 0}>
                 {apply.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
