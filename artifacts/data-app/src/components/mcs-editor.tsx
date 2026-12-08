@@ -2470,9 +2470,22 @@ export function McsPeriodEditor({
           credentials: "include",
           body: fd,
         });
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || "OCR failed");
-        if (json.rules) setOcrRules(json.rules);
+        // A proxy timeout or a restarting server answers with HTML, not
+        // JSON; say what came back rather than "could not be read".
+        const text = await res.text();
+        let json: Record<string, unknown>;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          throw new Error(
+            `server answered ${res.status}${res.statusText ? ` ${res.statusText}` : ""}${text ? `: ${text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120)}` : ""}`,
+          );
+        }
+        if (!res.ok)
+          throw new Error(
+            `${(json.error as string) || "OCR failed"} (${res.status})`,
+          );
+        if (json.rules) setOcrRules(json.rules as typeof ocrRules);
         const data = json.data as {
           periodFrom: string;
           periodTo: string;
@@ -2538,18 +2551,22 @@ export function McsPeriodEditor({
         // firing five concurrent vision calls is what rate limits are for.
         const found: OcrDraft[] = [];
         const pageErrors: number[] = [];
+        const pageErrorReasons: string[] = [];
         for (let i = 0; i < pages.length; i++) {
           try {
             found.push(...(await readPage(pages[i]!)));
-          } catch {
+          } catch (pageErr) {
             // One unreadable page must not discard the pages that did work.
             pageErrors.push(i + 1);
+            pageErrorReasons.push(
+              `page ${i + 1}: ${pageErr instanceof Error ? pageErr.message : String(pageErr)}`,
+            );
           }
         }
         if (found.length === 0) {
           throw new Error(
             pageErrors.length
-              ? `No workers detected — page${pageErrors.length > 1 ? "s" : ""} ${pageErrors.join(", ")} could not be read.`
+              ? `No workers detected — ${pageErrorReasons.join("; ")}`
               : "No workers detected in the image",
           );
         }
@@ -2575,7 +2592,7 @@ export function McsPeriodEditor({
             `only the first ${pages.length} of ${totalPages} pages were read`,
           );
         if (pageErrors.length)
-          notes.push(`page ${pageErrors.join(", ")} could not be read`);
+          notes.push(pageErrorReasons.join("; "));
         if (unplacedRows.length)
           notes.push(
             `${unplacedRows.length} row(s) could not be placed on a date (${unplacedRows.slice(0, 5).join(", ")})`,
@@ -2619,6 +2636,38 @@ export function McsPeriodEditor({
     setDragOver(false);
     if (e.dataTransfer.files?.length) processFiles(e.dataTransfer.files);
   };
+
+  /**
+   * Ctrl+V (Cmd+V) a screenshot straight onto the OCR Upload tab.
+   *
+   * Listens on the whole page while that tab is open, so there is nothing to
+   * click first. Only a clipboard that holds an image is taken; pasting text
+   * into a field (a name, a time) is left alone. A pasted image has no file
+   * name, so it is given one with the time it was pasted.
+   */
+  useEffect(() => {
+    if (activeTab !== "upload") return;
+    const onPaste = (e: ClipboardEvent) => {
+      const items = Array.from(e.clipboardData?.items ?? []);
+      const images = items
+        .filter((it) => it.kind === "file" && it.type.startsWith("image/"))
+        .map((it) => it.getAsFile())
+        .filter((f): f is File => f != null)
+        .map(
+          (f, i) =>
+            new File(
+              [f],
+              `pasted-${new Date().toISOString().replace(/[:.]/g, "-")}-${i + 1}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`,
+              { type: f.type },
+            ),
+        );
+      if (images.length === 0) return;
+      e.preventDefault();
+      processFiles(images);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [activeTab, processFiles]);
 
   const updateDraftField = (
     idx: number,
@@ -3698,6 +3747,17 @@ export function McsPeriodEditor({
                     </p>
                     <p className="text-sm">
                       or click to browse — multiple files, any number of workers
+                    </p>
+                    <p className="text-sm">
+                      or take a screenshot and press{" "}
+                      <kbd className="rounded border border-border px-1 text-xs">
+                        Ctrl
+                      </kbd>{" "}
+                      +{" "}
+                      <kbd className="rounded border border-border px-1 text-xs">
+                        V
+                      </kbd>{" "}
+                      anywhere on this tab
                     </p>
                   </div>
                 )}
