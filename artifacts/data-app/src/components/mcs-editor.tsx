@@ -2451,6 +2451,8 @@ export function McsPeriodEditor({
       let detectedPeriod = false;
       // Rows the reading returned under a day the period could not place.
       const unplacedRows: string[] = [];
+      // How the close-up strips went, page by page, for the result message.
+      const stripNotes: string[] = [];
 
       const readPage = async (img: File): Promise<OcrDraft[]> => {
         const fd = new FormData();
@@ -2486,6 +2488,7 @@ export function McsPeriodEditor({
             `${(json.error as string) || "OCR failed"} (${res.status})`,
           );
         if (json.rules) setOcrRules(json.rules as typeof ocrRules);
+        if (typeof json.stripNote === "string") stripNotes.push(json.stripNote);
         const data = json.data as {
           periodFrom: string;
           periodTo: string;
@@ -2603,7 +2606,7 @@ export function McsPeriodEditor({
           );
         toast({
           title: "OCR complete",
-          description: `Extracted ${kept.length} worker(s) from ${pages.length} page(s)${notes.length ? ` — ${notes.join("; ")}` : ""}`,
+          description: `Extracted ${kept.length} worker(s) from ${pages.length} page(s)${notes.length ? ` — ${notes.join("; ")}` : ""}${stripNotes.length ? ` (${stripNotes.join("; ")})` : ""}`,
           variant: notes.length ? "destructive" : undefined,
         });
       } catch (err: unknown) {
