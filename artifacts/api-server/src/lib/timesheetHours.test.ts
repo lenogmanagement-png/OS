@@ -6,6 +6,8 @@ import {
   floorHalfHours,
   srfKindFromContractType,
   parseIsoDate,
+  flagTimesWithoutHours,
+  dayOfMonthFromKey,
   type DayExtras,
   type DayHours,
   type SrfKind,
@@ -165,4 +167,49 @@ test("SRF type mapping", () => {
   assert.equal(srfKindFromContractType("Monthly Manpower"), "monthly");
   assert.equal(srfKindFromContractType("Manpower Supply"), "daily");
   assert.equal(srfKindFromContractType(null), "daily");
+});
+
+test("A misread time out that invents OT is flagged when the OT box is empty", () => {
+  // 5 Nov is 07:30 to 16:24 on the paper; the model read 19:24.
+  const p = hoursForDay("730", "1924", parseIsoDate("2026-11-05")!, undefined, { writtenNormal: 8 });
+  assert.equal(p.ot, 2.5);
+  assert.ok(p.flags.some((f) => f.includes("no OT is written")));
+  // The real reading raises nothing.
+  assert.deepEqual(
+    hoursForDay("730", "1624", parseIsoDate("2026-11-05")!, undefined, { writtenNormal: 8 }).flags,
+    [],
+  );
+});
+
+test("Times on a bare row are flagged when the sheet writes its hours elsewhere", () => {
+  const rows = AZMAN.map(([date, tIn, tOut, extras]) => ({
+    ...hoursForDay(tIn, tOut, parseIsoDate(date)!, undefined, { ...extras, kind: "monthly" }),
+    writtenNormal: extras?.writtenNormal ?? null,
+    writtenOt: extras?.writtenOt ?? null,
+    writtenSunPh: extras?.writtenSunPh ?? null,
+  }));
+  // 22 Nov is blank on the paper; the model copied 23 Nov's times onto it.
+  const invented = {
+    ...hoursForDay("730", "1832", parseIsoDate("2026-11-22")!),
+    writtenNormal: null,
+    writtenOt: null,
+    writtenSunPh: null,
+  };
+  flagTimesWithoutHours([...rows, invented]);
+  assert.ok(invented.flags.some((f) => f.includes("no hours written")));
+  assert.ok(rows.every((r) => !r.flags.some((f) => f.includes("no hours written"))));
+  // A times-only sheet is left alone.
+  const timesOnly = { ...invented, flags: [] as string[] };
+  flagTimesWithoutHours([timesOnly]);
+  assert.deepEqual(timesOnly.flags, []);
+});
+
+test("Row keys are accepted in the forms a timesheet prints them", () => {
+  for (const [key, day] of [
+    ["2", 2], ["02", 2], ["13-Nov", 13], ["2 Nov", 2], ["02/11", 2],
+    ["02.11.2026", 2], ["Nov 2", 2], ["2026-11-02", 2], ["31", 31],
+  ] as const)
+    assert.equal(dayOfMonthFromKey(key), day, key);
+  for (const key of ["", "Nov", "32", "0", "abc"])
+    assert.equal(dayOfMonthFromKey(key), null, key);
 });

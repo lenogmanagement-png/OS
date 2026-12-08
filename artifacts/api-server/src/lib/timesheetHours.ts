@@ -359,6 +359,14 @@ export function hoursForDay(
   // The written columns never decide anything; they only point a reviewer at
   // a row where the paper and the clock disagree.
   if (!extras.otCrossedOut) {
+    // Hours written on the row but the OT box left empty, while the times
+    // give OT: usually a misread time out. Caught 5 and 25 Nov on Azman.
+    if (
+      ot > 0 &&
+      !written(extras.writtenOt) &&
+      (written(extras.writtenNormal) || written(extras.writtenSunPh))
+    )
+      flags.push(`Times give ${fmt(ot)} h OT, but no OT is written on the sheet.`);
     if (written(extras.writtenOt) && extras.writtenOt !== ot)
       flags.push(`Sheet says ${fmt(extras.writtenOt)} h OT, times give ${fmt(ot)} h.`);
     if (written(extras.writtenSunPh) && extras.writtenSunPh !== sunPh)
@@ -395,6 +403,66 @@ export function hoursForDay(
     issue: null,
     flags,
   };
+}
+
+/**
+ * Flag rows that have times but nothing in any hour column, on a sheet whose
+ * other rows do fill the hour columns in.
+ *
+ * On a sheet like that, a worked day always has its hours written too, so
+ * times on a bare row are most often the model copying a neighbouring row's
+ * times onto a blank day (14 and 22 Nov on Azman's sheet). A sheet that only
+ * ever records times is left alone. Mutates the days' `flags`.
+ */
+export function flagTimesWithoutHours(
+  days: Iterable<{
+    timeIn: string | null;
+    timeOut: string | null;
+    writtenNormal: number | null;
+    writtenOt: number | null;
+    writtenSunPh: number | null;
+    normal: number | null;
+    ot: number | null;
+    sunPh: number | null;
+    flags: string[];
+  }>,
+): void {
+  const list = [...days];
+  const hasWritten = (d: (typeof list)[number]) =>
+    d.writtenNormal != null || d.writtenOt != null || d.writtenSunPh != null;
+  const writtenRows = list.filter(hasWritten).length;
+  if (writtenRows < 3) return;
+  for (const d of list) {
+    const anyHours = (d.normal ?? 0) + (d.ot ?? 0) + (d.sunPh ?? 0) > 0;
+    if (anyHours && d.timeIn && d.timeOut && !hasWritten(d))
+      d.flags.push(
+        "Times were read on a row with no hours written. Check this day is not blank on the paper.",
+      );
+  }
+}
+
+/**
+ * The day of the month a row key from the model stands for, or null.
+ *
+ * The prompt asks for the bare day number ("2"), but the sheet prints its
+ * rows as "2-Nov", and a model told to place values by the printed date will
+ * sometimes key the row exactly as printed. A strict `Number(key)` dropped
+ * every such row and returned a worker with no days at all, so the forms a
+ * timesheet actually uses are all accepted: "2", "02", "2-Nov", "2 Nov",
+ * "02/11", "02.11.2026", "Nov 2", "2026-11-02".
+ */
+export function dayOfMonthFromKey(raw: unknown): number | null {
+  const s = String(raw ?? "").trim();
+  if (!s) return null;
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+  const m =
+    iso?.[3] ??
+    /^(\d{1,2})(?:\D|$)/.exec(s)?.[1] ??
+    /^[A-Za-z]{3,9}\.?\s*(\d{1,2})(?:\D|$)/.exec(s)?.[1] ??
+    null;
+  if (m == null) return null;
+  const n = Number(m);
+  return Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
 }
 
 /* ── Billing periods that do not start on the 1st ──────────────────────── */

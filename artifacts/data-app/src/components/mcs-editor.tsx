@@ -113,6 +113,84 @@ const PDF_MAX_PIXELS = 4000;
 /** Pages read from one PDF. Beyond this the person is told, never truncated silently. */
 const PDF_MAX_PAGES = 12;
 
+/**
+ * A page cut into overlapping horizontal strips for the OCR to read close up.
+ *
+ * The vision model shrinks every image until its short side is about 768 px,
+ * so a whole A4 page leaves each of 31 handwritten day rows about 20 px tall.
+ * At that size it kept the digits but lost its place, putting a Friday's OT on
+ * Thursday and a neighbour's times on blank weekends. A strip no taller than
+ * 768 px is read at full size, so each row is two to three times taller. The
+ * strips overlap by a few rows so no row is ever cut in half without also
+ * appearing whole in the next strip.
+ *
+ * Returns no strips for an image too short to need them. Any failure also
+ * returns none: the full page alone is what was sent before, never worse.
+ */
+const OCR_STRIP_HEIGHT = 760;
+const OCR_STRIP_OVERLAP = 180;
+const OCR_STRIP_MAX_WIDTH = 1600;
+const OCR_MAX_STRIPS = 6;
+
+async function stripsForOcr(img: File): Promise<File[]> {
+  try {
+    const bitmap = await createImageBitmap(img);
+    const scale = Math.min(1, OCR_STRIP_MAX_WIDTH / bitmap.width);
+    const width = Math.round(bitmap.width * scale);
+    const height = Math.round(bitmap.height * scale);
+    if (height <= OCR_STRIP_HEIGHT * 1.2) return [];
+    const step = OCR_STRIP_HEIGHT - OCR_STRIP_OVERLAP;
+    const count = Math.min(
+      OCR_MAX_STRIPS,
+      Math.ceil((height - OCR_STRIP_OVERLAP) / step),
+    );
+    // Spread the strips evenly so the last one ends on the bottom edge.
+    const stripHeight = Math.min(
+      height,
+      Math.ceil((height + (count - 1) * OCR_STRIP_OVERLAP) / count),
+    );
+    const strips: File[] = [];
+    for (let i = 0; i < count; i++) {
+      const top = Math.min(
+        height - stripHeight,
+        Math.round(i * (stripHeight - OCR_STRIP_OVERLAP)),
+      );
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = stripHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return [];
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, stripHeight);
+      ctx.drawImage(
+        bitmap,
+        0,
+        top / scale,
+        bitmap.width,
+        stripHeight / scale,
+        0,
+        0,
+        width,
+        stripHeight,
+      );
+      const blob: Blob = await new Promise((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("Failed to export strip"))),
+          "image/jpeg",
+          0.92,
+        );
+      });
+      strips.push(
+        new File([blob], `strip-${i + 1}.jpg`, { type: "image/jpeg" }),
+      );
+    }
+    bitmap.close();
+    return strips;
+  } catch {
+    return [];
+  }
+}
+
 async function pdfPagesToImages(
   file: File,
 ): Promise<{ images: File[]; totalPages: number }> {
@@ -2371,10 +2449,13 @@ export function McsPeriodEditor({
       // Set by the reader below: whether the period came off the paper, which
       // is the only case where the grid should follow it.
       let detectedPeriod = false;
+      // Rows the reading returned under a day the period could not place.
+      const unplacedRows: string[] = [];
 
       const readPage = async (img: File): Promise<OcrDraft[]> => {
         const fd = new FormData();
         fd.append("image", img);
+        for (const strip of await stripsForOcr(img)) fd.append("strips", strip);
         fd.append("month", String(selectedMonth));
         fd.append("year", String(selectedYear));
         fd.append("kind", ocrKind);
@@ -2389,9 +2470,22 @@ export function McsPeriodEditor({
           credentials: "include",
           body: fd,
         });
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || "OCR failed");
-        if (json.rules) setOcrRules(json.rules);
+        // A proxy timeout or a restarting server answers with HTML, not
+        // JSON; say what came back rather than "could not be read".
+        const text = await res.text();
+        let json: Record<string, unknown>;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          throw new Error(
+            `server answered ${res.status}${res.statusText ? ` ${res.statusText}` : ""}${text ? `: ${text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120)}` : ""}`,
+          );
+        }
+        if (!res.ok)
+          throw new Error(
+            `${(json.error as string) || "OCR failed"} (${res.status})`,
+          );
+        if (json.rules) setOcrRules(json.rules as typeof ocrRules);
         const data = json.data as {
           periodFrom: string;
           periodTo: string;
@@ -2400,6 +2494,7 @@ export function McsPeriodEditor({
           sheetYear: number;
           sheetPeriodFrom: string | null;
           sheetPeriodTo: string | null;
+          unplacedDays?: string[];
           workers?: {
             workerName: string;
             position: string;
@@ -2407,6 +2502,8 @@ export function McsPeriodEditor({
           }[];
         };
         detectedPeriod = data.periodSource === "sheet";
+        if (data.unplacedDays?.length)
+          unplacedRows.push(...data.unplacedDays);
         // What the sheet says about itself, whichever form it took.
         setSheetPeriod({
           month: data.sheetMonth || 0,
@@ -2454,18 +2551,22 @@ export function McsPeriodEditor({
         // firing five concurrent vision calls is what rate limits are for.
         const found: OcrDraft[] = [];
         const pageErrors: number[] = [];
+        const pageErrorReasons: string[] = [];
         for (let i = 0; i < pages.length; i++) {
           try {
             found.push(...(await readPage(pages[i]!)));
-          } catch {
+          } catch (pageErr) {
             // One unreadable page must not discard the pages that did work.
             pageErrors.push(i + 1);
+            pageErrorReasons.push(
+              `page ${i + 1}: ${pageErr instanceof Error ? pageErr.message : String(pageErr)}`,
+            );
           }
         }
         if (found.length === 0) {
           throw new Error(
             pageErrors.length
-              ? `No workers detected — page${pageErrors.length > 1 ? "s" : ""} ${pageErrors.join(", ")} could not be read.`
+              ? `No workers detected — ${pageErrorReasons.join("; ")}`
               : "No workers detected in the image",
           );
         }
@@ -2491,7 +2592,11 @@ export function McsPeriodEditor({
             `only the first ${pages.length} of ${totalPages} pages were read`,
           );
         if (pageErrors.length)
-          notes.push(`page ${pageErrors.join(", ")} could not be read`);
+          notes.push(pageErrorReasons.join("; "));
+        if (unplacedRows.length)
+          notes.push(
+            `${unplacedRows.length} row(s) could not be placed on a date (${unplacedRows.slice(0, 5).join(", ")})`,
+          );
         if (dropped)
           notes.push(
             `${dropped} worker(s) not loaded — the ${MAX_OCR_DRAFTS}-timesheet limit was reached`,
@@ -2531,6 +2636,38 @@ export function McsPeriodEditor({
     setDragOver(false);
     if (e.dataTransfer.files?.length) processFiles(e.dataTransfer.files);
   };
+
+  /**
+   * Ctrl+V (Cmd+V) a screenshot straight onto the OCR Upload tab.
+   *
+   * Listens on the whole page while that tab is open, so there is nothing to
+   * click first. Only a clipboard that holds an image is taken; pasting text
+   * into a field (a name, a time) is left alone. A pasted image has no file
+   * name, so it is given one with the time it was pasted.
+   */
+  useEffect(() => {
+    if (activeTab !== "upload") return;
+    const onPaste = (e: ClipboardEvent) => {
+      const items = Array.from(e.clipboardData?.items ?? []);
+      const images = items
+        .filter((it) => it.kind === "file" && it.type.startsWith("image/"))
+        .map((it) => it.getAsFile())
+        .filter((f): f is File => f != null)
+        .map(
+          (f, i) =>
+            new File(
+              [f],
+              `pasted-${new Date().toISOString().replace(/[:.]/g, "-")}-${i + 1}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`,
+              { type: f.type },
+            ),
+        );
+      if (images.length === 0) return;
+      e.preventDefault();
+      processFiles(images);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [activeTab, processFiles]);
 
   const updateDraftField = (
     idx: number,
@@ -3610,6 +3747,17 @@ export function McsPeriodEditor({
                     </p>
                     <p className="text-sm">
                       or click to browse — multiple files, any number of workers
+                    </p>
+                    <p className="text-sm">
+                      or take a screenshot and press{" "}
+                      <kbd className="rounded border border-border px-1 text-xs">
+                        Ctrl
+                      </kbd>{" "}
+                      +{" "}
+                      <kbd className="rounded border border-border px-1 text-xs">
+                        V
+                      </kbd>{" "}
+                      anywhere on this tab
                     </p>
                   </div>
                 )}
