@@ -24,6 +24,11 @@ export type StepCheck =
   /** Passes once the predicate holds; polled while the step is open. */
   | { kind: "dom"; test: (memory: LessonMemory) => boolean }
   /**
+   * A question on the card, answered by reading the screen. A wrong pick
+   * counts as an attempt, like a wrong save, and shows `why` if given.
+   */
+  | { kind: "choice"; options: Text[]; correct: number; why?: Text }
+  /**
    * Passes when the screen sends a matching request to the (fake) server.
    * `validate` returns the mistakes it found; an empty list passes. A failed
    * check is answered with an error, so the screen behaves exactly as it does
@@ -33,6 +38,8 @@ export type StepCheck =
       kind: "request";
       method: string;
       path: RegExp;
+      /** Judge only the matching requests for which this is true (default: all). */
+      when?: (req: SandboxRequest, memory: LessonMemory) => boolean;
       validate?: (req: SandboxRequest, memory: LessonMemory) => Text[];
       /** Runs after the fake server answered, to remember ids for later steps. */
       onPass?: (
@@ -43,14 +50,14 @@ export type StepCheck =
     };
 
 /**
- * The control a step points at: a CSS selector, or a selector plus the text
- * the element must contain (for buttons and tabs that carry no stable id).
+ * The control a step points at: a CSS selector, or the smallest element
+ * matching `selector` whose text includes `text` (for buttons and tabs that
+ * carry no stable id). With `then`, the first element inside that match
+ * matching `then`, e.g. one button on a named table row. A list holds
+ * alternatives, first one on screen wins (e.g. a link, or its closed group).
  */
-export type TargetSpec =
-  | string
-  | { selector: string; text: string }
-  /** Alternatives, first one on screen wins (e.g. a link, or its closed group). */
-  | (string | { selector: string; text: string })[];
+export type TargetObject = { selector: string; text: string; then?: string };
+export type TargetSpec = string | TargetObject | (string | TargetObject)[];
 
 export interface LessonStep {
   id: string;

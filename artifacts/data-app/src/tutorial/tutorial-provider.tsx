@@ -71,6 +71,14 @@ interface TutorialContextValue {
   start: (lessonId: string) => void;
   exit: () => void;
   next: () => void;
+  /** Answers a "choice" step with the option at `index`. */
+  choose: (index: number) => void;
+  /**
+   * Whether the picker lists lessons that are planned but not built yet.
+   * Only super admins see them (from the real account, not the tutorial one),
+   * so everyone else is never offered a lesson they cannot start.
+   */
+  showPlanned: boolean;
   showHint: () => void;
   memory: LessonMemory;
 }
@@ -179,6 +187,9 @@ export function TutorialProvider({ children }: { children: ReactNode }) {
     const check = step.check;
     if (check.kind !== "request") return null;
     if (check.method !== req.method || !check.path.test(req.path)) return null;
+    // Screens that save field by field send many small writes; only the ones
+    // the step is about are judged, the rest go through unremarked.
+    if (check.when && !check.when(req, memoryRef.current)) return null;
     const errors = check.validate?.(req, memoryRef.current) ?? [];
     if (errors.length > 0) {
       setRun({
@@ -333,6 +344,26 @@ export function TutorialProvider({ children }: { children: ReactNode }) {
     if (current.lesson.steps[current.index].check.kind === "next") advance();
   }, [advance]);
 
+  const choose = useCallback(
+    (index: number) => {
+      const current = runRef.current;
+      if (!current || current.finished) return;
+      const check = current.lesson.steps[current.index].check;
+      if (check.kind !== "choice") return;
+      if (index === check.correct) {
+        advance();
+        return;
+      }
+      setRun({
+        ...current,
+        attempts: current.attempts + 1,
+        errors: [check.why ?? { en: "That is not the right answer. Look at the screen again.", ms: "Itu bukan jawapan yang betul. Lihat skrin sekali lagi." }],
+        justPassed: false,
+      });
+    },
+    [advance],
+  );
+
   const showHint = useCallback(() => {
     setRun((r) => (r ? { ...r, hintShown: true } : r));
   }, []);
@@ -350,10 +381,12 @@ export function TutorialProvider({ children }: { children: ReactNode }) {
       start: (id: string) => start(id),
       exit,
       next,
+      choose,
+      showPlanned: realUser?.role === "super_admin",
       showHint,
       memory: memoryRef.current,
     }),
-    [active, run, lang, setLang, progress, pickerOpen, start, exit, next, showHint],
+    [active, run, lang, setLang, progress, pickerOpen, start, exit, next, choose, showHint, realUser?.role],
   );
 
   const tutorialUser = useMemo(

@@ -1,27 +1,43 @@
 import type { Lesson, PlannedLesson } from "../types";
 import { basicsLesson } from "./basics";
 import { contractRecordLesson } from "./contract-record";
+import { systemLesson } from "./system";
+import { facilityLesson } from "./facility";
+import { hrAdminLesson } from "./hr-admin";
+import { oebtLesson } from "./oebt";
+import { operationReportLesson } from "./operation-report";
+import { dashboardBoardLesson } from "./dashboard-board";
+import { weeklyProgressLesson } from "./weekly-progress";
+import { quotationsLesson } from "./quotations";
+import { contractWorkspaceTabsLesson } from "./contract-workspace-tabs";
+import { srfJobCompletionLesson } from "./srf-job-completion";
+import { srfInvoicePaymentLesson } from "./srf-invoice-payment";
 
 /** Built lessons, in the order the picker suggests them. */
-export const LESSONS: Lesson[] = [basicsLesson, contractRecordLesson];
+export const LESSONS: Lesson[] = [
+  basicsLesson,
+  contractRecordLesson,
+  srfJobCompletionLesson,
+  srfInvoicePaymentLesson,
+  quotationsLesson,
+  contractWorkspaceTabsLesson,
+  weeklyProgressLesson,
+  dashboardBoardLesson,
+  hrAdminLesson,
+  oebtLesson,
+  operationReportLesson,
+  facilityLesson,
+  systemLesson,
+];
 
 /**
- * Lessons still to build, shown as "Coming soon" so learners know what is
- * planned. Admin screens are deliberately not taught (decision 2026-12-10).
+ * Lessons still to build. Only super admins see them in the picker, marked
+ * "Coming soon", so nobody else is offered a lesson they cannot start.
+ * Every planned lesson is built as of 2026-12-10; add an entry here before
+ * building a new one if it should be previewed. Admin screens are
+ * deliberately not taught (decision 2026-12-10).
  */
-export const PLANNED_LESSONS: PlannedLesson[] = [
-  { id: "srf-job-completion", module: "contract_management", phase: 2, title: { en: "SRF job completion, MCS and timesheets", ms: "Penyiapan kerja SRF, MCS dan timesheet" } },
-  { id: "srf-invoice-payment", module: "contract_management", phase: 2, title: { en: "Invoice, submission and payment", ms: "Invois, penyerahan dan bayaran" } },
-  { id: "quotations", module: "contract_management", phase: 2, title: { en: "Quotations and running numbers", ms: "Sebut harga dan nombor larian" } },
-  { id: "contract-workspace-tabs", module: "contract_management", phase: 2, title: { en: "Manpower planner, Schedule of Rate and accrual", ms: "Perancang tenaga kerja, Schedule of Rate dan akruan" } },
-  { id: "weekly-progress", module: "contract_management", phase: 2, title: { en: "Weekly progress and alignment meeting", ms: "Kemajuan mingguan dan mesyuarat penjajaran" } },
-  { id: "dashboard-board", module: "contract_management", phase: 2, title: { en: "Dashboard, workflow board and performance", ms: "Papan pemuka, papan aliran kerja dan prestasi" } },
-  { id: "hr-admin", module: "hr_administration", phase: 3, title: { en: "Manpower database, offer letters and payroll", ms: "Pangkalan data tenaga kerja, surat tawaran dan gaji" } },
-  { id: "oebt", module: "oebt", phase: 3, title: { en: "Improvement plans, CAPA, workload and client feedback", ms: "Pelan penambahbaikan, CAPA, beban kerja dan maklum balas pelanggan" } },
-  { id: "operation-report", module: "operation_report", phase: 3, title: { en: "Departmental report", ms: "Laporan jabatan" } },
-  { id: "facility", module: "facility_management", phase: 3, title: { en: "Bookings, e-forms and requests", ms: "Tempahan, e-borang dan permohonan" } },
-  { id: "system", module: "system", phase: 4, title: { en: "Activity log and company register", ms: "Log aktiviti dan daftar syarikat" } },
-];
+export const PLANNED_LESSONS: PlannedLesson[] = [];
 
 export function findLesson(id: string): Lesson | undefined {
   return LESSONS.find((l) => l.id === id);

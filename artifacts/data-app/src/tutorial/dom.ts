@@ -5,6 +5,15 @@ function visible(el: Element): boolean {
   return r.width > 0 && r.height > 0;
 }
 
+/** Visible text plus what is typed in any field inside (editable tables show names in inputs). */
+function textOf(el: Element): string {
+  let out = el.textContent ?? "";
+  if (el.querySelector("input, textarea")) {
+    for (const f of Array.from(el.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))) out += ` ${f.value}`;
+  }
+  return out.toLowerCase();
+}
+
 /** The first visible element a step points at, or null when it is not on screen. */
 export function findTarget(spec: TargetSpec | undefined): Element | null {
   if (!spec) return null;
@@ -29,7 +38,7 @@ export function findTarget(spec: TargetSpec | undefined): Element | null {
   let bestArea = Infinity;
   for (const el of nodes) {
     if (el.closest("[data-tutorial-ui]")) continue;
-    if (text && !(el.textContent ?? "").toLowerCase().includes(text)) continue;
+    if (text && !textOf(el).includes(text)) continue;
     if (!visible(el)) continue;
     if (!text) return el;
     const r = el.getBoundingClientRect();
@@ -37,6 +46,9 @@ export function findTarget(spec: TargetSpec | undefined): Element | null {
       best = el;
       bestArea = r.width * r.height;
     }
+  }
+  if (best && typeof spec !== "string" && spec.then) {
+    return Array.from(best.querySelectorAll(spec.then)).find(visible) ?? null;
   }
   return best;
 }

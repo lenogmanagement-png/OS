@@ -41,9 +41,9 @@ function LangSwitch({ lang, setLang, short }: { lang: Lang; setLang: (l: Lang) =
   );
 }
 
-/** Every lesson, built and planned, grouped by module. */
+/** Every built lesson grouped by module, plus planned ones for super admins. */
 function TutorialPicker() {
-  const { pickerOpen, setPickerOpen, lessons, progress, start, lang, setLang, run } = useTutorial();
+  const { pickerOpen, setPickerOpen, lessons, progress, start, lang, setLang, run, showPlanned } = useTutorial();
   const done = new Map(progress.map((p) => [p.lessonId, p.completedAt]));
   const fmt = (iso: string) =>
     new Date(iso).toLocaleDateString(lang === "ms" ? "ms-MY" : "en-GB", {
@@ -70,7 +70,7 @@ function TutorialPicker() {
         <div className="space-y-5 mt-2">
           {MODULE_ORDER.map((mod) => {
             const built = lessons.filter((l) => l.module === mod);
-            const planned = PLANNED_LESSONS.filter((l) => l.module === mod);
+            const planned = showPlanned ? PLANNED_LESSONS.filter((l) => l.module === mod) : [];
             if (built.length === 0 && planned.length === 0) return null;
             return (
               <section key={mod}>

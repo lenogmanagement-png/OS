@@ -22,6 +22,8 @@ import { TUTORIAL_CONTRACTS } from "./fixtures/contracts";
 import { TUTORIAL_NOTIFICATIONS, TUTORIAL_WORKSPACE_TASKS } from "./fixtures/misc";
 import { isJobCompleted, isAwaitingSc, isPaymentReceived } from "@/lib/srf-stages";
 import type { SandboxRequest } from "./types";
+import { Routes, type SandboxContext, type SandboxResponse } from "./sandbox-kit";
+import { registerModuleFixtures } from "./fixtures";
 
 export const TUTORIAL_COOKIE = "odos_tutorial";
 
@@ -37,10 +39,7 @@ const PASSTHROUGH: { method: string; path: RegExp }[] = [
 type Json = Record<string, unknown>;
 type Row = Json & { id: number; parentContractId: number | null };
 
-export interface SandboxResponse {
-  status: number;
-  body: unknown;
-}
+export type { SandboxResponse };
 
 export interface SandboxHooks {
   /** Return a refusal to make the fake server answer with that error instead. */
@@ -107,9 +106,15 @@ class FakeServer {
   rows = new Map<number, Row>();
   nextId = 990001;
   user: Json;
+  /** Every other module's screens, registered from `fixtures/`. */
+  routes = new Routes();
+  ctx: SandboxContext;
 
   constructor(user: Json) {
     this.user = user;
+    const userName = [user.firstName, user.lastName].filter(Boolean).join(" ") || String(user.email ?? "You");
+    this.ctx = { user, userName };
+    registerModuleFixtures(this.routes, this.ctx);
     for (const r of TUTORIAL_CONTRACTS) {
       const row = structuredClone(r) as Row;
       this.rows.set(row.id, row);
@@ -193,7 +198,48 @@ class FakeServer {
       parentContractId: (body?.parentContractId as number | null) ?? null,
     } as Row;
     this.rows.set(row.id, row);
+    this.log(row, "created");
     return { status: 201, body: row };
+  }
+
+  /** The SRFs behind a dashboard KPI card (simplified from SRF_BUCKETS in routes/dashboard.ts). */
+  private bucket(key: string): Json {
+    const t = today();
+    const rules: Record<string, [string, (r: Row) => boolean]> = {
+      srfReceived: ["SRF Received", () => true],
+      poReceived: ["PO Received", (r) => !!r.poNo || num(r.poValue) > 0],
+      onGoingJob: ["On-Going Job", (r) => !isJobCompleted(r as never) && !!r.dateStart && String(r.dateStart) <= t],
+      completedJob: ["Completed Job", (r) => isJobCompleted(r as never)],
+      pendingToSc: ["Pending to SC", (r) => isAwaitingSc(r as never)],
+      pendingPayment: ["Pending Payment", (r) => !!r.scSubmissionDate && !["Sent for Payment", "Received Payment"].includes(String(r.paymentStatus))],
+      sentForPayment: ["Sent for Payment", (r) => r.paymentStatus === "Sent for Payment"],
+      paid: ["Paid", (r) => isPaymentReceived(r as never)],
+    };
+    const [label, test] = rules[key] ?? rules.srfReceived;
+    const rows = [...this.rows.values()]
+      .filter((r) => r.parentContractId !== null && !r.cancelled && test(r))
+      .map((r) => {
+        const parent = this.rows.get(r.parentContractId as number);
+        return { ...r, parentCtrNumber: parent?.ctrNumber ?? null, parentContractName: parent?.description ?? null };
+      });
+    return { bucket: key, label, count: rows.length, rows };
+  }
+
+  /** Same wording as the real server's logActivity() in routes/contracts.ts. */
+  private log(row: Row, action: "created" | "updated"): void {
+    const isSrf = row.parentContractId !== null;
+    const label = String(row.ctrNumber ?? row.quotationNo ?? `#${row.id}`);
+    const kind = isSrf ? "SRF" : "Contract";
+    this.ctx.logActivity?.({
+      entityType: isSrf ? "srf" : "contract",
+      entityId: row.id,
+      entityLabel: label,
+      action,
+      summary:
+        action === "created" && row.description
+          ? `${kind} ${label} created — ${row.description}`
+          : `${kind} ${label} ${action}`,
+    });
   }
 
   private search(q: string): Json {
@@ -218,6 +264,10 @@ class FakeServer {
   }
 
   handle(req: SandboxRequest): SandboxResponse | null {
+    return this.routes.handle(req) ?? this.handleContracts(req);
+  }
+
+  private handleContracts(req: SandboxRequest): SandboxResponse | null {
     const { method, path } = req;
     let m: RegExpMatchArray | null;
     if (method === "GET") {
@@ -255,13 +305,28 @@ class FakeServer {
           body: {
             kind,
             label: kind[0].toUpperCase() + kind.slice(1),
-            locked: false,
+            // Approved documents are locked until someone revises them.
+            locked: kind === "claim" ? row.claimStatus === "Approved" : kind === "invoice" ? row.invoiceStatus === "Approved" : false,
             revision: revision ?? 0,
             status: status ?? null,
             revisions: [],
           },
         };
       }
+      if ((m = path.match(/^\/api\/contracts\/(\d+)\/invoice-stage$/))) {
+        const row = this.rows.get(Number(m[1]));
+        if (!row) return { status: 404, body: { error: "Contract not found" } };
+        return {
+          status: 200,
+          body: {
+            invoiceStatus: row.invoiceStatus ?? "Draft",
+            invoiceRevision: row.invoiceRevision ?? 0,
+            importedAt: row.invoiceImportedAt ?? null,
+            jobCompletion: { label: "Job Completion Claim", approved: row.claimStatus === "Approved" || row.mcsApproved === true },
+          },
+        };
+      }
+      if (path === "/api/dashboard/commercial-summary/srfs") return { status: 200, body: this.bucket(req.query.get("bucket") ?? "srfReceived") };
       if (path === "/api/mcs") return { status: 200, body: [] };
       if (path === "/api/search") return { status: 200, body: this.search(req.query.get("q") ?? "") };
       if (path === "/api/workspace/tasks") return { status: 200, body: structuredClone(TUTORIAL_WORKSPACE_TASKS) };
@@ -274,6 +339,14 @@ class FakeServer {
       const row = this.rows.get(Number(m[1]));
       if (!row) return { status: 404, body: { error: "Contract not found" } };
       Object.assign(row, this.clean(req.body), { updatedAt: new Date().toISOString() });
+      // Server-derived: Expected Payment = Sent for Payment date + the master's payment term.
+      const parent = row.parentContractId ? this.rows.get(row.parentContractId) : null;
+      if (parent && row.erpDate && parent.paymentTermDays != null) {
+        const d = new Date(`${String(row.erpDate).slice(0, 10)}T00:00:00Z`);
+        d.setUTCDate(d.getUTCDate() + num(parent.paymentTermDays));
+        row.expectedPayment = d.toISOString().slice(0, 10);
+      }
+      this.log(row, "updated");
       return { status: 200, body: row };
     }
     if (method === "DELETE" && (m = path.match(/^\/api\/contracts\/(\d+)$/))) {

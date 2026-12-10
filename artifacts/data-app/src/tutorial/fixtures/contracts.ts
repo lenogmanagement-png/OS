@@ -721,3 +721,39 @@ export const TUTORIAL_CONTRACTS: Record<string, unknown>[] = [
     "cancelled": false
   }
 ];
+
+/**
+ * SRF-DEMO-102: a second Support Services SRF, job done, claim and invoice
+ * approved, waiting at Stage 6 (Submission & Payment). Built from SRF-DEMO-101
+ * so it carries every column the screens expect.
+ */
+const SRF_DEMO_101 = TUTORIAL_CONTRACTS.find((r) => r.id === 900201)!;
+TUTORIAL_CONTRACTS.push({
+  ...SRF_DEMO_101,
+  id: 900202,
+  runningNumber: "2",
+  srfReference: "SRF-DEMO-102",
+  description: "DEMO Scaffolding dismantling, Unit 2",
+  quotationNo: "Q-DEMO-102",
+  quotationValue: 15800,
+  quotationDate: "2026-09-15",
+  poNo: "PO-DEMO-102",
+  poValue: 15800,
+  poDate: "2026-09-22",
+  dateStart: "2026-10-05",
+  dateEnd: "2026-10-31",
+  jobCompleted: "Yes",
+  tsFromWorker: "2026-11-03",
+  cwcApproval: "Yes",
+  claimStatus: "Approved",
+  mcsDocStatus: "Approved",
+  mcsApproved: true,
+  invoiceNo: "INV-DEMO-102",
+  invoiceDate: "2026-11-10",
+  invoiceAmount: 15800,
+  invoiceStatus: "Approved",
+  invoiceApproved: true,
+  srfSubmission: "Invoiced",
+  createdAt: "2026-09-15T02:00:00.000Z",
+  updatedAt: "2026-11-10T02:00:00.000Z",
+});
