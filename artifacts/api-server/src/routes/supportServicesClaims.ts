@@ -15,6 +15,7 @@ import {
 } from "@workspace/db";
 import { nameKey, namesOverlap } from "../lib/workerNames";
 import { assertUnlocked, handleLocked } from "../lib/documentRevisions";
+import { otHoursForClaimLines } from "../lib/supportServicesOtHours";
 import {
   // The three employer contributions are reached in one place —
   // `lib/statutoryTables.ts`, beside the published tables they read from —
@@ -568,7 +569,8 @@ router.delete("/support-services-claim/:lineId", async (req, res): Promise<void>
  */
 export async function supportServicesInvoiceLines(contractId: number) {
   const lines = await readClaim(contractId);
-  return lines.map((l) => ({
+  const otHours = otHoursForClaimLines(lines);
+  return lines.map((l, i) => ({
     workerName: l.workerName ?? "",
     rateType: l.rateType,
     parentPosition: l.parentPosition,
@@ -579,6 +581,8 @@ export async function supportServicesInvoiceLines(contractId: number) {
     durationUnit: l.durationUnit ?? "",
     unitPrice: l.unitPrice,
     totalAmount: l.totalPrice,
+    // As the Payroll Summary Report shows them; display only.
+    otHours: otHours[i] ?? null,
   }));
 }
 

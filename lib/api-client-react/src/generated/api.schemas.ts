@@ -564,6 +564,8 @@ export interface ManpowerProposal {
   durationUnit?: string | null;
   unitPrice?: number | null;
   totalAmount?: number | null;
+  /** Support Services invoice OT lines: hours from the Payroll Summary Report. Display only. */
+  otHours?: number | null;
   isManuallyEdited?: boolean | null;
   epfRate?: number | null;
   epfAmount?: number | null;
