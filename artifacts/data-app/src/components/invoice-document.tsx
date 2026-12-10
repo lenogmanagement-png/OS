@@ -231,7 +231,7 @@ function InvoicePage({
 }) {
   const useUnitColumns = isSupportServices || isDirectSor;
   return (
-    <div className="bg-white text-black mx-auto max-w-[820px] p-6 print:p-0 print:max-w-none print:w-full [font-family:Arial,Helvetica,sans-serif] text-[12px] leading-tight print:break-after-page last:print:break-after-auto">
+    <div className="bg-white text-black mx-auto max-w-[820px] p-6 print:p-0 print:max-w-none print:w-full [font-family:Arial,Helvetica,sans-serif] text-[13px] leading-[15px] print:break-after-page last:print:break-after-auto">
       <img src={lenogHeader} alt="Lenog" className="w-full h-auto block" />
 
       {/* Client block + Invoice meta table */}
@@ -242,7 +242,7 @@ function InvoicePage({
           <p>P.O. Box 80079,</p>
           <p>87010, Federal Territory Labuan</p>
         </div>
-        <table className="text-[12px]">
+        <table className="text-[13px]">
           <tbody>
             <tr>
               <td className="pr-2 font-semibold whitespace-nowrap">Invoice</td>
@@ -293,13 +293,13 @@ function InvoicePage({
           </div>
         </>
       ) : (
-        <p className="mt-2 italic text-[11px]">
+        <p className="mt-2 italic text-[12px] leading-[13.75px]">
           …continued from page {pageIndex}
         </p>
       )}
 
       {/* Item table */}
-      <table className="w-full border-collapse mt-2 text-[11px]">
+      <table className="w-full border-collapse mt-2 text-[12px] leading-[13.75px]">
         <thead>
           <tr>
             <th className="border border-black px-1 py-1 w-8">ITEM</th>
@@ -373,7 +373,7 @@ function InvoicePage({
       </table>
 
       {isLastPage && (
-        <div className="mt-4 text-[11px] space-y-1">
+        <div className="mt-4 text-[12px] leading-[13.75px] space-y-1">
           <p>
             <span className="font-semibold">Payment Term:</span>{" "}
             {paymentTermDays ? `${paymentTermDays} Days` : "30 Days"} upon
