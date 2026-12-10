@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { io, type Socket } from "socket.io-client";
+import { isTutorialActive } from "@/tutorial/mode";
 
 let socket: Socket | null = null;
 
@@ -12,7 +13,23 @@ export function resetRealtime(): void {
 // One shared connection for the whole app — every page that needs live
 // updates joins/leaves its own "room" on this same socket rather than each
 // opening a separate connection.
+// During a tutorial lesson the records are dummy ones that exist only in the
+// browser, so no lock is taken or asked about on the real server: every
+// claim succeeds, nobody else holds anything, and no events arrive.
+const tutorialSocket = {
+  emit(event: string, ...args: unknown[]) {
+    const done = args[args.length - 1];
+    if (typeof done !== "function") return;
+    if (event === "claim-record") done({ ok: true, holder: null });
+    else if (event === "record-locks") done([]);
+  },
+  on() {},
+  off() {},
+  disconnect() {},
+} as unknown as Socket;
+
 function getSocket(): Socket {
+  if (isTutorialActive()) return tutorialSocket;
   if (!socket) {
     socket = io({ withCredentials: true, path: "/socket.io" });
   }

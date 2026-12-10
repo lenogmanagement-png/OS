@@ -48,6 +48,7 @@ import facilityFormsRouter from "./facilityForms";
 import facilityBookingsRouter from "./facilityBookings";
 import statutoryRouter from "./statutory";
 import transmittalsRouter from "./transmittals";
+import tutorialRouter from "./tutorial";
 import lenogIntegrationRouter, {
   lenogConnectionAdminRouter,
 } from "./lenogIntegration";
@@ -140,4 +141,7 @@ router.use(facilityFormsRouter);
 router.use(facilityBookingsRouter);
 router.use(statutoryRouter);
 router.use(transmittalsRouter);
+// Every signed-in user's own tutorial progress; no module gate, since the
+// tutorial is open to everyone.
+router.use(tutorialRouter);
 export default router;

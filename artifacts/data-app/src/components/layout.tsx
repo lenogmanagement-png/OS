@@ -86,6 +86,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { TutorialButton } from "@/tutorial/tutorial-launcher";
 import { NotificationBell } from "@/components/notification-bell";
 import { PresentationModeToggle } from "@/components/presentation-mode";
 import { GlobalSearch } from "@/components/global-search";
@@ -311,6 +312,7 @@ function CollapsedNavGroup({
               <button
                 type="button"
                 aria-label={label}
+                data-tour={`nav-group:${label}`}
                 className={`w-full flex items-center justify-center h-9 rounded-lg transition-colors ${
                   active
                     ? "bg-sidebar-foreground/15 text-sidebar-foreground"
@@ -336,7 +338,7 @@ function CollapsedNavGroup({
                 </DropdownMenuLabel>
                 {item.items.map((child) => (
                   <DropdownMenuItem key={child.href} asChild>
-                    <Link href={child.href} className="gap-2 cursor-pointer">
+                    <Link href={child.href} data-tour={`nav:${child.href}`} className="gap-2 cursor-pointer">
                       <child.icon className="w-3.5 h-3.5" />
                       <span className="flex-1 whitespace-normal break-words leading-tight">
                         {child.label}
@@ -347,7 +349,7 @@ function CollapsedNavGroup({
               </div>
             ) : (
               <DropdownMenuItem key={item.href} asChild>
-                <Link href={item.href} className="gap-2 cursor-pointer">
+                <Link href={item.href} data-tour={`nav:${item.href}`} className="gap-2 cursor-pointer">
                   <item.icon className="w-3.5 h-3.5" />
                   <span className="flex-1 whitespace-normal break-words leading-tight">
                     {item.label}
@@ -454,6 +456,7 @@ function ExpandedNavGroup({
         <CollapsibleTrigger asChild>
           <button
             type="button"
+            data-tour={`nav-group:${label}`}
             className={`w-full flex items-center gap-2 text-left rounded-md transition-colors text-sidebar-foreground/80 hover:text-sidebar-foreground ${
               isCard
                 ? "px-2.5 py-2 hover:bg-sidebar-foreground/5"
@@ -516,7 +519,7 @@ function NavLeafItem({ item, isActive }: { item: NavItem; isActive: boolean }) {
         isActive={isActive}
         className="justify-start text-left text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 data-[active=true]:bg-white/[0.12] data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold data-[active=true]:shadow-[inset_2px_0_0_hsl(var(--sidebar-ring))] rounded-lg mx-1 h-8 text-[12px]"
       >
-        <Link href={item.href}>
+        <Link href={item.href} data-tour={`nav:${item.href}`}>
           <Icon className="w-3.5 h-3.5 shrink-0" />
           <span className="text-left flex-1 whitespace-normal break-words leading-tight">
             {item.label}
@@ -838,8 +841,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 <span className="hidden sm:inline">Home</span>
               </a>
             )}
-            <div className="flex-1 basis-0 min-w-0" />
-            <div className="w-full max-w-xl shrink">
+            {/* The tutorial: on every page and for every role. On the left,
+                where the header has room for its label; the right-hand group
+                is already full beside the centred search bar. */}
+            <div className="flex-1 basis-0 min-w-0 flex items-center">
+              {/* Inside the left spacer, not beside it, so the spacers stay
+                  equal and the search bar stays exactly where it was. */}
+              <TutorialButton />
+            </div>
+            <div className="w-full max-w-xl shrink" data-tour="header-search">
               <GlobalSearch />
             </div>
             <div className="flex-1 basis-0 min-w-0 flex items-center justify-end gap-1">
@@ -863,7 +873,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
               <div className="pl-2 ml-1 border-l border-border">
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button className="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors max-w-[220px]">
+                    <button
+                      data-tour="header-user-menu"
+                      className="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors max-w-[220px]"
+                    >
                       <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
                         <UserCircle className="h-4 w-4 text-primary" />
                       </div>

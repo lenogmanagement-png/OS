@@ -14,6 +14,7 @@ import NotFound from "@/pages/not-found";
 import { AppLayout } from "@/components/layout";
 import { AuthProvider, useAuth } from "@/components/auth-provider";
 import { PresentationModeProvider } from "@/components/presentation-mode";
+import { TutorialProvider } from "@/tutorial/tutorial-provider";
 import { ModuleScope } from "@/components/module-scope";
 import { isContractSuperAdmin, type ModuleKey } from "@/lib/auth-api";
 import Login from "@/pages/login";
@@ -360,11 +361,16 @@ function RootRouter() {
 function AppRouterSplit() {
   return (
     <AuthProvider>
-      {/* Above the router: client presentation mode is a display setting for
-          the whole app, and must survive moving between pages. */}
-      <PresentationModeProvider>
-        <RootRouter />
-      </PresentationModeProvider>
+      {/* The tutorial sits inside auth (it needs the signed-in person) and
+          around everything else: during a lesson it swaps in the tutorial
+          account and remounts the app on dummy data. */}
+      <TutorialProvider>
+        {/* Above the router: client presentation mode is a display setting for
+            the whole app, and must survive moving between pages. */}
+        <PresentationModeProvider>
+          <RootRouter />
+        </PresentationModeProvider>
+      </TutorialProvider>
     </AuthProvider>
   );
 }
