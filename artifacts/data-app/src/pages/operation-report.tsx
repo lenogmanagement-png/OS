@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Printer, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { isTutorialActive } from "@/tutorial/mode";
+import { tutorialOperationReportHtml } from "@/tutorial/fixtures/operation-report";
 
 const DOCUMENT_URL = "/api/operation-report/document";
 
@@ -114,7 +116,12 @@ export default function OperationReport() {
         <iframe
           key={attempt}
           ref={frameRef}
-          src={DOCUMENT_URL}
+          // During a tutorial lesson the frame shows an invented sample
+          // instead: a frame load is a plain navigation, which the
+          // tutorial's request sandbox cannot answer.
+          {...(isTutorialActive()
+            ? { srcDoc: tutorialOperationReportHtml() }
+            : { src: DOCUMENT_URL })}
           title="Departmental Operation Report"
           referrerPolicy="no-referrer"
           className="h-full w-full border-0"

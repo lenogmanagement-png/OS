@@ -19,6 +19,7 @@
  *   CHROMIUM_PATH       a Chromium/Chrome binary, if Playwright's own is not installed
  *   TUTORIAL_SHOTS      a folder to save one screenshot per step into
  *   HEADED=1            watch it run
+ *   TUTORIAL_ONLY       comma separated lesson ids, to play only those
  */
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -99,6 +100,27 @@ async function pickOption(page, scope, triggerText, option) {
   await page.getByRole("option", { name: option, exact: true }).click();
 }
 
+/** A date `n` days from today, local time, as the date inputs take it. */
+function localDate(n) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  const pad = (x) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+const next = (p) => card(p).getByTestId("tutorial-next").click();
+
+/** Opens a sidebar page, expanding its module (and sub-module) first when shut. */
+async function nav(p, href, ...groups) {
+  const link = p.locator(`[data-tour="nav:${href}"]`);
+  for (const g of groups) {
+    if (await link.isVisible()) break;
+    const group = p.locator(`[data-tour="nav-group:${g}"]`);
+    if (await group.isVisible()) await group.click();
+  }
+  await link.click();
+}
+
 const PLAYS = {
   basics: {
     welcome: (p) => card(p).getByTestId("tutorial-next").click(),
@@ -169,6 +191,290 @@ const PLAYS = {
       await d.getByRole("button", { name: "Save All" }).click();
     },
     "wrap-up": (p) => card(p).getByTestId("tutorial-next").click(),
+  },
+  "srf-job-completion": {
+    intro: next,
+    "open-srf": async (p) => {
+      await p.getByText("CTR-DEMO-0002", { exact: true }).first().click();
+      await p.getByRole("tab", { name: "SRF List" }).first().click();
+      await p.getByText("SRF-DEMO-101", { exact: true }).first().click();
+    },
+    "complete-stage-4": async (p) => {
+      const d = srfDialog(p);
+      await pickOption(p, d, "Select Job Completed", "Yes");
+      const year = new Date().getFullYear();
+      await d.locator('input[name="tsFromWorker"]').fill(`${year}-12-03`);
+      await pickOption(p, d, "Select CWC Approval", "Yes");
+      await d.getByRole("button", { name: "Save All" }).click();
+    },
+    claim: next,
+    mcs: next,
+    "wrap-up": next,
+  },
+  "srf-invoice-payment": {
+    intro: next,
+    "open-srf": async (p) => {
+      await p.getByText("CTR-DEMO-0002", { exact: true }).first().click();
+      await p.getByRole("tab", { name: "SRF List" }).first().click();
+      await p.getByText("SRF-DEMO-102", { exact: true }).first().click();
+    },
+    "check-invoice": (p) => srfDialog(p).getByRole("button", { name: /Invoice Approval/ }).click(),
+    submit: async (p) => {
+      const d = srfDialog(p);
+      await d.getByRole("button", { name: /Submission & Payment/ }).click();
+      await pickOption(p, d, "Invoiced", "Complete");
+      await d.locator('input[name="actualPoNo"]').fill("PO-DEMO-102");
+      await d.locator('input[name="actualPoAmount"]').fill("15800");
+      await d.locator('input[name="scSubmissionDate"]').fill("2026-11-18");
+      await d.locator('input[name="erpDate"]').fill("2026-11-20");
+      await d.getByRole("button", { name: "Save All" }).click();
+    },
+    "expected-payment": next,
+    paid: async (p) => {
+      const d = srfDialog(p);
+      await pickOption(p, d, "Sent for Payment", "Received Payment");
+      await d.getByRole("button", { name: "Save All" }).click();
+    },
+    "wrap-up": next,
+  },
+  quotations: {
+    intro: next,
+    "open-running": (p) => nav(p, "/quotation-running-numbers", "Contract Management", "Quotation"),
+    generate: async (p) => {
+      await p.getByRole("button", { name: "Generate Next Number" }).click();
+      await p.getByPlaceholder("e.g. P1 02525").last().fill("SRF-DEMO-003");
+      await p.getByRole("button", { name: "Generate", exact: true }).click();
+    },
+    "open-initial": (p) => nav(p, "/initial-quotation", "Contract Management", "Quotation"),
+    "new-free-text": async (p) => {
+      await p.getByRole("button", { name: "New Quotation" }).click();
+      await p.getByRole("dialog").getByText("Free Text").click();
+      await p.getByRole("button", { name: "Create & Start" }).click();
+    },
+    header: async (p) => {
+      const field = (label) => p.locator("main div.space-y-1\\.5").filter({ has: p.getByText(label, { exact: true }) }).locator("input, textarea").first();
+      // The running number fixture holds 2 numbers this year, so the learner's is the 3rd.
+      const yymm = new Date().toISOString().slice(2, 4) + new Date().toISOString().slice(5, 7);
+      await field("Quotation No.").fill(`QT-MP-${yymm}_003`);
+      await field("Client Name").fill("Demo Petrochemical Sdn Bhd");
+      await field("SRF No").fill("SRF-DEMO-003");
+      await field("Subject").fill("DEMO Valve servicing support");
+      await p.getByRole("button", { name: "Save", exact: true }).click();
+    },
+    "add-line": async (p) => {
+      await p.getByRole("button", { name: "Add Line" }).click();
+      const row = p.locator("main table").first().locator("tbody tr").last();
+      await row.locator("input").nth(1).waitFor();
+      const cells = row.locator("input");
+      await cells.nth(1).fill("Valve technician, day shift");
+      await cells.nth(1).press("Tab");
+      await cells.nth(2).fill("4");
+      await cells.nth(2).press("Tab");
+      await cells.nth(3).fill("Man-day");
+      await cells.nth(3).press("Tab");
+      await cells.nth(4).fill("380");
+      await cells.nth(4).press("Tab");
+    },
+    finalize: (p) => p.getByRole("button", { name: "Finalize" }).click(),
+    "wrap-up": next,
+  },
+  "contract-workspace-tabs": {
+    intro: next,
+    "open-contract": (p) => p.getByText("CTR-DEMO-0001", { exact: true }).first().click(),
+    "sor-tab": (p) => p.getByRole("tab", { name: "Schedule of Rate" }).click(),
+    "manpower-tab": (p) => p.getByRole("tab", { name: "Active Manpower" }).click(),
+    "by-section": (p) => p.getByRole("tab", { name: "Manpower by Section" }).click(),
+    "planner-tab": (p) => p.getByRole("tab", { name: "Manpower Planner" }).click(),
+    "accrual-tab": (p) => p.getByRole("tab", { name: "Accrual" }).click(),
+    "accrual-remark": async (p) => {
+      const cell = p.locator("main tr").filter({ hasText: "SRF-DEMO-002" }).locator('input[placeholder="—"]');
+      await cell.fill("PO expected from client next week");
+      await cell.press("Tab");
+    },
+    "wrap-up": next,
+  },
+  "dashboard-board": {
+    intro: next,
+    "open-dashboard": (p) => nav(p, "/dashboard", "Contract Management"),
+    "kpi-drill": (p) => p.locator("main button").filter({ hasText: "On-Going Job" }).first().click(),
+    "kpi-read": next,
+    "cumulative-tab": async (p) => {
+      await p.keyboard.press("Escape");
+      await p.getByRole("tab", { name: "Cumulative Value" }).click();
+    },
+    "open-board": (p) => nav(p, "/board", "Contract Management", "Others"),
+    "board-open-card": (p) => p.locator("main").getByText("SRF-DEMO-003").first().click(),
+    "open-performance": (p) => nav(p, "/performance", "Contract Management", "Others"),
+    "monthly-tab": (p) => p.getByRole("tab", { name: "Monthly Breakdown" }).click(),
+    "wrap-up": next,
+  },
+  "weekly-progress": {
+    intro: next,
+    "open-weekly": (p) => nav(p, "/weekly-progress", "Contract Management"),
+    "pending-po": (p) => p.getByRole("tab", { name: /^Pending PO/ }).click(),
+    "open-alignment": (p) => nav(p, "/alignment-meeting-minute", "Contract Management"),
+    "add-action": async (p) => {
+      await p.getByRole("button", { name: "Add Action Item" }).click();
+      const d = p.getByRole("dialog");
+      await d.locator("#alignment-action").fill("Chase PO for SRF-DEMO-003");
+      await d.locator("#alignment-description").fill("Client planner to raise the PO before the job starts.");
+      await d.locator("#alignment-due-date").fill("2099-01-15");
+      await d.locator("#alignment-personnel").fill("Demo Aziz Rahman");
+      await d.getByRole("button", { name: "Add Action Item" }).click();
+    },
+    "parking-lot": (p) => p.getByRole("tab", { name: /^Parking Lot/ }).click(),
+    "open-contacts": (p) => nav(p, "/contact-depository", "Contract Management"),
+    "add-contact": async (p) => {
+      await p.getByRole("button", { name: "Add Contact" }).click();
+      const d = p.getByRole("dialog");
+      await d.locator("#fullName").fill("Demo Farah Hassan");
+      await d.locator("#position").fill("Contract Engineer");
+      await d.locator("#email").fill("farah@client.example.invalid");
+      await d.locator("#claimResponsibility").fill("Job completion sign off");
+      await d.getByRole("button", { name: "Add Contact" }).click();
+    },
+    "wrap-up": next,
+  },
+  "hr-admin": {
+    intro: next,
+    "open-database": (p) => nav(p, "/admin/manpower-database", "HR Contract Administration"),
+    "expiring-tab": (p) => p.getByRole("tab", { name: /Expiring Soon/ }).click(),
+    remark: async (p) => {
+      const cell = p.locator("main tr").filter({ hasText: "Demo Suresh Pillai" }).locator("textarea, input").first();
+      await cell.fill("Renewal offer sent");
+      await p.locator("main h1").first().click();
+    },
+    "open-potential": (p) => nav(p, "/admin/potential-manpower", "HR Contract Administration"),
+    "add-candidate": async (p) => {
+      await p.getByRole("button", { name: "Add candidate" }).click();
+      const d = p.getByRole("dialog");
+      await d.locator("#pm-name").fill("Demo Hafiz Rahim");
+      await d.locator("#pm-position").fill("Rigger");
+      await d.locator("#pm-salary").fill("3,100.00");
+      await d.locator("#pm-contract").selectOption("900001");
+      await d.getByRole("button", { name: "Add candidate" }).click();
+    },
+    "client-step": async (p) => {
+      // Names sit in editable inputs here, so find the row by input value.
+      const index = await p.evaluate(() =>
+        Array.from(document.querySelectorAll("main tbody tr")).findIndex((tr) =>
+          Array.from(tr.querySelectorAll("input, textarea")).some((f) => f.value === "Demo Hafiz Rahim"),
+        ),
+      );
+      await p.locator("main tbody tr").nth(index).locator('select:has(option[value="Submitted to Client"])').selectOption("Submitted to Client");
+    },
+    "open-offer-letters": (p) => nav(p, "/admin/offer-letters", "HR Contract Administration"),
+    "open-fixed": (p) => p.locator("main a").filter({ hasText: "Fixed SOR" }).first().click(),
+    "open-payroll": (p) => nav(p, "/admin/payroll-summary", "HR Contract Administration"),
+    "wrap-up": next,
+  },
+  oebt: {
+    intro: next,
+    "open-improvement": (p) => nav(p, "/oebt/improvement-plans", "OEBT"),
+    "add-plan": async (p) => {
+      await p.getByRole("button", { name: "New action plan" }).click();
+      const d = p.getByRole("dialog");
+      await d.locator("#processName").fill("Timesheet collection");
+      await d.locator("#specificProcess").fill("Collecting crew timesheets from site");
+      await d.locator("#recommendation").fill("Photograph timesheets daily and upload them the same day");
+      const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+      await d.locator("#startDate").fill(day(0));
+      await d.locator("#targetDate").fill(day(45));
+      await d.getByRole("button", { name: "Register action plan" }).click();
+    },
+    "open-capa": (p) => nav(p, "/oebt/capa", "OEBT"),
+    "open-workload": (p) => nav(p, "/oebt/workload/dashboard", "OEBT", "Workload Tracker"),
+    "open-feedback": (p) => nav(p, "/oebt/client-feedback/manpower-supply", "OEBT", "Client Feedback Action Tracker"),
+    "add-feedback": async (p) => {
+      await p.getByRole("button", { name: "New Feedback" }).click();
+      const d = p.getByRole("dialog");
+      const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+      await d.locator("#dateRecorded").fill(day(0));
+      await d.locator("#owner").fill("Demo Daniel");
+      await d.locator("#dueDate").fill(day(14));
+      await d.locator("#feedback").fill("Weekly manpower headcount report requested");
+      await d.locator("#npsScore").fill("7");
+      await d.getByRole("button", { name: "Record feedback" }).click();
+    },
+    "wrap-up": next,
+  },
+  "operation-report": {
+    intro: next,
+    "open-report": (p) => nav(p, "/operation-report", "Operation Report"),
+    behind: async (p) => {
+      // A wrong answer first, to prove a wrong pick is refused...
+      await card(p).getByTestId("tutorial-choice-0").click();
+      await card(p).getByTestId("tutorial-errors").waitFor({ timeout: 5000 });
+      await card(p).getByTestId("tutorial-choice-1").click();
+    },
+    "why-behind": async (p) => {
+      await p.frameLocator('iframe[title="Departmental Operation Report"]').getByText("Operation Department").first().click();
+      await card(p).getByTestId("tutorial-choice-0").click();
+    },
+    "wrap-up": next,
+  },
+  facility: {
+    intro: next,
+    "open-bookings": (p) => nav(p, "/facility/bookings", "Facility Management"),
+    "pending-holds": async (p) => {
+      await card(p).getByTestId("tutorial-choice-0").click();
+      await card(p).getByTestId("tutorial-errors").waitFor({ timeout: 5000 });
+      await card(p).getByTestId("tutorial-choice-1").click();
+    },
+    "see-clash": async (p) => {
+      await p.getByRole("button", { name: "New Booking" }).click();
+      const dialog = p.getByRole("dialog", { name: "New booking" });
+      await dialog.getByRole("combobox").first().click();
+      await p.getByRole("option", { name: /Demo Nissan Urvan/ }).click();
+      await dialog.locator("#startDate").fill(localDate(1));
+      await dialog.locator("#endDate").fill(localDate(1));
+      await dialog.locator("#startTime").fill("08:00");
+      await dialog.locator("#endTime").fill("10:00");
+    },
+    "clash-rule": (p) => card(p).getByTestId("tutorial-choice-2").click(),
+    "book-hilux": async (p) => {
+      const dialog = p.getByRole("dialog", { name: "New booking" });
+      if (!(await dialog.isVisible())) await p.getByRole("button", { name: "New Booking" }).click();
+      await dialog.getByRole("combobox").first().click();
+      await p.getByRole("option", { name: /Demo Toyota Hilux/ }).click();
+      await dialog.locator("#purpose").fill("DEMO Site inspection at Plant P2");
+      await dialog.locator("#startDate").fill(localDate(1));
+      await dialog.locator("#endDate").fill(localDate(1));
+      await dialog.locator("#startTime").fill("08:00");
+      await dialog.locator("#endTime").fill("12:00");
+      await dialog.locator("#pickup").fill("Demo Office");
+      await dialog.locator("#dropoff").fill("Plant P2 gate");
+      await dialog.locator("#pax").fill("3");
+      await dialog.locator("#dept").fill("Operation");
+      await dialog.getByRole("button", { name: "Create booking" }).click();
+    },
+    "open-eforms": (p) => nav(p, "/facility/e-forms", "Facility Management"),
+    "draft-template": (p) => card(p).getByTestId("tutorial-choice-2").click(),
+    "open-requests": (p) => p.locator('nav[aria-label="Facility sections"] a[href="/facility/my-requests"]').click(),
+    "submit-request": async (p) => {
+      await p.getByRole("button", { name: "New Request" }).click();
+      await p.getByRole("dialog").locator("button").filter({ hasText: "Stationery Request" }).click();
+      await p.getByRole("dialog").locator("textarea").first().fill("DEMO Printer toner, 2 boxes");
+      await p.getByRole("button", { name: "Submit Request" }).click();
+    },
+    "wrap-up": next,
+  },
+  system: {
+    intro: next,
+    "open-activity": (p) => nav(p, "/activity", "System"),
+    "open-entry": (p) => p.locator("main a").filter({ hasText: "SRF-DEMO-002" }).first().click(),
+    "open-companies": (p) => nav(p, "/system/companies", "System"),
+    "register-company": async (p) => {
+      await p.getByRole("button", { name: "Register Company" }).click();
+      await p.getByPlaceholder("Lenog Engineering Sdn Bhd").fill("Demo Tutorial Engineering Sdn Bhd");
+      await p.getByPlaceholder("LENOG", { exact: true }).fill("DTE");
+      await p.getByRole("button", { name: "Register", exact: true }).click();
+    },
+    "retire-company": async (p) => {
+      p.once("dialog", (d) => d.accept());
+      await p.locator("tr").filter({ hasText: "Demo Old Trading" }).locator('button[title^="Retire"]').click();
+    },
+    "wrap-up": next,
   },
 };
 
@@ -269,7 +575,9 @@ async function main() {
       const mod = await import("/src/tutorial/lessons/index.ts");
       return mod.LESSONS.map((l) => ({ id: l.id, steps: l.steps.map((s) => ({ id: s.id })) }));
     });
-    for (const lesson of lessons) {
+    const only = process.env.TUTORIAL_ONLY?.split(",").map((s) => s.trim()).filter(Boolean);
+    const toPlay = only?.length ? lessons.filter((l) => only.includes(l.id)) : lessons;
+    for (const lesson of toPlay) {
       console.log(`Lesson ${lesson.id} (${lesson.steps.length} steps)`);
       try {
         await playLesson(page, lesson.id, lesson.steps);
@@ -294,7 +602,7 @@ async function main() {
     const leakedReads = leaked.filter((l) => l.startsWith("GET "));
     if (leakedReads.length) console.warn(`Note: reads seen on the network during a lesson: ${[...new Set(leakedReads)].join(", ")}`);
     const done = progress.map((p) => p.lessonId);
-    for (const l of lessons) if (!done.includes(l.id)) failures.push(`${l.id}: completion was not recorded`);
+    for (const l of toPlay) if (!done.includes(l.id)) failures.push(`${l.id}: completion was not recorded`);
   } finally {
     await browser.close();
     vite?.stop();

@@ -80,7 +80,7 @@ function LangToggle({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void 
 
 /** The step card, the highlight ring and the orange frame shown during a lesson. */
 export function TutorialOverlay() {
-  const { run, lang, setLang, exit, next, showHint, memory, start, progress } = useTutorial();
+  const { run, lang, setLang, exit, next, choose, showHint, memory, start, progress } = useTutorial();
   const [, navigate] = useLocation();
   const [confirmExit, setConfirmExit] = useState(false);
   const step = run && !run.finished ? run.lesson.steps[run.index] : undefined;
@@ -299,7 +299,22 @@ export function TutorialOverlay() {
                 </div>
               )}
 
-              {step.check.kind === "next" ? (
+              {step.check.kind === "choice" ? (
+                <div className="flex flex-col gap-1.5" data-testid="tutorial-choices">
+                  {step.check.options.map((option, i) => (
+                    <Button
+                      key={i}
+                      size="sm"
+                      variant="outline"
+                      className="h-auto min-h-8 justify-start whitespace-normal text-left text-xs"
+                      onClick={() => choose(i)}
+                      data-testid={`tutorial-choice-${i}`}
+                    >
+                      {tr(option, lang)}
+                    </Button>
+                  ))}
+                </div>
+              ) : step.check.kind === "next" ? (
                 <div className="flex justify-end">
                   <Button size="sm" onClick={next} data-testid="tutorial-next">
                     {t("next")}

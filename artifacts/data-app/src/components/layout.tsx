@@ -559,6 +559,7 @@ function NestedNavGroup({
       <CollapsibleTrigger asChild>
         <button
           type="button"
+          data-tour={`nav-group:${item.label}`}
           className="w-full flex items-center gap-2 text-left rounded-md mx-1 min-h-8 py-1.5 px-2 text-[12px] text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-foreground/10 transition-colors"
         >
           <Icon className="w-3.5 h-3.5 shrink-0" />
