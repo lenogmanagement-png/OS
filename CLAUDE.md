@@ -19,6 +19,8 @@ pnpm --filter @workspace/scripts run reset:password   # reset a user's password 
 
 **There are no tests and no linter in this repo.** `pnpm run typecheck` is the only automated gate — run it before considering a change done.
 
+The one exception is the ODOS tutorial: `pnpm --filter @workspace/data-app run test:tutorial` plays every tutorial lesson in a real browser (Playwright, needs Chromium; no database or API server needed). Run it after changing any screen a lesson walks through (see `src/tutorial/lessons/`).
+
 Always typecheck via the **root** script, or run `pnpm run typecheck:libs` first. `lib/db` and `lib/api-client-react` are composite projects that emit `.d.ts` into their `dist/`, and consumers resolve types through that output — so a stale `dist` produces a flood of phantom "has no exported member" errors in `artifacts/*` for symbols that plainly exist in the source. If a typecheck error claims a schema export is missing, rebuild libs before believing it.
 
 `pnpm run build` needs `PORT` and `BASE_PATH` set — both Vite configs throw at config-load time without them (`PORT=8081 BASE_PATH=/__mockup pnpm run build`).
