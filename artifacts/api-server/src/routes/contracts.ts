@@ -1632,6 +1632,7 @@ router.post(
           durationUnit: l.durationUnit,
           unitPrice: String(l.unitPrice),
           totalAmount: (Number(l.totalAmount) || 0).toFixed(2),
+          otHours: "otHours" in l && l.otHours != null ? Number(l.otHours).toFixed(2) : null,
           isManuallyEdited: false,
           position: l.parentPosition,
           contractItem: l.parentPosition,
