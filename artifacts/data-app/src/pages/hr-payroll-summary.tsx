@@ -64,6 +64,7 @@ import {
   type PayrollRow,
 } from "@/lib/hr-payroll-api";
 import { readPayrollWorkbook, type ExcelPayrollRead } from "@/lib/hr-payroll-excel";
+import { leaverLabel } from "@workspace/db/manpower-activity";
 
 // Vite-friendly worker setup — bundles pdf.js's worker as its own asset rather
 // than needing it hosted separately. Same setup mcs-editor.tsx uses.
@@ -815,6 +816,15 @@ function MonthDetail({
                         {!r.onRoster && (
                           <Badge variant="outline" className="px-1 py-0 text-[9px]">
                             Off roster
+                          </Badge>
+                        )}
+                        {leaverLabel(r) && (
+                          <Badge
+                            variant="outline"
+                            className="border-amber-300 bg-amber-50 px-1 py-0 text-[9px] text-amber-800"
+                            title="Paid up to the last working day; not on the roster from the month after."
+                          >
+                            {leaverLabel(r)}
                           </Badge>
                         )}
                         {r.importedAt && (

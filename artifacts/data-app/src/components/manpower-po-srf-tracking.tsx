@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { Filter, X } from "lucide-react";
+import { activeInMonth, leaverLabel } from "@workspace/db/manpower-activity";
 import {
   Select,
   SelectContent,
@@ -43,6 +44,9 @@ type ManpowerLite = {
   name?: string | null;
   position: string;
   status?: string | null;
+  /** Day after the last working day (YYYY-MM-DD), when there is one. */
+  inactiveFrom?: string | null;
+  inactiveSource?: string | null;
 };
 
 function monthKeyOf(srf: SrfLite): string | null {
@@ -252,11 +256,6 @@ export default function ManpowerPoSrfTracking({
     return map;
   }, [monthlySrfs, manpower]);
 
-  const activeManpower = useMemo(
-    () => manpower.filter((m) => (m.status || "Active") === "Active"),
-    [manpower],
-  );
-
   // Every month of the contract so far, from its start month. The last
   // column is next month (so the month about to be raised is always on
   // screen) — or the contract's end month if it has already ended — pushed
@@ -279,6 +278,15 @@ export default function ManpowerPoSrfTracking({
     return keys;
   }, [monthlySrfs, contractStartDate, contractEndDate, currentKey, nextKey]);
 
+  // Everyone Active in at least one month the table spans. A leaver keeps
+  // their row, and their months, up to their last working day
+  // (`activeInMonth`, lib/db/src/manpowerActivity.ts); someone made Inactive
+  // with no date is left out, as before.
+  const activeManpower = useMemo(
+    () => manpower.filter((m) => monthKeys.some((mk) => activeInMonth(m, mk))),
+    [manpower, monthKeys],
+  );
+
   /** Every SRF this person is on in this month, in reading order. */
   function cellFor(personId: number, monthKey: string): TrackedSrf[] {
     return lookup.get(personId)?.get(monthKey) ?? EMPTY;
@@ -297,11 +305,17 @@ export default function ManpowerPoSrfTracking({
   // Availability is judged across the visible months only, so it always
   // answers the question the columns on screen are asking.
   const rows = useMemo(() => {
+    // Only the months on screen in which the person still worked count.
+    const shown = activeManpower.filter((m) =>
+      visibleMonthKeys.some((mk) => activeInMonth(m, mk)),
+    );
     if (quoFilter === "any" && srfFilter === "any" && poFilter === "any") {
-      return activeManpower;
+      return shown;
     }
-    return activeManpower.filter((m) => {
-      const cells = visibleMonthKeys.flatMap((mk) => cellFor(m.id, mk));
+    return shown.filter((m) => {
+      const cells = visibleMonthKeys
+        .filter((mk) => activeInMonth(m, mk))
+        .flatMap((mk) => cellFor(m.id, mk));
       return (
         matchesAvailability(
           quoFilter,
@@ -471,16 +485,25 @@ export default function ManpowerPoSrfTracking({
                       <div className="text-[10px] text-muted-foreground font-normal leading-tight mt-0.5">
                         {m.position || "—"}
                       </div>
+                      {leaverLabel(m) && (
+                        <div className="text-[10px] font-medium leading-tight mt-0.5 text-amber-700">
+                          {leaverLabel(m)}
+                        </div>
+                      )}
                     </td>
                     {visibleMonthKeys.flatMap((mk) => {
                       const entries = cellFor(m.id, mk);
+                      const worked = activeInMonth(m, mk);
                       return TRACKED_FIELDS.map((f) => (
                         <td
                           key={`${mk}-${f.label}`}
-                          className="px-2 py-1.5 text-center align-top"
+                          className={`px-2 py-1.5 text-center align-top ${worked ? "" : "bg-muted/60"}`}
+                          title={worked ? undefined : "Left before this month"}
                         >
                           {entries.length === 0 ? (
-                            <span className="text-muted-foreground/50">—</span>
+                            <span className="text-muted-foreground/50">
+                              {worked ? "—" : "Left"}
+                            </span>
                           ) : (
                             <div className="flex flex-col gap-1">
                               {entries.map((entry) => (

@@ -16,6 +16,7 @@ import {
   type HrPayrollAdjustment,
 } from "@workspace/db";
 import { requireModule } from "../middlewares/auth";
+import { activeInMonthSql } from "../lib/manpowerActivitySql";
 
 const router: IRouter = Router();
 
@@ -132,16 +133,19 @@ function parsePeriod(
 }
 
 /**
- * Every worker the Payroll Summary covers: the live manpower roster across
- * every contract, Active and not discarded.
+ * Every worker the Payroll Summary covers in `month` (YYYY-MM, default the
+ * current month in Malaysia): the manpower roster across every contract, not
+ * discarded, and Active in that month by `activeInMonth`
+ * (lib/db/src/manpowerActivity.ts). A leaver with a last working day stays
+ * on the roster for every month up to and including that day's month, keyed
+ * in or not, and leaves it from the next (Jason, 2026-12-14). A placement
+ * made Inactive with no date is off every month, as before.
  *
- * The roster is deliberately not snapshotted per month — a month's list is
- * whoever is on the roster when it is opened. Payroll rows already written
- * for someone who has since gone Inactive are still returned (see the read
- * below), so a leaver's history never disappears from the month it belongs
- * to; they simply stop appearing in new months.
+ * Payroll rows already written for someone off the roster are still returned
+ * (see the read below), so a leaver's history never disappears from the
+ * month it belongs to.
  */
-async function roster(contractId?: number | null) {
+async function roster(contractId?: number | null, month?: string) {
   return db
     .select({
       manpowerId: manpowerTable.id,
@@ -149,6 +153,8 @@ async function roster(contractId?: number | null) {
       nric: manpowerTable.nric,
       position: manpowerTable.position,
       status: manpowerTable.status,
+      inactiveFrom: manpowerTable.inactiveFrom,
+      inactiveSource: manpowerTable.inactiveSource,
       contractId: manpowerTable.contractId,
       ctrNumber: contractsTable.ctrNumber,
       plant: contractsTable.plant,
@@ -164,8 +170,7 @@ async function roster(contractId?: number | null) {
     .leftJoin(contractsTable, eq(manpowerTable.contractId, contractsTable.id))
     .where(
       and(
-        isNull(manpowerTable.discardedAt),
-        eq(manpowerTable.status, "Active"),
+        activeInMonthSql(month),
         // A scoped roster is the same roster narrowed, never a different
         // query — so "all contracts" and one contract can never disagree
         // about who is Active.
@@ -175,6 +180,11 @@ async function roster(contractId?: number | null) {
       ),
     )
     .orderBy(asc(contractsTable.ctrNumber), asc(manpowerTable.name));
+}
+
+/** A parsed period as YYYY-MM, the month key `activeInMonth` reads. */
+function periodKey(p: { year: number; month: number }): string {
+  return `${p.year}-${String(p.month).padStart(2, "0")}`;
 }
 
 /** `?contractId=` when it names a real contract, null for "all contracts". */
@@ -203,6 +213,13 @@ router.get("/hr/payroll-summary/months", async (req, res): Promise<void> => {
     .from(hrPayrollSummaryLinesTable)
     .where(eq(hrPayrollSummaryLinesTable.periodYear, year));
 
+  // Each card counts the roster of its own month: a leaver counts in the
+  // months they worked and not after.
+  const rosterSizes = await Promise.all(
+    Array.from({ length: 12 }, (_, i) =>
+      roster(null, `${year}-${String(i + 1).padStart(2, "0")}`).then((r) => r.length),
+    ),
+  );
   const rosterSize = (await roster()).length;
 
   const months = Array.from({ length: 12 }, (_, i) => {
@@ -221,7 +238,7 @@ router.get("/hr/payroll-summary/months", async (req, res): Promise<void> => {
       year,
       month,
       filledCount: forMonth.length,
-      rosterCount: rosterSize,
+      rosterCount: rosterSizes[i],
       totalCost: money(totalCost),
       nettWages: money(nettWages),
       updatedAt: latest ? latest.toISOString() : null,
@@ -345,7 +362,7 @@ router.get(
     }
 
     const [people, lines] = await Promise.all([
-      roster(),
+      roster(null, periodKey(period)),
       db
         .select()
         .from(hrPayrollSummaryLinesTable)
@@ -453,7 +470,7 @@ router.get("/hr/payroll-summary/:year/:month", async (req, res): Promise<void> =
   const contractId = parseContractId(req.query["contractId"]);
 
   const [people, lines] = await Promise.all([
-    roster(contractId),
+    roster(contractId, periodKey(period)),
     db
       .select()
       .from(hrPayrollSummaryLinesTable)
@@ -470,7 +487,7 @@ router.get("/hr/payroll-summary/:year/:month", async (req, res): Promise<void> =
 
   // A worker who has left the roster but was already keyed into this month
   // still belongs to it. Their record is fetched individually rather than
-  // widening the roster query, so the roster stays "who is Active now".
+  // widening the roster query, so the roster stays "who is Active that month".
   const strayIds = lines.map((l) => l.manpowerId).filter((id) => !onRoster.has(id));
   const strays = strayIds.length
     ? await db
@@ -480,6 +497,8 @@ router.get("/hr/payroll-summary/:year/:month", async (req, res): Promise<void> =
           nric: manpowerTable.nric,
           position: manpowerTable.position,
           status: manpowerTable.status,
+          inactiveFrom: manpowerTable.inactiveFrom,
+          inactiveSource: manpowerTable.inactiveSource,
           contractId: manpowerTable.contractId,
           ctrNumber: contractsTable.ctrNumber,
           plant: contractsTable.plant,
@@ -1040,7 +1059,7 @@ router.post(
     // the whole company's roster is both far more likely to be right and far
     // less able to attach a figure to a stranger who happens to share a name.
     const contractId = parseContractId(body["contractId"]);
-    const people = await roster(contractId);
+    const people = await roster(contractId, periodKey(period));
     const byEmpCode = await empCodeIndex(people);
     const claimed = new Set<number>();
     const proposals = parsed.map((row, index) => {

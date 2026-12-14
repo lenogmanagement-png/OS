@@ -76,6 +76,22 @@ export const manpowerTable = pgTable("manpower", {
    */
   hrmsId: integer("hrms_id"),
 
+  /**
+   * The first day this placement no longer works — the day after the last
+   * working day. Nullable and additive. With it, a leaver stays Active
+   * Manpower in every month up to and including their last working day and
+   * drops out from the next (`activeInMonth`, lib/db/src/manpowerActivity.ts),
+   * instead of vanishing from every month the moment `status` reads
+   * Inactive. `status` follows it: Inactive once the date is reached, kept
+   * current by the HRMS sync and an hourly sweep.
+   */
+  inactiveFrom: text("inactive_from"),
+  /**
+   * Who set `inactive_from`: "hrms_termination" (HRMS terminated the person;
+   * only HRMS can undo it) or "manual" (set in ODOS). Null with no date.
+   */
+  inactiveSource: text("inactive_source"),
+
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -94,6 +110,10 @@ export const insertManpowerSchema = createInsertSchema(manpowerTable).omit({
   discardedAt: true,
   // Written only by the HRMS sync.
   hrmsId: true,
+  // Written only by the HRMS sync, a status change and the inactive date
+  // screen, which check who may set them.
+  inactiveFrom: true,
+  inactiveSource: true,
 });
 
 /**

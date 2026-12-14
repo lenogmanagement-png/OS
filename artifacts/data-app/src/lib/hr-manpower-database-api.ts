@@ -17,8 +17,12 @@
  */
 export interface HrmsPerson {
   hrmsId: number;
-  /** "removed": deleted in HRMS — the worker was set Inactive and no longer follows it. */
-  status: "linked" | "removed";
+  /**
+   * "removed": deleted in HRMS — the worker was set Inactive and no longer
+   * follows it. "terminated": HRMS recorded a last working day; the worker
+   * stays linked and leaves every contract after that day.
+   */
+  status: "linked" | "terminated" | "removed";
   name: string | null;
   icNumber: string | null;
   phone: string | null;
@@ -36,6 +40,9 @@ export interface HrmsPerson {
   contractStartDate: string | null;
   contractEndDate: string | null;
   remark: string | null;
+  /** HRMS termination: last working day (YYYY-MM-DD) and reason code. */
+  lastWorkingDay: string | null;
+  terminationReason: string | null;
 }
 
 export interface ManpowerDatabaseRow {
@@ -52,6 +59,13 @@ export interface ManpowerDatabaseRow {
   contractStartDate: string | null;
   contractEndDate: string | null;
   status: string;
+  /**
+   * The day after the last working day (YYYY-MM-DD). The worker counts as
+   * Active Manpower in every month before it. Null when not dated.
+   */
+  inactiveFrom: string | null;
+  /** "hrms_termination" (set by HRMS, changed there) or "manual" (set here). */
+  inactiveSource: string | null;
   contractId: number;
   /** False when the contract this worker was registered on no longer exists. */
   contractFound: boolean;
@@ -99,6 +113,20 @@ export function listManpowerDatabase(): Promise<ManpowerDatabaseRow[]> {
 /** People in HRMS who are on no ODOS contract. */
 export function listHrmsUnplaced(): Promise<HrmsPerson[]> {
   return request<HrmsPerson[]>("/api/hr/manpower-database/hrms-unplaced");
+}
+
+/**
+ * Sets a worker's last working day in ODOS, or clears it with null. Super
+ * admins only; a date HRMS set is refused (change it in HRMS).
+ */
+export function saveLastWorkingDay(
+  manpowerId: number,
+  lastWorkingDay: string | null,
+): Promise<Pick<ManpowerDatabaseRow, "id" | "status" | "inactiveFrom" | "inactiveSource">> {
+  return request(`/api/hr/manpower-database/${manpowerId}/inactive-date`, {
+    method: "PUT",
+    body: JSON.stringify({ lastWorkingDay }),
+  });
 }
 
 /** IC numbers compared the way the sync links them: letters and digits only. */
