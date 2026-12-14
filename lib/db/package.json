@@ -10,7 +10,8 @@
     "./samur-claims": "./src/samurClaims.ts",
     "./permissions": "./src/permissions.ts",
     "./user-departments": "./src/userDepartments.ts",
-    "./support-services-cost-plans": "./src/supportServicesCostPlans.ts"
+    "./support-services-cost-plans": "./src/supportServicesCostPlans.ts",
+    "./manpower-activity": "./src/manpowerActivity.ts"
   },
   "scripts": {
     "push": "drizzle-kit push --config ./drizzle.config.ts",

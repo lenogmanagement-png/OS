@@ -68,6 +68,10 @@ export interface PayrollRow {
   nric: string | null;
   position: string;
   status: string;
+  /** Day after the last working day, when the worker has one (YYYY-MM-DD). */
+  inactiveFrom?: string | null;
+  /** "hrms_termination" when HRMS terminated them, "manual" when set in ODOS. */
+  inactiveSource?: string | null;
   contractId: number;
   ctrNumber: string | null;
   plant: string | null;

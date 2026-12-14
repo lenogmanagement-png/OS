@@ -12,6 +12,7 @@ import {
 } from "@workspace/db";
 import { requireContractSuperAdmin } from "../middlewares/auth";
 import { manpowerContractPeriodError } from "../../../../lib/db/src/manpower-contract-period";
+import { todayMyt } from "@workspace/db/manpower-activity";
 
 const router: IRouter = Router();
 
@@ -191,12 +192,21 @@ router.patch("/manpower/:id", requireContractSuperAdmin, async (req, res): Promi
   // These handlers spread the body straight through, so the only guard
   // against an ordinary edit hiding a record (or linking it to HRMS) is to
   // drop the key here.
-  const { discardedAt: _discardedAt, hrmsId: _hrmsId, ...body } = req.body as Record<string, unknown>;
+  const {
+    discardedAt: _discardedAt,
+    hrmsId: _hrmsId,
+    inactiveFrom: _inactiveFrom,
+    inactiveSource: _inactiveSource,
+    ...body
+  } = req.body as Record<string, unknown>;
   const [existing] = await db
     .select({
       hrmsId: manpowerTable.hrmsId,
       contractStartDate: manpowerTable.contractStartDate,
       contractEndDate: manpowerTable.contractEndDate,
+      status: manpowerTable.status,
+      inactiveFrom: manpowerTable.inactiveFrom,
+      inactiveSource: manpowerTable.inactiveSource,
     })
     .from(manpowerTable)
     .where(eq(manpowerTable.id, id));
@@ -210,6 +220,27 @@ router.patch("/manpower/:id", requireContractSuperAdmin, async (req, res): Promi
   const hrms = await hrmsLinks([existing.hrmsId]);
   if (existing.hrmsId != null && hrms.get(existing.hrmsId) === "linked")
     for (const field of HRMS_OWNED_MANPOWER_FIELDS) delete body[field];
+
+  // Status carries a date since 2026-12-14 (lib/db/src/manpowerActivity.ts).
+  const wasActive = (existing.status || "Active") === "Active";
+  if (body["status"] === "Active" && !wasActive) {
+    // A termination HRMS made is undone in HRMS; the next sync would undo an
+    // undo made here.
+    if (existing.inactiveSource === "hrms_termination") {
+      res.status(409).json({
+        error: "This worker was terminated in HRMS. Undo the termination there.",
+      });
+      return;
+    }
+    body["inactiveFrom"] = null;
+    body["inactiveSource"] = null;
+  } else if (body["status"] === "Inactive" && wasActive && !existing.inactiveFrom) {
+    // Made Inactive by hand today: they stay in this month and leave from the
+    // next. A super admin can correct the date in the Overall Manpower
+    // Database.
+    body["inactiveFrom"] = todayMyt();
+    body["inactiveSource"] = "manual";
+  }
   if ("contractStartDate" in body || "contractEndDate" in body) {
     const error = manpowerContractPeriodError(
       "contractStartDate" in body ? body.contractStartDate : existing.contractStartDate,

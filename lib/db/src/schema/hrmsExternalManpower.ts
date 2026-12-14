@@ -69,6 +69,21 @@ export const hrmsExternalManpowerTable = pgTable("hrms_external_manpower", {
     .default(sql`'[]'::jsonb`),
   hrmsUpdatedAt: timestamp("hrms_updated_at", { withTimezone: true }),
 
+  /**
+   * The person's termination in HRMS (added 2026-12-14): last working day
+   * (YYYY-MM-DD) and reason code, both null while they are employed. The
+   * sync turns the date into `manpower.inactive_from` on their placements.
+   */
+  lastWorkingDay: text("last_working_day"),
+  terminationReason: text("termination_reason"),
+  /**
+   * The start of the person's current engagement when HRMS rehired them
+   * after a termination. Placements whose inactive date falls on or before
+   * it belong to the earlier engagement: they stay Inactive and stop
+   * following HRMS. Null for someone never rehired.
+   */
+  rehiredOn: text("rehired_on"),
+
   /** Set when HRMS deleted the person. */
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   receivedAt: timestamp("received_at", { withTimezone: true })

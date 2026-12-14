@@ -7,7 +7,12 @@ import {
   hrManpowerRemarksTable,
   hrmsExternalManpowerTable,
 } from "@workspace/db";
-import { requireModule } from "../middlewares/auth";
+import {
+  inactiveFromFor,
+  isIsoDay,
+  statusForInactiveFrom,
+} from "@workspace/db/manpower-activity";
+import { requireModule, requireSuperAdmin } from "../middlewares/auth";
 import { linkedIdentities, manpowerIdentity } from "./manpower";
 
 const router: IRouter = Router();
@@ -106,6 +111,8 @@ const HRMS_COLUMNS = {
   contractStartDate: hrmsExternalManpowerTable.contractStartDate,
   contractEndDate: hrmsExternalManpowerTable.contractEndDate,
   remark: hrmsExternalManpowerTable.remark,
+  lastWorkingDay: hrmsExternalManpowerTable.lastWorkingDay,
+  terminationReason: hrmsExternalManpowerTable.terminationReason,
 };
 
 type HrmsColumns = { [K in keyof typeof HRMS_COLUMNS]: (typeof HRMS_COLUMNS)[K]["_"]["data"] | null };
@@ -113,7 +120,14 @@ type HrmsColumns = { [K in keyof typeof HRMS_COLUMNS]: (typeof HRMS_COLUMNS)[K][
 function hrmsView(h: HrmsColumns | null) {
   if (!h || h.hrmsId == null) return null;
   const { deletedAt, ...fields } = h;
-  return { ...fields, status: deletedAt ? ("removed" as const) : ("linked" as const) };
+  return {
+    ...fields,
+    status: deletedAt
+      ? ("removed" as const)
+      : fields.lastWorkingDay
+        ? ("terminated" as const)
+        : ("linked" as const),
+  };
 }
 
 /**
@@ -151,6 +165,8 @@ router.get("/hr/manpower-database", async (_req, res): Promise<void> => {
         contractStartDate: manpowerTable.contractStartDate,
         contractEndDate: manpowerTable.contractEndDate,
         status: manpowerTable.status,
+        inactiveFrom: manpowerTable.inactiveFrom,
+        inactiveSource: manpowerTable.inactiveSource,
         contractId: manpowerTable.contractId,
         // Null when the contract row no longer exists. Such workers are still
         // listed — someone has to be able to see they are there.
@@ -283,6 +299,77 @@ router.put(
       remarkUpdatedBy: saved.updatedByName,
       remarkUpdatedAt: saved.updatedAt,
     });
+  },
+);
+
+/**
+ * `PUT /api/hr/manpower-database/:id/inactive-date` — `{ lastWorkingDay }`
+ * gives a placement its last working day in ODOS, or `null` clears it.
+ * Super admins only (Jason, 2026-12-14).
+ *
+ * The date is what keeps a leaver in the months they worked: a placement made
+ * Inactive with no date is hidden from every month, including the ones it was
+ * billed and paid in. This is how those older Inactive rows get a date, and
+ * how a person leaving one contract while staying on another is recorded.
+ *
+ * A date HRMS set (a termination) is refused: HRMS is where it is changed,
+ * and the next sync would put it back.
+ */
+router.put(
+  "/hr/manpower-database/:id/inactive-date",
+  requireSuperAdmin,
+  async (req, res): Promise<void> => {
+    const manpowerId = Number(req.params["id"]);
+    if (!Number.isInteger(manpowerId) || manpowerId <= 0) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    const raw: unknown = req.body?.lastWorkingDay;
+    if (raw !== null && !isIsoDay(raw)) {
+      res.status(400).json({ error: "Last working day must be a date (YYYY-MM-DD), or null to clear it." });
+      return;
+    }
+    const [worker] = await db
+      .select({
+        id: manpowerTable.id,
+        status: manpowerTable.status,
+        inactiveSource: manpowerTable.inactiveSource,
+        contractStartDate: manpowerTable.contractStartDate,
+      })
+      .from(manpowerTable)
+      .where(and(eq(manpowerTable.id, manpowerId), isNull(manpowerTable.discardedAt)));
+    if (!worker) {
+      res.status(404).json({ error: "Worker not found" });
+      return;
+    }
+    if (worker.inactiveSource === "hrms_termination") {
+      res.status(409).json({ error: "This date comes from a termination in HRMS. Change it there." });
+      return;
+    }
+    const start = worker.contractStartDate?.slice(0, 10);
+    if (raw && start && isIsoDay(start) && raw < start) {
+      res.status(400).json({ error: "The last working day cannot be before the contract start date." });
+      return;
+    }
+    const values = raw
+      ? (() => {
+          const inactiveFrom = inactiveFromFor(raw);
+          return { inactiveFrom, inactiveSource: "manual", status: statusForInactiveFrom(inactiveFrom) };
+        })()
+      : // Clearing the date keeps the status as it is: an Inactive worker
+        // stays Inactive, just without a date, as before this screen existed.
+        { inactiveFrom: null, inactiveSource: null };
+    const [row] = await db
+      .update(manpowerTable)
+      .set(values)
+      .where(eq(manpowerTable.id, manpowerId))
+      .returning({
+        id: manpowerTable.id,
+        status: manpowerTable.status,
+        inactiveFrom: manpowerTable.inactiveFrom,
+        inactiveSource: manpowerTable.inactiveSource,
+      });
+    res.json(row);
   },
 );
 

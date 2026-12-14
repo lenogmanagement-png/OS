@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Request } from "express";
-import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lte, ne, not, or, sql, type SQL } from "drizzle-orm";
 import {
   db,
   manpowerTable,
@@ -9,6 +9,11 @@ import {
   hrManpowerRemarksTable,
   HRMS_OWNED_MANPOWER_FIELDS,
 } from "@workspace/db";
+import {
+  inactiveFromFor,
+  statusForInactiveFrom,
+  todayMyt,
+} from "@workspace/db/manpower-activity";
 import { logger } from "./logger";
 import { linkedIdentities, manpowerIdentity } from "../routes/manpower";
 
@@ -130,6 +135,11 @@ export interface HrmsRecord {
   remark: string | null;
   odosManpowerIds: number[];
   hrmsUpdatedAt: Date | null;
+  /** HRMS termination: last working day and reason, null while employed. */
+  lastWorkingDay: string | null;
+  terminationReason: string | null;
+  /** Start of the current engagement after a rehire, else null. */
+  rehiredOn: string | null;
 }
 
 const text = (v: unknown): string | null =>
@@ -169,6 +179,11 @@ export function parseHrmsRecord(raw: unknown): HrmsRecord | null {
   const attached = r["attachedTo"] as Record<string, unknown> | null | undefined;
   const age = r["age"];
   const updatedAt = typeof r["updatedAt"] === "string" ? new Date(r["updatedAt"]) : null;
+  // Added 2026-12-14. An HRMS that predates it sends neither, which reads as
+  // "employed", exactly what ODOS assumed before.
+  const termination = r["termination"] as Record<string, unknown> | null | undefined;
+  const lastWorkingDay =
+    termination && typeof termination === "object" ? isoDate(termination["lastWorkingDay"]) : null;
   return {
     hrmsId,
     seq: r["seq"],
@@ -194,6 +209,10 @@ export function parseHrmsRecord(raw: unknown): HrmsRecord | null {
       ? [...new Set(r["odosManpowerIds"].map(positiveInt).filter((id): id is number => id != null))]
       : [],
     hrmsUpdatedAt: updatedAt && !Number.isNaN(updatedAt.getTime()) ? updatedAt : null,
+    lastWorkingDay,
+    terminationReason:
+      lastWorkingDay && termination ? text(termination["reason"])?.slice(0, 60) ?? null : null,
+    rehiredOn: isoDate(r["rehiredOn"]),
   };
 }
 
@@ -249,7 +268,7 @@ async function overwritePlacements(tx: Tx, r: HrmsRecord): Promise<number[]> {
   const linked = await tx
     .update(manpowerTable)
     .set(placementValues(r))
-    .where(eq(manpowerTable.hrmsId, r.hrmsId))
+    .where(and(eq(manpowerTable.hrmsId, r.hrmsId), not(earlierEngagement(r))))
     .returning({ id: manpowerTable.id });
   const ids = linked.map((p) => p.id);
   if (ids.length === 0) return ids;
@@ -307,6 +326,10 @@ async function linkPlacements(tx: Tx, r: HrmsRecord, live: Set<number>): Promise
         ),
       );
   }
+  // A placement added in ODOS after someone's termination is not theirs to
+  // take: it would be made Inactive the moment it linked. It links once HRMS
+  // rehires them.
+  if (r.lastWorkingDay) return;
   const key = identityKey(r.icNumber);
   if (!key) return;
 
@@ -363,8 +386,117 @@ export async function applyHrmsUpsert(r: HrmsRecord): Promise<ApplyOutcome> {
     if (!stored) return "stale";
     await linkPlacements(tx, r, await liveHrmsIds(tx));
     await overwritePlacements(tx, r);
+    await applyTermination(tx, r);
     return "applied";
   });
+}
+
+/**
+ * Placements of an engagement that ended before HRMS rehired the person:
+ * terminated by HRMS with an inactive date on or before the rehire. They keep
+ * their date and status and no longer follow HRMS, so a rehire never brings
+ * last year's placement back.
+ */
+function earlierEngagement(r: Pick<HrmsRecord, "rehiredOn">): SQL {
+  if (!r.rehiredOn) return sql`false`;
+  return and(
+    eq(manpowerTable.inactiveSource, "hrms_termination"),
+    isNotNull(manpowerTable.inactiveFrom),
+    lte(manpowerTable.inactiveFrom, r.rehiredOn),
+  )!;
+}
+
+/**
+ * Carries HRMS's termination onto the person's current placements (the
+ * user's rules, 2026-12-14):
+ *
+ * - Terminated: every current placement gets `inactive_from` = the day after
+ *   the last working day, marked as HRMS's, and `status` Inactive once that
+ *   day is reached. A placement already made Inactive or dated in ODOS by
+ *   hand keeps its own date (moved earlier only if HRMS's is earlier): the
+ *   person can leave one contract in ODOS and stay on another.
+ * - Not terminated: placements HRMS terminated in this engagement are made
+ *   Active again (HRMS undid the termination). Placements from an earlier
+ *   engagement stay as they are (HRMS rehired; see `earlierEngagement`).
+ *
+ * Stateless: it derives everything from the record, so a pull repairs a lost
+ * push and running it twice changes nothing.
+ */
+async function applyTermination(tx: Tx, r: HrmsRecord): Promise<void> {
+  const current = and(eq(manpowerTable.hrmsId, r.hrmsId), not(earlierEngagement(r)));
+  if (r.lastWorkingDay) {
+    const inactiveFrom = inactiveFromFor(r.lastWorkingDay);
+    await tx
+      .update(manpowerTable)
+      .set({
+        inactiveFrom,
+        inactiveSource: "hrms_termination",
+        status: statusForInactiveFrom(inactiveFrom),
+      })
+      .where(
+        and(
+          current,
+          or(
+            and(eq(manpowerTable.status, "Active"), isNull(manpowerTable.inactiveSource)),
+            eq(manpowerTable.inactiveSource, "hrms_termination"),
+          ),
+        ),
+      );
+    // A placement ODOS already dated by hand keeps its own date, unless that
+    // date falls after the person stopped working altogether.
+    await tx
+      .update(manpowerTable)
+      .set({ inactiveFrom, status: statusForInactiveFrom(inactiveFrom) })
+      .where(
+        and(
+          current,
+          eq(manpowerTable.inactiveSource, "manual"),
+          sql`${manpowerTable.inactiveFrom} > ${inactiveFrom}`,
+        ),
+      );
+    return;
+  }
+  await tx
+    .update(manpowerTable)
+    .set({ inactiveFrom: null, inactiveSource: null, status: "Active" })
+    .where(and(current, eq(manpowerTable.inactiveSource, "hrms_termination")));
+}
+
+/**
+ * Flips `status` to Inactive on every placement whose inactive date has
+ * arrived. A termination recorded in advance (notice period) is saved with
+ * a future date and the person stays Active until then; this is what ends
+ * it. Run at start, hourly, and needs no HRMS.
+ */
+export async function sweepInactiveDates(): Promise<number> {
+  const rows = await db
+    .update(manpowerTable)
+    .set({ status: "Inactive" })
+    .where(
+      and(
+        isNotNull(manpowerTable.inactiveFrom),
+        lte(manpowerTable.inactiveFrom, todayMyt()),
+        ne(manpowerTable.status, "Inactive"),
+      ),
+    )
+    .returning({ id: manpowerTable.id });
+  return rows.length;
+}
+
+let sweepTimer: NodeJS.Timeout | null = null;
+
+export function startInactiveDateSweep(): void {
+  if (sweepTimer) return;
+  const run = () => {
+    sweepInactiveDates()
+      .then((n) => {
+        if (n > 0) logger.info({ placements: n }, "Inactive dates reached");
+      })
+      .catch((err) => logger.error({ err }, "Inactive date sweep failed"));
+  };
+  setTimeout(run, 20 * 1000).unref();
+  sweepTimer = setInterval(run, 60 * 60 * 1000);
+  sweepTimer.unref();
 }
 
 /**
@@ -409,6 +541,9 @@ async function linkNewPlacementsByIc(): Promise<number> {
     const key = identityKey(p.icNumber);
     if (key) byKey.set(key, [...(byKey.get(key) ?? []), p]);
   }
+  // As in linkPlacements: nobody links to a terminated person by IC.
+  for (const [key, matches] of byKey)
+    if (matches.some((p) => p.lastWorkingDay)) byKey.delete(key);
   const unheld = await unheldPlacementsByKey(db, new Set(people.map((p) => p.hrmsId)));
   let linked = 0;
   for (const [key, matches] of byKey) {

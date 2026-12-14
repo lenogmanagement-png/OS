@@ -2,8 +2,20 @@ import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { CalendarClock, Database, TriangleAlert, UserX, Users } from "lucide-react";
+import { CalendarClock, Database, Pencil, TriangleAlert, UserX, Users } from "lucide-react";
+import { hasAdminAccess } from "@workspace/db/permissions";
+import { lastWorkingDayOf } from "@workspace/db/manpower-activity";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useAuth } from "@/lib/auth-context";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
@@ -30,6 +42,7 @@ import {
   listHrmsUnplaced,
   listManpowerDatabase,
   sameIc,
+  saveLastWorkingDay,
   saveManpowerRemark,
   type HrmsPerson,
   type ManpowerDatabaseRow,
@@ -89,6 +102,7 @@ const MODE_COLUMNS: Record<Mode, string[]> = {
     "contractStartDate",
     "contractEndDate",
     "status",
+    "lastWorkingDay",
     "hrms",
     "contractTerm",
     "level",
@@ -123,7 +137,7 @@ const DEFAULT_HIDDEN: Record<Mode, string[]> = {
 /** HRMS's value under the contract's own, where the two disagree. */
 function hrmsDiffers(r: Row, field: "name" | "nric" | "salary"): string | null {
   const h = r.hrms;
-  if (!h || h.status !== "linked") return null;
+  if (!h || h.status === "removed") return null;
   if (field === "name") return (h.name ?? "").trim() !== (r.name ?? "").trim() ? h.name || "(blank)" : null;
   if (field === "nric") return sameIc(h.icNumber, r.nric) ? null : h.icNumber || "(blank)";
   const a = h.basicSalary == null ? null : Number(h.basicSalary);
@@ -154,9 +168,23 @@ const moneyCell = (dash: React.ReactNode, v: string | null | undefined) => (
   </td>
 );
 
+/** The last working day a row shows, YYYY-MM-DD, or "". */
+const lastDayOf = (r: Row) => (r.inactiveFrom ? lastWorkingDayOf(r.inactiveFrom) : "");
+
+/** HRMS link state as words, for the column and the export. */
+const hrmsWord = (r: Row) =>
+  !r.hrms
+    ? "Not linked"
+    : r.hrms.status === "linked"
+      ? "Linked"
+      : r.hrms.status === "terminated"
+        ? "Terminated in HRMS"
+        : "Removed in HRMS";
+
 function buildColumns(
   canWrite: boolean,
   saveRemark: (id: number, remark: string) => Promise<void>,
+  editLastDay: ((r: Row) => void) | null,
 ): Record<string, RegisterColumn<Row>> {
   const dash = <span className="text-muted-foreground">—</span>;
   const dateCell = (v: string) => (
@@ -298,23 +326,71 @@ function buildColumns(
       width: "min-w-[90px]",
       cell: (r) => <td className={`px-2 py-2 text-center font-medium ${STATUS_COLORS[r.status] ?? ""}`}>{r.status}</td>,
     },
+    lastWorkingDay: {
+      key: "lastWorkingDay",
+      label: "Last Working Day",
+      get: lastDayOf,
+      date: true,
+      width: "min-w-[130px]",
+      // The date that keeps a leaver in the months they worked. HRMS's
+      // comes from a termination there; any other a super admin sets here.
+      cell: (r) => {
+        const day = lastDayOf(r);
+        const fromHrms = r.inactiveSource === "hrms_termination";
+        const needsDate = r.status === "Inactive" && !r.inactiveFrom;
+        return (
+          <td className="px-2 py-2 text-center">
+            <div className="flex items-center justify-center gap-1">
+              {day ? (
+                <span title={fromHrms ? "Set by a termination in HRMS" : "Set in ODOS"}>
+                  {formatDate(day, "dd/MM/yyyy")}
+                  {fromHrms && <span className="ml-1 text-[10px] text-sky-700 dark:text-sky-300">HRMS</span>}
+                </span>
+              ) : needsDate ? (
+                <span
+                  className="text-[11px] font-medium text-red-700 dark:text-red-300"
+                  title="Inactive with no date, so hidden from every month, including the ones worked"
+                >
+                  No date
+                </span>
+              ) : (
+                dash
+              )}
+              {editLastDay && !fromHrms && (needsDate || r.inactiveSource === "manual" || r.status === "Active") && (
+                <button
+                  type="button"
+                  className="text-muted-foreground hover:text-foreground"
+                  aria-label={`Set ${r.name ?? "worker"}'s last working day`}
+                  title="Set the last working day"
+                  onClick={() => editLastDay(r)}
+                >
+                  <Pencil className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          </td>
+        );
+      },
+    },
     hrms: {
       key: "hrms",
       label: "HRMS",
-      get: (r) => (r.hrms ? (r.hrms.status === "linked" ? "Linked" : "Removed in HRMS") : "Not linked"),
+      get: hrmsWord,
       width: "min-w-[100px]",
       cell: (r) => (
         <td
-          className={`px-2 py-2 text-center text-[11px] font-medium ${r.hrms?.status === "linked" ? "text-sky-700 dark:text-sky-300" : r.hrms ? "text-red-700 dark:text-red-300" : "text-muted-foreground"}`}
+          className={`px-2 py-2 text-center text-[11px] font-medium ${r.hrms?.status === "linked" ? "text-sky-700 dark:text-sky-300" : r.hrms?.status === "terminated" ? "text-amber-700 dark:text-amber-300" : r.hrms ? "text-red-700 dark:text-red-300" : "text-muted-foreground"}`}
           title={
             r.hrms?.status === "linked"
               ? "In HRMS's External Manpower Database. Position, attached to, contract owner, dates, phone and remark come from HRMS."
-              : r.hrms
-                ? "Deleted in HRMS, so this worker was set to Inactive."
-                : "No person in HRMS matches this worker's IC yet."
+              : r.hrms?.status === "terminated"
+                ? "Terminated in HRMS. Shown in every month up to the last working day, then Inactive."
+                : r.hrms
+                  ? "Deleted in HRMS, so this worker was set to Inactive."
+                  : "No person in HRMS matches this worker's IC yet."
           }
         >
-          {r.hrms ? (r.hrms.status === "linked" ? "Linked" : "Removed in HRMS") : "Not linked"}
+          {hrmsWord(r)}
         </td>
       ),
     },
@@ -375,8 +451,8 @@ function buildColumns(
         <EditableTextCell
           value={r.remark}
           onCommit={(next) => saveRemark(r.id, next)}
-          disabled={!canWrite || r.hrms?.status === "linked"}
-          placeholder={r.hrms?.status === "linked" ? "Remarks come from HRMS" : canWrite ? "Add a remark…" : ""}
+          disabled={!canWrite || (!!r.hrms && r.hrms.status !== "removed")}
+          placeholder={r.hrms && r.hrms.status !== "removed" ? "Remarks come from HRMS" : canWrite ? "Add a remark…" : ""}
           multiline
           minWidth="min-w-[240px]"
           footer={
@@ -501,6 +577,14 @@ const CARDS: Record<Mode, RegisterCard<Row>[]> = {
       tone: "text-red-700 dark:text-red-300",
       test: (r) => r.status === "Inactive",
     },
+    {
+      key: "no-date",
+      label: "Inactive, No Date",
+      hint: "Inactive with no last working day, so missing from the months they worked. A super admin can set the date.",
+      accent: "bg-slate-400",
+      tone: "text-foreground",
+      test: (r) => r.status === "Inactive" && !r.inactiveFrom,
+    },
   ],
   expiring: [
     PAST_END,
@@ -623,7 +707,37 @@ export default function HrManpowerDatabase() {
     }
   }
 
-  const allColumns = buildColumns(canWrite, saveRemark);
+  const { user } = useAuth();
+  const superAdmin = !!user && hasAdminAccess(user);
+  const [editing, setEditing] = useState<Row | null>(null);
+  const [lastDay, setLastDay] = useState("");
+  const [savingDay, setSavingDay] = useState(false);
+  const openLastDay = (r: Row) => {
+    setEditing(r);
+    setLastDay(lastDayOf(r));
+  };
+  async function saveLastDay(value: string | null) {
+    if (!editing) return;
+    setSavingDay(true);
+    try {
+      const state = await saveLastWorkingDay(editing.id, value);
+      qc.setQueryData<ManpowerDatabaseRow[]>(["hr-manpower-database"], (prev) =>
+        prev?.map((r) => (r.id === editing.id ? { ...r, ...state } : r)),
+      );
+      toast({ title: value ? "Last working day saved" : "Last working day cleared" });
+      setEditing(null);
+    } catch (err) {
+      toast({
+        title: "Not saved",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    } finally {
+      setSavingDay(false);
+    }
+  }
+
+  const allColumns = buildColumns(canWrite, saveRemark, superAdmin && canWrite ? openLastDay : null);
   const columnsFor = (mode: Mode) => MODE_COLUMNS[mode].map((k) => allColumns[k]);
 
   const body = (mode: Mode, list: Row[], title: string) => (
@@ -674,6 +788,36 @@ export default function HrManpowerDatabase() {
 
   return (
     <div className="container mx-auto p-6 space-y-4">
+      <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Last working day</DialogTitle>
+            <DialogDescription>
+              {editing?.name ?? "This worker"} on {editing?.contract}. They stay on this contract's Active Manpower,
+              PO/SRF Tracker and Payroll Summary for every month up to this day, and drop off from the month after.
+              Other contracts they are on are not changed.
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            type="date"
+            value={lastDay}
+            onChange={(e) => setLastDay(e.target.value)}
+            aria-label="Last working day"
+          />
+          <DialogFooter className="gap-2 sm:justify-between">
+            <Button
+              variant="ghost"
+              disabled={savingDay || !editing?.inactiveFrom}
+              onClick={() => void saveLastDay(null)}
+            >
+              Clear date
+            </Button>
+            <Button disabled={savingDay || !lastDay} onClick={() => void saveLastDay(lastDay)}>
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div>
         <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
           <Database className="h-5 w-5" /> Overall Manpower Database
