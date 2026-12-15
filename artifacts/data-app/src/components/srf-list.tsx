@@ -91,7 +91,15 @@ const PARENT_CONTRACT_KEY = "parentCtrNumber";
  * has not hidden anything.
  */
 const SUPPORT_INVOICE_KEYS = ["invoiceOvertimeAndTraining", "invoiceBasicSalary", "invoiceManagementFee"];
-const CONFIDENTIAL_KEYS = [...SUPPORT_INVOICE_KEYS, "cost", "miscCost", "totalCost", "margin", "profit"];
+/**
+ * HRMS Independent Contractor Payroll on the SRF (server lib/icpSrfCosts.ts):
+ * ICP Cost is the approved and paid grand totals with the SRF's Misc Cost on
+ * top, ICP Margin measures it against the claim, and Contractor Payroll says
+ * whether HR has paid the contractors. They sit next to Cost and Margin and
+ * never replace them (Jason, 15 Dec 2026).
+ */
+const ICP_KEYS = ["icpCost", "icpMargin", "contractorPayroll"];
+const CONFIDENTIAL_KEYS = [...SUPPORT_INVOICE_KEYS, "cost", "miscCost", "totalCost", "margin", "profit", ...ICP_KEYS];
 
 /**
  * Columns the table starts with hidden.
@@ -101,7 +109,8 @@ const CONFIDENTIAL_KEYS = [...SUPPORT_INVOICE_KEYS, "cost", "miscCost", "totalCo
  * decides what the table opens with. "Reset" in that menu returns here
  * rather than to nothing hidden, so resetting restores the default view.
  */
-const DEFAULT_HIDDEN_COLUMNS = ["srfDate"];
+// Contractor Payroll is shown on request only (Jason, 15 Dec 2026).
+const DEFAULT_HIDDEN_COLUMNS = ["srfDate", "contractorPayroll"];
 
 // Every date field that gets the Excel-style Year/Month/Day tree filter.
 const DATE_FILTER_FIELDS = [
@@ -202,6 +211,17 @@ export type ChildRecord = {
   expectedPayment: string | null;
   remark: string | null;
   remarkPriority: string | null;
+  /** From HRMS, see ICP_KEYS. Null when HRMS has sent nothing for the SRF. */
+  icpPayroll?: {
+    payrollCost: number;
+    actualTotalCost: number;
+    actualMargin: number | null;
+    status: string;
+  } | null;
+  /** Derived in SrfList from icpPayroll, so cells, filters and export agree. */
+  icpCost?: number | null;
+  icpMargin?: number | null;
+  contractorPayroll?: string | null;
 };
 
 const CANCELLED_VISIBLE_FIELDS = new Set<keyof ChildRecord>([
@@ -450,6 +470,9 @@ const VALUE_FILTERS: Record<
   invoiceManagementFee: { label: "Management Fee", get: (r) => money(r.invoiceManagementFee) },
   margin: { label: "Margin", get: (r) => pctText(r.margin) },
   profit: { label: "Profit", get: (r) => money(r.profit) },
+  icpCost: { label: "ICP Cost", get: (r) => money(r.icpCost) },
+  icpMargin: { label: "ICP Margin", get: (r) => pctText(r.icpMargin) },
+  contractorPayroll: { label: "Contractor Payroll", get: (r) => txt(r.contractorPayroll) },
   paymentStatus: { label: "Status", get: (r) => txt(r.paymentStatus) },
   remark: { label: "Remark", get: (r) => txt(r.remark) },
   remarkPriority: {
@@ -588,7 +611,7 @@ const EditableCellContent = memo(function EditableCellContent({
   }
 
   if (col.type === "readonly" || (field === "srfClosureDate" && !!value)) {
-    if (col.key === "margin") {
+    if (col.key === "margin" || col.key === "icpMargin") {
       return <MarginBar value={value as number | null} />;
     }
     const shown =
@@ -1459,6 +1482,10 @@ function buildColumns(
     ] as ColumnDef[] : []),
     { key: "margin", label: "Margin", type: "readonly", align: "right" },
     { key: "profit", label: "Profit", type: "readonly", align: "right" },
+    // From HRMS (ICP_KEYS): read only, HRMS owns the payroll.
+    { key: "icpCost", label: "ICP Cost", type: "readonly", align: "right", isCurrency: true },
+    { key: "icpMargin", label: "ICP Margin", type: "readonly", align: "right" },
+    { key: "contractorPayroll", label: "Contractor Payroll", type: "readonly" },
     { key: "erpDate", label: "ERP Date", type: "date" },
     {
       key: "paymentStatus",
@@ -1513,6 +1540,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
   { title: "Cost", keys: ["cost", "miscCost", "totalCost"] },
   { title: "Invoice Breakdown", keys: SUPPORT_INVOICE_KEYS },
   { title: "Margin & Profit", keys: ["margin", "profit"] },
+  { title: "ICP Payroll", keys: ICP_KEYS },
   {
     title: "Payment",
     keys: [
@@ -1714,7 +1742,7 @@ async function exportXlsx(rows: ChildRecord[], cols: ColumnDef[]) {
       ) {
         cell.numFmt = rmFormat;
         cell.alignment = { horizontal: "right" };
-      } else if (col.isPct || col.key === "margin") {
+      } else if (col.isPct || col.key === "margin" || col.key === "icpMargin") {
         cell.numFmt = "0.00%";
         cell.alignment = { horizontal: "right" };
       } else if (col.align === "right") {
@@ -1805,6 +1833,12 @@ export default function SrfList({
           invoiceDate: show ? r.invoiceDate : null,
           invoiceAmount: show ? (r.approvedInvoiceAmount ?? null) : null,
           invoicePendingRevision: pendingRevision,
+          icpCost:
+            r.icpPayroll && r.icpPayroll.payrollCost > 0
+              ? r.icpPayroll.actualTotalCost
+              : null,
+          icpMargin: r.icpPayroll?.actualMargin ?? null,
+          contractorPayroll: r.icpPayroll?.status ?? null,
         };
       }),
     [incomingRecords],
@@ -2675,6 +2709,7 @@ export default function SrfList({
           ? (profitRevenue > 0 ? PCT(totalProfit / profitRevenue) : "—")
           : (invoiceAmount > 0 ? PCT((invoiceAmount - totalCost) / invoiceAmount) : "—"),
       profit: MYR(sum((r) => r.profit)),
+      icpCost: MYR(sum((r) => r.icpCost)),
     } as Record<string, string>;
   }, [filteredRows]);
 
@@ -3583,6 +3618,30 @@ export default function SrfList({
                         <div className="flex items-center justify-center gap-1">
                           <span>Profit</span>
                           <ValueListFilter {...valueFilter("profit")} />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("icpCost") && (
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
+                          <span>ICP Cost</span>
+                          <ValueListFilter {...valueFilter("icpCost")} />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("icpMargin") && (
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[110px]">
+                        <div className="flex items-center justify-center gap-1">
+                          <span>ICP Margin</span>
+                          <ValueListFilter {...valueFilter("icpMargin")} />
+                        </div>
+                      </th>
+                    )}
+                    {!hiddenColumns.has("contractorPayroll") && (
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[140px]">
+                        <div className="flex items-center justify-center gap-1">
+                          <span>Contractor Payroll</span>
+                          <ValueListFilter {...valueFilter("contractorPayroll")} />
                         </div>
                       </th>
                     )}

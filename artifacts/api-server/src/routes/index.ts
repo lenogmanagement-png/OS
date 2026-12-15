@@ -53,6 +53,7 @@ import lenogIntegrationRouter, {
   lenogConnectionAdminRouter,
 } from "./lenogIntegration";
 import hrmsSyncRouter, { hrmsSyncAdminRouter } from "./hrmsSync";
+import hrmsIcpRouter from "./hrmsIcp";
 import { requireAuth, requireModule } from "../middlewares/auth";
 import { CONTRACT_API_PATHS } from "../lib/module-routes";
 const router: IRouter = Router();
@@ -73,6 +74,10 @@ router.use("/lenog-integration/v1", lenogIntegrationRouter);
 // HRMS's server pushing External Manpower changes. No session: each request
 // carries an HMAC signature over its body, which the router verifies itself.
 router.use("/integrations/hrms/v1", hrmsSyncRouter);
+// HRMS's server reading contracts, Daily Manpower SRFs and their revenue for
+// the Independent Contractor Payroll link. Bearer ODOS_SYNC_SECRET, checked
+// by the router itself (routes/hrmsIcp.ts).
+router.use("/integrations/hrms/v1", hrmsIcpRouter);
 // Everything below requires an approved, authenticated user.
 // (adminUsersRouter layers requireSuperAdmin on top of this internally.)
 router.use(requireAuth);

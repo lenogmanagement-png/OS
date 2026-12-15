@@ -17,6 +17,7 @@ import {
   verifyHrmsSignature,
   type RawBodyRequest,
 } from "../lib/hrmsSync";
+import { applyIcpSrfCost, parseIcpSrfCostRecord } from "../lib/icpSrfCosts";
 
 /* ── HRMS → ODOS push receiver ────────────────────────────────────────────
    `POST /api/integrations/hrms/v1/external-manpower`. Public, because the
@@ -68,6 +69,14 @@ router.post("/external-manpower", async (req: RawBodyRequest, res): Promise<void
     }
     outcome = await applyHrmsDelete(hrmsId, body.seq);
     logger.info({ eventId, hrmsId, seq: body.seq, outcome }, "HRMS delete");
+  } else if (event === "icp_srf_cost.upserted") {
+    const record = parseIcpSrfCostRecord(body.record);
+    if (!record) {
+      res.status(400).json({ error: "record needs srfId and seq" });
+      return;
+    }
+    outcome = await applyIcpSrfCost(record);
+    logger.info({ eventId, srfId: record.srfId, seq: record.seq, outcome }, "HRMS ICP cost");
   } else {
     outcome = "ignored";
     logger.info({ eventId, event }, "HRMS event ignored");

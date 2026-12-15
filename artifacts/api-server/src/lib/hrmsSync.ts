@@ -15,6 +15,7 @@ import {
   todayMyt,
 } from "@workspace/db/manpower-activity";
 import { logger } from "./logger";
+import { pullIcpSnapshot } from "./icpSrfCosts";
 import { linkedIdentities, manpowerIdentity } from "../routes/manpower";
 
 /* ── HRMS → ODOS: External Manpower sync ──────────────────────────────────
@@ -578,6 +579,8 @@ export type PullResult =
       linkedByIc: number;
       /** Set when the snapshot left out too many people to believe. */
       deletionsWithheld: number;
+      /** HRMS Independent Contractor Payroll costs per SRF (lib/icpSrfCosts.ts). */
+      icp?: { ok: boolean; received: number; applied: number; error?: string };
       finishedAt: string;
     }
   | { ok: false; error: string; message: string; finishedAt: string };
@@ -681,6 +684,12 @@ async function pull(url: string, secret: string): Promise<PullResult> {
   }
 
   const linkedByIc = await linkNewPlacementsByIc();
+  // The ICP costs ride on the same pull, so a missed push is repaired with
+  // everything else. Its failure is reported, never fatal to the manpower pull.
+  const icp = await pullIcpSnapshot(url, secret, PULL_TIMEOUT_MS).catch((err) => {
+    logger.warn({ err }, "HRMS ICP snapshot failed");
+    return { ok: false, received: 0, applied: 0, error: "failed" };
+  });
   logger.info(
     { seq, received: body.records.length, applied, unreadable, deleted, linkedByIc, deletionsWithheld },
     "HRMS snapshot applied",
@@ -694,6 +703,7 @@ async function pull(url: string, secret: string): Promise<PullResult> {
     deleted,
     linkedByIc,
     deletionsWithheld,
+    icp,
     finishedAt: new Date().toISOString(),
   };
 }

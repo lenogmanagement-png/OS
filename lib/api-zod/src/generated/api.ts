@@ -41,8 +41,38 @@ const supportServicesFinancialsSchema = zod.object({
   feeSource: zod.enum(["invoice", "claim", "quotation"]),
 }).nullish();
 
+/** HRMS Independent Contractor Payroll on an SRF (server lib/icpSrfCosts.ts). Hand-maintained. */
+const icpPayrollSchema = zod.object({
+  preparing: zod.number(),
+  approved: zod.number(),
+  paid: zod.number(),
+  payrollCost: zod.number(),
+  miscRate: zod.number(),
+  actualTotalCost: zod.number(),
+  revenue: zod.number().nullable(),
+  revenueSource: zod.enum(["approved_invoice", "invoice", "mcs_claim"]).nullable(),
+  actualProfit: zod.number().nullable(),
+  actualMargin: zod.number().nullable(),
+  status: zod.enum(["Not started", "In preparation", "Approved", "Partly paid", "Paid"]),
+  workers: zod.number(),
+  groups: zod.array(zod.object({
+    groupId: zod.number(),
+    reference: zod.string(),
+    category: zod.string(),
+    year: zod.number(),
+    month: zod.number(),
+    workers: zod.number(),
+    preparing: zod.string(),
+    approved: zod.string(),
+    paid: zod.string(),
+    additional: zod.boolean(),
+  })),
+  receivedAt: zod.string(),
+}).nullish();
+
 export const ListContractsResponseItem = zod.object({
   supportServicesFinancials: supportServicesFinancialsSchema,
+  icpPayroll: icpPayrollSchema,
   id: zod.number(),
   parentContractId: zod.number().nullish(),
   plant: zod.string().nullish(),
@@ -381,6 +411,7 @@ export const GetContractParams = zod.object({
 
 export const GetContractResponse = zod.object({
   supportServicesFinancials: supportServicesFinancialsSchema,
+  icpPayroll: icpPayrollSchema,
   id: zod.number(),
   parentContractId: zod.number().nullish(),
   plant: zod.string().nullish(),
@@ -705,6 +736,7 @@ export const UpdateContractBody = zod.object({
 
 export const UpdateContractResponse = zod.object({
   supportServicesFinancials: supportServicesFinancialsSchema,
+  icpPayroll: icpPayrollSchema,
   id: zod.number(),
   parentContractId: zod.number().nullish(),
   plant: zod.string().nullish(),
@@ -882,6 +914,7 @@ export const GetContractChildrenParams = zod.object({
 
 export const GetContractChildrenResponseItem = zod.object({
   supportServicesFinancials: supportServicesFinancialsSchema,
+  icpPayroll: icpPayrollSchema,
   id: zod.number(),
   parentContractId: zod.number().nullish(),
   plant: zod.string().nullish(),
