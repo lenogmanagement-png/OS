@@ -752,6 +752,9 @@ export default function ProposalTable({
   const [qtyValue, setQtyValue] = useState("");
   const [durEditId, setDurEditId] = useState<number | null>(null);
   const [durValue, setDurValue] = useState("");
+  const [uomEditId, setUomEditId] = useState<number | null>(null);
+  const [uomValue, setUomValue] = useState("");
+  const uomCancelled = useRef(false);
   const [deletingPosition, setDeletingPosition] = useState<string | null>(null);
 
   const createP = useCreateProposal();
@@ -1291,6 +1294,31 @@ export default function ProposalTable({
     }
   };
 
+  // Inline UOM edit. Free text (Pax, Month, Lot, ...) with a few common
+  // units offered as suggestions. A blank or unchanged value saves nothing,
+  // so a stray click never blanks the printed UOM.
+  const startUomEdit = (row: any) => {
+    uomCancelled.current = false;
+    setUomEditId(row.id);
+    setUomValue(row.uom ?? "");
+  };
+  const saveUom = async (row: any) => {
+    const newUom = uomValue.trim();
+    if (uomCancelled.current || !newUom || newUom === (row.uom ?? "")) {
+      setUomEditId(null);
+      return;
+    }
+    try {
+      await updateP.mutateAsync({ id: row.id, data: { uom: newUom } });
+      qc.invalidateQueries({
+        queryKey: getGetProposalsByContractQueryKey(contractId, { category }),
+      });
+      setUomEditId(null);
+    } catch {
+      toast({ title: "UOM update failed", variant: "destructive" });
+    }
+  };
+
   // Inline Duration edit
   const startDurEdit = (row: any) => {
     setDurEditId(row.id);
@@ -1584,6 +1612,11 @@ export default function ProposalTable({
         </div>
       ) : (
         <div className="overflow-auto overscroll-contain" style={{ maxHeight }}>
+          <datalist id="proposal-uom-options">
+            {["Pax", "Month", "Day", "Hour", "Lot", "Unit", "Trip"].map((u) => (
+              <option key={u} value={u} />
+            ))}
+          </datalist>
           <table ref={tableRef} className="w-full text-xs">
             <thead>
               <tr className="border-b border-border">
@@ -1830,7 +1863,40 @@ export default function ProposalTable({
                             )}
                           </td>
                           <td className="px-3 py-1.5 text-center">
-                            {row.uom || "—"}
+                            {uomEditId === row.id ? (
+                              <Input
+                                autoFocus
+                                list="proposal-uom-options"
+                                maxLength={20}
+                                className="h-6 text-xs px-1 w-20 text-center mx-auto"
+                                value={uomValue}
+                                onChange={(e) => setUomValue(e.target.value)}
+                                onBlur={() => saveUom(row)}
+                                onKeyDown={(e) => {
+                                  // Enter blurs, so the save runs once
+                                  // (from onBlur), never twice.
+                                  if (e.key === "Enter") e.currentTarget.blur();
+                                  if (e.key === "Escape") {
+                                    uomCancelled.current = true;
+                                    setUomEditId(null);
+                                  }
+                                }}
+                              />
+                            ) : (
+                              <span
+                                className={
+                                  readOnly
+                                    ? `rounded px-1.5 py-0.5 inline-block ${importOnly ? "" : "cursor-not-allowed opacity-60"}`
+                                    : "cursor-pointer hover:bg-primary/10 rounded px-1.5 py-0.5 inline-block"
+                                }
+                                onClick={() => {
+                                  if (!readOnly) startUomEdit(row);
+                                }}
+                                title={readOnly ? readOnlyTitle : "Click to edit UOM"}
+                              >
+                                {row.uom || "—"}
+                              </span>
+                            )}
                           </td>
                           <td className="px-3 py-1.5 text-center tabular-nums">
                             {durEditId === row.id ? (
