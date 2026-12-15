@@ -1,3 +1,4 @@
+import { loadIcpPayroll } from "../lib/icpSrfCosts";
 import { withMcsInvoicePeriods } from "../lib/mcsInvoicePeriods";
 import { applySrfClosureDates } from "../lib/srfClosureDates";
 import { Router, type IRouter, type Request, type Response } from "express";
@@ -156,9 +157,14 @@ function baseFields(row: typeof contractsTable.$inferSelect) {
 }
 
 async function computeRows(rows: (typeof contractsTable.$inferSelect)[]) {
-  const financials = await loadSupportServicesProfitability(rows);
+  const [financials, icp] = await Promise.all([
+    loadSupportServicesProfitability(rows),
+    // HRMS Independent Contractor Payroll on the SRF, next to (never in
+    // place of) its own Cost. See lib/icpSrfCosts.ts.
+    loadIcpPayroll(rows),
+  ]);
   return rows.map((row) => {
-    const base = baseFields(row);
+    const base = { ...baseFields(row), icpPayroll: icp.get(row.id) ?? null };
     const support = financials.get(row.id);
     return support
       ? {

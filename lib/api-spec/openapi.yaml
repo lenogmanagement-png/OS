@@ -701,6 +701,12 @@ components:
             profit: { type: number }
             margin: { type: ["number", "null"] }
             feeSource: { type: string, enum: [invoice, claim, quotation] }
+        icpPayroll:
+          type: ["object", "null"]
+          readOnly: true
+          description: >-
+            HRMS Independent Contractor Payroll on this SRF. Sits next to Cost, never replaces it.
+            Fields are listed in lib/api-zod (hand-maintained), see server lib/icpSrfCosts.ts.
         totalCost:
           type: ["number", "null"]
         profit:
