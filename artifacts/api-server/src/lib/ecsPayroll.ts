@@ -25,8 +25,10 @@ import { logger } from "./logger";
    - Every payroll figure comes across; the CM user picks which month's
      salary goes into an SRF (the MCS cost sheet's payroll picker).
    - The row carries HRMS's tag: Reviewed, Approved or Rejected.
-   - The contract is the Infotech Extra Classification's contract number,
-     matched to the master contract's ctrNumber. HRMS assigns it.
+   - The contract is the ODOS master contract HR linked to the ECS contract
+     code in HRMS (odosContractId). The Infotech code (C26-015) is Lenog's own
+     and never appears in ODOS, which numbers contracts by the client's
+     reference; a record without a link falls back to a ctrNumber match.
 
    The row is written onto the worker's placement on that contract. A
    placement is created when HRMS's person has none there yet. A record whose
@@ -46,6 +48,8 @@ export interface EcsMonthRecord {
   month: number;
   contractCode: string;
   contractName: string;
+  /** The ODOS master contract HRMS linked this code to. */
+  odosContractId: number | null;
   status: EcsStatus;
   basicReference: string;
   otReference: string;
@@ -87,6 +91,7 @@ export function parseEcsMonthRecord(raw: unknown): EcsMonthRecord | null {
     month,
     contractCode: text(r["contractCode"], 60).toUpperCase(),
     contractName: text(r["contractName"]),
+    odosContractId: positiveInt(r["odosContractId"]),
     status,
     basicReference: part(r["basic"]),
     otReference: part(r["ot"]),
@@ -146,8 +151,15 @@ export function ecsLineValues(r: EcsMonthRecord) {
   };
 }
 
-/** The master contract whose ctrNumber is this code. */
-async function contractFor(tx: Tx, code: string) {
+/** The linked master contract, else the master contract whose ctrNumber is this code. */
+async function contractFor(tx: Tx, code: string, odosContractId: number | null) {
+  if (odosContractId) {
+    const [linked] = await tx
+      .select({ id: contractsTable.id })
+      .from(contractsTable)
+      .where(and(eq(contractsTable.id, odosContractId), isNull(contractsTable.parentContractId)));
+    if (linked) return linked;
+  }
   if (!code) return null;
   const [c] = await tx
     .select({ id: contractsTable.id })
@@ -207,11 +219,13 @@ async function place(
 ): Promise<{ manpowerId: number | null; problem: string | null }> {
   if (!r.hrmsManpowerId || !r.year || r.month < 1 || r.month > 12)
     return { manpowerId: null, problem: "The record names no worker or month." };
-  const contract = await contractFor(tx, r.contractCode);
+  const contract = await contractFor(tx, r.contractCode, r.odosContractId);
   if (!contract)
     return {
       manpowerId: null,
-      problem: `Contract ${r.contractCode || "(none)"} is not in Contract Management.`,
+      problem: r.odosContractId
+        ? `The contract linked to ${r.contractCode || "(none)"} (ODOS id ${r.odosContractId}) is not a master contract in Contract Management.`
+        : `Contract ${r.contractCode || "(none)"} is not linked to a Contract Management contract in HRMS.`,
     };
   const manpowerId = await placementFor(tx, r, contract.id);
   // Moved to another placement or month: take the old copy away, but only
