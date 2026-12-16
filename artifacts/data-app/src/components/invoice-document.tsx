@@ -29,6 +29,7 @@ type ProposalRow = {
   durationUnit?: string | null;
   unitPrice?: number | null;
   totalAmount?: number | null;
+  otHours?: number | null;
 };
 
 const ITEMS_PER_PAGE = 6;
@@ -108,6 +109,11 @@ export function InvoiceDocument({
   const rows: ProposalRow[] = proposals ?? [];
   const isSupportServices = sorType === "Support Services SoR";
   const isDirectSor = usesCustomSor(sorType);
+  // Support Services only: an OT HOURS column, with the hours the job
+  // completion claim's Payroll Summary Report works out for each OT line.
+  // They are stored on the lines at Import, so an invoice imported before
+  // the column existed has none and keeps printing in its original layout.
+  const showOtHours = isSupportServices && rows.some((r) => r.otHours != null);
 
   // One numbered "ITEM" row per named worker (falls back to position if a
   // line has no worker name, e.g. one added manually rather than synced
@@ -167,6 +173,7 @@ export function InvoiceDocument({
           grandTotal={grandTotal}
           isSupportServices={isSupportServices}
           isDirectSor={isDirectSor}
+          showOtHours={showOtHours}
         />
       ) : (
         pages.map((pageGroups, pageIndex) => {
@@ -192,6 +199,7 @@ export function InvoiceDocument({
               grandTotal={grandTotal}
               isSupportServices={isSupportServices}
               isDirectSor={isDirectSor}
+              showOtHours={showOtHours}
             />
           );
         })
@@ -243,6 +251,7 @@ function InvoicePage({
   grandTotal,
   isSupportServices,
   isDirectSor,
+  showOtHours,
 }: {
   pageIndex: number;
   isLastPage: boolean;
@@ -261,8 +270,11 @@ function InvoicePage({
   grandTotal: number;
   isSupportServices: boolean;
   isDirectSor: boolean;
+  showOtHours: boolean;
 }) {
   const useUnitColumns = isSupportServices || isDirectSor;
+  // Every column in the item table, for the colSpans below.
+  const columnCount = (useUnitColumns ? 9 : 8) + (showOtHours ? 1 : 0);
   return (
     <div className="bg-white text-black mx-auto max-w-[820px] p-6 print:p-0 print:max-w-none print:w-full [font-family:Arial,Helvetica,sans-serif] text-[13px] leading-[15px] print:break-after-page last:print:break-after-auto">
       <img src={lenogHeader} alt="Lenog" className="w-full h-auto block" />
@@ -338,6 +350,13 @@ function InvoicePage({
             <th className="border border-black px-1 py-1">DESCRIPTION</th>
             <th className="border border-black px-1 py-1 w-12">QTY</th>
             <th className="border border-black px-1 py-1 w-14">UOM</th>
+            {showOtHours && (
+              <th className="border border-black px-1 py-1 w-16">
+                OT
+                <br />
+                HOURS
+              </th>
+            )}
             {useUnitColumns ? (
               <>
                 <th className="border border-black px-1 py-1 w-16">UNIT QTY</th>
@@ -366,7 +385,7 @@ function InvoicePage({
           {groups.length === 0 ? (
             <tr>
               <td
-                colSpan={useUnitColumns ? 9 : 8}
+                colSpan={columnCount}
                 className="border border-black px-2 py-4 text-center text-muted-foreground"
               >
                 No invoice line items yet — these sync automatically when the
@@ -382,6 +401,7 @@ function InvoicePage({
                 rows={groupRows}
                 isSupportServices={isSupportServices}
                 isDirectSor={isDirectSor}
+                showOtHours={showOtHours}
               />
             ))
           )}
@@ -390,7 +410,7 @@ function InvoicePage({
           <tfoot>
             <tr>
               <td
-                colSpan={useUnitColumns ? 8 : 7}
+                colSpan={columnCount - 1}
                 className="border border-black px-2 py-1 text-right font-bold"
               >
                 TOTAL (RM)
@@ -472,18 +492,37 @@ const SUPPORT_SERVICES_UNIT_LABELS: Record<string, string> = {
   "Monthly Training Allocation": "RM/Month",
 };
 
+const OT_RATE_TYPES = new Set(["Normal OT Hours", "Sun/PH OT Hours"]);
+
+/**
+ * The OT HOURS cell: hours with their unit on the two OT lines, "-" on an OT
+ * line whose worker has no Basic Salary to work a rate from (the report shows
+ * no hours there either), and blank on every other line.
+ */
+function otHoursCell(row: ProposalRow): string {
+  if (!OT_RATE_TYPES.has(row.rateType ?? "")) return "";
+  if (row.otHours == null) return "-";
+  const hours = Number(row.otHours).toLocaleString("en-MY", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+  return `${hours} ${Number(row.otHours) === 1 ? "Hour" : "Hours"}`;
+}
+
 function InvoiceItemGroup({
   itemNumber,
   worker,
   rows,
   isSupportServices,
   isDirectSor,
+  showOtHours,
 }: {
   itemNumber: number;
   worker: string;
   rows: ProposalRow[];
   isSupportServices: boolean;
   isDirectSor: boolean;
+  showOtHours: boolean;
 }) {
   const position = rows[0]?.parentPosition || rows[0]?.position || "";
   const hasWorkerName = !!rows[0]?.workerName;
@@ -502,7 +541,7 @@ function InvoiceItemGroup({
         </td>
         <td
           className="border border-black px-1 py-1"
-          colSpan={useUnitColumns ? 8 : 7}
+          colSpan={(useUnitColumns ? 8 : 7) + (showOtHours ? 1 : 0)}
         >
           {hasWorkerName && (
             <span className="font-bold block">
@@ -534,6 +573,11 @@ function InvoiceItemGroup({
             <td className="border border-black px-1 py-1 text-center">
               {row.uom || ""}
             </td>
+            {showOtHours && (
+              <td className="border border-black px-1 py-1 text-center whitespace-nowrap">
+                {otHoursCell(row)}
+              </td>
+            )}
             {useUnitColumns ? (
               <>
                 <td className="border border-black px-1 py-1 text-center">

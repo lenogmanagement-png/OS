@@ -38,6 +38,16 @@ export const manpowerProposalsTable = pgTable("manpower_proposals", {
   totalAmount: numeric("total_amount", { precision: 18, scale: 2 })
     .notNull()
     .default("0"),
+  /**
+   * Support Services invoice lines only: the OT hours on a Normal OT / Sun/PH
+   * OT line, taken at Import from the job completion claim's Payroll Summary
+   * Report (OT amount ÷ (Basic Salary ÷ 26 ÷ 8 × 1.5 or 2.0) — see
+   * `supportServicesOtHours.ts`). Shown in the invoice's OT HOURS column and
+   * never part of the line's total. Null on every other line, on OT lines
+   * whose worker has no Basic Salary, and on invoices imported before this
+   * column existed, which keep printing without it.
+   */
+  otHours: numeric("ot_hours", { precision: 10, scale: 2 }),
   // Invoice lines auto-sync from the MCS Final Claim every time it's
   // accepted — EXCEPT lines the user has directly edited through the
   // Invoice Line Items table, which are protected from being overwritten

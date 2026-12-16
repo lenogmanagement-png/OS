@@ -74,6 +74,7 @@ function computeProposal(row: Record<string, any>): Record<string, any> {
     qty: toNum(row.qty),
     duration: toNum(row.duration),
     unitPrice: toNum(row.unitPrice),
+    otHours: toNum(row.otHours),
     totalAmount: row.category === "invoice" && row.totalAmount != null
       ? Number(row.totalAmount)
       : parseFloat(totalAmount.toFixed(2)),
