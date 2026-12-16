@@ -100,6 +100,10 @@ function totalsFor(line: {
   emplyrSocso: string | number;
   emplyrEis: string | number;
   hrdf: string | number;
+  otherDeduction?: string | number | null;
+  skbbk?: string | number | null;
+  zakat?: string | number | null;
+  cp38?: string | number | null;
   additions: HrPayrollAdjustment[] | null;
   deductions: HrPayrollAdjustment[] | null;
 }) {
@@ -109,8 +113,17 @@ function totalsFor(line: {
     num(line.otSunPh) +
     sum(line.additions ?? []) -
     sum(line.deductions ?? []);
+  // Infotech's other employee deductions (ECS rows from HRMS) come off nett only.
   const nett =
-    gross - num(line.empEpf) - num(line.empSocso) - num(line.empEis) - num(line.pcb);
+    gross -
+    num(line.empEpf) -
+    num(line.empSocso) -
+    num(line.empEis) -
+    num(line.pcb) -
+    num(line.otherDeduction) -
+    num(line.skbbk) -
+    num(line.zakat) -
+    num(line.cp38);
   const total =
     gross +
     num(line.emplyrEpf) +
@@ -536,6 +549,12 @@ router.get("/hr/payroll-summary/:year/:month", async (req, res): Promise<void> =
           additions: line.additions ?? [],
           deductions: line.deductions ?? [],
           remark: line.remark,
+          otherDeduction: line.otherDeduction,
+          skbbk: line.skbbk,
+          zakat: line.zakat,
+          cp38: line.cp38,
+          ecsStatus: line.ecsStatus,
+          ecsSource: line.ecsSource,
           importedAt: line.importedAt ? line.importedAt.toISOString() : null,
           importedFrom: line.importedFrom,
           updatedAt: line.updatedAt.toISOString(),
@@ -561,6 +580,12 @@ router.get("/hr/payroll-summary/:year/:month", async (req, res): Promise<void> =
         additions: [] as HrPayrollAdjustment[],
         deductions: [] as HrPayrollAdjustment[],
         remark: null,
+        otherDeduction: null,
+        skbbk: null,
+        zakat: null,
+        cp38: null,
+        ecsStatus: null,
+        ecsSource: null,
         importedAt: null,
         importedFrom: null,
         updatedAt: null,
@@ -570,6 +595,27 @@ router.get("/hr/payroll-summary/:year/:month", async (req, res): Promise<void> =
 
   res.json({ year: period.year, month: period.month, contractId, rows });
 });
+
+/**
+ * A row HRMS's ECS payroll wrote is HRMS's: it is corrected there, through
+ * its review and approval, never edited, cleared or re-imported here.
+ */
+async function ecsLocked(year: number, month: number, manpowerId: number): Promise<string | null> {
+  const [row] = await db
+    .select({ status: hrPayrollSummaryLinesTable.ecsStatus, id: hrPayrollSummaryLinesTable.ecsWorkerMonthId })
+    .from(hrPayrollSummaryLinesTable)
+    .where(
+      and(
+        eq(hrPayrollSummaryLinesTable.periodYear, year),
+        eq(hrPayrollSummaryLinesTable.periodMonth, month),
+        eq(hrPayrollSummaryLinesTable.manpowerId, manpowerId),
+      ),
+    );
+  return row?.id != null ? (row.status ?? "reviewed") : null;
+}
+
+const ECS_LOCKED_ERROR =
+  "This month comes from HRMS ECS payroll and is locked here. Correct it in HRMS (ECS Payroll Review & Approval).";
 
 /** The stored shape of one keyed-in row, from whatever the client sent. */
 function normalizeBody(body: Record<string, unknown>) {
@@ -619,6 +665,10 @@ router.put(
       return;
     }
 
+    if (await ecsLocked(period.year, period.month, manpowerId)) {
+      res.status(409).json({ error: ECS_LOCKED_ERROR });
+      return;
+    }
     const values = normalizeBody((req.body ?? {}) as Record<string, unknown>);
     const [row] = await db
       .insert(hrPayrollSummaryLinesTable)
@@ -652,6 +702,10 @@ router.delete(
     const manpowerId = Number(req.params.manpowerId);
     if (!period || !Number.isInteger(manpowerId)) {
       res.status(400).json({ error: "Invalid period or worker" });
+      return;
+    }
+    if (await ecsLocked(period.year, period.month, manpowerId)) {
+      res.status(409).json({ error: ECS_LOCKED_ERROR });
       return;
     }
     await db
@@ -1150,6 +1204,10 @@ router.post(
         continue;
       }
       seen.add(manpowerId);
+      if (await ecsLocked(period.year, period.month, manpowerId)) {
+        skipped.push({ manpowerId, reason: "From HRMS ECS payroll (locked)" });
+        continue;
+      }
 
       const values = normalizeBody(r);
       await db

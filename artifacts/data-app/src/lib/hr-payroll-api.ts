@@ -94,10 +94,29 @@ export interface PayrollRow {
   additions: PayrollAdjustment[];
   deductions: PayrollAdjustment[];
   remark: string | null;
+  /** Infotech's other employee deductions, on rows from HRMS ECS payroll. Off nett only. */
+  otherDeduction?: string | null;
+  skbbk?: string | null;
+  zakat?: string | null;
+  cp38?: string | null;
+  /** Set on a row from HRMS ECS payroll, which is locked here. */
+  ecsStatus?: "reviewed" | "approved" | "rejected" | null;
+  ecsSource?: {
+    code?: string;
+    contractCode?: string;
+    basicReference?: string;
+    otReference?: string;
+  } | null;
   importedAt: string | null;
   importedFrom: string | null;
   updatedAt: string | null;
 }
+
+export const ECS_STATUS_LABELS = {
+  reviewed: "Reviewed",
+  approved: "Approved",
+  rejected: "Rejected",
+} as const;
 
 export interface PayrollMonthResponse {
   year: number;
@@ -299,7 +318,8 @@ const sumAdj = (list: PayrollAdjustment[] | null | undefined) =>
  * month cards, and this exists so an edit updates the row before it is saved.
  *
  *   gross = basic + OT normal + OT Sun/PH + additions − deductions
- *   nett  = gross − employee EPF/SOCSO/EIS − PCB
+ *   nett  = gross − employee EPF/SOCSO/EIS − PCB − other deductions (Ded,
+ *           SKBBK, Zakat, CP38; HRMS ECS rows only)
  *   total = gross + employer EPF/SOCSO/EIS + HRDF
  */
 export function payrollTotals(row: {
@@ -314,6 +334,10 @@ export function payrollTotals(row: {
   emplyrSocso: string | number | null;
   emplyrEis: string | number | null;
   hrdf: string | number | null;
+  otherDeduction?: string | number | null;
+  skbbk?: string | number | null;
+  zakat?: string | number | null;
+  cp38?: string | number | null;
   additions?: PayrollAdjustment[] | null;
   deductions?: PayrollAdjustment[] | null;
 }) {
@@ -324,7 +348,15 @@ export function payrollTotals(row: {
     sumAdj(row.additions) -
     sumAdj(row.deductions);
   const nettWages =
-    gross - toNum(row.empEpf) - toNum(row.empSocso) - toNum(row.empEis) - toNum(row.pcb);
+    gross -
+    toNum(row.empEpf) -
+    toNum(row.empSocso) -
+    toNum(row.empEis) -
+    toNum(row.pcb) -
+    toNum(row.otherDeduction) -
+    toNum(row.skbbk) -
+    toNum(row.zakat) -
+    toNum(row.cp38);
   const totalCost =
     gross +
     toNum(row.emplyrEpf) +

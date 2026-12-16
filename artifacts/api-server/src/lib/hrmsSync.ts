@@ -16,6 +16,7 @@ import {
 } from "@workspace/db/manpower-activity";
 import { logger } from "./logger";
 import { pullIcpSnapshot } from "./icpSrfCosts";
+import { pullEcsSnapshot } from "./ecsPayroll";
 import { linkedIdentities, manpowerIdentity } from "../routes/manpower";
 
 /* ── HRMS → ODOS: External Manpower sync ──────────────────────────────────
@@ -581,6 +582,8 @@ export type PullResult =
       deletionsWithheld: number;
       /** HRMS Independent Contractor Payroll costs per SRF (lib/icpSrfCosts.ts). */
       icp?: { ok: boolean; received: number; applied: number; error?: string };
+      /** HRMS ECS payroll per worker month (lib/ecsPayroll.ts). */
+      ecs?: { ok: boolean; received: number; applied: number; waiting: number; error?: string };
       finishedAt: string;
     }
   | { ok: false; error: string; message: string; finishedAt: string };
@@ -690,6 +693,10 @@ async function pull(url: string, secret: string): Promise<PullResult> {
     logger.warn({ err }, "HRMS ICP snapshot failed");
     return { ok: false, received: 0, applied: 0, error: "failed" };
   });
+  const ecs = await pullEcsSnapshot(url, secret, PULL_TIMEOUT_MS).catch((err) => {
+    logger.warn({ err }, "HRMS ECS payroll snapshot failed");
+    return { ok: false, received: 0, applied: 0, waiting: 0, error: "failed" };
+  });
   logger.info(
     { seq, received: body.records.length, applied, unreadable, deleted, linkedByIc, deletionsWithheld },
     "HRMS snapshot applied",
@@ -704,6 +711,7 @@ async function pull(url: string, secret: string): Promise<PullResult> {
     linkedByIc,
     deletionsWithheld,
     icp,
+    ecs,
     finishedAt: new Date().toISOString(),
   };
 }

@@ -18,6 +18,7 @@ import {
   type RawBodyRequest,
 } from "../lib/hrmsSync";
 import { applyIcpSrfCost, parseIcpSrfCostRecord } from "../lib/icpSrfCosts";
+import { applyEcsMonth, ecsPayrollStatus, parseEcsMonthRecord } from "../lib/ecsPayroll";
 
 /* ── HRMS → ODOS push receiver ────────────────────────────────────────────
    `POST /api/integrations/hrms/v1/external-manpower`. Public, because the
@@ -77,6 +78,19 @@ router.post("/external-manpower", async (req: RawBodyRequest, res): Promise<void
     }
     outcome = await applyIcpSrfCost(record);
     logger.info({ eventId, srfId: record.srfId, seq: record.seq, outcome }, "HRMS ICP cost");
+  } else if (event === "ecs_payroll_month.upserted") {
+    const record = parseEcsMonthRecord(body.record);
+    if (!record) {
+      res.status(400).json({ error: "record needs workerMonthId and seq" });
+      return;
+    }
+    // "unplaced" is still a 2xx: the record is kept and placed on a later
+    // pull once its contract exists, so HRMS need not retry it.
+    outcome = await applyEcsMonth(record);
+    logger.info(
+      { eventId, workerMonthId: record.workerMonthId, seq: record.seq, outcome },
+      "HRMS ECS payroll month",
+    );
   } else {
     outcome = "ignored";
     logger.info({ eventId, event }, "HRMS event ignored");
@@ -133,6 +147,7 @@ hrmsSyncAdminRouter.get("/admin/hrms-sync", requireSuperAdmin, async (_req, res)
       lastSeq: people.maxSeq == null ? null : Number(people.maxSeq),
     },
     linkedPlacements: placements.linked,
+    ecsPayroll: await ecsPayrollStatus(),
     lastPush: hrmsSyncState.lastPush,
     lastPull: hrmsSyncState.lastPull,
   });

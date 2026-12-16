@@ -70,6 +70,8 @@ export interface PayrollMonthOption {
   employerContributions: number;
   /** The two above. Never includes the employee's own deductions. */
   total: number;
+  /** From HRMS ECS payroll: its review tag. Null for a month keyed in ODOS. */
+  ecsStatus?: "reviewed" | "approved" | "rejected" | null;
 }
 
 /** What the lookup knows about one name written on the sheet. */
@@ -342,7 +344,28 @@ export default function McsPayrollImportDialog({
                             This sheet’s month
                           </span>
                         )}
+                        {m.ecsStatus && (
+                          <span
+                            className={cn(
+                              "rounded-sm px-1.5 py-0.5 text-[10px] font-medium",
+                              m.ecsStatus === "approved"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : m.ecsStatus === "rejected"
+                                  ? "bg-red-100 text-red-800"
+                                  : "bg-blue-100 text-blue-800",
+                            )}
+                          >
+                            ECS {m.ecsStatus === "approved" ? "Approved" : m.ecsStatus === "rejected" ? "Rejected" : "Reviewed"}
+                          </span>
+                        )}
                       </div>
+                      {m.ecsStatus && m.ecsStatus !== "approved" && (
+                        <div className="text-[11px] text-amber-700 mt-0.5">
+                          {m.ecsStatus === "rejected"
+                            ? "HRMS rejected this payroll. Pick it only if you know it stands."
+                            : "Reviewed in HRMS but not yet approved. It may still change."}
+                        </div>
+                      )}
                       <div className="text-xs text-muted-foreground mt-0.5">
                         Gross RM {money(m.gross)} + employer contributions RM{" "}
                         {money(m.employerContributions)}

@@ -39,6 +39,7 @@ export type HrPayrollAdjustment = { label: string; amount: number };
  * `pimsValidity` and open-action-item `overdue` follow:
  *   gross = basicSalary + otNormal + otSunPh + additions − deductions
  *   nett  = gross − empEpf − empSocso − empEis − pcb
+ *           − otherDeduction − skbbk − zakat − cp38
  *   total = gross + emplyrEpf + emplyrSocso + emplyrEis + hrdf
  */
 export const hrPayrollSummaryLinesTable = pgTable(
@@ -91,6 +92,26 @@ export const hrPayrollSummaryLinesTable = pgTable(
     deductions: jsonb("deductions").$type<HrPayrollAdjustment[] | null>(),
 
     remark: text("remark"),
+
+    // ── From HRMS ECS payroll (Dec 2026). Additive, defaulted. ──
+    /**
+     * Employee deductions Infotech prints that the columns above have no home
+     * for: "Ded" (other deductions), SKBBK, Zakat and CP38. They come off
+     * Nett Wages only; the company's Total Cost is unchanged.
+     */
+    otherDeduction: numeric("other_deduction", { precision: 18, scale: 2 }).notNull().default("0"),
+    skbbk: numeric("skbbk", { precision: 18, scale: 2 }).notNull().default("0"),
+    zakat: numeric("zakat", { precision: 18, scale: 2 }).notNull().default("0"),
+    cp38: numeric("cp38", { precision: 18, scale: 2 }).notNull().default("0"),
+    /**
+     * Set when the row came from HRMS's ECS payroll approval: the HRMS worker
+     * month it mirrors and that month's tag (reviewed, approved, rejected).
+     * Such a row is HRMS's and is locked here: no edit, clear or import.
+     */
+    ecsWorkerMonthId: integer("ecs_worker_month_id"),
+    ecsStatus: text("ecs_status"),
+    /** Everything HRMS sent for it, including the full Infotech row. */
+    ecsSource: jsonb("ecs_source").$type<Record<string, unknown> | null>(),
 
     /**
      * Set when the row's figures came from a PDF import rather than being
