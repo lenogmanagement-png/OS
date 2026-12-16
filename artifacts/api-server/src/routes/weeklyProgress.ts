@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import { sql, isNotNull } from "drizzle-orm";
+import { activeInMonth } from "@workspace/db/manpower-activity";
 import { db, contractsTable, manpowerTable } from "@workspace/db";
 import { isJobCompleted, hasStarted } from "../lib/srfRules";
 import { cumulativeProgress } from "../lib/weeklyProgressCumulative";
@@ -357,8 +358,8 @@ router.get(
  * a non-cancelled "Monthly Manpower" SRF of their own contract, dated in that
  * month (start date, else SRF date), lists them by name in its manpower
  * rows; an SRF with a PO No. gives them a PO. Names are matched trimmed and
- * case-insensitively, exactly as the tracker does. Active = status Active and
- * not discarded. `?month=YYYY-MM` picks another month; default is next month
+ * case-insensitively, exactly as the tracker does. Active = `activeInMonth`
+ * for the month asked about (a dated leaver counts up to their last month). `?month=YYYY-MM` picks another month; default is next month
  * in Malaysian time.
  */
 router.get(
@@ -399,8 +400,9 @@ router.get(
     const people = (await db.select().from(manpowerTable)).filter(
       (m) =>
         masterIds.has(m.contractId) &&
-        (m.status || "Active") === "Active" &&
-        !m.discardedAt,
+        // Active in the month asked about: someone leaving on 31 December is
+        // not chased for a January PO (lib/db/src/manpowerActivity.ts).
+        activeInMonth(m, month),
     );
 
     const code = (m: (typeof masters)[number]) =>

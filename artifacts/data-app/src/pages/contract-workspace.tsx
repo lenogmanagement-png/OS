@@ -105,6 +105,7 @@ import { useAuth } from "@/components/auth-provider";
 import { isContractSuperAdmin } from "@/lib/auth-api";
 import { useBulkEdit, BulkEditControls } from "@/lib/use-bulk-edit";
 import { manpowerContractPeriodError } from "../../../../lib/db/src/manpower-contract-period";
+import { leaverLabel } from "@workspace/db/manpower-activity";
 
 const PARENT_TABS = [
   { id: "overview", label: "Overview", icon: ClipboardList },
@@ -2606,6 +2607,18 @@ function ManpowerTable({
                               >
                                 {row.status || "Active"}
                               </span>
+                              {leaverLabel(row) && (
+                                <div
+                                  className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                                  title={
+                                    row.inactiveSource === "hrms_termination"
+                                      ? "Terminated in HRMS. Shown in every month up to the last working day."
+                                      : "Shown in every month up to the last working day."
+                                  }
+                                >
+                                  {leaverLabel(row)}
+                                </div>
+                              )}
                             </td>
                           )}
                           <td className="px-3 py-2">

@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:weekly-progress": "node ./test-weekly-progress.mjs",
     "test:hrms-sync": "node ./test-hrms-sync.mjs",
+    "test:icp-srf": "node ./test-icp-srf.mjs",
     "test:manpower": "node ./test-manpower.mjs",
     "test:manpower-browser": "node ./test-manpower-browser.mjs",
     "test:operation-report": "node ./test-operation-report.mjs",

@@ -82,6 +82,7 @@ export function PresentationModeToggle() {
   const { presenting, setPresenting } = usePresentationMode();
   return (
     <label
+      data-tour="header-present"
       className={`flex items-center gap-1.5 rounded-md px-2 py-1 cursor-pointer transition-colors ${
         presenting
           ? "bg-amber-100 text-amber-800 dark:bg-amber-400/20 dark:text-amber-200"

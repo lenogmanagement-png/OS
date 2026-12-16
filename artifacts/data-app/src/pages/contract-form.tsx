@@ -57,6 +57,7 @@ import {
   getGetProposalsByContractQueryKey,
   useGetManpowerByContract,
   useGetSorByContract,
+  type ContractIcpPayroll,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -2975,6 +2976,104 @@ function InvoiceRevisionHistory({
   );
 }
 
+const ICP_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const ICP_REVENUE_LABEL: Record<string, string> = {
+  approved_invoice: "approved invoice",
+  invoice: "invoice",
+  mcs_claim: "MCS final claim",
+};
+
+/**
+ * Independent Contractor Payroll from HRMS, next to the SRF's own Cost and
+ * never in place of it (Jason, 15 Dec 2026). Read only: HRMS owns the
+ * payroll, and this is what it last sent (server lib/icpSrfCosts.ts).
+ * Only Approved and Paid count as cost; In preparation is shown for HR's
+ * benefit and counts for nothing. Hidden while presenting to a client.
+ */
+function IcpPayrollPanel({
+  icp,
+  fmt,
+}: {
+  icp: ContractIcpPayroll;
+  fmt: (n: number | null, pct?: boolean) => string;
+}) {
+  const marginLow = icp.actualMargin != null && icp.actualMargin < 0.05;
+  return (
+    <div className="sm:col-span-2 rounded-lg border border-sky-300/60 bg-sky-50/60 dark:bg-sky-400/10 p-3 space-y-2 text-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="font-semibold">Independent Contractor Payroll (from HRMS)</p>
+        <span className="text-xs rounded-full border px-2 py-0.5">
+          Contractor Payroll: {icp.status}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+        <div className="rounded border bg-background p-2">
+          <p className="text-[10px] uppercase text-muted-foreground">Approved, not paid</p>
+          <p className="font-bold">{fmt(icp.approved)}</p>
+        </div>
+        <div className="rounded border bg-background p-2">
+          <p className="text-[10px] uppercase text-muted-foreground">Paid to contractors</p>
+          <p className="font-bold">{fmt(icp.paid)}</p>
+        </div>
+        <div className="rounded border bg-background p-2">
+          <p className="text-[10px] uppercase text-muted-foreground">
+            ICP Cost (+{(icp.miscRate * 100).toFixed(0)}% misc)
+          </p>
+          <p className="font-bold">{icp.payrollCost > 0 ? fmt(icp.actualTotalCost) : "—"}</p>
+        </div>
+        <div className="rounded border bg-background p-2">
+          <p className="text-[10px] uppercase text-muted-foreground">ICP Margin</p>
+          <p className={`font-bold ${icp.actualMargin == null ? "" : marginLow ? "text-red-500" : "text-emerald-600"}`}>
+            {icp.payrollCost <= 0
+              ? "—"
+              : icp.actualMargin == null
+                ? "Not yet prepared"
+                : fmt(icp.actualMargin, true)}
+          </p>
+        </div>
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        {icp.revenueSource
+          ? `Margin is measured against the ${ICP_REVENUE_LABEL[icp.revenueSource] ?? icp.revenueSource} (${fmt(icp.revenue)}).`
+          : "Margin shows once the SRF claim is plotted: an approved invoice, an invoice or the MCS final claim."}
+        {icp.preparing > 0 && ` ${fmt(icp.preparing)} is still being prepared in HRMS and is not counted yet.`}
+        {marginLow && " Below the 5% margin floor."}
+      </p>
+      {icp.groups.length > 0 && (
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-left text-muted-foreground">
+              <th className="py-1">HRMS payroll group</th>
+              <th>Month</th>
+              <th className="text-right">Workers</th>
+              <th className="text-right">Approved</th>
+              <th className="text-right">Paid</th>
+            </tr>
+          </thead>
+          <tbody>
+            {icp.groups.map((g) => (
+              <tr key={g.groupId} className="border-t">
+                <td className="py-1">
+                  {g.reference}
+                  {g.additional && (
+                    <span className="ml-1 rounded bg-amber-100 dark:bg-amber-400/20 px-1 text-[10px]">
+                      additional payment
+                    </span>
+                  )}
+                </td>
+                <td>{ICP_MONTHS[g.month - 1]} {g.year}</td>
+                <td className="text-right">{g.workers}</td>
+                <td className="text-right">{fmt(Number(g.approved))}</td>
+                <td className="text-right">{fmt(Number(g.paid))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 function Stage6({
   register,
   control,
@@ -3000,6 +3099,7 @@ function Stage6({
   invoiceRevisionHistory,
   sorType,
   parentManpower,
+  icpPayroll,
 }: {
   register: Register;
   control: Control;
@@ -3046,6 +3146,8 @@ function Stage6({
     | null;
   sorType?: string | null;
   parentManpower?: { id: number; name?: string | null; position: string }[];
+  /** HRMS Independent Contractor Payroll on this SRF; see IcpPayrollPanel. */
+  icpPayroll?: ContractIcpPayroll | null;
 }) {
   const sorContractId = parentContractId || contractId;
   const { user } = useAuth();
@@ -3213,6 +3315,7 @@ function Stage6({
             </div>
           ))}
         </div>
+        {!presenting && icpPayroll && <IcpPayrollPanel icp={icpPayroll} fmt={fmt} />}
         {id && (
           <InvoiceStageBox
             contractId={id}
@@ -4991,6 +5094,7 @@ export default function ContractForm({ embed }: { embed?: ContractFormEmbed }) {
                     invoiceRevisionHistory={vals.invoiceRevisionHistory}
                     sorType={effectiveSorType}
                     parentManpower={parentManpower ?? []}
+                    icpPayroll={record?.icpPayroll ?? null}
                   />
                 )}
                 {activeStage === 6 && (

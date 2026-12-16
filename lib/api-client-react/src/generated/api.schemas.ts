@@ -19,7 +19,47 @@ export type ContractContractOwnersItem = {
   email?: string;
 };
 
+export type ContractIcpPayrollStatus =
+  | "Not started"
+  | "In preparation"
+  | "Approved"
+  | "Partly paid"
+  | "Paid";
+
+/** HRMS Independent Contractor Payroll on an SRF (server lib/icpSrfCosts.ts). Hand-maintained. */
+export interface ContractIcpPayroll {
+  preparing: number;
+  approved: number;
+  paid: number;
+  /** Approved plus paid grand totals: what counts as cost. */
+  payrollCost: number;
+  miscRate: number;
+  /** payrollCost with the SRF's Misc Cost on top. */
+  actualTotalCost: number;
+  revenue: number | null;
+  revenueSource: "approved_invoice" | "invoice" | "mcs_claim" | null;
+  actualProfit: number | null;
+  actualMargin: number | null;
+  status: ContractIcpPayrollStatus;
+  workers: number;
+  groups: {
+    groupId: number;
+    reference: string;
+    category: string;
+    year: number;
+    month: number;
+    workers: number;
+    preparing: string;
+    approved: string;
+    paid: string;
+    additional: boolean;
+  }[];
+  receivedAt: string;
+}
+
 export interface Contract {
+  /** HRMS Independent Contractor Payroll; null when HRMS has sent none. */
+  icpPayroll?: ContractIcpPayroll | null;
   supportServicesFinancials?: {
     invoiceBreakdown?: {
       overtimeAndTraining: number;
