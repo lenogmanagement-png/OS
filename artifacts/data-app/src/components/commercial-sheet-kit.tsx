@@ -48,6 +48,8 @@ export type SheetPalette = {
   countBorder: string;
   /** The projection: the one line that is not a measurement. */
   projection: string;
+  /** The contract value ceiling the projection stops at. */
+  ceiling: string;
   dark: boolean;
 };
 
@@ -66,6 +68,7 @@ const DARK: Omit<SheetPalette, "dark"> = {
   countFill: "#05090A",
   countBorder: "#FFFFFF",
   projection: "#FFFFFF",
+  ceiling: "#F87171",
 };
 
 /**
@@ -94,6 +97,7 @@ const LIGHT: Omit<SheetPalette, "dark"> = {
   countFill: "#FFFFFF",
   countBorder: "#0D6C54",
   projection: "#334155",
+  ceiling: "#B42318",
 };
 
 export function useSheetPalette(): SheetPalette {
@@ -665,7 +669,7 @@ export function SheetLegend({
  * curve stays legible rather than merging into the line.
  */
 export function SheetStageLabels(props: any) {
-  const { xAxisMap, yAxisMap, offset, rows, p, stages, projectionLabel } = props;
+  const { xAxisMap, yAxisMap, offset, rows, p, stages, projectionLabel, ceilingLabel } = props;
   const xAxis: any = Object.values(xAxisMap ?? {})[0];
   const yAxis: any = Object.values(yAxisMap ?? {})[0];
   if (!xAxis || !yAxis || !rows?.length) return null;
@@ -719,31 +723,67 @@ export function SheetStageLabels(props: any) {
       })}
 
       {projectionLabel && (
-        <g
-          transform={`translate(${(offset?.left ?? 0) + 10}, ${
-            (offset?.top ?? 0) + (offset?.height ?? 0) / 2
-          })`}
-        >
-          <rect x={-4} y={-11} width={196} height={22} rx={4} fill={p.page} opacity={0.82} />
-          <line
-            x1={0}
-            y1={0}
-            x2={18}
-            y2={0}
-            stroke={p.projection}
-            strokeWidth={1.6}
-            strokeDasharray="5 3"
-          />
-          <text
-            x={24}
-            y={0}
-            dominantBaseline="central"
-            fontSize={7.5}
-            fill={p.ink}
-          >
-            Projected PO Value · 12 months · Monthly rate ±10%
+        <ProjectionKey
+          x={(offset?.left ?? 0) + 10}
+          // Top left: the curves all rise to the right, so it stays clear
+          // of them, and sits under the ceiling line when that tops the axis.
+          y={(offset?.top ?? 0) + 22}
+          text={projectionLabel}
+          ceilingText={ceilingLabel}
+          ground={p.page}
+          ink={p.ink}
+          line={p.projection}
+          ceiling={p.ceiling}
+        />
+      )}
+    </g>
+  );
+}
+
+/**
+ * The projection's key, inside the plot on the left: the dashed line with its
+ * rate and horizon, the shaded range, and the contract value ceiling when the
+ * chart has one. The four stages are named by the cards under the chart; these
+ * are the only marks with nothing else to name them. Shared by the dashboard
+ * and the dark PDF report so the two say the same thing.
+ */
+export function ProjectionKey({
+  x,
+  y,
+  text,
+  ceilingText,
+  ground,
+  ink,
+  line,
+  ceiling,
+}: {
+  x: number;
+  y: number;
+  text: string;
+  ceilingText?: string | null;
+  ground: string;
+  ink: string;
+  line: string;
+  ceiling: string;
+}) {
+  const rows = ceilingText ? 2 : 1;
+  // 7.5px text runs at about 3.9px a character; the swatch takes 24.
+  const width = 32 + 3.9 * Math.max(text.length, ceilingText?.length ?? 0);
+  return (
+    <g transform={`translate(${x}, ${y})`}>
+      <rect x={-4} y={-11} width={width} height={rows * 14 + 8} rx={4} fill={ground} opacity={0.82} />
+      <rect x={0} y={-4} width={18} height={8} fill={line} fillOpacity={0.14} />
+      <line x1={0} y1={0} x2={18} y2={0} stroke={line} strokeWidth={1.6} strokeDasharray="5 3" />
+      <text x={24} y={0} dominantBaseline="central" fontSize={7.5} fill={ink}>
+        {text}
+      </text>
+      {ceilingText && (
+        <>
+          <line x1={0} y1={14} x2={18} y2={14} stroke={ceiling} strokeWidth={1.2} strokeDasharray="6 3" />
+          <text x={24} y={14} dominantBaseline="central" fontSize={7.5} fill={ink}>
+            {ceilingText}
           </text>
-        </g>
+        </>
       )}
     </g>
   );

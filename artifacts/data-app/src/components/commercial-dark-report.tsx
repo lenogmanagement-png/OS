@@ -32,7 +32,8 @@ import {
   YAxis,
   CartesianGrid,
   LabelList,
-  ErrorBar,
+  ReferenceLine,
+  ReferenceDot,
 } from "recharts";
 import {
   Dialog,
@@ -43,9 +44,22 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { printArea } from "@/lib/print-utils";
-import { compactAmount, StackedBarLabels, barTopLabel, pointLabel } from "@/components/commercial-sheet-kit";
+import {
+  compactAmount,
+  StackedBarLabels,
+  barTopLabel,
+  pointLabel,
+  ProjectionKey,
+  SHEET_DARK,
+} from "@/components/commercial-sheet-kit";
 import { orderJobTypes } from "@/lib/chart-palette";
-import { buildProjectedStageRows } from "@/lib/forecast";
+import {
+  buildProjectedStageRows,
+  projectionKeyText,
+  ceilingOnChart,
+  ceilingKeyText,
+  type ProjectionBounds,
+} from "@/lib/forecast";
 /**
  * The company logo (square, on its own white ground — a JPEG, so no
  * transparency). The masthead shows it on a small white tile; see Sheet.
@@ -153,7 +167,7 @@ const STAGES = [
  *    the line.
  */
 function StageLabels(props: any) {
-  const { xAxisMap, yAxisMap, offset, rows } = props;
+  const { xAxisMap, yAxisMap, offset, rows, projectionLabel, ceilingLabel } = props;
   const xAxis: any = Object.values(xAxisMap ?? {})[0];
   const yAxis: any = Object.values(yAxisMap ?? {})[0];
   if (!xAxis || !yAxis || !rows?.length) return null;
@@ -211,34 +225,19 @@ function StageLabels(props: any) {
           are named by the cards below, and this line is the only mark on the
           sheet with nothing else to name it. Inside rather than under, so it
           sits with the line it describes. */}
-      {rows.some((row: { projected: number | null }) => row.projected != null) && (
-        <g
-          transform={`translate(${(offset?.left ?? 0) + 10}, ${
-            (offset?.top ?? 0) + (offset?.height ?? 0) / 2
-          })`}
-        >
-          <rect
-            x={-4}
-            y={-11}
-            width={196}
-            height={22}
-            rx={4}
-            fill={PAGE}
-            opacity={0.82}
-          />
-          <line
-            x1={0}
-            y1={0}
-            x2={18}
-            y2={0}
-            stroke={INK}
-            strokeWidth={1.6}
-            strokeDasharray="5 3"
-          />
-          <text x={24} y={0} dominantBaseline="central" fontSize={7.5} fill={INK}>
-            Projected PO Value · 12 months · Monthly rate ±10%
-          </text>
-        </g>
+      {projectionLabel && (
+        <ProjectionKey
+          x={(offset?.left ?? 0) + 10}
+          // Top left: the curves all rise to the right, so it stays clear
+          // of them, and sits under the ceiling line when that tops the axis.
+          y={(offset?.top ?? 0) + 22}
+          text={projectionLabel}
+          ceilingText={ceilingLabel}
+          ground={PAGE}
+          ink={INK}
+          line={INK}
+          ceiling={SHEET_DARK.ceiling}
+        />
       )}
     </g>
   );
@@ -293,7 +292,10 @@ type SCurveData = {
     srf: number | null;
     sc: number | null;
     payment: number | null;
+    poMonthly?: number;
   }[];
+  /** What the PO projection may not cross; see projectionBoundsFor. */
+  projectionBounds?: ProjectionBounds;
   counts: { po: number; srf: number; sc: number; payment: number };
   totals: { po: number; srf: number; sc: number; payment: number };
   implausibleDates: number;
@@ -1600,7 +1602,11 @@ export function CommercialDarkReport({
    * between two curves is value that has cleared one stage and not the next,
    * and that is unreadable at a quarter of a page.
    */
-  const stageRows = buildProjectedStageRows(sCurve.data?.series ?? []);
+  const { rows: stageRows, projection: poProjection } = buildProjectedStageRows(
+    sCurve.data?.series ?? [],
+    sCurve.data?.projectionBounds,
+  );
+  const ceilingShown = ceilingOnChart(stageRows, poProjection);
 
   const sheetTwo =
     d && sCurve.data && !sCurveEmpty ? (
@@ -1670,7 +1676,8 @@ export function CommercialDarkReport({
                 sheet not already spoken for by a stage. Dashed for the same
                 reason — a solid white line among four solid coloured ones
                 would read as a fifth stage. */}
-            {/* The shaded band uses ±10% of the monthly PO rate. */}
+            {/* The projection's 80% range, measured from the spread of the
+                monthly PO figures (lib/forecast). */}
             <Area
               type="linear"
               dataKey="projectedBand"
@@ -1691,19 +1698,37 @@ export function CommercialDarkReport({
               dot={false}
               connectNulls
               isAnimationActive={false}
-            >
-              <ErrorBar
-                dataKey="projectedErr"
-                direction="y"
-                width={4}
-                stroke={INK}
-                strokeWidth={1}
-                strokeOpacity={0.7}
+            />
+            {ceilingShown && poProjection?.ceiling != null && (
+              <ReferenceLine
+                y={poProjection.ceiling}
+                stroke={SHEET_DARK.ceiling}
+                strokeWidth={1.2}
+                strokeDasharray="6 3"
+                ifOverflow="extendDomain"
               />
-            </Line>
+            )}
+            {ceilingShown && poProjection?.ceiling != null && poProjection.ceilingMonth && (
+              <ReferenceDot
+                x={poProjection.ceilingMonth}
+                y={poProjection.ceiling}
+                r={3.5}
+                fill={SHEET_DARK.ceiling}
+                stroke="none"
+              />
+            )}
             {/* Last, so the figures sit over every curve rather than under
                 the ones drawn after them. */}
-            <Customized component={(p: any) => <StageLabels {...p} rows={stageRows} />} />
+            <Customized
+              component={(p: any) => (
+                <StageLabels
+                  {...p}
+                  rows={stageRows}
+                  projectionLabel={poProjection ? projectionKeyText(poProjection, MYR) : null}
+                  ceilingLabel={ceilingKeyText(poProjection, sCurve.data?.projectionBounds, ceilingShown, MYR)}
+                />
+              )}
+            />
           </ComposedChart>
 
           {/* What each curve ended at, and how many SRFs built it — a curve
