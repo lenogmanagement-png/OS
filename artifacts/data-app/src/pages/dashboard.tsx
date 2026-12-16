@@ -21,7 +21,7 @@ import {
   LabelList,
   ErrorBar,
 } from "recharts";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useLayoutEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { DashboardSrfDrilldownDialog } from "@/pages/dashboard-srf-drilldown";
 import {
@@ -653,6 +653,92 @@ function Panel({
       <div className="mb-0.5">
         <CardTitle>{title}</CardTitle>
       </div>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A scroll box that grows down to the bottom of the page's scroll area.
+ *
+ * For a list that is the last thing on its tab: a fixed max height left most
+ * of a tall screen empty under it while the rows scrolled in a short window.
+ * Measured rather than done in CSS because nothing above it has a fixed
+ * height: the filter bar wraps, presentation mode drops the header, and the
+ * dashboard sits inside a contract's workspace too.
+ *
+ * The height is worked out in the scroll area's own coordinates (its scrollTop
+ * added back), so it is the same whether the page is scrolled or not, and the
+ * padding and borders of every box between this one and the scroll area are
+ * kept below it, so the card still closes with its own padding. It is a max
+ * height: a short list stays as short as its rows. It never goes under `min`,
+ * which is what the box used to be, so a small window is no worse than before.
+ */
+function FillToBottom({
+  min,
+  disabled = false,
+  className,
+  style,
+  children,
+}: {
+  min: number;
+  /** Keep `min` and skip measuring, e.g. while the page is laid out for paper. */
+  disabled?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [maxHeight, setMaxHeight] = useState(min);
+
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box || disabled) {
+      setMaxHeight(min);
+      return;
+    }
+
+    // The nearest ancestor that scrolls (the layout's <main>), else the page.
+    let area: HTMLElement | null = box.parentElement;
+    while (area) {
+      const oy = getComputedStyle(area).overflowY;
+      if (oy === "auto" || oy === "scroll") break;
+      area = area.parentElement;
+    }
+    const scroller = area ?? (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+
+    const measure = () => {
+      const isPage = scroller === document.scrollingElement || scroller === document.documentElement;
+      const areaTop = isPage ? 0 : scroller.getBoundingClientRect().top;
+      const areaHeight = isPage ? window.innerHeight : scroller.clientHeight;
+      const top = box.getBoundingClientRect().top - areaTop + scroller.scrollTop;
+
+      // Padding and borders below the box, up to and including the scroll area.
+      let below = 0;
+      for (let el = box.parentElement; el; el = el.parentElement) {
+        const cs = getComputedStyle(el);
+        below += (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+        if (el === scroller) break;
+      }
+
+      setMaxHeight(Math.max(min, Math.floor(areaHeight - top - below)));
+    };
+
+    measure();
+    // The scroll area changes size with the window and with presentation
+    // mode; its content changes when the filter bar above wraps.
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [min, disabled]);
+
+  return (
+    <div ref={ref} className={className} style={{ ...style, maxHeight }}>
       {children}
     </div>
   );
@@ -2133,7 +2219,12 @@ export function CommercialDashboard({
               title={`Pending Service Confirmation (${pendingSc.data?.length ?? 0})`}
             >
               {pendingSc.data && pendingSc.data.length > 0 ? (
-                <div className="max-h-[420px] overflow-auto rounded-lg border" style={{ borderColor: BORDER }}>
+                <FillToBottom
+                  min={420}
+                  disabled={pdfPreparing}
+                  className="overflow-auto rounded-lg border"
+                  style={{ borderColor: BORDER }}
+                >
                   <table className="w-full text-[11px] whitespace-nowrap border-collapse [&_th]:border-r [&_th]:border-border/60 [&_td]:border-r [&_td]:border-border/60">
                     <thead className="sticky top-0 z-10 bg-muted shadow-[0_1px_0_0_hsl(var(--border))]">
                       <tr className="border-b border-border bg-muted">
@@ -2222,7 +2313,7 @@ export function CommercialDashboard({
                       </tr>
                     </tfoot>
                   </table>
-                </div>
+                </FillToBottom>
               ) : (
                 <p
                   className="text-xs py-6 text-center"
