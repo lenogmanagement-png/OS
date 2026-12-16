@@ -539,6 +539,92 @@ router.get("/dashboard/monthly-trend", async (req, res): Promise<void> => {
  * it with what was actually billed. The later two are invoice-only because
  * neither stage exists before there is an invoice to submit.
  */
+/**
+ * What the PO projection on the Cumulative Value tab may not cross: the
+ * contract value still open to the contracts on the chart, and the date the
+ * last of them ends. PO received can never pass what the client awarded, and
+ * a contract receives nothing after it ends, so the projection stops at both.
+ *
+ * The ceiling is drawn on the chart's own scale. The chart's PO curve holds
+ * only the SRFs that survive the filters and carry a start date, so the value
+ * the same contracts consumed outside it (SRFs dated before Date From or after
+ * Date To, or with no start date) is taken off their ACV first:
+ *
+ *     ceiling on chart = Σ ACV (initial + top ups) − PO consumed off the chart
+ *
+ * Both are left null when they cannot be stated honestly: with a Sub-CTR
+ * filter, because ACV belongs to the whole contract and the chart then shows
+ * only part of it; when any contract on the chart has no ACV, because the sum
+ * would be too low; and the end when any contract has no end date. The client
+ * then falls back to an unbounded projection over its default horizon.
+ */
+function projectionBoundsFor(
+  allRows: (typeof contractsTable.$inferSelect)[],
+  rows: (typeof contractsTable.$inferSelect)[],
+  poOnChart: number,
+  sectionName: string | undefined,
+  contractId: string | undefined,
+  activeOnly: string | undefined,
+) {
+  const selected = new Set(
+    parseList(contractId)
+      .map(Number)
+      .filter((n) => Number.isInteger(n)),
+  );
+  const closed = activeOnly === "true" ? closedContractIds(allRows) : new Set<number>();
+  const parentIds = new Set<number>();
+  for (const r of rows) if (r.parentContractId != null) parentIds.add(r.parentContractId);
+  const parents = allRows.filter(
+    (r) =>
+      r.parentContractId == null &&
+      !r.cancelled &&
+      !closed.has(r.id) &&
+      (parentIds.has(r.id) || selected.has(r.id)),
+  );
+  const empty = { ceiling: null, latestEnd: null, contracts: parents.length, contractsWithoutAcv: 0, contractsWithoutEnd: 0 };
+  if (parents.length === 0) return empty;
+
+  const isDate = (v: unknown): v is string =>
+    typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v.trim());
+
+  // ACV with every dated top up, the rule the Contract Analysis tab's ACV
+  // Utilisation chart uses for its current ceiling.
+  let acvTotal = 0;
+  let contractsWithoutAcv = 0;
+  for (const parent of parents) {
+    const acv = toNum(parent.acv);
+    if (!(acv > 0)) {
+      contractsWithoutAcv++;
+      continue;
+    }
+    const topups = Array.isArray(parent.acvTopups) ? parent.acvTopups : [];
+    acvTotal += acv + topups.reduce((sum, t) => sum + (isDate(t?.date) ? toNum(t.amount) : 0), 0);
+  }
+
+  // Consumed by the same contracts, on the PO curve's own amount rule.
+  const ids = new Set(parents.map((p) => p.id));
+  let consumed = 0;
+  for (const r of allRows) {
+    if (r.parentContractId == null || !ids.has(r.parentContractId) || r.cancelled) continue;
+    consumed += truthyNum(r.invoiceAmount) ? toNum(r.invoiceAmount) : toNum(r.poValue);
+  }
+
+  const ends = parents.map((p) => (isDate(p.contractEndDate) ? p.contractEndDate.trim().slice(0, 10) : null));
+  const contractsWithoutEnd = ends.filter((e) => e == null).length;
+  const sectionFiltered = parseList(sectionName).length > 0;
+
+  return {
+    ceiling:
+      sectionFiltered || contractsWithoutAcv > 0
+        ? null
+        : +(acvTotal - Math.max(0, consumed - poOnChart)).toFixed(2),
+    latestEnd: contractsWithoutEnd > 0 ? null : ends.sort().at(-1)!,
+    contracts: parents.length,
+    contractsWithoutAcv,
+    contractsWithoutEnd,
+  };
+}
+
 router.get("/dashboard/s-curve", async (req, res): Promise<void> => {
   const allRows = await db.select().from(contractsTable);
   const { contractId, sectionName, fromDate, toDate, activeOnly } = req.query as Record<
@@ -735,6 +821,7 @@ router.get("/dashboard/s-curve", async (req, res): Promise<void> => {
 
   res.json({
     series,
+    projectionBounds: projectionBoundsFor(allRows, rows, running.po, sectionName, contractId, activeOnly),
     // What each curve was actually built from, so the client can say when one
     // is empty because nothing has reached that stage rather than because the
     // filter excluded everything.

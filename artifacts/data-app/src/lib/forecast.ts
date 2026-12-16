@@ -53,54 +53,242 @@ export const HOLT_SHIFT_MONTHS = 2;
 /** Default horizon for the PO and cost/revenue projections. */
 export const PROJECTION_MONTHS = 12;
 
+/** Full months the PO run rate is averaged over. */
+export const PO_RATE_MONTHS = 6;
+
+/** z for a two sided 80% range: four times in five the actual lands inside. */
+const Z_80 = 1.2816;
+
+/** What the server says the projection may not cross (`/dashboard/s-curve`). */
+export type ProjectionBounds = {
+  /** Contract value still open to the contracts on the chart, on the chart's
+   *  own scale (ACV with top ups, less PO they consumed off the chart). Null
+   *  when it cannot be stated: a Sub-CTR filter, or a contract with no ACV. */
+  ceiling: number | null;
+  /** Latest contract end date (YYYY-MM-DD) among them; null when any has none. */
+  latestEnd: string | null;
+  /** Contracts on the chart, and how many of them lack an ACV or an end date. */
+  contracts?: number;
+  contractsWithoutAcv?: number;
+  contractsWithoutEnd?: number;
+};
+
+export type PoProjection = {
+  /** Average monthly PO over the full months used. */
+  rate: number;
+  /** How many full months the rate was averaged over. */
+  rateMonths: number;
+  /** Month the projection starts from: the last full month. */
+  anchorMonth: string;
+  /** Month the projection ends: the latest contract end, or the default horizon. */
+  endMonth: string;
+  /** True when the end is a contract end date rather than the default horizon. */
+  endsAtContractEnd: boolean;
+  /** The contract value ceiling on the chart, when known. */
+  ceiling: number | null;
+  /** First month the central projection reaches the ceiling, if it does. */
+  ceilingMonth: string | null;
+};
+
+/** "2027-12" → "Dec 27". */
+const shortMonth = (m: string) => {
+  const [y, mo] = m.split("-").map(Number);
+  return new Date(y, mo - 1, 1).toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+};
+
+const addMonth = (m: string, n: number) => {
+  const [y, mo] = m.split("-").map(Number);
+  const d = new Date(y, mo - 1 + n, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
+
 /**
- * Extend the cumulative PO curve at its average monthly booking rate.
- * The stage series includes every calendar month, so quiet months count
- * toward the rate. Current and future bookings are included in the
- * starting balance. Only completed months contribute to the rate.
+ * The PO Received projection on the Cumulative Value tab: a contract bounded
+ * run rate.
+ *
+ * - Starts from the cumulative PO at the end of the LAST FULL MONTH, the last
+ *   point that is a complete fact. The month in progress is always short, and
+ *   a month booked ahead holds only what was keyed early; starting after
+ *   either drew a flat step that read as "PO stopped coming in".
+ * - Grows at the average monthly PO of the last PO_RATE_MONTHS full months
+ *   (fewer when the contracts are younger). Quiet months count as zero.
+ * - Never below what is booked: for the month in progress and any month
+ *   booked ahead, that month adds the larger of the rate and its bookings.
+ * - The shaded range is an 80% prediction interval measured from the spread
+ *   of the same monthly figures. With σ their standard deviation, n how many,
+ *   h months ahead:  ± 1.28 × σ × √(h + h²/n). The first term is month to
+ *   month noise adding up, the second the doubt in the rate itself, which is
+ *   what makes the range widen faster when there is little history. It needs
+ *   two full months; with one there is a line and no range.
+ * - Stops at the contract value: the line, and the range, bend flat at the
+ *   ceiling the server reports (never below PO already booked, which is fact).
+ * - Stops at the latest contract end date, or PROJECTION_MONTHS after the
+ *   last full month when an end date is unknown, whichever comes first.
  */
 export function buildProjectedStageRows<
-  T extends { month: string; po: number | null; srf: number | null; sc: number | null; payment: number | null },
->(series: T[], today = new Date()) {
-  const rows = series.map((row) => ({
+  T extends {
+    month: string;
+    po: number | null;
+    srf: number | null;
+    sc: number | null;
+    payment: number | null;
+    poMonthly?: number;
+  },
+>(
+  series: T[],
+  bounds: ProjectionBounds | null | undefined = null,
+  today = new Date(),
+) {
+  type Row = T & {
+    projected: number | null;
+    projectedBand: [number, number] | null;
+  };
+  const rows: Row[] = series.map((row) => ({
     ...row,
-    projected: null as number | null,
-    projectedErr: null as number | null,
-    projectedBand: null as [number, number] | null,
+    projected: null,
+    projectedBand: null,
   }));
-  // The stage API carries PO forward through the last month once it starts.
-  const anchor = rows.at(-1);
-  if (anchor?.po == null) return rows;
-  const booked = anchor.po;
+  const none = { rows, projection: null as PoProjection | null };
 
   const currentMonth = today
     .toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" })
     .slice(0, 7);
-  const completed = rows.filter((row) => row.po != null && row.month < currentMonth);
-  const monthlyRate = Math.max(0, (completed.at(-1)?.po ?? 0) / (completed.length || 1));
-  const [year, month] = anchor.month.split("-").map(Number);
-  const projected = Array.from({ length: PROJECTION_MONTHS }, (_, index) => {
-    const monthsAhead = index + 1;
-    const date = new Date(year, month - 1 + monthsAhead, 1);
-    const increase = monthlyRate * monthsAhead;
-    const value = booked + increase;
-    const error = increase * 0.1;
-    return {
-      month: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`,
-      po: null,
-      srf: null,
-      sc: null,
-      payment: null,
-      projected: value,
-      projectedErr: error,
-      projectedBand: [value - error, value + error] as [number, number],
-    };
-  });
 
-  anchor.projected = booked;
-  anchor.projectedErr = 0;
-  anchor.projectedBand = [booked, booked];
-  return [...rows, ...projected];
+  // Full months on the PO curve. The series is contiguous and the PO curve is
+  // null only before its first booking, so these are consecutive months.
+  const full = rows.filter((row) => row.po != null && row.month < currentMonth);
+  const anchor = full.at(-1);
+  if (!anchor || anchor.po == null) return none;
+  // The month's own bookings; derived from the running total when an older
+  // server response does not carry them.
+  const monthly = (row: T, i: number) =>
+    row.poMonthly ?? (row.po ?? 0) - (i > 0 ? rows[i - 1].po ?? 0 : 0);
+  const fullMonthly = full.map((row) => monthly(row, rows.indexOf(row)));
+  const window = fullMonthly.slice(-PO_RATE_MONTHS);
+  const n = window.length;
+  const rate = Math.max(0, window.reduce((a, b) => a + b, 0) / n);
+  const sd =
+    n >= 2
+      ? Math.sqrt(window.reduce((a, b) => a + (b - rate) ** 2, 0) / (n - 1))
+      : null;
+
+  // Where to stop: the latest contract end, capped at the default horizon.
+  const defaultEnd = addMonth(anchor.month, PROJECTION_MONTHS);
+  const contractEnd = /^\d{4}-\d{2}/.test(bounds?.latestEnd ?? "")
+    ? bounds!.latestEnd!.slice(0, 7)
+    : null;
+  const endsAtContractEnd = contractEnd != null && contractEnd < defaultEnd;
+  const endMonth = endsAtContractEnd ? contractEnd! : defaultEnd;
+  // Every contract has already ended: nothing more can be received.
+  if (endMonth <= anchor.month) return none;
+
+  const ceiling =
+    bounds?.ceiling != null && Number.isFinite(bounds.ceiling) ? bounds.ceiling : null;
+
+  const byMonth = new Map(rows.map((row, i) => [row.month, { row, i }]));
+  const extra: Row[] = [];
+  let cumulative = anchor.po;
+  let booked = anchor.po;
+  let ceilingMonth: string | null = null;
+  for (let h = 1, month = addMonth(anchor.month, 1); month <= endMonth; h++, month = addMonth(month, 1)) {
+    const hit = byMonth.get(month);
+    const bookedHere = hit ? monthly(hit.row, hit.i) : 0;
+    booked += bookedHere;
+    cumulative += Math.max(rate, bookedHere);
+
+    // Booked PO is fact: no limit draws the projection under it.
+    const limit = ceiling == null ? Infinity : Math.max(ceiling, booked);
+    if (ceiling != null && ceilingMonth == null && cumulative >= limit) ceilingMonth = month;
+    const value = Math.min(cumulative, limit);
+    const spread = sd == null ? 0 : Z_80 * sd * Math.sqrt(h + (h * h) / n);
+    const band: [number, number] = [
+      Math.min(Math.max(cumulative - spread, booked), limit),
+      Math.min(cumulative + spread, limit),
+    ];
+
+    if (hit) {
+      hit.row.projected = value;
+      hit.row.projectedBand = band;
+    } else {
+      extra.push({
+        month,
+        po: null,
+        srf: null,
+        sc: null,
+        payment: null,
+        projected: value,
+        projectedBand: band,
+      } as unknown as Row);
+    }
+  }
+
+  anchor.projected = anchor.po;
+  (anchor as Row).projectedBand = [anchor.po, anchor.po];
+  return {
+    rows: [...rows, ...extra].sort((a, b) => a.month.localeCompare(b.month)),
+    projection: {
+      rate,
+      rateMonths: n,
+      anchorMonth: anchor.month,
+      endMonth,
+      endsAtContractEnd,
+      ceiling,
+      ceilingMonth,
+    } as PoProjection,
+  };
+}
+
+/** The projection's key on the chart, e.g.
+ *  "Projected PO · RM1.35M/mo (last 5 full months) · 80% range · to contract end". */
+export function projectionKeyText(p: PoProjection, money: (v: number) => string) {
+  return [
+    "Projected PO",
+    `${money(p.rate)}/mo (last ${p.rateMonths} full month${p.rateMonths === 1 ? "" : "s"})`,
+    p.rateMonths >= 2 ? "80% range" : null,
+    p.endsAtContractEnd ? `to contract end ${shortMonth(p.endMonth)}` : `${PROJECTION_MONTHS} months`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * Whether the ceiling line belongs on the chart. Drawing it stretches the Y
+ * axis to reach it, so a contract value far above anything the projection
+ * gets near would squash every curve into the bottom of the plot to show a
+ * line nothing touches. Within half again of the highest point it is drawn;
+ * beyond that the key states it in words instead.
+ */
+export function ceilingOnChart(
+  rows: { po: number | null; projectedBand: [number, number] | null }[],
+  projection: PoProjection | null,
+) {
+  if (projection?.ceiling == null || projection.ceiling <= 0) return false;
+  const top = Math.max(0, ...rows.map((r) => Math.max(r.po ?? 0, r.projectedBand?.[1] ?? 0)));
+  return projection.ceiling <= top * 1.5;
+}
+
+/** The ceiling's line in the projection key, or why there is none. */
+export function ceilingKeyText(
+  projection: PoProjection | null,
+  bounds: ProjectionBounds | null | undefined,
+  shown: boolean,
+  money: (v: number) => string,
+): string | null {
+  if (!projection) return null;
+  if (projection.ceiling != null) {
+    if (shown)
+      return [
+        `Contract value ceiling (ACV with top ups) ${money(projection.ceiling)}`,
+        projection.ceilingMonth ? `used up ≈ ${shortMonth(projection.ceilingMonth)} at this pace` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    return `Contract value ceiling ${money(projection.ceiling)}, not reached by ${shortMonth(projection.endMonth)}`;
+  }
+  if (bounds?.contractsWithoutAcv)
+    return `No contract value ceiling: ${bounds.contractsWithoutAcv} contract${bounds.contractsWithoutAcv === 1 ? " has" : "s have"} no ACV`;
+  if (bounds?.contracts) return "No contract value ceiling: ACV covers whole contracts, not one Sub-CTR";
+  return null;
 }
 
 export type CostRevenueProjectionRow = {

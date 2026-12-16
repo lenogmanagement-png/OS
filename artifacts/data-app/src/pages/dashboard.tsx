@@ -19,7 +19,8 @@ import {
   Area,
   ComposedChart,
   LabelList,
-  ErrorBar,
+  ReferenceLine,
+  ReferenceDot,
 } from "recharts";
 import { useState, useMemo, useLayoutEffect, useRef } from "react";
 import { useLocation } from "wouter";
@@ -84,6 +85,10 @@ import { ReportCard, CardTitle, CARD_SURFACE } from "@/components/report-ui";
 import {
   buildProjectedStageRows,
   buildCostRevenueProjection,
+  projectionKeyText,
+  ceilingOnChart,
+  ceilingKeyText,
+  type ProjectionBounds,
 } from "@/lib/forecast";
 import {
   STATUS_COLORS as STATUS_TOKENS,
@@ -758,6 +763,8 @@ type SCurvePoint = {
 
 type SCurveData = {
   series: SCurvePoint[];
+  /** What the PO projection may not cross; see projectionBoundsFor. */
+  projectionBounds?: ProjectionBounds;
   counts: { po: number; srf: number; sc: number; payment: number };
   totals: { po: number; srf: number; sc: number; payment: number };
   implausibleDates: number;
@@ -1305,7 +1312,11 @@ export function CommercialDashboard({
     .slice(0, 8)
     .map((r) => ({ name: r.section, value: r.po }));
 
-  const stageRows = buildProjectedStageRows(sCurve.data?.series ?? []);
+  const { rows: stageRows, projection: poProjection } = buildProjectedStageRows(
+    sCurve.data?.series ?? [],
+    sCurve.data?.projectionBounds,
+  );
+  const ceilingShown = ceilingOnChart(stageRows, poProjection);
 
   /**
    * The monthly stack: one row per month, one key per job type, the count of
@@ -2048,7 +2059,9 @@ export function CommercialDashboard({
                             color: sheet.ink,
                           }}
                           labelFormatter={sheetMonth}
-                          formatter={(v: number) => sheetMoney(v)}
+                          formatter={(v: number | [number, number]) =>
+                            Array.isArray(v) ? `${sheetMoney(v[0])} to ${sheetMoney(v[1])}` : sheetMoney(v)
+                          }
                         />
                         {stages.map((st) => (
                           <Area
@@ -2063,17 +2076,17 @@ export function CommercialDashboard({
                             connectNulls={false}
                           />
                         ))}
-                        {/* The shaded band uses ±10% of the monthly PO rate. */}
+                        {/* The projection's 80% range, measured from the
+                            spread of the monthly PO figures (lib/forecast). */}
                         <Area
                           type="linear"
                           dataKey="projectedBand"
-                          name="Monthly PO rate ±10%"
+                          name="Likely range (80%)"
                           stroke="none"
                           fill={sheet.projection}
                           fillOpacity={0.14}
                           connectNulls
                           activeDot={false}
-                          tooltipType="none"
                         />
                         <Line
                           type="linear"
@@ -2084,16 +2097,25 @@ export function CommercialDashboard({
                           strokeDasharray="5 3"
                           dot={false}
                           connectNulls
-                        >
-                          <ErrorBar
-                            dataKey="projectedErr"
-                            direction="y"
-                            width={4}
-                            stroke={sheet.projection}
-                            strokeWidth={1}
-                            strokeOpacity={0.7}
+                        />
+                        {ceilingShown && poProjection?.ceiling != null && (
+                          <ReferenceLine
+                            y={poProjection.ceiling}
+                            stroke={sheet.ceiling}
+                            strokeWidth={1.2}
+                            strokeDasharray="6 3"
+                            ifOverflow="extendDomain"
                           />
-                        </Line>
+                        )}
+                        {ceilingShown && poProjection?.ceiling != null && poProjection.ceilingMonth && (
+                          <ReferenceDot
+                            x={poProjection.ceilingMonth}
+                            y={poProjection.ceiling}
+                            r={3.5}
+                            fill={sheet.ceiling}
+                            stroke="none"
+                          />
+                        )}
                         <Customized
                           component={(cp: any) => (
                             <SheetStageLabels
@@ -2101,7 +2123,8 @@ export function CommercialDashboard({
                               rows={stageRows}
                               p={sheet}
                               stages={stages}
-                              projectionLabel={stageRows.some((row) => row.projected != null)}
+                              projectionLabel={poProjection ? projectionKeyText(poProjection, sheetMoney) : null}
+                              ceilingLabel={ceilingKeyText(poProjection, sCurve.data?.projectionBounds, ceilingShown, sheetMoney)}
                             />
                           )}
                         />
