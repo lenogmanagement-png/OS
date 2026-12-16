@@ -39,6 +39,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useCanWrite } from "@/components/module-scope";
 import { cn } from "@/lib/utils";
 import {
+  ECS_STATUS_LABELS,
   MONTH_NAMES,
   PAYROLL_MONEY_FIELDS,
   applyPayrollImport,
@@ -827,10 +828,27 @@ function MonthDetail({
                             {leaverLabel(r)}
                           </Badge>
                         )}
-                        {r.importedAt && (
-                          <Badge variant="secondary" className="px-1 py-0 text-[9px]">
-                            {isSpreadsheetName(r.importedFrom) ? "From Excel" : "From PDF"}
+                        {r.ecsStatus ? (
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              "px-1 py-0 text-[9px]",
+                              r.ecsStatus === "approved"
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                                : r.ecsStatus === "rejected"
+                                  ? "border-red-300 bg-red-50 text-red-800"
+                                  : "border-blue-300 bg-blue-50 text-blue-800",
+                            )}
+                            title={`From HRMS ECS payroll${r.ecsSource?.basicReference ? ` (${[r.ecsSource.basicReference, r.ecsSource.otReference].filter(Boolean).join(" + ")})` : ""}. Locked here: corrected in HRMS.`}
+                          >
+                            ECS · {ECS_STATUS_LABELS[r.ecsStatus]}
                           </Badge>
+                        ) : (
+                          r.importedAt && (
+                            <Badge variant="secondary" className="px-1 py-0 text-[9px]">
+                              {isSpreadsheetName(r.importedFrom) ? "From Excel" : "From PDF"}
+                            </Badge>
+                          )
                         )}
                       </div>
                     </td>
@@ -838,7 +856,7 @@ function MonthDetail({
                       <td key={f} className={cn(FRAME, "px-0.5 align-top")}>
                         <NumCell
                           value={toNum(r[f])}
-                          disabled={!canWrite}
+                          disabled={!canWrite || !!r.ecsStatus}
                           onCommit={(n) => commit(r, { [f]: n } as Partial<Draft>)}
                         />
                       </td>
@@ -854,7 +872,7 @@ function MonthDetail({
                       >
                         <NumCell
                           value={toNum(r[f])}
-                          disabled={!canWrite}
+                          disabled={!canWrite || !!r.ecsStatus}
                           onCommit={(n) => commit(r, { [f]: n } as Partial<Draft>)}
                         />
                       </td>
@@ -867,8 +885,8 @@ function MonthDetail({
                         variant="ghost"
                         size="icon"
                         className="h-6 w-6"
-                        disabled={!canWrite || !r.filled}
-                        title="Clear this worker's figures for the month"
+                        disabled={!canWrite || !r.filled || !!r.ecsStatus}
+                        title={r.ecsStatus ? "From HRMS ECS payroll: locked here" : "Clear this worker's figures for the month"}
                         onClick={() => clear.mutate(r.manpowerId)}
                       >
                         <Trash2 className="h-3 w-3" />

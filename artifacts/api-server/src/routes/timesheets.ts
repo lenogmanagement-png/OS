@@ -1690,7 +1690,15 @@ router.post("/mcs/payroll-lookup", async (req, res) => {
 
     const monthsByManpower = new Map<
       number,
-      { year: number; month: number; gross: number; employerContributions: number; total: number }[]
+      {
+        year: number;
+        month: number;
+        gross: number;
+        employerContributions: number;
+        total: number;
+        /** HRMS ECS payroll tag (reviewed, approved, rejected), or null for a row keyed here. */
+        ecsStatus: string | null;
+      }[]
     >();
     for (const l of lines) {
       const c = payrollCostOf(l);
@@ -1701,6 +1709,7 @@ router.post("/mcs/payroll-lookup", async (req, res) => {
         gross: c.gross,
         employerContributions: c.employerContributions,
         total: c.total,
+        ecsStatus: l.ecsWorkerMonthId != null ? (l.ecsStatus ?? "reviewed") : null,
       });
       monthsByManpower.set(l.manpowerId, list);
     }
